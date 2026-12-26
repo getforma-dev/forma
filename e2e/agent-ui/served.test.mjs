@@ -4,7 +4,8 @@
 // the response on its way.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
@@ -118,6 +119,63 @@ test('with scripts off, the first response shows the list, and it is stored nowh
   assert.equal(html.split('<script type="application/json">').length - 1, 1, 'one block, which is data');
   assert.deepEqual([...writer.problems, ...reader.problems], []);
   await Promise.all([writer.context.close(), reader.context.close()]);
+});
+
+test('the page has one script and no island, and the route stays within the sizes of every page', async () => {
+  const read = file => JSON.parse(readFileSync(new URL(`served-page/out/dist/${file}`, import.meta.url), 'utf8'));
+  const { js, ir } = read('manifest.json').routes['/list'];
+  assert.match(js.join(' '), /^assistant\.\w+\.js$/);
+  assert.match(ir, /^list\./);
+  const [size] = read('size-report.json').routes;
+  assert.equal(size.class, 'page-script');
+  assert.deepEqual([size.exceeded, Object.values(size.budget.metrics).filter(({ configured }) => configured)], [[], []], 'and no limit of its own, which the report keeps under every policy');
+
+  const html = await (await fetch(`${server.origin}/list`)).text();
+  assert(!html.includes('data-forma-island'), html);
+  assert.deepEqual([...html.matchAll(/<script type="module" nonce="[^"]+" src="\/_assets\/([^"]+)"/g)].map(([, file]) => file), js);
+});
+
+const readText = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+const GUIDE = readText('packages/a2ui/README.md');
+/** The first script of a section of the README of @getforma/a2ui. */
+const scriptOf = section => GUIDE.split(`\n## ${section}\n`)[1].split('\n## ')[0].match(/^```ts\n(.*?)^```$/ms)[1];
+const README = new URL('served-page/out/readme/', import.meta.url);
+
+/** Builds a page with these options, under the limits of every page. A build over a limit throws, with what it said. Returns the route's row of the size report. */
+function buildPage(name, page, options) {
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { build } from '@getforma/build';
+    await build({
+      app: 'readme', outputDir: 'out/readme/${name}', ssr: true, ${options},
+      entryPoints: [{ entry: '${page}', outfile: 'list.js' }, { entry: 'out/readme/assistant.ts', outfile: 'assistant.js', ssr: false }],
+      cssEntries: [{ input: 'src/app.css', outfile: 'app.css' }],
+      routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
+    });
+  `], { cwd: new URL('served-page/', import.meta.url), stdio: ['ignore', 'ignore', 'pipe'] });
+  return JSON.parse(readFileSync(new URL(`${name}/size-report.json`, README), 'utf8')).routes[0];
+}
+
+test('both scripts of the README of @getforma/a2ui can grow, beside an island too, with the one line that both READMEs ask for', () => {
+  const [line] = GUIDE.match(/codeSplitting: true/);
+  assert.equal(readText('crates/forma-a2ui/README.md').match(/codeSplitting: true/)?.[0], line);
+  mkdirSync(README, { recursive: true });
+  writeFileSync(new URL('island.tsx', README), readText('e2e/agent-ui/served-page/src/list.tsx')
+    .replace('import { h, mount }', 'import { activateIslands, createSignal, h, mount }')
+    .replace('function ListPage', 'function More() {\n  const [count, setCount] = createSignal(0);\n  return <button onClick={() => setCount(count() + 1)}>{() => count()}</button>;\n}\nfunction ListPage')
+    .replace('<h1>Shopping</h1>', '<h1>Shopping</h1><More />')
+    .replace(/^mount\(/m, 'await activateIslands({ More });\nmount('));
+  // What an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions.
+  const words = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`${index}`).digest('hex').slice(0, 10)).join('');
+
+  for (const [name, section] of [['one-call', 'A conversation, in one call'], ['by-hand', 'A page that arrives drawn']]) {
+    writeFileSync(new URL('assistant.ts', README), `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${scriptOf(section)}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`);
+    for (const [kind, page] of [['page-script', 'src/list.tsx'], ['islands', 'out/readme/island.tsx']]) {
+      const size = buildPage(`${name}-${kind}`, page, line);
+      assert.deepEqual([size.class, size.exceeded], [kind, []], `${name}: core ${size.forma.gzip}, agent UI ${size.agentUi.gzip}`);
+    }
+    // Without the line the build stops, so the READMEs do not ask for what nobody needs.
+    assert.throws(() => buildPage(`${name}-whole`, 'src/list.tsx', 'codeSplitting: false'), ({ stderr }) => /BUILD-819/.test(stderr) && /agent UI code/i.test(stderr));
+  }
 });
 
 test('with scripts on, the page takes every served node over, and the first press keeps the rows it was served with', async () => {
@@ -272,7 +330,7 @@ test('what a person types never goes into the address, and the form works while 
   assert.equal(slow.page.url(), `${server.origin}/list`);
   assert.equal(await slow.field(), 'private words');
   letScriptIn();
-  // Enter sends them once the island is live.
+  // Enter sends them once the script listens.
   await slow.page.waitForSelector('form button:enabled');
   await slow.settled(() => slow.page.press('#words', 'Enter'));
   assert.deepEqual(await slow.rows(), ['private words']);

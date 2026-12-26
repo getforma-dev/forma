@@ -93,4 +93,51 @@ for (const codeSplitting of [false, true]) {
       for (const old of held) expect(readFileSync(join(dist, old.file))).toEqual(old.bytes);
     });
   }, 20_000);
+  it(`gives a page without an island the scripts named after it, as they are beside an island (split=${codeSplitting})`, async () => {
+    const { src, dist, config } = fixture(codeSplitting);
+    writeFileSync(join(src, 'alone.ts'), `import {singleton} from './shared';globalThis.aloneSide=['ALONE',singleton];`);
+    config.entryPoints.push({ entry: join(src, 'alone.ts'), outfile: 'alone.js', ssr: false, isolated: true });
+    const plain = (await build(config)).manifest.routes['/'];
+    config.routes['/scripted'] = { js: ['home', 'browser', 'alone'], css: ['style'] };
+    config.routes['/live'].js = ['live', 'browser', 'alone'];
+    const { manifest, sizes } = await build(config);
+    const { js, modulepreload = [], ir } = manifest.routes['/scripted'], live = manifest.routes['/live'];
+    expect(js).toEqual([manifest.aliases['browser.js'], manifest.aliases['alone.js']]);
+    expect(live.js).toEqual([manifest.aliases['live.js'], ...js]);
+    expect(modulepreload).toHaveLength(codeSplitting ? 1 : 0);
+    expect(live.modulepreload ?? []).toEqual(expect.arrayContaining(modulepreload));
+    const loaded = [...js, ...modulepreload].map(file => readFileSync(join(dist, file), 'utf8')).join('');
+    expect(loaded).toContain('browserSide'); expect(loaded).toContain('ALONE'); expect(loaded.split('SHARED_ACTIVE')).toHaveLength(3);
+    // The page's own entry has no output still, and the page without a script is what it was.
+    expect(manifest.aliases['home.js']).toBeUndefined();
+    const scripts = readdirSync(dist).filter(file => file.endsWith('.js')).map(file => readFileSync(join(dist, file), 'utf8')).join('');
+    expect(scripts).not.toContain('STATIC_EXCLUSIVE');
+    expect({ ...manifest.routes['/'], ir }).toEqual({ ...plain, ir });
+    const size = (route: string) => sizes.find(each => each.route === route)!;
+    expect(size('/')).toMatchObject({ class: 'no-interactive-region', files: [], javascript: { gzip: 0 } });
+    expect(size('/scripted')).toMatchObject({ class: 'page-script', over: false });
+    expect(size('/scripted').files.map(({ file }) => file)).toEqual([...js, ...modulepreload]);
+    expect(size('/scripted').worker.gzip).toBeGreaterThan(0);
+    const worker = readFileSync(join(dist, 'sw.js'), 'utf8');
+    for (const file of js) expect(worker).toContain(`/_assets/${file}`);
+  });
+  it(`rebuilds the script of a page without an island in watch mode, and keeps it when the page gets one and loses it (split=${codeSplitting})`, async () => {
+    const { src, dist, config } = fixture(codeSplitting);
+    config.routes['/'].js.push('browser');
+    const replace = (name: string, source: string) => { const file = join(src, name); writeFileSync(`${file}.next`, source); renameSync(`${file}.next`, file); };
+    await watching(config, async watcher => {
+      await watcher.ready();
+      const own = () => watcher.manifest().routes['/'].js.map((file: string) => readFileSync(join(dist, file), 'utf8')) as string[];
+      expect(own()).toHaveLength(1); expect(own()[0]).toContain('browserSide');
+      await watcher.change(() => replace('browser.ts', `globalThis.browserSide='EDITED_SCRIPT';`));
+      await vi.waitFor(() => expect(own()[0]).toContain('EDITED_SCRIPT'), { timeout: 10_000 });
+      await watcher.change(() => replace('home-page.ts', islandPage));
+      await vi.waitFor(() => expect(own()).toHaveLength(2), { timeout: 10_000 });
+      expect(own()[1]).toContain('EDITED_SCRIPT');
+      await watcher.change(() => replace('home-page.ts', staticPage));
+      await vi.waitFor(() => expect(own()).toHaveLength(1), { timeout: 10_000 });
+      expect(own()[0]).toContain('EDITED_SCRIPT');
+      expect(watcher.manifest().routes['/'].mode).toBe('ssr');
+    });
+  }, 30_000);
 }

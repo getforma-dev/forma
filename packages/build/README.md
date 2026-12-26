@@ -348,8 +348,9 @@ remain the class ceilings below.
 
 | Class | Which routes | Forma's code | All of the route's JavaScript |
 |---|---|---|---|
-| `no-interactive-region` | A server-rendered page with no island, or a route that lists no script | none | none (a service worker counted) |
+| `no-interactive-region` | A server-rendered page with no island and no script of its own, or a route that lists no script | none | none (a service worker counted) |
 | `islands` | A server-rendered page with islands | 28,420 B | 75 KiB (76,800 B), 365 KiB for a canvas |
+| `page-script` | A server-rendered page with no island, whose route names [scripts of its own](#the-script-of-a-page-without-an-island) | 28,420 B | as `islands` |
 | `navigation-group` | A compiler-checked native owner in an explicitly built closed group | 40,708 B (ordinary core ceiling + prospective 12 KiB increment) | 64 KiB (65,536 B), including the worker; canvas does not raise it |
 | `whole-page-mount` | An entry declared `ssr: false`, or any route of an application built without `ssr` | 28,420 B | as `islands` |
 
@@ -503,7 +504,7 @@ policy; do not keep raising it until a build passes.
 | **Manifest** | Writes schema 2: writer/app/build, aliases, route modes and filename-keyed immutable/SHA-384 metadata |
 | **SSR** | (Optional) Emits one `<page>.ir` FMIR binary per entry for Rust server-side rendering |
 | **Budget** | Warns if route brotli size exceeds threshold (default 200KB) |
-| **Size report** | Per route: its class (no interactive region, islands, whole-page mount, authenticated navigation group), what it loads cold in raw, gzip -9 and Brotli bytes, Forma's code (`@getforma/core`, `@getforma/router` and `alien-signals` as bundled, attributed from the bundler's metafile, plus the identity banner Forma's build writes at the top of every JavaScript file) beside the application's, and the generated `sw.js` a route with JavaScript registers; with `previewFrame`, a frame-document row; the build's times by phase. Printed, returned as `BuildResult.sizeReport` (`BuildResult.sizes` is its routes), and written without the times as `size-report.json` beside the manifest (forma-server never serves it). **The gate:** a route over its class's ceiling fails the build with `BUILD-819` before assets are published, retaining its external report and naming the route, its class and bytes (DR-35 and the 3.1 performance decision; application policy is configurable as above, framework qualification stays fixed): Forma's code at most 28,420 B gzip -9; all of a route's JavaScript at most 75 KiB, or 365 KiB if the route is declared `canvas: true`; none at all on a route with no interactive region. Verified navigation groups have the separate fixed 40,708 B Forma / 64 KiB total class above. A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has another 68,500 B for that code, and the bytes measured of it, up to that figure, added to its JavaScript limit |
+| **Size report** | Per route: its class (no interactive region, islands, page script, whole-page mount, authenticated navigation group), what it loads cold in raw, gzip -9 and Brotli bytes, Forma's code (`@getforma/core`, `@getforma/router` and `alien-signals` as bundled, attributed from the bundler's metafile, plus the identity banner Forma's build writes at the top of every JavaScript file) beside the application's, and the generated `sw.js` a route with JavaScript registers; with `previewFrame`, a frame-document row; the build's times by phase. Printed, returned as `BuildResult.sizeReport` (`BuildResult.sizes` is its routes), and written without the times as `size-report.json` beside the manifest (forma-server never serves it). **The gate:** a route over its class's ceiling fails the build with `BUILD-819` before assets are published, retaining its external report and naming the route, its class and bytes (DR-35 and the 3.1 performance decision; application policy is configurable as above, framework qualification stays fixed): Forma's code at most 28,420 B gzip -9; all of a route's JavaScript at most 75 KiB, or 365 KiB if the route is declared `canvas: true`; none at all on a route with no interactive region. Verified navigation groups have the separate fixed 40,708 B Forma / 64 KiB total class above. A route that bundles `@getforma/ag-ui` or `@getforma/a2ui` has another 68,500 B for that code, and the bytes measured of it, up to that figure, added to its JavaScript limit |
 | **Swap in** | A production build writes all of the above into a staging directory beside `outputDir` (`.<name>.forma-staging-…`) and swaps it in only when every step has succeeded: a build that fails part way leaves `outputDir` exactly as the last good build left it, so the application never embeds half a build. Watch mode publishes browser outputs only after a successful build and replaces files by rename; failed compatibility checks preserve the previous outputs |
 
 **A symlinked `outputDir` is refused (`BUILD-824`).** The swap renames a real directory over `outputDir`, which over a link would replace the link and leave the previous build in its target, where whatever serves the link keeps reading it (watch mode removes the link when it empties `outputDir`). Neither mode follows the link: the build fails first, before staging, deleting or writing anything, naming the link and the directory it points at, and the link and its target are left as they were. Set `outputDir` to the target, or build into a real directory and copy it where the link points. A link that points at nothing is refused too. Only `outputDir` itself is checked: a symlinked directory above it (`/var` on macOS, `link/dist` with `link` a symlink) is followed, and the output is swapped in beside `outputDir` inside the directory the link names. A mount point (a container volume) is not a link and still has its contents replaced in place.
@@ -737,15 +738,42 @@ had to delete by hand — see the CHANGELOG.)
 The compiler's successful entry product determines whether an SSR page needs
 browser code. A page with no reachable island definitions keeps its native IR,
 CSS and fonts, but its manifest has `mode: "ssr"`, `js: []` and no module
-preloads. Conditional islands still require JavaScript even when one request
+preloads, unless its route names scripts of its own. Conditional islands still require JavaScript even when one request
 renders no island. Explicit `ssr: false` entries retain normal browser output.
 
 The first configured route entry remains its native owner before filtering.
 Keep that name in `routes[route].js`; do not replace the configuration with the
-filtered manifest array. Additional route entries must declare `ssr: false`.
-A static owner cannot request extra scripts or executable `serverInlined`
-output: those contradictions fail with `BUILD-611`. Other explicitly inlined
-resources remain available to their configured consumers.
+filtered manifest array. Additional route entries must declare `ssr: false`: a
+second server-rendered entry fails with `BUILD-611`. So does the entry of a page
+without an island in `serverInlined`, because it has no browser output. Other
+explicitly inlined resources remain available to their configured consumers.
+
+#### The script of a page without an island
+
+A page may need a script and no island: a plain form that a script listens to, or
+the surface of an agent. Give the script an entry of its own, and name it after the
+page's entry:
+
+```ts
+entryPoints: [
+  { entry: "src/orders.tsx", outfile: "orders.js" },                   // the page, drawn by the server
+  { entry: "src/orders-form.ts", outfile: "orders-form.js", ssr: false }, // its script
+],
+routes: { "/orders": { js: ["orders", "orders-form"], css: ["app"] } },
+```
+
+The manifest then has `js: ["orders-form.<hash>.js"]`. Nothing of `orders.tsx` is
+sent, also not what it imports, so a script that only the page's entry imports does
+not run. The script gets what any script of a page gets: the nonce, its digest, the
+preloads and the service worker. The route's class is `page-script`, and all of its
+bytes count. Several scripts are allowed. Without `codeSplitting` each has its own
+copy of what it uses. A page with an island can name scripts in the same way. Its own
+entry is then sent too, so set `codeSplitting: true`, or the route holds
+`@getforma/core` twice, which can take it over its limit.
+
+With `catalogs`, the build warns when a page has a place for a surface
+(`data-forma-place`) and no script: a surface there would be shown and never become
+live. Watch mode looks when it starts.
 
 Split output keeps every static and dynamic JavaScript dependency of active
 entries, plus CSS/font resources; chunks used only by a removed static entry

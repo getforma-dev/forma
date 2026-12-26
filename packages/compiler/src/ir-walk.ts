@@ -1166,6 +1166,7 @@ export function walkHTree(
         continue;
       }
 
+      if (key === 'data-forma-place') ctx.hasPlace = true;
       const val = prop.value as t.Expression;
 
       const declaredSlot = propSlot(val, walkCtx.propsScope, ctx, 'attribute') ?? closedSlot(val,ctx,closedEnv(walkCtx),'attribute');

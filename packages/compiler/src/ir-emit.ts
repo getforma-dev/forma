@@ -44,6 +44,8 @@ export class IrEmitContext {
   /** Navigation owners are separately compiled trees with one optional child slot. */
   constructor(readonly navigationOwner = false) {}
   navigationOutlet: string | null = null;
+  /** An element of the page is a place that a server fills (`data-forma-place`). */
+  hasPlace = false;
 
   /** String interning map: string -> index */
   private stringMap: Map<string, number> = new Map();

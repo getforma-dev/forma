@@ -184,8 +184,8 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
     'Declare supported typed props and pass computed values as their own props from the handler, use a closed literal-default signal, or move the component behind a registered browserOnly() boundary.'),
 
   entry('BUILD-611', 'Unsupported islands-only entry or static route',
-    'The selected native entry cannot be rewritten without discarding used results or effects, or its static route mapping requests executable assets; the build fails even without strict mode.',
-    'Use one standalone imported core mount selecting the native page, keep activation outside it, and use an activation-only browser entry when the browser root differs. Static routes must have no extra script entry or module preload.'),
+    'The selected native entry cannot be rewritten without discarding used results or effects, or its route asks for something that a page without an island does not have: its own entry inlined (`serverInlined`), or a second server-rendered entry; the build fails even without strict mode.',
+    'Use one standalone imported core mount selecting the native page, keep activation outside it, and use an activation-only browser entry when the browser root differs. Give the script of a page without an island an entry of its own with `ssr: false`, named after the page\'s entry in `routes[route].js`.'),
   entry('BUILD-612', 'List key that is not a property path of its row',
     'The list has no provable key path (a computed value, an index, a call, the row itself, a foreign or reassigned binding, or no original core createList site), so the module cannot carry its rows\' identity in the key-path section; the build fails even without strict mode.',
     'Key the list with a property path of its own row parameter, `(row) => row.id` or `(row) => row.user.id` (the string-literal member `row[\'id\']` is admitted), with the key callback inline.'),

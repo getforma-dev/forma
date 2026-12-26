@@ -13,7 +13,7 @@ const route = (forma: number, javascript: number, name = '/', kind: RouteClass =
 const policy = (rule: object): SizeBudgets => ({ version: 1, defaults: { javascript: rule } });
 
 describe('versioned application size budgets', () => {
-  it.each(['islands', 'whole-page-mount', 'navigation-group', 'no-interactive-region'] as RouteClass[])('preserves exact framework boundaries despite permissive overrides: %s', kind => {
+  it.each(['islands', 'page-script', 'whole-page-mount', 'navigation-group', 'no-interactive-region'] as RouteClass[])('preserves exact framework boundaries despite permissive overrides: %s', kind => {
     for (const canvas of [false, true]) for (const metric of ['forma', 'javascript'] as const) {
       const ceiling = routeCeilings(kind, canvas)[metric];
       for (const delta of [-1, 0, 1]) {

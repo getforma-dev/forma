@@ -47,10 +47,21 @@ A press on a surface goes to the agent by itself.
 that is older than its thread cannot save what it shows over what another tab did: its press acts on the thread as it is,
 and the page is sent everything again.
 
-**The build of the page needs `codeSplitting: true`.** What few pages need is then a file of its own, which a page asks for
-when it needs it: what reads the pattern of a rule, the icons, the document of a catalog. A page with these lines has about
-59,600 bytes of agent UI code, gzip, where a route may have 68,500 by default. Without `codeSplitting` all of it is in the
-page's script, about 71,100 bytes, and `@getforma/build` stops with `BUILD-819`.
+**The build of the page** names this script after the page's own entry, and needs `codeSplitting: true`:
+
+```js
+codeSplitting: true,
+entryPoints: [
+  { entry: 'src/list.tsx', outfile: 'list.js' },                      // the page, which the server draws
+  { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false }, // the lines above
+],
+routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
+```
+
+With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
+pattern of a rule, the icons, the document of a catalog. The route then has about 62,500 bytes of agent UI code, gzip, where
+a route may have 68,500 by default, and about 67,000 with the forms of `@getforma/a2ui/approvals`. Without it all of that
+is in the page's script, about 71,500 bytes, and `@getforma/build` stops with `BUILD-819`.
 
 | Option | |
 |---|---|
@@ -755,7 +766,7 @@ cursor and a film that plays stay as they are, and what a person typed meanwhile
 that the server keeps. What follows is the same page written with the parts, for an application that holds its state in
 the page and sends it with each request.
 
-Call it once, in place of `renderSurfaces`, before the first run. This is the whole page:
+Call it once, in place of `renderSurfaces`, before the first run. This is the whole script of the page:
 
 ```ts
 import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
@@ -822,7 +833,7 @@ async function recover() {
   if (selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) await run({ paint: true });
   isBehind = false;
 }
-void recover(); // not awaited: an open run may take minutes, and the islands of the page start meanwhile
+void recover(); // not awaited: an open run may take minutes
 ```
 
 [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page) is a whole application with this page: its build, the server
@@ -842,10 +853,11 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 
 | | |
 |---|---|
-| The page needs an island | Whatever it does. The build gives a page without one no script, and says no more than `no interactive region`: the surface is then shown and never becomes live |
-| Its size | With `codeSplitting: true` in its build a page with an island, a surface and `renderInterrupts` fits: about 64,500 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, about 75,800 bytes, and `@getforma/build` stops with `BUILD-819` |
+| The page needs its script | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['reports', 'assistant']`. The page needs no island. A script that only the page's entry imports is not sent, and the surface is then shown and never becomes live. The build warns of a page that has a place for a surface and no script |
+| Its size | With `codeSplitting: true` in its build a page with this script fits, and with `renderInterrupts` too: about 59,400 and 64,700 bytes gzip of agent UI code, where a page may have 68,500. Without it all of that is in one script, about 68,800 and 73,800 bytes, and `@getforma/build` stops with `BUILD-819` |
+| An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
-| Where to call it | In the page's entry, or in a `ref` or an effect. Never in the body of a component, and not for an element that is an island itself |
+| Where to call it | In the page's script, or in a `ref` or an effect of an island. Never in the body of a component, and not for an element that is an island itself |
 | `host` | The element whose children the frames are, or a function that gives that element for a surface id. A frame anywhere else is not looked at |
 | How many | An engine holds 32 surfaces, so a document brings no more. The engine refuses the 33rd as it would in a stream |
 | What a person did before | A text, a choice, a check box and a slider are entered again, and each component hears it as it hears a person. A press is lost: nothing listened yet. A word that an input method was still composing stays as the letters it had |

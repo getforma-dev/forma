@@ -14,7 +14,7 @@ const say = tellPerson(main.querySelector('#notice')!, {
 });
 let runs = 0;
 
-export const talk = conversation({
+const talk = conversation({
   url: '/agent',
   catalogs: [basicCatalog],
   // The place that the server filled. It names the thread, so the page does not.
@@ -30,6 +30,18 @@ export const talk = conversation({
 // The agent asks for a yes or a no, so two buttons do. For every other question there is `renderInterrupts` of
 // `@getforma/a2ui/approvals`.
 askYesOrNo(talk, main.querySelector('#question')!);
+
+// A person can also say in words what to buy. The words stay until the agent has them, and so does what was typed
+// meanwhile.
+const form = main.querySelector('form')!;
+const field = form.querySelector('input')!;
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const words = field.value;
+  if ((await talk.say(words)).kind === 'done' && field.value === words) field.value = '';
+});
+form.querySelector('button')!.disabled = false;
+
 // For a test too: what became of each surface that the server drew.
 void talk.opened.then(() => {
   main.dataset.served = JSON.stringify(talk.surfaces.served?.map(({ surfaceId, refusal }) => ({ surfaceId, refusal: refusal ?? null })));
