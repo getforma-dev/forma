@@ -383,6 +383,15 @@ describe('the size report per route (FORMA-021, FORMA-190)', () => {
     }
   });
 
+  it('prints each class by a name that the README lists for the report', () => {
+    const readme = readFileSync(join(__dirname, '../README.md'), 'utf8');
+    const listed = /^\| \*\*Size report\*\* \| Per route: its class \(([^)]+)\)/m.exec(readme)![1].split(', ');
+    const classes: Record<RouteClass, true> = { 'no-interactive-region': true, islands: true, 'page-script': true, 'whole-page-mount': true, 'navigation-group': true };
+    const printed = (Object.keys(classes) as RouteClass[]).map((routeClass) =>
+      /\/page \(([^)]+)\)/.exec(routeSizeFailure([route('/page', routeClass, { forma: 100_000 })])!.message)![1]);
+    expect(listed.map((name) => name.replace('authenticated ', '')).sort()).toEqual(printed.sort());
+  });
+
   it('counts the service worker in the JavaScript of a route that has JavaScript, and never in one that has none', () => {
     const withScript = route('/', 'islands', { forma: 1_000, application: 500, worker: 700 });
     expect(withScript.worker.gzip).toBe(700);
