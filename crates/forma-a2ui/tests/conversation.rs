@@ -4,6 +4,7 @@
 //!
 //! `fixtures/served-page` is what `@getforma/build` writes for an application whose page has the place `orders`.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
+#![allow(clippy::result_large_err)] // `Setup::page` gives what `PageHandle::render` of forma-server gives
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
