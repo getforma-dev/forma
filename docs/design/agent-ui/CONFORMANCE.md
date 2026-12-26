@@ -124,9 +124,10 @@ Each must find no difference:
 | Upstream's examples | 43 | 42 | 42 | 42 | 42 |
 | Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
+| The gallery of Forma Data | 27 | 27 | 27 | 27 | 27 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 505 | 488 | 488 | 488 | 488 |
+| All | 532 | 515 | 515 | 515 | 515 |
 
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
@@ -158,13 +159,14 @@ Each must find no difference:
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
-| Card | 116 | 116 | Nothing |
+| Card | 117 | 117 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 170 | 170 | Nothing |
+| Column | 171 | 171 | Nothing |
 | DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
+| Figure | 16 | 0 | `data-direction`, `data-tone`, `lang`, a text |
 | Icon | 131 | 129 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
@@ -176,13 +178,14 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 172 | 172 | Nothing |
+| Row | 173 | 173 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
+| Table | 13 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 577 | 541 | a text |
+| Text | 579 | 543 | a text |
 | TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |

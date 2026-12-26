@@ -1,0 +1,70 @@
+{
+  "catalogs": {
+    "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json": {
+      "views": {
+        "Figure": "Figure.74c2dc3e.ir",
+        "Table": "Table.005a4abe.ir"
+      },
+      "server": {
+        "Figure": {
+          "derive": {
+            "said": {
+              "inPage": ""
+            },
+            "change": {
+              "inPage": ""
+            },
+            "direction": {
+              "inPage": "none"
+            },
+            "tone": {
+              "inPage": "plain"
+            },
+            "read": {
+              "inPage": ""
+            },
+            "lang": {
+              "inPage": ""
+            }
+          }
+        },
+        "Table": {
+          "keys": {
+            "data.columns": "key",
+            "data.rows": "key",
+            "data.rows.cells": "@index"
+          },
+          "derive": {
+            "data.rows.said": {
+              "inPage": ""
+            },
+            "data.rows.cells.said": {
+              "inPage": ""
+            },
+            "places": {
+              "inPage": ""
+            },
+            "count": {
+              "inPage": ""
+            },
+            "offer": {
+              "inPage": ""
+            },
+            "whole": {
+              "inPage": true
+            },
+            "hint": {
+              "inPage": ""
+            },
+            "read": {
+              "inPage": ""
+            },
+            "lang": {
+              "inPage": ""
+            }
+          }
+        }
+      }
+    }
+  }
+}

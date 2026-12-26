@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The module `dataset` (FORMA-604): `Dataset::from_records` makes the table that the catalog "Forma Data" of `@getforma/a2ui-data` draws, from anything that `serde` writes as objects. `sorted_by` and `share_of` count every record, and the table is cut to its first 200 rows when it is placed, with `total` beside them. `Figure` is the same for one number. Every refusal says what was wrong and in which record. No feature and no dependency.
 - The feature `server` (FORMA-512): `server::views` finds the compiled views of a catalog through the build's manifest and holds each file to its digest, before the server listens. `server::with_surface` puts a surface into a place of a `forma-server` page and sets the language of the document. The response is the page's own, with `Cache-Control: no-store`. The page needs an island and a higher ceiling for the bytes of `@getforma/core`: the README says how. Another language than the page has is `OtherLanguage`, and a manifest or a file that is not right is `ViewsError`.
 - `PageSurfaces::of_thread` and `keep_in`, for a handler that has the thread and no run: the one that writes a page with `serve`.
 - Start the crate, on the experimental 0.x line.

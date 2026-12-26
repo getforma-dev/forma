@@ -4,6 +4,7 @@
 //! of a surface with such catalogs, every reason a page would refuse it. A [`Validator`] holds the
 //! surfaces of a page, and also sees what takes more than one message to see.
 //! [`ServedCatalogs::agree`] chooses the catalogs from what a page says it can draw.
+//! The [`dataset`] module makes a table and a figure from an application's records, for the components that are bound to them.
 //! With the `agent` feature, the `agent` module has a model draw, and checks what it wrote.
 //! With the `eval` feature, the `eval` module works out what a binding stands for, as a page does.
 //! With the `ssr` feature, the `ssr` module writes a surface as HTML for the first response of a page.
@@ -58,6 +59,7 @@ mod capabilities;
 mod catalog;
 mod check;
 mod data;
+pub mod dataset;
 mod diff;
 #[cfg(feature = "eval")]
 pub mod eval;

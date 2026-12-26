@@ -21,7 +21,7 @@ import { EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
 
 export const ROOT = resolve(import.meta.dirname, '..');
 export const RATCHETS = 'scripts/agent-ui-size.json';
-/** All of both packages' page code, with every component. Equals AGENT_UI_CEILING_GZIP in packages/build/src/route-size.ts. */
+/** All of the page code of `@getforma/ag-ui` and `@getforma/a2ui`, with every component. Equals AGENT_UI_CEILING_GZIP in packages/build/src/route-size.ts. */
 export const CEILING_GZIP = 68_500;
 /** Development entries: measured like the rest, never part of a page and so never part of the total. */
 export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', './define', './build']);
@@ -29,11 +29,11 @@ export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', '.
  * Page entries that most pages do not have, with what each may add to the page that has everything else, gzip. They are
  * no part of the total, so that the ceiling says what it costs to draw what an agent sends.
  */
-export const ADDED_ENTRIES = Object.freeze({ './approvals': 4_700, './adopt': 2_000 });
+export const ADDED_ENTRIES = Object.freeze({ '@getforma/a2ui/approvals': 4_700, '@getforma/a2ui/adopt': 2_000, '@getforma/a2ui-data': 3_500 });
 /** Of the development entries, the ones a build runs in Node. A page that reaches one must not bundle. */
 export const NODE_ENTRIES = Object.freeze(['./define', './build']);
 /** What a build reads and hands to a server. No page may download it, so it has no size here. */
-export const SERVER_ENTRIES = Object.freeze(['./views.json']);
+export const SERVER_ENTRIES = Object.freeze(['./views.json', './catalog.json']);
 const MEASURES = ['raw', 'gzip', 'brotli'];
 
 /** Every public entry that is code or a stylesheet, from the packages' own exports maps. `style` is the built file of a stylesheet. */
@@ -42,7 +42,8 @@ export function publicEntries(root = ROOT) {
     const manifest = JSON.parse(readFileSync(resolve(root, `packages/${name}/package.json`), 'utf8'));
     return Object.entries(manifest.exports).filter(([entry]) => !SERVER_ENTRIES.includes(entry)).map(([entry, target]) => {
       const style = entry.endsWith('.css') ? resolve(root, `packages/${name}`, target) : undefined;
-      return { specifier: manifest.name + entry.slice(1), page: !style && !DEVELOPMENT_ENTRIES.includes(entry) && !(entry in ADDED_ENTRIES), adds: ADDED_ENTRIES[entry], node: NODE_ENTRIES.includes(entry), ...(style && { style }) };
+      const specifier = manifest.name + entry.slice(1);
+      return { specifier, page: !style && !DEVELOPMENT_ENTRIES.includes(entry) && !(specifier in ADDED_ENTRIES), adds: ADDED_ENTRIES[specifier], node: NODE_ENTRIES.includes(entry), ...(style && { style }) };
     });
   });
 }

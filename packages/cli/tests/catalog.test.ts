@@ -387,6 +387,15 @@ describe("the standard catalog in the list, '@getforma/a2ui/basic'", () => {
     }
   });
 
+  it('a package that brings a catalog is passed over in the same way, and is a finding with an older build', async () => {
+    const list = "catalogs: ['src/a/catalog.ts', '@getforma/a2ui-data', 'src/none.ts'],";
+    expect((await check('3.3.0', list)).found).toEqual([`${AT} src/none.ts, which is not a file`]);
+    expect((await check('3.2.9', list)).found).toEqual([
+      `${AT} @getforma/a2ui-data, which is not a file: as the name of a package that brings a catalog it needs @getforma/build 3.3`,
+      `${AT} src/none.ts, which is not a file`,
+    ]);
+  });
+
   it('is no catalog of the app: one that names nothing else has none to write or to compare', async () => {
     const alone = await check('3.3.0', "catalogs: ['@getforma/a2ui/basic'],");
     expect(alone.found).toEqual([]);

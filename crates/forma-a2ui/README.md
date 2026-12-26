@@ -299,6 +299,44 @@ assert_eq!(title.to_text(), "Hello, Ada!");
 | The types and the rules of a view | `fit` and `derive` |
 | Caps | When `budget.is_spent()`, do not use the drawing. [SSR.md](../../docs/design/agent-ui/SSR.md), section 3, has the numbers |
 
+## A table and a figure from your records
+
+The catalog "Forma Data" of [`@getforma/a2ui-data`](../../packages/a2ui-data/README.md) has a `Table` and a `Figure`, which the Basic Catalog lacks. Each is bound to one object in the data that says what it is: headings and units beside the numbers. `dataset` makes that object from what a query returned.
+
+```rust
+use forma_a2ui::dataset::{Column, Dataset, Figure, Good, Order};
+use serde_json::json;
+
+let records = [
+    json!({ "depot": "Northgate", "parcels": 12840, "revenue": 51360.5 }),
+    json!({ "depot": "Harbour", "parcels": 9870, "revenue": null }),
+];
+let columns = [Column::text("depot", "Depot"), Column::number("parcels", "Parcels"), Column::number("revenue", "Revenue").unit("EUR")];
+let table = Dataset::from_records(columns, &records)?
+    .share_of("parcels", "Share")?
+    .sorted_by("parcels", Order::Descending)?
+    .as_of("2026-12-14T06:00:00Z")?
+    .source("dispatch log");
+// For `surface.data("/app/depots", table.placed())`, with a Table whose `data` is `{"@path": "/app/depots"}`.
+assert_eq!(table.placed()["rows"][0]["cells"], json!([{ "value": 56.5 }, { "value": 12840 }, { "value": 51360.5 }]));
+assert_eq!(table.placed()["rows"][1]["cells"][2], json!({}));
+
+let figure = Figure::new(48210)?.previous(45310)?.period("week 49").good(Good::Up);
+assert_eq!(figure.placed(), json!({ "value": 48210, "previous": 45310, "period": "week 49", "good": "up" }));
+# Ok::<(), forma_a2ui::dataset::DatasetError>(())
+```
+
+| | |
+|---|---|
+| A record | Anything that `serde` writes as an object: a `serde_json::Value`, a map, a struct that derives `Serialize`. A column reads the member of its key. What is null or not there is an empty cell, never 0 |
+| The first column | Names each row, and is the row's key. Where two records share a name, `from_keyed_records` takes the member that tells them apart |
+| `sorted_by`, `share_of` | Over all the records, before the cut. The column says how the rows stand, and a share is of the whole, to one decimal |
+| `first`, `total` | A table is cut to its first 200 rows when it is placed, and says how many there are. `first` sets another number, up to what a surface holds: 10,000 rows of lists, of which a column, a row and a cell are one each. `total` is for records that are a part already, as a query with a limit returns them |
+| A refusal | A `DatasetError`, which says what was wrong and in which record: `record 3: its "parcels" is the text "many", and the column takes a number` |
+| What it holds | A row for each record until it is placed, about 200 bytes for six short columns. With a million records, ask your database for the first 200 and the count |
+
+The page writes each number and day in the person's language. The first HTML of a server has them as the data holds them, with the unit in the heading. The document of the catalog is in your build's output when `catalogs` names the package: `a2ui/catalogs/data/v1/catalog.json`.
+
 ## Write a surface into the first response
 
 With the feature `ssr`. `render` writes a surface as HTML, so a page shows it before any script runs, and takes it over with `hydrateSurfaces` of `@getforma/a2ui/adopt` without making a node. The walker of `forma-ir` writes each component from its compiled view, as it writes a page.

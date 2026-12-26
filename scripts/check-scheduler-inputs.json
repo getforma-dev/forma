@@ -13,6 +13,7 @@
     "crates/forma-server/tests",
     "e2e",
     "packages/a2ui",
+    "packages/a2ui-data",
     "packages/ag-ui",
     "packages/build/browser-tests",
     "packages/build/scripts",
@@ -90,6 +91,7 @@
     "e2e/fixtures/apps/target",
     "packages/core/fuzz/target",
     "packages/a2ui/dist",
+    "packages/a2ui-data/dist",
     "packages/ag-ui/dist"
   ],
   "excludePaths": [
@@ -130,6 +132,9 @@
     "crates/forma-ag-ui/README.md",
     "crates/forma-ag-ui/CHANGELOG.md",
     "crates/forma-ag-ui/LICENSE",
+    "packages/a2ui-data/README.md",
+    "packages/a2ui-data/CHANGELOG.md",
+    "packages/a2ui-data/LICENSE",
     "packages/a2ui/README.md",
     "packages/a2ui/CHANGELOG.md",
     "packages/a2ui/LICENSE",

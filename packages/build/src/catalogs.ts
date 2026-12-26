@@ -79,13 +79,24 @@ export interface Catalogs {
  */
 export const BASIC_CATALOG = '@getforma/a2ui/basic';
 
+/**
+ * A catalog that a package brings is named by the package, with its scope: `@getforma/a2ui-data`. The package has
+ * `./views.json`, which names the catalog's id, its notes for a server, its compiled views and its document.
+ */
+const PACKAGED = /^@[\w.~-]+\/[\w.~-]+$/;
+const BASIC_PACKAGE = '@getforma/a2ui';
+/** The package that an entry names, when it is no file. */
+const packageOf = (name: string): string | undefined => (name === BASIC_CATALOG ? BASIC_PACKAGE : PACKAGED.test(name) && !existsSync(name) ? name : undefined);
+
 /** The entries that name a `catalog.ts`. */
-const declared = (names: readonly string[]): string[] => names.filter(name => name !== BASIC_CATALOG);
+const declared = (names: readonly string[]): string[] => names.filter(name => packageOf(name) === undefined);
+/** The entries that name the catalog of a package other than the standard one, which comes with any. */
+const brought = (names: readonly string[]): string[] => names.filter(name => ![undefined, BASIC_PACKAGE].includes(packageOf(name)));
 
 /** What is wrong with the `catalogs` of a configuration, before anything is loaded or written. */
 export function catalogProblems(catalogs: unknown, isInOutput: (file: string) => boolean): string[] {
   if (catalogs === undefined) return [];
-  if (!Array.isArray(catalogs) || catalogs.some(file => typeof file !== 'string')) return [`catalogs must be a list of paths, one for each catalog.ts, or '${BASIC_CATALOG}' for the standard catalog alone`];
+  if (!Array.isArray(catalogs) || catalogs.some(file => typeof file !== 'string')) return [`catalogs must be a list of paths, one for each catalog.ts, the name of a package that brings a catalog, or '${BASIC_CATALOG}' for the standard catalog alone`];
   const folders = new Set<string>();
   return declared(catalogs as string[]).flatMap(name => {
     if (!existsSync(name) || !statSync(name).isFile()) return [`catalogs names '${name}', which is not a file`];
@@ -103,8 +114,11 @@ export async function writeCatalogs(names: readonly string[], watch: boolean): P
   const lastGood = new Map<Source, ServerCatalog>();
   // With no catalog of the application's own, its `@getforma/a2ui` is the one installed where the build runs.
   const [first] = sources;
-  const basic = (): ServerCatalog => (first ? basicOf(first.name, first.file) : basicOf(BASIC_CATALOG, join(process.cwd(), 'package.json')));
-  const catalogs: Catalogs = { documents: () => documentsOf(sources), views: (compiler, near) => viewsOf(sources, lastGood, compiler, near, basic) };
+  const from = first?.file ?? join(process.cwd(), 'package.json');
+  const basic = (): ServerCatalog => broughtBy(BASIC_PACKAGE, first?.name ?? BASIC_CATALOG, from);
+  // Read once, before anything is written: a name that leads to no catalog fails the build, as a path that is no file does.
+  const packaged = brought(names).map(name => ({ name, ...broughtBy(packageOf(name)!, name, from) }));
+  const catalogs: Catalogs = { documents: () => documentsOf(sources, packaged), views: (compiler, near) => viewsOf(sources, lastGood, compiler, near, basic, packaged) };
   for (const source of sources) {
     if (watch) await watchSource(source, catalogs);
     else report(source, await declare(source, await bundled(source)));
@@ -130,14 +144,15 @@ export async function runCatalogs(names: readonly string[], { check = false }: {
   return runs;
 }
 
-/** An entry of the `@getforma/a2ui` that the application installed. `use` says what it is for. */
-function entryOf(name: string, file: string, entry: string, use: string): string {
+/** An entry of a package that the application installed: of `@getforma/a2ui`, unless another is named. `use` says what it is for. */
+function entryOf(name: string, file: string, entry: string, use: string, from = BASIC_PACKAGE): string {
   try {
-    return createRequire(file).resolve(`@getforma/a2ui/${entry}`);
+    return createRequire(file).resolve(`${from}/${entry}`);
   } catch (error) {
     if (!['MODULE_NOT_FOUND', 'ERR_PACKAGE_PATH_NOT_EXPORTED'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
-    const [from, entry] = name === BASIC_CATALOG ? ['the folder of the build', `'${name}'`] : [name, 'the catalog'];
-    throw new Error(`BUILD-809 catalogs needs @getforma/a2ui, and none that can ${use} is found from ${from}. Install @getforma/a2ui in the application that has the catalog, or take ${entry} out of catalogs`);
+    if (from !== BASIC_PACKAGE) throw new Error(`BUILD-809 catalogs names '${name}', and no ${from} that can ${use} is installed where the build looks for it. Install one that has ./views.json in the application, or take '${name}' out of catalogs`);
+    const [where, entry] = name === BASIC_CATALOG ? ['the folder of the build', `'${name}'`] : [name, 'the catalog'];
+    throw new Error(`BUILD-809 catalogs needs @getforma/a2ui, and none that can ${use} is found from ${where}. Install @getforma/a2ui in the application that has the catalog, or take ${entry} out of catalogs`);
   }
 }
 
@@ -274,9 +289,10 @@ async function watchSource(source: Source, catalogs: Catalogs): Promise<void> {
  * The document of each catalog, and the released ones a page in use may still name: an id is an address, so it has to
  * lead to its document for as long as the application keeps it.
  */
-function documentsOf(sources: readonly Source[]): Map<string, Buffer> {
+function documentsOf(sources: readonly Source[], packaged: readonly Packaged[]): Map<string, Buffer> {
   const found = new Map<string, Buffer>();
-  const owners = new Map<string, Source>();
+  const owners = new Map<string, { readonly name: string; readonly id: string }>();
+  const both = (one: string, other: string, path: string): Error => new Error(`@getforma/build: ${one} and ${other} would both be served at /${path}. Give one of them another id`);
   for (const source of sources) {
     const own = new Set<string>();
     for (const file of [...filesIn(join(source.folder, 'generated'), /^catalog\.json$/), ...filesIn(join(source.folder, 'published'), /\.json$/)]) {
@@ -289,15 +305,28 @@ function documentsOf(sources: readonly Source[]): Map<string, Buffer> {
       if (own.has(key)) continue; // The released document is the one just written.
       own.add(key);
       const other = owners.get(key);
-      if (other) throw new Error(`@getforma/build: ${other.name} and ${source.name} would both be served at /${path}. Give one of them another id`);
-      owners.set(key, source);
+      if (other) throw both(other.name, source.name, path);
+      owners.set(key, { name: source.name, id });
       found.set(path, bytes);
     }
+  }
+  // A server reads the document of a package's catalog where it reads its own: in the output, at the path of the id.
+  for (const { name, id, document } of packaged) {
+    const path = pathOf(id);
+    if (document === undefined || path === undefined) continue;
+    const key = path.toLowerCase();
+    const other = owners.get(key);
+    // The path leaves the host out, so another catalog can have the same one. It would be read at this one's address.
+    if (other !== undefined && other.id !== id) throw both(other.name, name, path);
+    // The application's own document of that id is the one its page and its server draw with.
+    if (other !== undefined) continue;
+    owners.set(key, { name, id });
+    found.set(path, document);
   }
   return found;
 }
 
-function viewsOf(sources: readonly Source[], lastGood: Map<Source, ServerCatalog>, compiler: ViewCompiler, near: string, basicCatalog: () => ServerCatalog): ReturnType<Catalogs['views']> {
+function viewsOf(sources: readonly Source[], lastGood: Map<Source, ServerCatalog>, compiler: ViewCompiler, near: string, basicCatalog: () => ServerCatalog, packaged: readonly Packaged[]): ReturnType<Catalogs['views']> {
   const reports: ViewReport[] = [];
   const own = new Set<string>();
   for (const source of sources) {
@@ -316,7 +345,8 @@ function viewsOf(sources: readonly Source[], lastGood: Map<Source, ServerCatalog
     if (!diagnostics.some(({ strict }) => strict)) lastGood.set(source, { id, server, modules });
     reports.push({ catalog: name, diagnostics: diagnostics.map(each => (each.strict ? { ...each, fix: fixOf(each, name) } : each)), isServed: lastGood.has(source) });
   }
-  const served = sources.flatMap(source => lastGood.get(source) ?? []);
+  // An application's own catalog goes before a package's of the same id, as it does before the standard one.
+  const served = [...sources.flatMap(source => lastGood.get(source) ?? []), ...packaged.filter(({ id }) => !own.has(id))];
   const basic = basicCatalog();
   // An application may declare the Basic Catalog itself. Then its own views are the ones its page draws, and the
   // package's do not stand in for them while they are refused.
@@ -330,11 +360,19 @@ function fixOf({ code, fix }: CompilerDiagnostic, catalog: string): string {
   return `${fix} Or mark the component browserOnly in ${catalog}, and let its file export a ComponentImplementation: the server then leaves it to the page.`;
 }
 
-/** The Basic Catalog with the modules that `@getforma/a2ui` was released with. */
-function basicOf(name: string, file: string): ServerCatalog {
-  const list = entryOf(name, file, 'views.json', 'give a server the views of the Basic Catalog');
-  const { id, server, views } = JSON.parse(readFileSync(list, 'utf8')) as { id: string; server: CatalogManifest['server']; views: Record<string, string> };
-  return { id, server, modules: new Map(Object.entries(views).map(([component, path]) => [component, readFileSync(join(dirname(list), path))])) };
+/** A catalog that a package brings, with the name it has in `catalogs`. */
+type Packaged = ServerCatalog & { readonly name: string; readonly document?: Buffer };
+
+/**
+ * The catalog of a package with the modules that the package was released with, and its document when `views.json`
+ * names one. `@getforma/a2ui` names none: the standard's document comes with the server's crate. `file` is where the
+ * package is looked for from.
+ */
+function broughtBy(from: string, name: string, file: string): ServerCatalog & { readonly document?: Buffer } {
+  const list = entryOf(name, file, 'views.json', from === BASIC_PACKAGE ? 'give a server the views of the Basic Catalog' : 'give a server the views of its catalog', from);
+  const { id, server, views, document } = JSON.parse(readFileSync(list, 'utf8')) as { id: string; server: CatalogManifest['server']; views: Record<string, string>; document?: string };
+  const beside = (path: string): Buffer => readFileSync(join(dirname(list), path));
+  return { id, server, modules: new Map(Object.entries(views).map(([component, path]) => [component, beside(path)])), ...(document !== undefined && { document: beside(document) }) };
 }
 
 function idIn(document: Buffer): string {

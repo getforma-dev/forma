@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 150" width="560" height="150" role="img" aria-label="Drawing of the proposed Figure, twice: a number, its name, and its change from the period before in an arrow and in words" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
+  <title>Drawing of the proposed Figure, twice: a number, its name, and its change from the period before in an arrow and in words</title>
+  <rect width="560" height="150" fill="#ffffff"/>
+  <rect x="20" y="16" width="250" height="118" rx="8" fill="#f8f8fa" stroke="#dcdce2"/>
+  <text x="36" y="44" fill="#5d5d66">Parcels delivered, week 50</text>
+  <text x="36" y="86" fill="#1b1b1f" font-size="34" font-weight="600">48,210</text>
+  <path d="M 36 112 l 6 -10 l 6 10 z" fill="#1b1b1f"/>
+  <text x="54" y="113" fill="#1b1b1f" >up 6.4 % from week 49 (45,310)</text>
+  <rect x="290" y="16" width="250" height="118" rx="8" fill="#f8f8fa" stroke="#dcdce2"/>
+  <text x="306" y="44" fill="#5d5d66">Late parcels, week 50</text>
+  <text x="306" y="86" fill="#1b1b1f" font-size="34" font-weight="600">2,104</text>
+  <path d="M 306 102 l 6 10 l 6 -10 z" fill="#1b1b1f"/>
+  <text x="324" y="113" fill="#1b1b1f" >down 3.0 % from week 49 (2,169)</text>
+</svg>

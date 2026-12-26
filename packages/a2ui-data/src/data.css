@@ -1,0 +1,406 @@
+/*
+ * The look of the catalog "Forma Data". A page links it after the Basic Catalog's: `@getforma/a2ui-data/data.css`.
+ *
+ * - Everything is in the cascade layer `a2ui`, as in basic.css, so a rule of the application that is in no layer wins.
+ * - No rule matches an element outside of what the catalog draws: `.a2ui-table` and `.a2ui-figure`.
+ * - Colours, space, type and lines come from the properties of the page that basic.css reads, by the same rules: the
+ *   `--a2ui-*` names of the standard's web renderers, then `--bg`, `--fg`, `--muted` and `--border` of a Forma page,
+ *   then the values below. `.a2ui-dark` and `.a2ui-light` fix the colour scheme, as they do for a surface.
+ * - Space and direction are logical, so a table in a right-to-left text needs no second file. Two things are not: digits
+ *   run from left to right in every script, so numbers stand at the right of their column, and a gradient has no start.
+ * - No `url()`, no `@import`, no `!important`, and nothing that moves.
+ */
+@layer a2ui {
+  :where(.a2ui-table, .a2ui-figure) {
+    --_data-bg: var(--a2ui-color-background, var(--bg, Canvas));
+    --_data-fg: var(--a2ui-color-on-background, var(--fg, CanvasText));
+    --_data-muted: var(--a2ui-color-muted, var(--muted, color-mix(in oklab, var(--_data-fg) 68%, var(--_data-bg))));
+    --_data-line: var(--a2ui-color-border, var(--border, color-mix(in oklab, var(--_data-fg) 14%, var(--_data-bg))));
+    --_data-edge: var(--a2ui-color-border, color-mix(in oklab, var(--_data-fg) 50%, var(--_data-bg)));
+    --_data-focus: var(--a2ui-color-focus, var(--_data-fg));
+    /* Good news and bad news: text of 4.5 to 1 on the background, in both schemes. */
+    --_data-good: var(--a2ui-color-success, light-dark(#17693a, #8fdcae));
+    --_data-bad: var(--a2ui-color-error, light-dark(#b3261e, #ffb4ab));
+    /* What the pointer is over, and the heading of the column that the rows stand by. */
+    --_data-tint: color-mix(in oklab, var(--_data-fg) 5%, var(--_data-bg));
+
+    --_data-radius: var(--a2ui-border-radius, 0.5rem);
+    --_data-stroke: var(--a2ui-border-width, 1px);
+    --_data-m: var(--a2ui-spacing-m, var(--a2ui-grid-base, 0.5rem));
+    --_data-s: var(--a2ui-spacing-s, calc(var(--_data-m) / 2));
+    --_data-xs: var(--a2ui-spacing-xs, calc(var(--_data-s) / 2));
+    --_data-l: var(--a2ui-spacing-l, calc(var(--_data-m) * 2));
+    --_data-scale: var(--a2ui-font-scale, 1.2);
+    --_data-small: var(--a2ui-font-size-s, calc(1em / var(--_data-scale)));
+    --_data-largest: var(--a2ui-font-size-2xl, calc(1em * var(--_data-scale) * var(--_data-scale) * var(--_data-scale)));
+    /* What a person presses is never lower than this, however small the text of the page is. */
+    --_data-touch: 2.75rem;
+
+    /* Under a class the surface has a scheme of its own, so the names of a Forma page are not read there. */
+    :where(.a2ui-light, .a2ui-dark) & {
+      --_data-bg: var(--a2ui-color-background, Canvas);
+      --_data-fg: var(--a2ui-color-on-background, CanvasText);
+      --_data-muted: var(--a2ui-color-muted, color-mix(in oklab, var(--_data-fg) 68%, var(--_data-bg)));
+      --_data-line: var(--a2ui-color-border, color-mix(in oklab, var(--_data-fg) 14%, var(--_data-bg)));
+    }
+
+    /* A person's own palette: the system's colour for what has the focus. */
+    @media (forced-colors: active) {
+      --_data-focus: Highlight;
+    }
+
+    box-sizing: border-box;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    /* Digits of one width, so that the figures of a column stand under each other. */
+    font-variant-numeric: tabular-nums;
+
+    /*
+     * One value, three ways: the application's own words, the number as the data has it, and what the page wrote. The
+     * words go before the number, and what the page wrote goes before both. Nothing here adds a word.
+     */
+    .a2ui-plain:not(:empty) ~ :is(.a2ui-number, .a2ui-unit),
+    .a2ui-number:empty + .a2ui-unit,
+    :is(.a2ui-plain, .a2ui-number, .a2ui-unit):has(~ .a2ui-said:not(:empty)) { display: none; }
+
+    /*
+     * A value reads in its own direction, whatever that of the page is: in a text from right to left a number keeps its
+     * sign and its unit where they belong, and "7 h 24 min" is not turned round.
+     */
+    :is(.a2ui-plain, .a2ui-number, .a2ui-said) { unicode-bidi: plaintext; }
+
+    /* Neither words nor a number: a dash, and never a 0. A screen reader says the page's words for it and not the dash. */
+    .a2ui-value:not(:has(> .a2ui-plain:not(:empty), > .a2ui-number:not(:empty))) {
+      &::before {
+        content: "\2013";
+        content: "\2013" / "";
+        color: var(--_data-muted);
+      }
+      > .a2ui-said {
+        position: absolute;
+        inline-size: 1px;
+        block-size: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+        white-space: nowrap;
+      }
+    }
+
+    /* When it was read and where it is from. A dot stands between the two, when both are there. */
+    > .a2ui-about {
+      margin: 0;
+      color: var(--_data-muted);
+      font-size: var(--_data-small);
+      overflow-wrap: anywhere;
+
+      &:not(:has(span > span:not(:empty), .a2ui-source:not(:empty))) { display: none; }
+      > .a2ui-when:has(> :not(:empty)) ~ .a2ui-source:not(:empty)::before {
+        content: "\00b7\00a0";
+        content: "\00b7\00a0" / "";
+      }
+    }
+  }
+
+  :where(.a2ui-table) {
+    display: grid;
+    gap: var(--_data-m);
+    justify-items: start;
+    /* The first column takes its share of this width, and not of the window. */
+    container-type: inline-size;
+
+    /* The table may scroll sideways, and no cell does: a cell wraps. */
+    > .a2ui-table-box {
+      box-sizing: border-box;
+      justify-self: stretch;
+      min-inline-size: 0;
+      overflow-x: auto;
+      overscroll-behavior-inline: contain;
+      border: var(--_data-stroke) solid var(--_data-line);
+      border-radius: var(--_data-radius);
+      /*
+       * A shade at the end of the box while there is more to the side: it stays with the box, and a cover of the same
+       * fill goes with the table and lies on it at the end. The fill is the box's own, because the first column stays in
+       * front of the others.
+       */
+      --_data-end: right;
+      &:dir(rtl) { --_data-end: left; }
+      background:
+        linear-gradient(to var(--_data-end), transparent, var(--_data-bg) 50%) var(--_data-end) / calc(var(--_data-l) * 2) 100% no-repeat local,
+        linear-gradient(to var(--_data-end), transparent, color-mix(in oklab, var(--_data-fg) 16%, transparent)) var(--_data-end) / var(--_data-l) 100% no-repeat scroll,
+        var(--_data-bg);
+      color: var(--_data-fg);
+
+      &:focus-visible {
+        outline: 2px solid var(--_data-focus);
+        outline-offset: 2px;
+      }
+    }
+
+    table {
+      inline-size: 100%;
+      /* Apart, so that a line stays with the cell that stays. */
+      border-collapse: separate;
+      border-spacing: 0;
+      text-align: start;
+    }
+
+    /* As wide as the box and not as the table, and it stays while the table scrolls: a long title wraps, and is never out of sight. */
+    caption {
+      position: sticky;
+      inset-inline-start: 0;
+      box-sizing: border-box;
+      inline-size: calc(100cqi - 2 * var(--_data-stroke));
+      padding: var(--_data-m) calc(var(--_data-m) * 1.5);
+      border-block-end: var(--_data-stroke) solid var(--_data-line);
+      font-weight: 600;
+      text-align: start;
+      overflow-wrap: break-word;
+    }
+    /* Only for a screen reader: the eye sees that a heading is a button. */
+    .a2ui-table-hint {
+      position: absolute;
+      inline-size: 1px;
+      block-size: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+
+    :is(th, td) {
+      padding: calc(var(--_data-m) * 0.875) calc(var(--_data-m) * 1.5);
+      border-block-end: var(--_data-stroke) solid var(--_data-line);
+      font-weight: inherit;
+      text-align: start;
+      /* Not by their first lines: a name that wraps would put the other cells at its last one. */
+      vertical-align: top;
+    }
+    tbody > tr:last-child > * { border-block-end: 0; }
+    /* What stands last has the line of the box: the headings of a table without rows, and the title of one without headings. */
+    table:not(:has(tbody > tr)) thead th, table:not(:has(th)) caption { border-block-end: 0; }
+
+    /*
+     * Words to the start and numbers to the right, where their digits line up. A cell knows its column only by its place,
+     * so each place has a rule: with it, a dash and a number in the application's own words stand with the numbers too.
+     * Past the sixteenth column a number does, and a dash does not.
+     */
+    th[data-kind="number"], td:has(> .a2ui-number:not(:empty)),
+    table:has(thead th:nth-child(2)[data-kind="number"]) tbody > tr > :nth-child(2),
+    table:has(thead th:nth-child(3)[data-kind="number"]) tbody > tr > :nth-child(3),
+    table:has(thead th:nth-child(4)[data-kind="number"]) tbody > tr > :nth-child(4),
+    table:has(thead th:nth-child(5)[data-kind="number"]) tbody > tr > :nth-child(5),
+    table:has(thead th:nth-child(6)[data-kind="number"]) tbody > tr > :nth-child(6),
+    table:has(thead th:nth-child(7)[data-kind="number"]) tbody > tr > :nth-child(7),
+    table:has(thead th:nth-child(8)[data-kind="number"]) tbody > tr > :nth-child(8),
+    table:has(thead th:nth-child(9)[data-kind="number"]) tbody > tr > :nth-child(9),
+    table:has(thead th:nth-child(10)[data-kind="number"]) tbody > tr > :nth-child(10),
+    table:has(thead th:nth-child(11)[data-kind="number"]) tbody > tr > :nth-child(11),
+    table:has(thead th:nth-child(12)[data-kind="number"]) tbody > tr > :nth-child(12),
+    table:has(thead th:nth-child(13)[data-kind="number"]) tbody > tr > :nth-child(13),
+    table:has(thead th:nth-child(14)[data-kind="number"]) tbody > tr > :nth-child(14),
+    table:has(thead th:nth-child(15)[data-kind="number"]) tbody > tr > :nth-child(15),
+    table:has(thead th:nth-child(16)[data-kind="number"]) tbody > tr > :nth-child(16) { text-align: right; }
+    td > .a2ui-number, td > .a2ui-said { white-space: nowrap; }
+    /*
+     * Words are as wide as they are, up to a line of comfortable length, and then they wrap. A word that is longer
+     * breaks. Nothing is cut, so all of it can be read and found, and the table scrolls before a column is squeezed.
+     */
+    td > .a2ui-plain {
+      display: inline-block;
+      inline-size: max-content;
+      max-inline-size: 28ch;
+      overflow-wrap: break-word;
+      text-align: start;
+    }
+
+    thead th {
+      color: var(--_data-muted);
+      font-size: var(--_data-small);
+      font-weight: 600;
+      white-space: nowrap;
+      vertical-align: bottom;
+
+      /* The button is the whole cell: enough to touch, and no edge of it does nothing. */
+      &:has(> button) { padding: 0; }
+      > button {
+        appearance: none;
+        box-sizing: border-box;
+        display: block;
+        inline-size: 100%;
+        min-block-size: var(--_data-touch);
+        padding: calc(var(--_data-m) * 0.875) calc(var(--_data-m) * 1.5);
+        border: 0;
+        border-radius: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: inherit;
+        cursor: pointer;
+
+        &:hover { background: var(--_data-tint); color: var(--_data-fg); }
+        &:focus-visible {
+          outline: 2px solid var(--_data-focus);
+          outline-offset: -2px;
+        }
+      }
+      /* How the rows stand, from the data: a mark beside `aria-sort`, which is not part of the button's name. */
+      &[aria-sort="ascending"], &[aria-sort="descending"] { color: var(--_data-fg); }
+      > :is(button, span)::before, > :is(button, span)::after {
+        display: inline-block;
+        inline-size: 1em;
+        font-size: 0.75em;
+        text-align: center;
+      }
+      > ::before { margin-inline-end: var(--_data-xs); }
+      > ::after { margin-inline-start: var(--_data-xs); }
+      /* After the words, and left of them over numbers, so that the heading ends where the digits do. */
+      &:is(:not([data-kind="number"]), :dir(rtl)) > ::after, &[data-kind="number"]:dir(ltr) > ::before {
+        content: var(--_data-mark);
+        @supports (content: "x" / "") { content: var(--_data-mark) / ""; }
+      }
+      &[aria-sort="ascending"] { --_data-mark: "\25b2"; }
+      &[aria-sort="descending"] { --_data-mark: "\25bc"; }
+      /* A heading that sorts and does not yet: both ways, faint. */
+      &:has(> button):not([aria-sort="ascending"], [aria-sort="descending"]) {
+        --_data-mark: "\2195";
+        > ::before, > ::after { opacity: 0.6; }
+      }
+    }
+    /* A unit follows its heading until the numbers have theirs. */
+    &:has(td > .a2ui-number:not(:empty) + .a2ui-said:not(:empty)) thead .a2ui-unit { display: none; }
+    thead .a2ui-unit { font-weight: 400; }
+
+    /* The first column names the row, and stays while the rest scrolls. */
+    tbody th, thead th:first-child {
+      position: sticky;
+      inset-inline-start: 0;
+      z-index: 1;
+      border-inline-end: var(--_data-stroke) solid var(--_data-line);
+      background: var(--_data-bg);
+    }
+    tbody th {
+      font-weight: 500;
+      /* At most two fifths of the box, so the numbers keep their room on a narrow screen. */
+      > span {
+        display: inline-block;
+        inline-size: max-content;
+        max-inline-size: min(40cqi, 24ch);
+        overflow-wrap: break-word;
+        vertical-align: top;
+      }
+    }
+    tbody > tr:hover > * { background: var(--_data-tint); }
+    /*
+     * In a box that is narrower than a short name and a number side by side, as on a small screen with large text, a
+     * column that stays would cover the others. There it scrolls away with them. A name may take the width of the box, so
+     * that it is read without moving the table, and the shade at the end of the box shows through its cell.
+     */
+    @container (inline-size < 14em) {
+      tbody th, thead th:first-child { position: static; background: none; }
+      tbody th > span { max-inline-size: min(24ch, 100cqi - 2 * var(--_data-m) - 2 * var(--_data-stroke)); }
+    }
+
+    /* The catalog's own words are the application's, or English: they read in their own direction, whatever that of the page is. */
+    > .a2ui-table-count, > .a2ui-table-more { unicode-bidi: plaintext; }
+    > .a2ui-table-count {
+      margin: 0;
+      color: var(--_data-muted);
+      font-size: var(--_data-small);
+      &:empty { display: none; }
+    }
+    > .a2ui-table-more {
+      appearance: none;
+      box-sizing: border-box;
+      min-block-size: max(2.5em, 24px);
+      padding: 0 var(--_data-l);
+      border: var(--_data-stroke) solid var(--_data-edge);
+      border-radius: var(--_data-radius);
+      background: none;
+      color: inherit;
+      font: inherit;
+      cursor: pointer;
+
+      &[hidden] { display: none; }
+      &:hover { background: var(--_data-tint); }
+      &:focus-visible {
+        outline: 2px solid var(--_data-focus);
+        outline-offset: 2px;
+      }
+    }
+
+    /*
+     * What the page is still to write under a table that is cut has its room from the start, so that nothing moves down
+     * when it comes. `lang` is empty until the page writes. Where no script runs nothing will come, and no room is kept.
+     */
+    @media not (scripting: none) {
+      > .a2ui-table-count[data-total][lang=""] {
+        display: block;
+        visibility: hidden;
+        &::before { content: "\a0"; }
+        ~ .a2ui-table-more { display: block; visibility: hidden; }
+      }
+    }
+
+    /*
+     * On paper nothing can be pressed, and nothing can be moved into sight. So the table takes the width of the sheet: small
+     * text, narrow cells, and a long word breaks. Only numbers and days stay whole, so a table of very many is still wider.
+     */
+    @media print {
+      > .a2ui-table-box { overflow: visible; background: none; }
+      > .a2ui-table-more, thead th > button::before, thead th > button::after { display: none; }
+      caption, tbody th, thead th:first-child { position: static; }
+      table { font-size: 0.8em; }
+      :is(th, td), thead th > button { padding-inline: calc(var(--_data-m) * 0.75); }
+      thead th { white-space: normal; }
+      td > .a2ui-plain:not(:empty), tbody th > span {
+        inline-size: auto;
+        min-inline-size: 8ch;
+        overflow-wrap: anywhere;
+        text-align: inherit;
+      }
+    }
+  }
+
+  :where(.a2ui-figure) {
+    display: grid;
+    /* Beside one that is taller, because its name takes two lines, the number stays under its own name. */
+    align-content: start;
+    gap: var(--_data-xs);
+    justify-items: start;
+
+    /* Two sentences side by side are not read as one. */
+    &:not(:last-child) { padding-inline-end: var(--_data-m); }
+
+    > p { margin: 0; overflow-wrap: anywhere; }
+    > .a2ui-figure-label { color: var(--_data-muted); }
+    > .a2ui-figure-number {
+      font-size: var(--_data-largest);
+      font-weight: 600;
+      line-height: 1.15;
+      letter-spacing: -0.01em;
+
+      > .a2ui-unit { color: var(--_data-muted); font-size: 0.5em; font-weight: 400; letter-spacing: 0; }
+    }
+    /* An arrow and the word. Which way is good news adds a colour, and never the only sign. */
+    > .a2ui-figure-change {
+      color: var(--_data-muted);
+      font-size: var(--_data-small);
+      /* The catalog's words, or the application's: in their own direction. */
+      unicode-bidi: plaintext;
+      &:empty { display: none; }
+      &::before { margin-inline-end: var(--_data-xs); }
+      &[data-direction="up"]::before { content: "\2191"; content: "\2191" / ""; }
+      &[data-direction="down"]::before { content: "\2193"; content: "\2193" / ""; }
+      &[data-direction="same"]::before { content: "\2192"; content: "\2192" / ""; }
+    }
+    /* The change has its line from the start, as what stands under a table that is cut. */
+    @media not (scripting: none) {
+      > .a2ui-figure-number:has(> .a2ui-number:not(:empty)) + .a2ui-figure-change[data-previous][lang=""] {
+        display: block;
+        visibility: hidden;
+        &::before { content: "\2191"; }
+      }
+    }
+    &[data-tone="good"] > .a2ui-figure-change { color: var(--_data-good); }
+    &[data-tone="bad"] > .a2ui-figure-change { color: var(--_data-bad); }
+  }
+}

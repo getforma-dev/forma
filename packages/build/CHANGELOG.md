@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- FORMA-604: `catalogs` takes the name of a package that brings an A2UI catalog (experimental), with its scope, as in `catalogs: ['@getforma/a2ui-data']`. The package has `./views.json`, which names the catalog's id, its notes for a server, its compiled views and its document. The document goes into the output at the path of its id, and with `ssr` the manifest lists the views after the application's own. Two catalogs of other ids whose documents would have one path fail the build, as two of the application's own do. `BUILD-809` when the package is not installed or has no `./views.json`.
 - FORMA-526: a production build says when a page has `@getforma/a2ui/testing` or `@getforma/ag-ui/testing` in it (experimental).
 - FORMA-512: `catalogs: ['@getforma/a2ui/basic']` (experimental) is how an application with no catalog of its own asks for what a server draws the Basic Catalog with. With `ssr` the manifest's `catalogs` then lists the 18 views and the notes that the installed `@getforma/a2ui` brings. No file is written and no document is served. Beside a `catalog.ts` the name changes nothing, and without `ssr` it does nothing, which the build says. `@getforma/build/catalogs` exports the name as `BASIC_CATALOG`, and `runCatalogs` passes over it. A build that does not name it writes the same bytes as before.
 - FORMA-525: a production build says when a page names `@getforma/a2ui/inspector`, whose panel is only in watch mode (experimental).

@@ -22,7 +22,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dirname, '..');
-const FOLDERS = /^(packages\/(ag-ui|a2ui)|crates\/forma-(ag-ui|a2ui)|spec\/(agent-ui|derived)|(bench|e2e)\/agent-ui)\//;
+const FOLDERS = /^(packages\/(ag-ui|a2ui|a2ui-data)|crates\/forma-(ag-ui|a2ui)|spec\/(agent-ui|derived)|(bench|e2e)\/agent-ui)\//;
 const DATA = /\.(json|jsonl|ndjson|sse|har|log|txt|csv|ya?ml)$/;
 /** What a package says of itself, its author too, and what it installs. */
 const MANIFEST = /(^|\/)(package|package-lock|tsconfig[\w.]*)\.json$/;

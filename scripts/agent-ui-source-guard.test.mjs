@@ -104,11 +104,12 @@ for (const name of EXPERIMENTAL_NPM_PACKAGES) {
 }
 
 test('the production bundle of every page entry is free of the same constructs, and of console calls', async () => {
-  const pages = publicEntries().filter(entry => entry.page);
-  assert(pages.length >= 6);
+  // Also the entries that only some pages have: the forms, the takeover, and the catalog of `@getforma/a2ui-data`.
+  const pages = publicEntries().filter(entry => entry.page || entry.adds !== undefined);
+  assert(pages.length >= 9);
   for (const { specifier } of pages) {
     const { code, inputs } = await bundle(`export * from ${JSON.stringify(specifier)};`);
-    assert(inputs.some(input => /^packages\/(a2ui|ag-ui)\/dist\//.test(input)), `${specifier}: the built package was not read`);
+    assert(inputs.some(input => /^packages\/(a2ui|ag-ui|a2ui-data)\/dist\//.test(input)), `${specifier}: the built package was not read`);
     assert.deepEqual(violations(Buffer.from(code).toString(), 'bundle.js'), [], specifier);
   }
 });
@@ -129,7 +130,7 @@ test('no page entry loads the vocabulary or the generator, and a page that asks 
   const directory = resolve(ROOT, 'packages/a2ui');
   const { metafile } = await build({ entryPoints: ['dist/*.js'], absWorkingDir: directory, outdir: 'out', bundle: true, write: false, metafile: true, format: 'esm', platform: 'node', packages: 'external', logLevel: 'silent' });
   const filesOf = specifier => loadedFrom(`dist/${specifier.split('/')[2] ?? 'index'}.js`, metafile);
-  const entries = publicEntries().filter(({ specifier }) => specifier.startsWith('@getforma/a2ui'));
+  const entries = publicEntries().filter(({ specifier }) => /^@getforma\/a2ui(?:\/|$)/.test(specifier));
   const forNode = new Set(entries.filter(({ node }) => node).flatMap(({ specifier }) => [...filesOf(specifier)]));
   assert.deepEqual(entries.filter(({ node }) => node).map(({ specifier }) => specifier), ['@getforma/a2ui/define', '@getforma/a2ui/build']);
   assert(forNode.has('dist/define.js') && forNode.has('dist/build.js') && forNode.size >= 3, 'the graph must be read');
@@ -145,12 +146,15 @@ test('no page entry loads the vocabulary or the generator, and a page that asks 
 
 test('no entry reads the compiled views, which are for a server, and none can be bundled into a page', async () => {
   const [{ specifier, file }, ...others] = serverEntries();
-  assert.deepEqual([specifier, others], ['@getforma/a2ui/views.json', []]);
+  // The catalog of `@getforma/a2ui-data` has the same list, and its document beside it.
+  assert.deepEqual([specifier, others.map(each => each.specifier)], ['@getforma/a2ui/views.json', ['@getforma/a2ui-data/views.json', '@getforma/a2ui-data/catalog.json']]);
   const { views } = JSON.parse(readFileSync(file, 'utf8'));
   assert.equal(Object.keys(views).length, 18);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(others[0].file, 'utf8')).views), ['Figure', 'Table']);
   // The bundler names each file it read, so a page that imports the list shows what the others must not.
-  const isForServer = input => input.startsWith('packages/a2ui/dist/views');
+  const isForServer = input => /^packages\/a2ui(?:-data)?\/dist\/views/.test(input);
   assert.deepEqual((await bundle(`export { default } from ${JSON.stringify(specifier)};`)).inputs.filter(isForServer), ['packages/a2ui/dist/views.json']);
+  assert.deepEqual((await bundle(`export { default } from ${JSON.stringify(others[0].specifier)};`)).inputs.filter(isForServer), ['packages/a2ui-data/dist/views.json']);
   for (const entry of publicEntries().filter(({ style }) => !style)) {
     const { inputs } = await bundle(`export * from ${JSON.stringify(entry.specifier)};`, ROOT, entry.node ? 'node' : 'browser');
     assert.deepEqual(inputs.filter(isForServer), [], entry.specifier);

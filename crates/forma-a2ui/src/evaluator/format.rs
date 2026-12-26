@@ -70,7 +70,7 @@ fn digits(text: &str, width: usize, range: std::ops::RangeInclusive<u32>) -> Opt
     range.contains(&number).then_some(number)
 }
 
-fn is_date(text: &str) -> bool {
+pub(crate) fn is_date(text: &str) -> bool {
     let mut parts = text.splitn(3, '-');
     let year = parts.next().and_then(|year| digits(year, 4, 0..=9999));
     let month = parts.next().and_then(|month| digits(month, 2, 1..=12));
