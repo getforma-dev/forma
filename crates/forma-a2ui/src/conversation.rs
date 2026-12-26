@@ -11,10 +11,8 @@
 //! no surface shows stays on the server.
 //!
 //! ```
-//! use std::sync::Arc;
-//!
-//! use forma_a2ui::conversation::{Conversation, Entered, Failed, Failure, Screen, Turn};
-//! use forma_a2ui::{Catalog, Surface};
+//! use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
+//! use forma_a2ui::Surface;
 //! use serde_json::json;
 //! # use axum::{extract::FromRequestParts, http::{request::Parts, StatusCode}};
 //! # struct Session(u64);
@@ -33,9 +31,9 @@
 //!     type Owner = Session;   // who somebody is: what your sign-in extracts from a request
 //!     type State = Basket;    // what the thread remembers. `()` when your database has it all
 //!
-//!     async fn screen(&self, _: &Session, basket: &Basket, entered: &Entered, catalogs: &[Arc<Catalog>]) -> Result<Screen, Failed> {
-//!         let mut surface = Surface::new("basket", catalogs)?;
-//!         surface.component("root", "Text", json!({ "text": format!("{} things", basket.items.len()) }))?;
+//!     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+//!         let mut surface = Surface::new("basket", showing.catalogs)?;
+//!         surface.component("root", "Text", json!({ "text": format!("{} things", showing.state.items.len()) }))?;
 //!         Ok(surface.into())
 //!     }
 //!
@@ -92,14 +90,22 @@ use crate::surface::Surface;
 use crate::validate::Validator;
 
 /// The name of the custom event that says that something was not done, in a run that came to its end all the same:
-/// a press on something that the server does not offer any more, a state or a surface that is too large, a surface that
-/// a run began to write and never ended (`NOT_FINISHED`, for a page that asks for its screen), or what [`Turn::refuse`]
-/// names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
+/// a press on something that the server does not offer any more, a state or a surface that is too large, or what
+/// [`Turn::refuse`] names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
 pub const REFUSED: &str = "forma.conversation.refused";
+
+/// The name of the custom event that says that this run took away a surface that an earlier run began to write and never
+/// ended, because nothing on it could be used. Its value is `{"version": 1}`. What this run was asked for was done all the
+/// same. The page tells the person.
+pub const NOT_FINISHED: &str = "forma.conversation.not_finished";
 
 /// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
 /// document. What the next screen does not make of them leaves the page.
 const SCREEN: &str = "forma.conversation.screen";
+
+/// The name under which a thread keeps the name that the application gave it: its id has a digest for a name with
+/// anything but letters, digits, `-` and `_`.
+const NAME: &str = "forma.conversation.name";
 
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
 /// not yield, so it runs where such work may run, and a few at a time.
@@ -123,16 +129,12 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     type State: Serialize + DeserializeOwned + Default + Send + Sync + 'static;
 
     /// The screen of a state: one function, for the first response of the page and for every answer of the agent.
-    /// `entered` is what the person typed into the surfaces, and nothing on a page that is being loaded. `catalogs`
-    /// are the ones to draw with.
+    /// [`Showing`] says for whom and for which thread it is, and has the state, what the person typed, and the catalogs.
     ///
     /// It may wait, as for a database. Whatever it shows that is not in the state it reads here, each time.
     fn screen(
         &self,
-        owner: &Self::Owner,
-        state: &Self::State,
-        entered: &Entered,
-        catalogs: &[Arc<Catalog>],
+        showing: &Showing<'_, Self>,
     ) -> impl Future<Output = Result<Screen, Failed>> + Send;
 
     /// What the agent does with one request. Change `turn.state`, and [`show`](Turn::show) it. The run ends when
@@ -155,6 +157,24 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// Two things are not said here. A panic is in the output of the process, and the page hears that the run broke
     /// off. And a store that never answers has not failed: give it a timeout of its own.
     fn failed(&self, failure: &Failure<'_>);
+}
+
+/// What a screen is made of, for [`Conversation::screen`].
+#[allow(missing_debug_implementations)] // the state is the application's, and need not print
+#[non_exhaustive]
+pub struct Showing<'a, C: Conversation> {
+    /// Whose screen it is.
+    pub owner: &'a C::Owner,
+    /// The name of the thread, as the page's handler gave it to [`serve`](Conversations::serve) or
+    /// [`open`](Conversations::open). An application with a conversation for each list, `"list-42"`, reads its database
+    /// by it. It is the server's word: no page can name a thread that the server did not.
+    pub thread: &'a str,
+    /// What the thread remembers.
+    pub state: &'a C::State,
+    /// What the person typed into the surfaces. Nothing on a page that is being loaded.
+    pub entered: &'a Entered,
+    /// The catalogs to draw with.
+    pub catalogs: &'a [Arc<Catalog>],
 }
 
 /// One thing that a conversation could not do, for [`Conversation::failed`].
@@ -392,6 +412,8 @@ pub struct Turn<'a, C: Conversation> {
     pub run: Run<ThreadSink>,
     /// The surfaces of the thread.
     pub surfaces: PageSurfaces,
+    /// The name of the thread: see [`thread`](Self::thread).
+    thread: String,
     app: &'a C,
     /// The state that this turn saved last. Before that the thread has the one of the request.
     saved: Option<Value>,
@@ -414,6 +436,12 @@ pub struct Turn<'a, C: Conversation> {
 }
 
 impl<C: Conversation> Turn<'_, C> {
+    /// The name of the thread, as the page's handler gave it to [`serve`](Conversations::serve), such as `"list-42"`.
+    #[must_use]
+    pub fn thread(&self) -> &str {
+        &self.thread
+    }
+
     /// What the person said in words, if the request is for that.
     #[must_use]
     pub fn said(&self) -> Option<&str> {
@@ -477,11 +505,14 @@ impl<C: Conversation> Turn<'_, C> {
             self.put_back("STATE_NOT_KEPT", "the state does not read back from the JSON that it was written as, so it was not saved and nothing was sent: a number that is not finite, or a field that is left out when it is empty and has no `default`");
             return Err(Failed::NotKept);
         }
-        let catalogs = &self.page.catalogs;
-        let screen = self
-            .app
-            .screen(self.owner, &self.state, &self.entered, catalogs);
-        let screen = screen.await?;
+        let showing = Showing {
+            owner: self.owner,
+            thread: &self.thread,
+            state: &self.state,
+            entered: &self.entered,
+            catalogs: &self.page.catalogs,
+        };
+        let screen = self.app.screen(&showing).await?;
         // All of it is made, and saved, before any of it is sent: what does not fit leaves the thread and the page as
         // they were.
         let before = self.surfaces.clone();
@@ -515,6 +546,10 @@ impl<C: Conversation> Turn<'_, C> {
         let left = self.screen.iter().chain(&self.unwritten);
         let is_there = |id: &&String| !made.contains(id) && !self.surfaces.is_removed(id);
         let gone: Vec<String> = left.filter(is_there).cloned().collect();
+        // Not one that only the page has: the press on it was refused, and the person hears that.
+        let halves = self.surfaces.unwritten();
+        let is_half = |id: &String| self.unwritten.contains(id) && halves.contains(id);
+        let has_half = gone.iter().any(is_half);
         for id in &gone {
             updates.push(self.surfaces.remove(id));
         }
@@ -544,6 +579,10 @@ impl<C: Conversation> Turn<'_, C> {
         self.look_at_entered(&screen, &had);
         for update in lost.into_iter().chain(updates) {
             update.send(&mut self.run).await?;
+        }
+        if has_half {
+            let told = json!({ "version": 1 });
+            self.run.custom(NOT_FINISHED, told).await?;
         }
         for id in gone {
             self.sent.remove(&id);
@@ -883,14 +922,22 @@ pub struct Setup<'a> {
     /// The names of the places in the page's markup that surfaces stand in:
     /// `<div data-forma-place="NAME"></div>`, outside every island. The first one is the conversation's own.
     pub places: &'a [&'static str],
-    /// Your public origin, from your configuration and never from a request. Media may come from there.
+    /// Your public origin, from your configuration and never from a request.
     pub origin: &'a str,
+    /// Where pictures, sound and films may come from. `None` is `origin` alone, as on a page that says nothing. A list
+    /// stands in its place, so it names `origin` too if media come from there. **The page has to say the same list**, as
+    /// `mediaOrigins` of `conversation`: with another one it draws the surfaces again itself. The browser also asks the
+    /// `img-src` and `media-src` of your content security policy.
+    pub media_origins: Option<&'a [&'a str]>,
     /// The path of the page. A relative address of media continues it.
     pub path: &'a str,
     /// What the application calls the frame around a surface. The page reads it from the document.
     pub label: &'a str,
     /// The language of the page.
     pub locale: &'a str,
+    /// The time zone in which a date with a time is shown, such as `Europe/Berlin`. `None` shows it as it is written.
+    /// **The page has to say the same**, as `timeZone` of `conversation`.
+    pub time_zone: Option<&'a str>,
     /// The endpoint of the agent's route, with the store of the threads: `RunEndpoint::new(store)`, and its
     /// budget, its audit log, its limits. Each visitor is a thread: keep them where they expire, or sign people in.
     /// Its policy is set here, from `policy`.
@@ -962,6 +1009,13 @@ fn screen_of(kept: Option<&Value>) -> Vec<String> {
     ids.unwrap_or_default()
 }
 
+/// The name of a thread. One that the application put into the store itself has it in its id alone.
+fn name_of(kept: Option<&Value>, thread_id: &str) -> String {
+    let in_id = || thread_id.rsplit_once('.').map(|(name, _)| name);
+    let name = kept.and_then(Value::as_str).or_else(in_id);
+    name.unwrap_or_default().to_owned()
+}
+
 /// What a page is sent of its thread.
 #[derive(Default)]
 struct Drawn {
@@ -1001,6 +1055,8 @@ impl<C: Conversation> Conversations<C> {
             ctx.with_place(*place, RawHtml::trusted(String::new()))
         });
         (setup.page)(&filled).map_err(|error| StartError::Page(Box::new(error)))?;
+        let own = [setup.origin];
+        let media_origins = setup.media_origins.unwrap_or(&own);
         let app = Arc::new(app);
         let store = Watched {
             app: Arc::clone(&app),
@@ -1018,8 +1074,8 @@ impl<C: Conversation> Conversations<C> {
             views: drawn_with.into(),
             drawn_for: Arc::new(Page {
                 locale: setup.locale.to_owned(),
-                time_zone: None,
-                media_origins: vec![setup.origin.to_owned()],
+                time_zone: setup.time_zone.map(str::to_owned),
+                media_origins: media_origins.iter().map(|&it| it.to_owned()).collect(),
                 label: setup.label.to_owned(),
                 address: Some(format!("{}{}", setup.origin, setup.path)),
             }),
@@ -1095,6 +1151,7 @@ impl<C: Conversation> Conversations<C> {
         let respond = request.respond_as(move |owner, input, run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
             let screen = screen_of(input.kept(SCREEN));
+            let thread = name_of(input.kept(NAME), input.thread_id());
             // Nothing but the screen is asked for, as by a page that was just opened.
             let is_paint = page.asks == Asks::Paint
                 && input.answers().is_empty()
@@ -1106,6 +1163,7 @@ impl<C: Conversation> Conversations<C> {
             unwritten.extend(page.unknown().map(str::to_owned));
             let mut turn = Turn {
                 owner: &owner,
+                thread,
                 state,
                 settled,
                 entered: Entered {
@@ -1128,14 +1186,7 @@ impl<C: Conversation> Conversations<C> {
                 words: 0,
             };
             let result = if is_paint {
-                let halves = turn.unwritten.clone();
-                let shown = turn.show().await;
-                // A page that was loaded again in the middle of a drawing. In a run for something else this would say
-                // that what was asked now was not done.
-                if shown.is_ok() && halves.iter().any(|id| !turn.screen.contains(id)) {
-                    turn.refuse("NOT_FINISHED");
-                }
-                shown
+                turn.show().await
             } else {
                 app.reply(&mut turn).await
             };
@@ -1154,7 +1205,7 @@ impl<C: Conversation> Conversations<C> {
     /// [`Conversation::failed`] hears why. A drawing does not hold up other requests.
     pub async fn serve(&self, owner: &C::Owner, thread: &str, ctx: RenderCtx) -> RenderCtx {
         let thread_id = ThreadId::of(owner, thread);
-        let drawn = self.drawn(owner, thread_id.as_str()).await;
+        let drawn = self.drawn(owner, thread, thread_id.as_str()).await;
         let say = |code: &'static str, detail: &dyn fmt::Display| {
             self.app.failed(&Failure {
                 code,
@@ -1195,22 +1246,26 @@ impl<C: Conversation> Conversations<C> {
     /// that `serve` or this has named.
     pub async fn open(&self, owner: &C::Owner, thread: &str) -> ThreadId {
         let thread_id = ThreadId::of(owner, thread);
-        let _ = self.named(&owner.owner_key(), thread_id.as_str()).await;
+        let _ = self
+            .named(&owner.owner_key(), thread, thread_id.as_str())
+            .await;
         thread_id
     }
 
     /// The thread as the store has it, with its revision. One that is not there is made, and saved.
-    async fn named(&self, key: &str, thread_id: &str) -> Option<(Thread, u64)> {
+    async fn named(&self, key: &str, name: &str, thread_id: &str) -> Option<(Thread, u64)> {
         let store = self.endpoint.store();
+        let mut new = Thread::default();
+        new.keep(NAME, json!(name));
         // Another request may make the thread in between. Then read it, once.
         for _ in 0..2 {
             let made = match store.load(key, thread_id).await {
                 Ok(Some(stored)) => return Some((stored.thread, stored.revision)),
-                Ok(None) => store.save(key, thread_id, None, &Thread::default()).await,
+                Ok(None) => store.save(key, thread_id, None, &new).await,
                 Err(error) => Err(error),
             };
             match made {
-                Ok(revision) => return Some((Thread::default(), revision)),
+                Ok(revision) => return Some((new, revision)),
                 Err(StoreError::Conflict) => {}
                 // The store says it itself: see `Watched`.
                 Err(_) => return None,
@@ -1219,7 +1274,7 @@ impl<C: Conversation> Conversations<C> {
         None
     }
 
-    async fn drawn(&self, owner: &C::Owner, thread_id: &str) -> Drawn {
+    async fn drawn(&self, owner: &C::Owner, name: &str, thread_id: &str) -> Drawn {
         let say = |code: &'static str, detail: &dyn fmt::Display| {
             self.app.failed(&Failure {
                 code,
@@ -1233,7 +1288,7 @@ impl<C: Conversation> Conversations<C> {
         let mut is_whole = false;
         // Another tab may save the thread in between. Then read it again, once.
         for _ in 0..2 {
-            let Some((mut thread, revision)) = self.named(&key, thread_id).await else {
+            let Some((mut thread, revision)) = self.named(&key, name, thread_id).await else {
                 break;
             };
             let mut surfaces = PageSurfaces::of_thread(&thread);
@@ -1246,9 +1301,14 @@ impl<C: Conversation> Conversations<C> {
                     break;
                 }
             };
-            let entered = Entered::default();
-            let screen = self.app.screen(owner, &state, &entered, &self.catalogs);
-            let screen = match screen.await {
+            let showing = Showing {
+                owner,
+                thread: name,
+                state: &state,
+                entered: &Entered::default(),
+                catalogs: &self.catalogs,
+            };
+            let screen = match self.app.screen(&showing).await {
                 Ok(screen) => screen,
                 Err(error) => {
                     say("SCREEN_FAILED", &error);

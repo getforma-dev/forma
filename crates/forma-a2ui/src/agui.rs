@@ -37,6 +37,9 @@ pub(crate) const OPERATIONS: &str = "a2ui_operations";
 /// Forma's additions in `forwardedProps` (4), each with a version of its own.
 pub(crate) const FORMA: &str = "forma";
 pub(crate) const VERSION: u64 = 1;
+/// Under `forma` in the metadata of a full paint: nobody has touched the surface in this run (2.3).
+#[cfg(any(feature = "conversation", feature = "testing"))]
+pub(crate) const RESTATED: &str = "restated";
 /// What a person did, as upstream's middleware reads it (3.2).
 pub(crate) const ACTION: &str = "a2uiAction";
 /// The page's catalog, as upstream's middleware reads it (3.3).
@@ -772,6 +775,10 @@ impl PageSurfaces {
 
     /// The surfaces of the thread that are not `made` by its screen, such as one that a model wrote, as the runs before
     /// this one left them: for a page that does not have the thread's last run. Nothing else says that it lacks them.
+    ///
+    /// Each says that it is only restated. A page that has the surface as it is here then keeps what a person typed into
+    /// it. The data that the page returned is not put in here: such a page may have an older copy, and its data would
+    /// be written over what another run has drawn since.
     #[cfg(feature = "conversation")]
     pub(crate) fn others(&self, input: &TrustedInput, made: &[String]) -> Vec<SurfaceUpdate> {
         let others = input.activities().iter().filter(|activity| {
@@ -791,6 +798,10 @@ impl PageSurfaces {
                     activity_type: ACTIVITY.to_owned(),
                     content: activity.content.clone(),
                     replace: Some(true),
+                    metadata: Some(BTreeMap::from([(
+                        FORMA.to_owned(),
+                        json!({ RESTATED: { "version": VERSION } }),
+                    )])),
                     ..Default::default()
                 })))
             })

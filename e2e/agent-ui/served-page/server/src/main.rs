@@ -27,9 +27,8 @@ use axum::middleware::from_fn;
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::conversation::{
-    Conversation, Conversations, Entered, Failed, Failure, Screen, Setup, Turn,
+    Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn,
 };
-use forma_a2ui::Catalog;
 use forma_ag_ui::{DefaultTrustPolicy, MemoryThreadStore, RunEndpoint};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
@@ -75,14 +74,10 @@ impl Conversation for Shop {
     type Owner = Visitor;
     type State = Shopping;
 
-    async fn screen(
-        &self,
-        _: &Visitor,
-        list: &Shopping,
-        entered: &Entered,
-        catalogs: &[Arc<Catalog>],
-    ) -> Result<Screen, Failed> {
-        Ok(agent::screen(catalogs, list, entered.text("shopping", "draft"))?.into())
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        // `showing.owner` and `showing.thread` say whose list it is, and which: for a list in your database.
+        let draft = showing.entered.text("shopping", "draft");
+        Ok(agent::screen(showing.catalogs, showing.state, draft)?.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -140,6 +135,9 @@ fn start(origin: &str) -> io::Result<App> {
         places: &["list"],
         origin,
         path: "/list",
+        // Pictures from this origin alone, and days as they are written. The page says neither, which is the same.
+        media_origins: None,
+        time_zone: None,
         label: "Assistant",
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep

@@ -49,14 +49,10 @@ impl Conversation for Shop {
     type Owner = Visitor;
     type State = Shopping;
 
-    async fn screen(
-        &self,
-        _: &Visitor,
-        list: &Shopping,
-        entered: &Entered,
-        catalogs: &[Arc<Catalog>],
-    ) -> Result<Screen, Failed> {
-        Ok(agent::screen(catalogs, list, entered.text("shopping", "draft"))?.into())
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        // `showing.owner` and `showing.thread` say whose list it is, and which: for a list in your database.
+        let draft = showing.entered.text("shopping", "draft");
+        Ok(agent::screen(showing.catalogs, showing.state, draft)?.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -69,7 +65,7 @@ impl Conversation for Shop {
 }
 ```
 
-The screen of the list. A surface has an id of its own, and `entered` and `turn.entered` name it by that id. It returns what a
+The screen of the list. A surface has an id of its own, and `showing.entered` and `turn.entered` name it by that id. It returns what a
 person typed only if it is built with `send_data_model()`:
 
 ```rust
@@ -102,7 +98,7 @@ person typed only if it is built with `send_data_model()`:
 |---|---|
 | `type Owner` | Who somebody is: what your sign-in extracts from a request, which also implements `forma_ag_ui::Owner`. Threads are kept by its key |
 | `type State` | What a thread remembers, `None` and `null` too. `()` when your database has it all: `screen` then reads the database, each time. It has to read back from the JSON that it is written as |
-| `screen` | From the owner, the state and what the person typed (`entered`) to the surfaces. One function, for the first response of the page and for every answer. It may wait. [A surface is built](#build-a-surface-and-send-only-what-changed) from the components of a catalog. `Ok(surface.into())` is one surface in the conversation's own place, `Screen::from(a).and(b)` two, `.at("side", c)` one in another place, and `Screen::empty()` none |
+| `screen` | From a `Showing` to the surfaces: the `owner`, the name of the `thread`, the `state`, what the person typed (`entered`) and the `catalogs` to draw with. One function, for the first response of the page and for every answer. It may wait. [A surface is built](#build-a-surface-and-send-only-what-changed) from the components of a catalog. `Ok(surface.into())` is one surface in the conversation's own place, `Screen::from(a).and(b)` two, `.at("side", c)` one in another place, and `Screen::empty()` none |
 | `reply` | What the agent does with one request. It gets a `Turn`. **The run ends when it returns**: with the questions of `turn.ask`, or else as a success, and with an error for an `Err` |
 | `failed` | Your log. Whatever the conversation cannot do or refuses, it says here, once, with a code: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`, `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`, `REPLY_FAILED`. What the conversation writes there holds no state and no word of a person. An error of yours that you hand on with `Failed::other` stands there in its own words. A panic is in the output of your process, and a store that never answers needs a timeout of its own |
 
@@ -164,6 +160,7 @@ What the agent does, with the `Turn`:
 | `turn.say("Milk is on the list.").await?` | Words of the assistant. The page reads them with `selectMessages(talk.client.store)` |
 | `turn.ask([Interrupt { .. }])` | Asks the person. The run ends with the question, and the next request has the answer in `turn.input.answers()`, each with a `status` of `Resolved` or `Cancelled`. Act on those alone. The same answer again, as from an older tab, is in `turn.input.repeated_answers()` |
 | `turn.refuse("LIST_FULL")` | Tells the person that what they asked was not done, with a code that the page has words for. The run still ends in order, and the page keeps what the person typed |
+| `turn.thread()` | The name that your page's handler gave the thread, such as `"list-42"`: with `turn.owner` it says which list in your database is meant. `showing.thread` is the same in `screen` |
 | `turn.owner`, `turn.input`, `turn.page`, `turn.run`, `turn.surfaces` | Who asks, and the parts below, for what has no method here: a tool call or a step on `turn.run`, the history in `turn.input` |
 | `turn.shown()`, `turn.write(..)`, `turn.written(..)` | For [a surface that a model writes](#in-a-conversation) while the run is open. It is the thread's and not the screen's: a page that is loaded later asks for it |
 
@@ -181,7 +178,7 @@ async fn show_list(State(app): State<App>, visitor: Visitor) -> Result<PageRespo
 ```
 
 `"shopping"` names the thread. A person has one thread for each name, so an application with several lists says
-`"list-42"`. The id of a thread is that name and a digest over the owner and the name. The agent's route works the
+`"list-42"`, and reads its database by `showing.thread` in `screen` and `turn.thread()` in `reply`. The id of a thread is that name and a digest over the owner and the name. The agent's route works the
 digest out again, and refuses a thread of another person with `THREAD_NOT_YOURS`, so the application is never asked whose
 thread it is, and an id is the same after a restart. **A thread is made when the server names it**, here in `serve`:
 no request makes one. So a person has the threads that your pages gave them, however many ids they work out, and a
@@ -201,6 +198,9 @@ Everything is made once, before the server listens:
         places: &["list"],
         origin,
         path: "/list",
+        // Pictures from this origin alone, and days as they are written. The page says neither, which is the same.
+        media_origins: None,
+        time_zone: None,
         label: "Assistant",
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
@@ -221,7 +221,8 @@ Everything is made once, before the server listens:
 |---|---|
 | `catalogs`, `manifest`, `file` | The catalog documents, the one of the surfaces first, and the build's manifest and files, in which the compiled views are found and held to their digests. [The build](#in-a-page-of-forma-server) writes them with `ssr: true` and `catalogs: ['@getforma/a2ui/basic']` |
 | `page`, `places` | The page is rendered once with every place filled, so a place that its markup does not have stops the server before it listens. The first place is the conversation's own |
-| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request. Pictures, sound and films may come from this origin only. For another one, take the parts below by hand: `ssr::Page::media_origins`, and the same list on the page |
+| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
+| `media_origins`, `time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. `None` is your `origin` alone, and dates as they are written. **The page says the same two** to `conversation`, as `mediaOrigins: ['https://app.example', 'https://pictures.example']` and `timeZone: 'Europe/Berlin'`. With other ones it refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
@@ -236,8 +237,8 @@ What the conversation holds, so that an application does not:
 | | |
 |---|---|
 | A page that is loaded while a run is open, a question that waits, words that were said, a surface that a model wrote | The document says that the thread has more than it shows, and the page asks for it |
-| A second tab | Each press acts on the state of the thread. A page that does not have the thread's last run is sent everything again, with its next request: the screen, and what a model wrote |
-| A model that is stopped while it writes a surface, as by a reload | What there is of the surface leaves the page, because nothing on it can be used, and the page that asks for its thread is told `NOT_FINISHED` |
+| A second tab | Each press acts on the state of the thread. A page that does not have the thread's last run is sent everything again, with its next request: the screen, and what a model wrote. What the person typed into a surface of a model stays, unless a model has drawn that surface anew |
+| A model that is stopped while it writes a surface, as by a reload | What there is of the surface leaves the page with the next request, because nothing on it can be used, and the person is told that the answer was not finished. What that request asked for is done all the same |
 | A surface that only the page has, because the end of its run was not saved | The first press on it is refused, and takes it off the page |
 | A stored state of another release | It is never read as an empty one. The page leaves without its surfaces, the agent answers `STATE_UNREADABLE`, and nothing is saved over it. Read old shapes in the `Deserialize` of your state |
 | A store that fails, a screen that fails, a surface that cannot be written | The page leaves without the surface and asks for it, and `failed` hears why. It hears once of a store that fails under a run too, wherever in the run that is |
@@ -745,13 +746,10 @@ The model is told one line about the table, and answers with components of both 
 ```json
 {"components": [
   {"id": "root", "component": "Column", "children": ["heading", "said", "depots"]},
-  {"id": "heading", "component": "Text", "text": "Week 50"},
+  {"id": "heading", "component": "Text", "text": "## Week 50"},
   {"id": "said", "component": "Text", "text": "These are the depots, the busiest first."},
   {"id": "depots", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}]}
 ```
-
-A model may write Markdown in a `Text`, as `## Week 50` for a heading. `basicCatalog` of the page shows it as it is written.
-[`richText`](../../packages/a2ui/README.md) draws it.
 
 The kit writes `"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"` beside the table, and the table that you placed into the data of the `createSurface`, at `/app/depots`.
 
