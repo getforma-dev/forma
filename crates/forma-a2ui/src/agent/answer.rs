@@ -53,9 +53,9 @@ pub(super) fn arguments(reply: &Reply) -> Result<Map<String, Value>, String> {
         format!("It is not valid JSON: {error}. {place}Check that every bracket is closed once, in the right order.\n")
     })?;
     let Value::Object(arguments) = arguments else {
+        // Which members it has depends on whether the surface is up, and the tool that was offered says it.
         return Err(format!(
-            "The arguments must be an object: {}.\n",
-            form(true)
+            "The arguments must be an object with the members that `{TOOL}` names.\n"
         ));
     };
     // A provider that cannot read what the model wrote for an argument may hand it on as text. Then it is
@@ -175,15 +175,33 @@ pub(super) fn written(
 
 /// The `updateDataModel` of one entry of the list, or what is wrong with the entry.
 pub(super) fn update_of(surface_id: &str, update: &Value) -> Result<Value, String> {
-    let members = update.as_object();
-    let members =
-        members.filter(|members| members.keys().all(|name| name == "path" || name == "value"));
-    let Some(members) = members else {
+    // The standard reads a change without a path as one of all the data. A model that forgot the path did not
+    // ask for that, so it has to write the empty one.
+    let both = |members: &&Map<String, Value>| {
+        members.len() == 2 && members.contains_key("path") && members.contains_key("value")
+    };
+    let Some(members) = update.as_object().filter(both) else {
         return Err("Must be {\"path\", \"value\"} and nothing else.".to_owned());
     };
     let mut body = members.clone();
     body.insert("surfaceId".to_owned(), surface_id.into());
     Ok(message("updateDataModel", body.into()))
+}
+
+/// A problem of a message at its place in the arguments, where the body of the message stands at `at`.
+pub(super) fn in_answer(mut problem: Problem, message: &Value, at: &str) -> Problem {
+    // A fault of the data has a path in the data, which is no place in the answer. What names it there is the
+    // entry's own `path`.
+    let written = operation(message).and_then(|(_, body)| body.get("path")?.as_str());
+    if problem.code != ErrorCode::ValidationFailed && written == Some(problem.path.as_str()) {
+        problem.path = "/path".to_owned();
+    }
+    // Most sentences begin with the path, and go on doing so.
+    if !problem.path.is_empty() && problem.message.starts_with(&problem.path) {
+        problem.message.insert_str(0, at);
+    }
+    problem.path.insert_str(0, at);
+    problem
 }
 
 /// How much of the answer around the place of a mistake is repeated, in characters before and after it.

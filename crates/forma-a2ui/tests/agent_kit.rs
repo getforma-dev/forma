@@ -406,6 +406,85 @@ fn an_answer_with_the_messages_of_the_standard_is_refused_with_what_to_write() {
     }
 }
 
+/// What is wrong with a change to the data is reported at a place that the answer has, once, and not at the
+/// place in the data that it would write to.
+#[test]
+fn a_repair_about_a_change_to_the_data_points_into_the_answer() {
+    let mut page = page(&kit());
+    let mut shown = hello();
+    shown["createSurface"]["dataModel"] = json!({ "n": 1, "list": [1, 2] });
+    assert_eq!(page.check(&shown), Ok(()));
+    let entry = "Must be {\"path\", \"value\"} and nothing else.";
+    for (wrong, place, says) in [
+        // Without a path the standard would replace all the data.
+        (json!({ "value": { "z": 1 } }), "/updateDataModel/1", entry),
+        (json!({ "path": "/n" }), "/updateDataModel/1", entry),
+        (json!({}), "/updateDataModel/1", entry),
+        (json!("/n"), "/updateDataModel/1", entry),
+        (
+            json!({ "path": "n", "value": 1 }),
+            "/updateDataModel/1/path",
+            "is not a JSON Pointer",
+        ),
+        (
+            json!({ "path": "/n/x", "value": 1 }),
+            "/updateDataModel/1/path",
+            "Cannot set path \"/n/x\"",
+        ),
+        (
+            json!({ "path": "/__proto__/x", "value": 1 }),
+            "/updateDataModel/1/path",
+            "",
+        ),
+    ] {
+        let answer = json!({ "updateDataModel": [{ "path": "/n", "value": 2 }, wrong] });
+        let mut page = page.clone();
+        let replies = vec![raw(&answer.to_string()); 3];
+        let drawn = draw_on(&mut page, &main_surface(), replies);
+        let second = &drawn.read()[1];
+        assert!(second.contains(&format!("\n- {place}: {says}")), "{second}");
+        assert!(!second.contains(": /"), "the place is there once: {second}");
+        let Err(DrawError::Refused(problems)) = &drawn.result else {
+            panic!("{wrong} was drawn");
+        };
+        assert_eq!(problems[0].path, place);
+        let data = page.surface("main").expect("the surface").data();
+        assert_eq!(data, json!({ "n": 1, "list": [1, 2] }), "{wrong}");
+    }
+
+    // All the data is replaced when a model says so.
+    let answer = json!({ "updateDataModel": [{ "path": "", "value": { "z": 1 } }] });
+    let drawn = draw_on(&mut page, &main_surface(), vec![raw(&answer.to_string())]);
+    assert_eq!(drawn.outcomes(), [Outcome::Valid]);
+    let data = page.surface("main").expect("the surface").data();
+    assert_eq!(data, json!({ "z": 1 }));
+}
+
+/// The form of an answer depends on whether the surface is up, so a model that wrote no object is not told
+/// the form of the other case.
+#[test]
+fn an_answer_that_is_no_object_is_not_told_the_form_of_the_other_case() {
+    let changed = json!([text("root", &json!("Changed"))]);
+    for (is_up, good) in [(false, hello()), (true, update(&changed))] {
+        let mut page = page(&kit());
+        if is_up {
+            assert_eq!(page.check(&hello()), Ok(()));
+        }
+        let replies = vec![raw("[]"), reply(&json!([good]))];
+        let drawn = draw_on(&mut page, &main_surface(), replies);
+        assert_eq!(drawn.outcomes(), [Outcome::Unreadable, Outcome::Valid]);
+        let second = &drawn.read()[1];
+        let (_, report) = second
+            .split_once("The application refused your last call")
+            .expect("the report");
+        assert!(
+            report.contains("must be an object with the members that `draw_surface` names"),
+            "{report}"
+        );
+        assert!(!report.contains("ataModel"), "{report}");
+    }
+}
+
 /// A model that is shown its broken answer writes it again with the break, and one that is told only the
 /// column does not find it (FORMA-515). So the answer stays out, and the report says what stands at the
 /// place and what is open there.

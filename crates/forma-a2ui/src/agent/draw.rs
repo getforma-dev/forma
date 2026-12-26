@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use super::answer::{
-    arguments, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
+    arguments, in_answer, made_up_bindings, not_a_models, refused_patterns, too_large, written, APP,
 };
 use super::model::{Message, ModelRequest, Provider, Reply};
 use super::repair::{report, Refusal};
@@ -419,11 +419,9 @@ impl<'a> Start<'a> {
         let catalog = self.is_new().then(|| self.catalog.id());
         for (mut message, at) in written(&arguments, id, catalog).map_err(refused)? {
             let taken = self.take(&mut page, &mut message);
-            taken.map_err(|mut problems| {
-                for problem in &mut problems {
-                    problem.path.insert_str(0, &at);
-                }
-                refused(problems)
+            taken.map_err(|problems| {
+                let problems = problems.into_iter();
+                refused(problems.map(|one| in_answer(one, &message, &at)).collect())
             })?;
             sent.push(message);
         }

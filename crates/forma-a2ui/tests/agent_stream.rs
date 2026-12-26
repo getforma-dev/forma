@@ -927,6 +927,45 @@ fn data_that_only_a_wrong_answer_wrote_is_taken_back() {
     }
 }
 
+/// An entry that is no change is wrong like any other part: what is right behind it does not go out, in the
+/// same piece or in a later one, and the answer is refused as a whole.
+#[test]
+fn nothing_goes_out_behind_a_change_to_the_data_that_is_none() {
+    let right = r#"{"updateDataModel":[{"path":"/whole","value":2}]}"#;
+    let before = page_with_a_screen();
+    for entry in [r#"{"value":{"lost":1}}"#, r#"{"path":"/a"}"#, "7"] {
+        let wrong = format!(
+            r#"{{"updateDataModel":[{{"path":"/half","value":1}},{entry},{{"path":"/late","value":3}}],"components":[{{"id":"title","component":"Text","text":"Late"}}]}}"#
+        );
+        let each = after(
+            &wrong,
+            &["\"value\":1}", entry, "\"value\":3}", "\"Late\"}"],
+        );
+        let at_once = after(&wrong, &["\"Late\"}"]);
+        for cut in [each, at_once] {
+            let model = Model::new(pieces(&wrong, &cut), vec![whole(right)]);
+            let streamed = stream_on(&before, &main_surface(), "main", &model);
+            assert_eq!(streamed.result, Ok(()));
+            assert_eq!(
+                outcomes(&streamed.attempts),
+                [
+                    Outcome::Refused(vec![forma_a2ui::types::ErrorCode::ValidationFailed]),
+                    Outcome::Valid
+                ]
+            );
+            assert_eq!(streamed.early, 1, "{entry}, {cut:?}");
+            assert_eq!(
+                streamed.steps[0]["data"],
+                json!({ "was": "there", "half": 1 })
+            );
+            assert_eq!(
+                streamed.steps[0]["components"],
+                held(&before, "main")["components"]
+            );
+        }
+    }
+}
+
 #[test]
 fn a_surface_that_is_painted_anew_returns_its_data_if_it_did_before() {
     // The application said so when it created the surface, and says nothing of it with this drawing.
