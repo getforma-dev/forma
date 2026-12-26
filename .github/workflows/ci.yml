@@ -71,6 +71,10 @@ jobs:
           # nothing compiled before, of which the starter is 2 minutes 50, and
           # about 2 minutes 20 when the lanes before them have compiled the
           # crates. e2e/agent-ui/starter.test.mjs prints where its time goes.
+          # scripts/agent-ui-features.test.mjs builds each feature of the two
+          # crates by itself (FORMA-628): 2 minutes 22 on the same Mac, busy
+          # with other work, with two Cargo jobs and nothing compiled before.
+          # The runner's own time is still to be read from its first run.
           - job: check-agent-ui
             part: agent-ui
             minutes: 25
