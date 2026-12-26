@@ -164,11 +164,11 @@ test('both scripts of the README of @getforma/a2ui can grow, beside an island to
     .replace('function ListPage', 'function More() {\n  const [count, setCount] = createSignal(0);\n  return <button onClick={() => setCount(count() + 1)}>{() => count()}</button>;\n}\nfunction ListPage')
     .replace('<h1>Shopping</h1>', '<h1>Shopping</h1><More />')
     .replace(/^mount\(/m, 'await activateIslands({ More });\nmount('));
-  // What an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions.
+  // What an application adds: a line of its own, and 6,000 characters of its own text. The forms for an agent's questions are not in a first load.
   const words = Array.from({ length: 600 }, (_, index) => createHash('sha256').update(`${index}`).digest('hex').slice(0, 10)).join('');
 
   for (const [name, section] of [['one-call', 'A conversation, in one call'], ['by-hand', 'A page that arrives drawn']]) {
-    writeFileSync(new URL('assistant.ts', README), `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${scriptOf(section)}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`);
+    writeFileSync(new URL('assistant.ts', README), `${scriptOf(section)}\nconsole.log('ready', ${JSON.stringify(words)});\n`);
     for (const [kind, page] of [['page-script', 'src/list.tsx'], ['islands', 'out/readme/island.tsx']]) {
       const size = buildPage(`${name}-${kind}`, page, line);
       assert.deepEqual([size.class, size.exceeded], [kind, []], `${name}: core ${size.forma.gzip}, agent UI ${size.agentUi.gzip}`);

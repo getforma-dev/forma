@@ -1,19 +1,15 @@
 // A page with a client and the forms for what its agent asks, and a server that answers each request as the test says.
-import { afterEach, beforeAll, expect, vi } from 'vitest';
+import { afterEach, expect, vi } from 'vitest';
 import { mirror } from '../../../ag-ui/src/forma.js';
 import { createAgUiClient, interrupts, resume, selectAnswerable, text, type Interrupt, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
 import { scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { renderInterrupts, type InterruptOptions } from '../../src/approvals.js';
-import { loadFormReader } from '../../src/approvals/forms.js';
 import { basicCatalog } from '../../src/basic.js';
 
 export type Asked = Partial<Interrupt> & { id: string };
 export const ask = (...list: Asked[]): ScriptStep => ({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: list.map(each => ({ reason: 'approval', ...each })) } });
 export const DONE: ScriptStep = { type: 'RUN_FINISHED' };
 export const BROKEN: ScriptStep = { type: 'RUN_ERROR', message: 'The model did not answer.' };
-
-/** What makes a form of a schema is a file that a page loads with its first schema. late-schema.test.ts asks about the wait. */
-beforeAll(() => loadFormReader());
 
 /** What the page told its developer. No test of a form expects any, but for the two that say so. */
 export const told: unknown[] = [];

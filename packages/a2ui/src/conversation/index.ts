@@ -94,7 +94,7 @@ export interface Conversation {
   dispose(): void;
 }
 
-const MARK = ':scope > template[data-forma-thread]';
+const MARK = 'template[data-forma-thread]';
 const FRAME = 'section[data-a2ui-surface]';
 /** A run may be open: of another tab, or of this page before it was loaded again, until the server sees that it has gone. */
 const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
@@ -115,7 +115,7 @@ export function conversation(options: ConversationOptions): Conversation {
   // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
   const hears = typeof options.tell === 'function';
   if (!hears) report('`tell` is no function');
-  const mark = place?.querySelector(MARK);
+  const mark = [...place?.children ?? []].find(child => child.matches(MARK));
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
   /** Why the page cannot hold a conversation at all, for the developer. The README says more about each. */
   const dead = !place ? '`place` is no element'

@@ -3,19 +3,18 @@
 import type { PendingInterrupt, ResumeEntry, RunResult } from '@getforma/ag-ui';
 import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
-import { isPrototypeKey, jsonEquals, type Json } from '../engine/json.js';
+import { jsonEquals, type Json } from '../engine/json.js';
 import { MAX_ROWS, MAX_SURFACES } from '../engine/limits.js';
 import { MessageProcessor } from '../engine/processor.js';
 import type { UserAction } from '../generated/types.js';
 import { byChance } from '../renderer/context.js';
 import { ID } from '../renderer/element.js';
 import { rest } from '../renderer/focus.js';
-import { lateFile } from '../renderer/late-file.js';
 import { questionWords, sayWords, type MessageKey } from '../renderer/messages.js';
 import { mountSurface, type SurfaceView } from '../renderer/mount.js';
 import { QUESTIONS } from '../renderer/status.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
-import type { Form, Page } from './response-schema.js';
+import { formOf, seen, type Form } from './response-schema.js';
 
 export interface InterruptOptions extends Pick<MountOptions, 'label' | 'messages'> {
   /** What the forms are drawn with: the Basic Catalog, or one with parts of your own in it. */
@@ -54,24 +53,6 @@ const LONGEST = 2 ** 31 - 1;
 /** The server's words for: another page was faster. */
 const ELSEWHERE = /^INTERRUPT_(?:ANSWERED|NOT_PENDING)$/;
 
-/** Of a longer text only the start is compared. */
-const MAX_SEEN = 1_000;
-
-/**
- * What a person can tell two texts apart by: without what shows nothing, and without the ways to write one letter. The
- * empty pattern of Braille is a sign to Unicode. Letters of two scripts that look alike, as the Latin and the Cyrillic a,
- * are still two. Of a longer text only the start counts: to normalize a run of marks takes the square of its length, and a
- * message may have a million of them.
- */
-export const seen = (text: string): string => text.slice(0, MAX_SEEN).normalize('NFKC').toLowerCase().replace(/[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800]/gu, '');
-
-/**
- * `formOf` of response-schema.ts: what makes a form of a schema. A plain yes or no needs none of it, so a page loads it
- * with the first question that has a schema. Without it a schema has no form, as one that is outside of the subset.
- */
-const [formReader, loadFormReader] = /* @__PURE__ */ lateFile(() => import('./response-schema').then(file => file.formOf));
-export { loadFormReader };
-
 const at = (path: string): { '@path': string } => ({ '@path': path });
 const isNamed = (text: string | undefined): boolean => text !== undefined && seen(text) !== '';
 
@@ -109,11 +90,11 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     if (key) sayWords(sentence, questionWords(key, messages, { label: name }));
     else sentence.replaceChildren();
   };
-  const words: Page['say'] = (key, values) => questionWords(key, messages, values).text;
   const write = ({ id }: Question, path: string, value: Json): void => processor.surface(id)?.dataModel.set(path, value);
 
   /** The form as it stands now. */
   const componentsOf = ({ said, form, isAsked, interrupts, isOver, given }: Question): object[] => {
+    const words = (key: MessageKey, values = {}): string => questionWords(key, messages, values).text;
     const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
     const inputs: { readonly id: string }[] = [];
     let presses: Press[] = ['decline'];
@@ -260,7 +241,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     shown = (now.length > MAX_SURFACES ? [now] : now.map(each => [each])).map((interrupts): Question => {
       const [first, second] = interrupts;
       const one = second ? undefined : first;
-      let form = one?.responseSchema === undefined ? undefined : formReader()?.(one.responseSchema, { say: words, seen, isPrototypeKey });
+      let form = formOf(one?.responseSchema, messages);
       // Each form is small, and 32 of them need not be. One that finds no room is what any schema is that has no form.
       const all = inputs + (form?.fields.flatMap(({ control }) => control.options ?? 0).length ?? 0);
       if (all > MAX_ROWS) form = undefined;
@@ -310,9 +291,6 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     host.append(element);
     createEffect(() => {
       const now = questions();
-      // Questions stand there together, so none does before all can. Meanwhile the page is as it was: the agent took
-      // its time, and this is one request more, for the first schema of the page.
-      if (now.some(({ responseSchema }) => responseSchema !== undefined) && loadFormReader()) return;
       untrack(() => follow(now));
     });
     createEffect(() => () => {

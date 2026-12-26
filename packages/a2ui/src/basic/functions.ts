@@ -1,4 +1,5 @@
 // The 14 functions of the Basic Catalog. Each gets its arguments resolved, checked and typed: see engine/functions.ts.
+import { createSignal } from '@getforma/core';
 import { addressToOpen } from '../engine/address.js';
 import type { FunctionContext, FunctionEntry } from '../engine/catalog.js';
 import { toBoolean, toNumber, toText } from '../engine/coerce.js';
@@ -8,7 +9,6 @@ import { parseTemplate } from '../engine/expression.js';
 import { MAX_EXPRESSION_PARTS, MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../engine/limits.js';
 import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
-import { lateFile } from '../renderer/late-file.js';
 import { wordsFor } from '../renderer/messages.js';
 
 type Execute = NonNullable<FunctionEntry['execute']>;
@@ -42,13 +42,33 @@ const values = (args: Args): readonly unknown[] => args.values as readonly unkno
 /** Work on a pattern for one step of the evaluation's budget. So an evaluation spends some ten milliseconds on patterns at the most. */
 const PATTERN_WORK = 128;
 
+/** How long a call waits for its file before it is one that could not run. A file that comes later is still taken. */
+export const MATCHER_PATIENCE = 10_000;
+
 /**
  * What reads a pattern and what writes a date are files of their own, so that a page without either does not load
- * them. `now` gives such a file to a call of the function `name`, which has no value until it is there.
+ * them. Here is what the page has of such a file: nothing while it is on its way, and null when it did not come. This
+ * cell belongs to the page and to no object of the application: an `import()` answers a turn later also for a file
+ * that is there, and a rule cannot wait a turn at every key. `load` asks for the file, once in a page. `now` gives it
+ * to a call of the function `name`, which has no value until it is there.
  */
 function later<T>(name: string, ask: () => Promise<T>): [now: () => T, load: () => Promise<void> | undefined] {
-  const [file, load] = lateFile(ask);
+  const [file, set] = createSignal<T | null | undefined>(undefined);
+  let coming: Promise<void> | undefined;
+  const load = (): Promise<void> | undefined => {
+    coming ??= new Promise(settle => {
+      const end = (found: T | null = null): void => {
+        clearTimeout(timer);
+        set(() => found);
+        settle();
+      };
+      const timer = setTimeout(end, MATCHER_PATIENCE);
+      ask().then(end, () => end());
+    });
+    return file() === undefined ? coming : undefined;
+  };
   return [() => {
+    // The cell is read here too, so whoever asked asks again when the file is there.
     if (load()) throw LATE;
     const found = file();
     if (!found) throw new A2uiError('EXPRESSION_ERROR', `Function "${name}" could not be loaded.`);
