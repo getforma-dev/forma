@@ -417,18 +417,18 @@ function failureResult(err: unknown): CallToolResult {
 }
 
 /**
- * CLI-003 for info or check when admin/ is a TypeScript-only app (#317), with
- * the shell line that answers there. A log's path is from this root, and
- * check reads only files inside its app, so the line leaves the log out and
- * the message says how to pass it.
+ * CLI-003 for info, check or catalog_diff when admin/ is a TypeScript-only app
+ * (#317), with the shell line that answers there. A log's path is from this
+ * root, and check reads only files inside its app, so the line leaves the log
+ * out and the message says how to pass it.
  */
 function tsOnlyRefusal(spec: AnyCommandSpec, args: Record<string, unknown>): CliRefusal {
-  const { where, line } = shellAdvice(spec.name, { ...args, log: undefined });
+  const { where, line } = shellAdvice(spec.shellCommand ?? spec.name, { ...args, log: undefined });
   const log = args.log === undefined ? '' : '; it leaves the log out: pass that on stdin there, with --log -';
   return new CliRefusal('CLI-003', `${STACK_ONLY}, and admin/ here is a TypeScript-only one; run the next line in your shell in ${where} instead${log}`, [line]);
 }
 
-/** The root must be the app itself: no tool may answer for an enclosing app (D37), and info and check point to a TypeScript-only one in admin/ (#317). */
+/** The root must be the app itself: no tool may answer for an enclosing app (D37). With a TypeScript-only one in admin/, info, check and catalog_diff point there (#317). */
 function assertBound(root: string, spec: AnyCommandSpec, args: Record<string, unknown>): void {
   let found: Project | null = null;
   try {
@@ -439,7 +439,7 @@ function assertBound(root: string, spec: AnyCommandSpec, args: Record<string, un
   }
   if (found?.root === root) return;
   // scaffold has no shell line there: forma add refuses such an app too, and says so itself.
-  if (!spec.knowledgeOnly && spec.shellCommand === undefined && tsOnlyAdmin(root) !== null) throw tsOnlyRefusal(spec, args);
+  if (!spec.knowledgeOnly && spec.mcpTool !== 'scaffold' && tsOnlyAdmin(root) !== null) throw tsOnlyRefusal(spec, args);
   if (found !== null) {
     // Its own next line (BB-057): `npm ci`, the code's default, cannot make this folder an app root.
     throw new CliRefusal('CLI-003', `this server's root is not a Forma Stack app (no Cargo.toml beside admin/package.json)`, [

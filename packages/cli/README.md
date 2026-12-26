@@ -60,8 +60,8 @@ In a TypeScript-only app, install beside its `package.json`. The Rust
 steps, page and island generators, and project MCP setup require the full
 stack layout with `Cargo.toml` at the app root and `package.json` in `admin/`.
 `forma mcp` serves that layout only. For a TypeScript-only app, even one in a
-folder named `admin/`, run `info` and `check` from your shell in the folder
-that holds its `package.json`.
+folder named `admin/`, run `info`, `check` and `catalog diff` from your shell in
+the folder that holds its `package.json`.
 
 ## Adding a page or an island
 

@@ -139,7 +139,7 @@ describe('mcp: refusals carry their code and next line', () => {
       return under;
     }
 
-    it('info and check say so, and give the shell line for admin/', async () => {
+    it('info, check and catalog_diff say so, and give the shell line for admin/', async () => {
       const root = nested();
       const client = await connect(root);
       const lines: Array<[string, Record<string, unknown>, string]> = [
@@ -149,6 +149,8 @@ describe('mcp: refusals carry their code and next line', () => {
         ['check', { noTypes: true, cursor: 3 }, `${SHELL} check --no-types --cursor 3`],
         // A log's path is from the server's root, which is no app: the line leaves it out, and the message says so.
         ['check', { log: 'server.log' }, `${SHELL} check`],
+        // This tool has another name in a shell: forma catalog diff.
+        ['catalog_diff', { old: 'published/v1.json' }, `${SHELL} catalog --help`],
       ];
       for (const [tool, args, line] of lines) {
         const s = expectRefusal(await call(client, tool, args), 'CLI-003');
@@ -179,7 +181,9 @@ describe('mcp: refusals carry their code and next line', () => {
 
     it('below another app too, where no tool answers for that app (D37)', async () => {
       const inner = nested(path.join(makeStack(tempDir()), 'packages', 'site'));
-      expect(expectRefusal(await call(await connect(inner), 'info'), 'CLI-003').next).toEqual([`${SHELL} info`]);
+      const client = await connect(inner);
+      expect(expectRefusal(await call(client, 'info'), 'CLI-003').next).toEqual([`${SHELL} info`]);
+      expect(expectRefusal(await call(client, 'catalog_diff'), 'CLI-003').next).toEqual([`${SHELL} catalog --help`]);
     });
 
     it('below another TypeScript-only app too', async () => {
