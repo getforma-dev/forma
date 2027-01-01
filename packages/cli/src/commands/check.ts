@@ -467,7 +467,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const catalogue: CatalogueLookup = (code, message, file) =>
         compiler.catalogue(code, message) ??
         LINT_CATALOGUE[code] ??
-        (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file) : null) ??
+        (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file && path.relative(project.root, file)) : null) ??
         // The server's codes of a log, and the build's own code that the lint layer reports where no compiler is installed.
         (log || code === SERVER_FUNCTION ? withMessageFix(rows.get(code) ?? null, code, message) : null);
       data = renderCheck({

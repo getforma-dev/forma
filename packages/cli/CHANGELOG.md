@@ -36,6 +36,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma mcp` says in a TypeScript-only app that it needs a Forma Stack app, as
   `forma agents` does. It suggested a command that runs a file in `admin/`, a
   folder that such an app does not have.
+- For a TypeScript error inside an installed package, `forma check` says that the
+  file is not the app's to edit, and names what helps: `"skipLibCheck": true` in
+  `tsconfig.json`, or another version of the package. It said to fix the file in
+  `node_modules`.
 - The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]

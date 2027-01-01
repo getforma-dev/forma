@@ -133,14 +133,32 @@ function inFormaJsx(file: string): boolean {
   return /(?:^|[\\/])node_modules[\\/]@getforma[\\/]core[\\/]dist[\\/]jsx\.d\.ts$/.test(file);
 }
 
-/** The catalogue entry of a TypeScript error; a TypeScript-only app has no admin/ folder, so its fix lines name src/ at the app root. */
+/**
+ * For an error inside an installed package, where the next npm ci undoes an
+ * edit (D82a, BB-299). skipLibCheck passes over the type errors of every .d.ts
+ * file, the app's own too, but not over what TypeScript cannot parse, nor over
+ * source that a package ships as .ts.
+ */
+function packageFix(file: string): string {
+  return /\.d\.(?:[^\\/]+\.)?[cm]?ts$/.test(file)
+    ? 'This error is in an installed package\'s own types, not the app\'s to edit. Set "skipLibCheck": true under compilerOptions in admin/tsconfig.json: TypeScript then passes over errors in .d.ts files, except syntax errors. Or install another version of the package'
+    : "This error is in an installed package's own source, not the app's to edit. Install another version of the package";
+}
+
+/**
+ * The catalogue entry of a TypeScript error; a TypeScript-only app has no
+ * admin/ folder, so its fix lines name src/ and tsconfig.json at the app root.
+ * `file`: from the app root, which may itself stand in a node_modules folder.
+ */
 export function typesCatalogue(code: string, message = '', mode?: Project['mode'], file = ''): CatalogueEntry {
   const known = ['TS2430', 'TS2717'].includes(code) && inFormaJsx(file)
     ? { fix: FORMA_JSX_FIX }
-    : FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message(message)));
+    : inNodeModules(file)
+      ? { fix: packageFix(file) }
+      : FORMA_TYPE_FIXES.find((f) => f.codes.includes(code) && (typeof f.message === 'string' ? message.includes(f.message) : f.message(message)));
   if (!known) return TYPES_CATALOGUE_ENTRY;
   const fix = typeof known.fix === 'string' ? known.fix : known.fix(message);
-  return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? fix.replaceAll('admin/src/', 'src/') : fix };
+  return { ...TYPES_CATALOGUE_ENTRY, fix: mode === 'ts-only' ? fix.replace(/admin\/(?=src\/|tsconfig\.json)/g, '') : fix };
 }
 
 /** Whether a code is a TypeScript diagnostic code (TS<number>). */
