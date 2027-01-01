@@ -542,6 +542,11 @@ export function createList<T>(
   if (indexed) {
     if (arguments.length !== 2) throw new TypeError('createList: indexed rows need one callback');
     const render = keyFn as (item: () => T, index: () => number) => HTMLElement;
+    // 'rerender': a key that left and came back before this list drew again is
+    // a new item with a new getter. Its old row would read the item that was
+    // dropped, for ever, so it is drawn again. An item that stayed is the same
+    // object, and keeps its row.
+    // Verified by: src/dom/__tests__/keyed-rows.test.ts > "a keyed row that leaves and comes back in one batch follows its new item"
     return createArrayList(indexed, entry => entry.key, (entry, index) => {
       const node = render(entry.get, index);
       if (!describingAdoption) registerDisposer(() => {
@@ -549,7 +554,7 @@ export function createList<T>(
         for (const child of node.querySelectorAll('*')) cleanup(child);
       });
       return node;
-    });
+    }, { updateOnItemChange: 'rerender' });
   }
   return createArrayList(items as () => T[], keyFn as (item: T) => string | number, renderFn!, options);
 }
