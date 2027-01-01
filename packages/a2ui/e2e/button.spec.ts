@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
 import { at, data, draw, expect, model, send, sent, test, text } from './support/page.js';
 import { spoken } from './support/basic.js';
+import { pressAndStay, pressGivesFocus } from './support/engine.js';
 
 const button = (more = {}) => ({ id: 'root', component: 'Button', child: 'label', action: { event: { name: 'order', context: { size: at('/size') } } }, ...more });
 const LABEL = text('label', 'Order');
@@ -16,7 +17,7 @@ async function press(page: Page, nth: number): Promise<void> {
 }
 const names = async (page: Page): Promise<unknown[]> => (await sent(page) as [string, unknown][]).map(([name]) => name);
 
-test('new text, new data and a new look while the button is held down lose no press, and what is sent is what the data holds then', async ({ page }) => {
+test('new text, new data and a new look while the button is held down lose no press, and what is sent is what the data holds then', async ({ page, browserName }) => {
   await draw(page, [button(), text('label', at('/label'))], { size: 'small', label: 'Order small' });
   await page.getByRole('button').hover();
   await page.mouse.down();
@@ -24,14 +25,15 @@ test('new text, new data and a new look while the button is held down lose no pr
   await data(page, '/label', 'Order large');
   await send(page, button({ variant: 'primary' }));
   await page.mouse.up();
-  await expect(page.getByRole('button', { name: 'Order large' })).toBeFocused();
+  // Safari on macOS gives a button that is pressed no focus, so there is none to keep.
+  if (pressGivesFocus(browserName)) await expect(page.getByRole('button', { name: 'Order large' })).toBeFocused();
   expect(await sent(page)).toEqual([['order', { size: 'large' }]]);
   // A rule that fails in the middle of a press stops it.
   await page.mouse.down();
   await send(page, button({ '@checks': [{ condition: at('/ok'), message: 'Sold out.' }] }));
   await page.mouse.up();
   expect(await sent(page)).toHaveLength(1);
-  await expect(page.getByRole('button', { name: 'Order large' })).toBeFocused();
+  if (pressGivesFocus(browserName)) await expect(page.getByRole('button', { name: 'Order large' })).toBeFocused();
 });
 
 test('one press sends one action: a click, a double click, Space, Enter, and Enter held down', async ({ page }) => {
@@ -44,7 +46,7 @@ test('one press sends one action: a click, a double click, Space, Enter, and Ent
   expect(await count()).toBe(2);
   // Two presses, one after the other, are two.
   await target.click();
-  await target.click();
+  await pressAndStay(target);
   expect(await count()).toBe(4);
   await page.keyboard.press('Space');
   expect(await count()).toBe(5);

@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- The manifests of the templates have a name that Cargo takes, `__PROJECT_NAME__`,
+  so an application that takes a Forma crate by git hears nothing of them with
+  every cargo command. A scaffold is the same byte for byte (FORMA-612).
 - Distinguish the project CLI’s published JSON output from the source-only
   scaffolder API and link the CLI and MCP walkthrough.
 - Make create-app safe for agents (FORMA-387): `--json` prints one `forma-create-app/1` result (`dir`, `template`, `versions`, `files`, `next`) on stdout with the human text on stderr; without a TTY a missing project name or `--template` exits 2 naming them instead of prompting; and the package root exports `createApp(options)` with types, which the bin now uses. The git step and interactive prompts with a TTY are unchanged. The build step now reads `<pm> run build` for every package manager, since bare `bun build` is bun's bundler.

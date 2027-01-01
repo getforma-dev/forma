@@ -6,7 +6,7 @@ use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use crate::check::Problem;
-use crate::data::{longest_list, MAX_LIST_INDEX};
+use crate::data_model::{longest_list, MAX_LIST_INDEX};
 use crate::pointer;
 use crate::surface::{message, typed, Surface};
 use crate::types::AgentToRendererMessage;

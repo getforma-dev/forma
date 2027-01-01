@@ -54,6 +54,21 @@ export function rest(element: HTMLElement, options?: FocusOptions): void {
   element.focus(options);
 }
 
+/** Where the cursor is in a field, or what is selected. A field that has no such place says null, and any other element nothing. */
+export type Selected = { readonly [name in 'selectionStart' | 'selectionEnd' | 'selectionDirection']?: HTMLInputElement[name] | undefined };
+
+/** Puts the cursor where it was, in a field that stays as far scrolled as it is when this turn is over. */
+export function select(field: HTMLElement, { selectionStart, selectionEnd, selectionDirection }: Selected): void {
+  const input = field as HTMLInputElement;
+  if (typeof selectionStart !== 'number' || typeof input.selectionStart !== 'number') return;
+  input.setSelectionRange(selectionStart, selectionEnd ?? selectionStart, selectionDirection ?? undefined);
+  // Firefox brings the cursor into view at the start of the next frame, also for a person who had scrolled away from it.
+  queueMicrotask(() => {
+    const { scrollTop, scrollLeft } = field;
+    requestAnimationFrame(() => Object.assign(field, { scrollTop, scrollLeft }));
+  });
+}
+
 /** One that is open: see dialog.ts. */
 const DIALOG = '.a2ui-surface-layer > dialog';
 
@@ -129,9 +144,7 @@ export function keepFocus(view: View, frame: HTMLElement, kept?: Kept): { seen(c
     const back = until === undefined || performance.now() < until ? again(mark) : undefined;
     if (back !== undefined && back !== place && !isGone(back)) {
       (back as HTMLElement).focus({ preventScroll: true });
-      const { selectionStart, selectionEnd, selectionDirection } = field as Partial<HTMLInputElement>;
-      const input = back as HTMLInputElement;
-      if (typeof selectionStart === 'number' && typeof input.selectionStart === 'number') input.setSelectionRange(selectionStart, selectionEnd ?? selectionStart, selectionDirection ?? undefined);
+      select(back as HTMLElement, field as Selected);
     } else if (isLost) {
       const around = near(mark);
       at = { mark, field, place: around, dialog, until: until ?? performance.now() + SOON };
@@ -139,10 +152,11 @@ export function keepFocus(view: View, frame: HTMLElement, kept?: Kept): { seen(c
     }
   };
 
-  frame.addEventListener('focusin', event => {
+  // On its way down, and not `focusin`: WebKit sends none for a date or a time that the Tab key or a script goes to.
+  frame.addEventListener('focus', event => {
     const target = event.target as Element;
     if (target !== at?.place) at = { mark: markOf(target), field: target, place: target, dialog: target.closest(DIALOG) };
-  });
+  }, true);
   frame.addEventListener('focusout', ({ target }) => queueMicrotask(() => {
     // Taken off the page it has not been left. Neither has it when the window loses the focus.
     if (target === at?.place && !isGone(target as Element) && active() !== target) at = undefined;

@@ -50,6 +50,22 @@ impl Page {
         self.0.lock().unwrap().events.iter().map(wire).collect()
     }
 
+    /// How many events the page has.
+    pub(crate) fn len(&self) -> usize {
+        self.0.lock().unwrap().events.len()
+    }
+
+    /// The bytes of all its events, as they are framed.
+    pub(crate) fn bytes(&self) -> usize {
+        let events = &self.0.lock().unwrap().events;
+        let frames = events.iter().map(forma_ag_ui::sse::frame);
+        frames.map(|frame| frame.expect("a frame").len()).sum()
+    }
+
+    pub(crate) fn last(&self) -> Value {
+        wire(self.0.lock().unwrap().events.last().expect("an event"))
+    }
+
     pub(crate) fn types(&self) -> Vec<String> {
         let name = |event: &Value| event["type"].as_str().expect("a type").to_owned();
         self.events().iter().map(name).collect()

@@ -1,0 +1,31 @@
+import { defineConfig } from '@playwright/test';
+import all from './playwright.config.js';
+
+// What can differ between engines, in Firefox and WebKit: the part of `npm run test:engines` that every pull request
+// runs beside Chromium (the job `agent-ui-engines` of CI). `npm run test:engines:differ` runs it.
+//
+// The table "Three engines" in docs/design/agent-ui/CONFORMANCE.md says which file is here and why, and
+// scripts/agent-ui-engines.test.mjs holds the two together. Not here: what no engine can do in another way (the engine,
+// the kernel, the bounds, upstream's cases), what reads Chrome's own protocol, and the comparison of server and browser,
+// which takes as long as the rest.
+export const DIFFER = [
+  // The takeover of what a server drew.
+  'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern',
+  // The focus and the keyboard.
+  'focus', 'repaint-focus', 'button', 'check-box', 'choice-picker', 'tabs', 'list-keys',
+  // Dialogs, and the forms for an agent's questions as a file that comes later.
+  'modal', 'approval', 'ask-person',
+  // Dates and numbers.
+  'date-time-input', 'slider',
+  // Text in fields.
+  'text-field', 'controls',
+  // Media, streams and the policy.
+  'media', 'streaming', 'policy',
+  // The look, also from right to left, and the sign that a request is on its way.
+  'style', 'layout', 'working',
+];
+
+export default defineConfig({
+  ...all,
+  projects: (all.projects ?? []).filter(({ name }) => name === 'firefox' || name === 'webkit').map(project => ({ ...project, testMatch: DIFFER.map(name => `**/${name}.spec.ts`) })),
+});

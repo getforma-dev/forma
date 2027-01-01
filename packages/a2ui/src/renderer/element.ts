@@ -59,6 +59,37 @@ export function keepPressable(element: Element): void {
 }
 
 /**
+ * Takes the `name` of a radio button away until the drawing is done, and by then the button is on the page. WebKit looks
+ * at every node around a radio button that has a name, each time something that holds it is put into something else
+ * outside the document. A drawing is built from the leaves up, so ten thousand of them took most of a minute there
+ * (docs/design/agent-ui/CONFORMANCE.md, "A radio button with a name, outside the document"). A view gives it as the `ref`
+ * of a button that it makes many of. A button that is on the page keeps its name, as one does that a server drew, unless
+ * it is about to be moved: on the way it is outside the document too.
+ */
+export function nameLater(radio: HTMLInputElement, moves = false): void {
+  const { name } = radio;
+  if ((radio.isConnected && !moves) || !name) return;
+  radio.name = '';
+  // Unless it was given another one meanwhile.
+  queueMicrotask(() => { radio.name ||= name; });
+}
+
+/** `nameLater` for every radio button in an element, if there is one. `moves` says that it is on the page and is about to be moved there. */
+export function namesLater(element?: Element, moves?: boolean): void {
+  for (const radio of element?.querySelectorAll<HTMLInputElement>('[type=radio][name]') ?? []) nameLater(radio, moves);
+}
+
+/**
+ * Takes the radio buttons out of an element that is about to leave the document for good. WebKit looks at every node
+ * around each that has a name when they leave in one piece. Not their names: once it has shown its own message about a
+ * field, a button that gives its name up costs far more there than one that leaves. The one that has the focus leaves with
+ * the rest: Chromium tells of it while it is being removed, and a listener of the page may then take it away first.
+ */
+export function takeRadiosOut(element?: Element): void {
+  for (const radio of element?.querySelectorAll<HTMLInputElement>('[type=radio][name]:not(:focus)') ?? []) radio.remove();
+}
+
+/**
  * Keeps the controls inside an element as they were given last, where the browser changes one because of something else
  * and core writes only what is new. It moves a slider into its range, and nothing moves it back when the range changes.
  * And of two chosen checkboxes that become radio buttons it lets one go, which is not always the one that the view does.

@@ -13,9 +13,9 @@
 //! request can stand for a child.
 
 use super::{
-    emit_added_attrs, push_checked, read_tag_with_attrs, read_u16, read_u32, walk_range_impl,
-    KeyedRow, RowSource, Seat, WalkCounts, WalkFailure, WalkLimits, WalkMode, WalkOutput,
-    WalkState, DEFAULT_MAX_LIST_ITERATIONS, DEFAULT_MAX_OUTPUT_BYTES,
+    emit_added_attrs, push_checked, push_escaped_html, read_tag_with_attrs, read_u16, read_u32,
+    walk_range_impl, KeyedRow, RowSource, Seat, WalkCounts, WalkFailure, WalkLimits, WalkMode,
+    WalkOutput, WalkState, DEFAULT_MAX_LIST_ITERATIONS, DEFAULT_MAX_OUTPUT_BYTES,
 };
 use crate::format::{IrError, ListKeyReason, Opcode};
 use crate::parser::IrModule;
@@ -112,6 +112,47 @@ pub struct Component<'a> {
     /// Without it nothing stands between the two markers, and the script that
     /// hands the tree to adoption puts a text node there first.
     pub holds_empty_texts: bool,
+    /// Slots whose text the caller has read into elements, each with what
+    /// stands there. Where the module writes one of them as text, the walk
+    /// writes these [`MarkupPiece`]s and no marker: the page takes them over as
+    /// elements and texts that it describes one by one. Whatever the slot
+    /// holds is not written. An attribute that the module binds to the same
+    /// slot still gets the value.
+    pub written: &'a [(u16, &'a [MarkupPiece<'a>])],
+}
+
+/// One step of what a caller writes in the place of a text
+/// ([`Component::written`]).
+///
+/// The caller decides what nests in what, and HTML has rules for that: a
+/// list in a paragraph ends the paragraph. The walker holds the rest. Every
+/// element is one of [`MarkupPiece::ELEMENTS`] and is closed again, every
+/// attribute goes through the attribute writer, and every text is escaped as
+/// every other text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum MarkupPiece<'a> {
+    /// An element begins.
+    Open {
+        /// One of [`MarkupPiece::ELEMENTS`].
+        tag: &'a str,
+        /// Written as [`Component::attributes`] are.
+        attributes: &'a [(&'a str, &'a str)],
+    },
+    /// A text. An empty one writes nothing.
+    Text(&'a str),
+    /// The element that was opened last ends.
+    Close,
+}
+
+impl MarkupPiece<'_> {
+    /// The elements that may stand in the place of a text: what a text is
+    /// made of when it is read as Markdown. The parser reads the content of
+    /// each as markup, none of them is void, and none runs a script or loads
+    /// anything.
+    pub const ELEMENTS: &'static [&'static str] = &[
+        "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "pre", "code", "em", "strong",
+    ];
 }
 
 impl<'a> Component<'a> {
@@ -125,6 +166,7 @@ impl<'a> Component<'a> {
             child_slots: &[],
             marked: None,
             holds_empty_texts: true,
+            written: &[],
         }
     }
 }
@@ -149,11 +191,13 @@ struct Placed<'a> {
     /// Taken when the marked element has been written.
     marked: Option<(&'a str, &'a [(&'a str, &'a str)])>,
     holds_empty_texts: bool,
+    written: &'a [(u16, &'a [MarkupPiece<'a>])],
     fill: &'a mut dyn FnMut(ChildPosition<'_>, &mut Children<'_>) -> Result<(), IrError>,
 }
 
 impl Seat for Placed<'_> {
     const NAMES_ISLANDS: bool = true;
+    const EXPECTS_VALUES: bool = false;
 
     fn count_node(state: &mut WalkState) -> Result<(), IrError> {
         if state.nodes >= state.max_nodes {
@@ -171,6 +215,76 @@ impl Seat for Placed<'_> {
 
     fn holds_empty_texts(&self) -> bool {
         self.holds_empty_texts
+    }
+
+    /// The walk has reached a slot whose text the caller has read into
+    /// elements: write them, each element and each text as one node.
+    fn write_pieces(
+        &mut self,
+        slot_id: u16,
+        out: &mut String,
+        state: &mut WalkState,
+    ) -> Result<bool, IrError> {
+        let Some((_, pieces)) = self.written.iter().find(|(slot, _)| *slot == slot_id) else {
+            return Ok(false);
+        };
+        // Where the parser reads text and not markup an element would be
+        // shown as its tags, and a bound select or an open option would take
+        // it for its own.
+        if state.text_only.is_some()
+            || state.select.is_some()
+            || state.option_by_text.is_some()
+            || state.pending_island.is_some()
+        {
+            return Err(IrError::InvalidChildPosition { slot_id });
+        }
+        state.note_row_level_content();
+        let limit = state.max_output_bytes;
+        let mut open: Vec<&str> = Vec::new();
+        // A line feed right after `<pre>` is dropped by the parser, so one
+        // that is meant is written twice, as for a page.
+        let mut after_pre = false;
+        for piece in *pieces {
+            match *piece {
+                MarkupPiece::Open { tag, attributes } => {
+                    if !MarkupPiece::ELEMENTS.contains(&tag) {
+                        return Err(IrError::InvalidName(tag.to_string()));
+                    }
+                    Self::count_node(state)?;
+                    push_checked(out, "<", limit)?;
+                    push_checked(out, tag, limit)?;
+                    emit_added_attrs(out, tag, attributes, limit)?;
+                    push_checked(out, ">", limit)?;
+                    open.push(tag);
+                    after_pre = tag == "pre";
+                }
+                MarkupPiece::Text(text) => {
+                    if text.is_empty() {
+                        continue;
+                    }
+                    Self::count_node(state)?;
+                    if after_pre && normalized_chars(text).next() == Some('\n') {
+                        push_checked(out, "\n", limit)?;
+                    }
+                    push_escaped_html(out, text, limit)?;
+                    after_pre = false;
+                }
+                MarkupPiece::Close => {
+                    let Some(tag) = open.pop() else {
+                        return Err(IrError::InvalidChildPosition { slot_id });
+                    };
+                    push_checked(out, "</", limit)?;
+                    push_checked(out, tag, limit)?;
+                    push_checked(out, ">", limit)?;
+                    after_pre = false;
+                }
+            }
+        }
+        if open.is_empty() {
+            Ok(true)
+        } else {
+            Err(IrError::InvalidChildPosition { slot_id })
+        }
     }
 
     /// The walk has reached a slot that the component named as a child
@@ -330,6 +444,7 @@ impl<'w> Children<'w> {
             child_slots,
             marked,
             holds_empty_texts,
+            written,
         } = component;
         let state = &mut *self.state;
         let limit = state.max_output_bytes;
@@ -395,6 +510,7 @@ impl<'w> Children<'w> {
             attributes,
             marked,
             holds_empty_texts,
+            written,
             fill,
         };
         let ops = &module.opcodes;

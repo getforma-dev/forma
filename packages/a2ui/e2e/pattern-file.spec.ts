@@ -8,6 +8,7 @@ import { build } from 'esbuild';
 import type { Rig } from './pages/rig.js';
 import { assertBuilt, expect, HERE, test, type Body } from './support/page.js';
 import { SERVER_POLICY } from './support/served.js';
+import { LINE_END } from './support/engine.js';
 declare const rig: Rig;
 
 /** What the page of these tests keeps for them. */
@@ -113,7 +114,7 @@ test.describe('what reads a pattern', () => {
     const asked: string[] = [];
     await page.route(`${HERE}/app/**`, async route => {
       const name = new URL(route.request().url()).pathname.replace('/app/', '');
-      if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: `<!doctype html><html lang="en"><title>A2UI</title><body><main>${surfaces}</main><script type="module"${nonce && ` nonce="${nonce}"`} src="/app/main.js"></script>` });
+      if (name === '') return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: `<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main>${surfaces}</main><script type="module"${nonce && ` nonce="${nonce}"`} src="/app/main.js"></script>` });
       if (name !== 'main.js') asked.push(name.split('-')[0]!);
       if (name.startsWith('regex')) {
         if (coming === 'never') return route.fulfill({ status: 404, body: '' });
@@ -131,12 +132,16 @@ test.describe('what reads a pattern', () => {
 
   test('is in none of the files that a page loads first, and a page without a pattern never asks for it', async ({ page }) => {
     const built = await (await open(page, 10), files!);
-    const first = [...built].filter(([name]) => !/^(?:regex|icons|catalog)-/.test(name)).map(([, text]) => text).join('');
+    const first = [...built].filter(([name]) => !/^(?:regex|date|icons|catalog)-/.test(name)).map(([, text]) => text).join('');
     const later = [...built].find(([name]) => name.startsWith('regex-'))?.[1] ?? '';
     // What only the matcher has: the standard's words for a pattern that it refuses.
     for (const word of ['NESTED_QUANTIFIER', 'UNSUPPORTED_SYNTAX', 'refuses its pattern']) expect([word, first.includes(word), later.includes(word)]).toEqual([word, false, true]);
     // It is all of its file: nothing that it shares with the page is a second file for every page.
     expect(later).not.toMatch(/\bimport\b/);
+    // What writes a date is such a file too, which a page asks for with its first date.
+    const dates = [...built].find(([name]) => name.startsWith('date-'))?.[1] ?? '';
+    expect(['dayPeriod', first.includes('dayPeriod'), dates.includes('dayPeriod')]).toEqual(['dayPeriod', false, true]);
+    expect(dates).not.toMatch(/\bimport\b/);
     expect([...built.keys()].filter(name => name.startsWith('chunk'))).toEqual([]);
 
     const asked = await open(page, 10);
@@ -146,7 +151,8 @@ test.describe('what reads a pattern', () => {
     await page.getByRole('button', { name: 'Send' }).click();
     await expect.poll(() => page.evaluate(() => app.actions)).toEqual(['go']);
     await expect(page.locator('svg path').last()).toHaveAttribute('d', /^M/);
-    expect(asked).toEqual(['icons']);
+    // The page has a date and an icon, and asks for what writes the one and draws the other.
+    expect(asked).toEqual(['date', 'icons']);
   });
 
   test('is let in by the policy of a forma-server page, whose scripts carry a nonce', async ({ page, problems }) => {
@@ -182,7 +188,7 @@ test.describe('what reads a pattern', () => {
       await page.keyboard.press('Enter');
       expect(await page.evaluate(() => [app.actions, app.reports])).toEqual([[], []]);
       // They put it right, and may go on.
-      await page.getByLabel('ZIP').press('End');
+      await page.getByLabel('ZIP').press(LINE_END);
       await page.keyboard.type('5');
       await expect.poll(() => state(page)).toEqual({ wrong: null, problem: '', quiet: '', disabled: null, why: '', value: '12345', data: '12345' });
       await page.getByRole('button', { name: 'Send' }).click();
@@ -229,7 +235,7 @@ test.describe('what reads a pattern', () => {
     expect(await page.evaluate(() => [app.actions, app.reports, app.state().disabled])).toEqual([[], gone, 'true']);
     expect(asked).toEqual(['regex']);
     // The browser says of the file what it says of every file that is not there.
-    expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+    expect(problems.splice(0).filter(problem => !/404|Failed to load resource|Loading failed for the module/.test(problem))).toEqual([]);
   });
 
   for (const coming of [10, 3_000] as const) {
@@ -260,7 +266,7 @@ test.describe('what reads a pattern', () => {
       const html = await served(page, templated('1'));
       expect(html).toContain('Bad: true');
       const asked = await open(page, coming, html);
-      await page.getByLabel('ZIP').press('End');
+      await page.getByLabel('ZIP').press(LINE_END);
       await page.keyboard.type('234');
       await page.evaluate(() => {
         const said = document.querySelector('[data-a2ui-id=said]')!;
@@ -302,14 +308,14 @@ test.describe('what reads a pattern', () => {
     expect(asked).toEqual(['regex']);
   });
 
-  test('a page that arrived drawn without a pattern takes over at once and asks for nothing', async ({ page }) => {
+  test('a page that arrived drawn without a pattern takes over without it, and asks for nothing of a pattern', async ({ page }) => {
     const asked = await open(page, 'never', await served(page, PLAIN));
-    // The same call: no surface names the function, so there is nothing to wait for.
+    // The same call: no surface names the function, so it waits for what writes the date of this one alone.
     const taken = await page.evaluate(() => app.takeOver(true));
     expect(taken).toEqual({ refusal: null, nodes: taken.kept, kept: taken.kept });
     await expect(page.locator('[data-a2ui-id=when]')).toHaveText('2026');
     await expect(page.locator('svg path').last()).toHaveAttribute('d', /^M/);
-    expect(asked).toEqual(['icons']);
+    expect(asked).toEqual(['date', 'icons']);
   });
 
   test('a page that arrived drawn with one block that nests too deep refuses that frame alone, asks for nothing on its account, and takes the others over', async ({ page }) => {
@@ -328,7 +334,7 @@ test.describe('what reads a pattern', () => {
     });
     const deep = `${'['.repeat(5_000)}${JSON.stringify(ZIP)}${']'.repeat(5_000)}`;
     const frame = `<section class="a2ui-surface" data-a2ui-surface="deep"><p class="a2ui-surface-label">A2UI</p><div class="a2ui-surface-content"></div><script type="application/json">{"v":1,"messages":[{"version":"1.0","createSurface":{"surfaceId":"deep","catalogId":"${BASIC}","dataModel":${deep}}}]}</script></section>`;
-    for (const [html, files] of [[plain, ['icons']], [ruled, ['regex']]] as const) {
+    for (const [html, files] of [[plain, ['date', 'icons']], [ruled, ['regex']]] as const) {
       const asked = await open(page, 10, frame + html);
       await page.evaluate(() => app.takeOver(true));
       expect(await page.evaluate(() => app.refusals)).toEqual(['messages', null]);
@@ -346,6 +352,6 @@ test.describe('what reads a pattern', () => {
     await expect.poll(() => page.evaluate(() => app.reports.toSorted())).toEqual(['error EXPRESSION_ERROR go: Function "regex" could not be loaded.', 'error EXPRESSION_ERROR zip: Function "regex" could not be loaded.']);
     expect(await state(page)).toMatchObject({ disabled: 'true', why: 'Five digits.', quiet: 'Five digits.' });
     expect(asked).toEqual(['regex']);
-    expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+    expect(problems.splice(0).filter(problem => !/404|Failed to load resource|Loading failed for the module/.test(problem))).toEqual([]);
   });
 });

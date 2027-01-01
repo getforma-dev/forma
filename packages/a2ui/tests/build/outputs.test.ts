@@ -59,6 +59,17 @@ it('one change to the declaration changes exactly the files it should', () => {
   });
 }, 60_000);
 
+it('no declaration can call a setting Markdown: a server would write elements where the view of the page draws a text', () => {
+  const change = (more: string): Edit[] => [['catalog.ts', "state: { search: '' }", `state: { search: '' }, ${more}`]];
+  // The types have no such member. A file that nobody checked can say it all the same.
+  declare([change("markdown: ['label']"), change('phrasing: true')], (folders, [markdown, phrasing]) => {
+    expect([markdown?.error, markdown?.written]).toEqual([undefined, []]);
+    expect(readFileSync(join(folders[0]!, 'generated/server.json'), 'utf8')).toBe(readFileSync(join(REPORTS, 'generated/server.json'), 'utf8'));
+    // Its neighbour is a note that both sides keep.
+    expect(phrasing?.written).toEqual(['generated/page.ts', 'generated/server.json']);
+  });
+}, 60_000);
+
 it('a check names what is out of date and writes nothing', () => {
   const scratch = mkdtempSync(join(tmpdir(), 'forma-a2ui-write-'));
   try {

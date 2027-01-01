@@ -39,7 +39,7 @@ const built = (options?: string): Promise<Map<string, string>> => build({
   conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
 }).then(({ outputFiles }) => new Map(outputFiles.map(({ path, text }) => [path.slice(path.lastIndexOf('/') + 1), text])));
 /** The document around what a server drew. */
-const documentOf = (html: string): string => `<!doctype html><html lang="en"><title>A2UI</title><body><main><div data-forma-place="form"><template data-forma-thread="form.1f"></template>${html}</div></main><script type="module" src="/app/main.js"></script>`;
+const documentOf = (html: string): string => `<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main><div data-forma-place="form"><template data-forma-thread="form.1f"></template>${html}</div></main><script type="module" src="/app/main.js"></script>`;
 
 let files: Promise<Map<string, string>> | undefined;
 test.describe('a conversation on a page that arrived drawn with a pattern', () => {
@@ -79,7 +79,7 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
         expect((await page.evaluate(() => app.errors))[0]).toBe('EXPRESSION_ERROR: Function "regex" could not be loaded.');
         expect(requests).toEqual([]);
         // The browser says of the file what it says of every file that is not there.
-        expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+        expect(problems.splice(0).filter(problem => !/404|Failed to load resource|Loading failed for the module/.test(problem))).toEqual([]);
         return;
       }
 
@@ -93,7 +93,7 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
 
       await page.keyboard.type('5');
       await page.getByRole('button', { name: 'Send' }).click();
-      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['done']);
+      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['sent', 'done']);
       expect(requests).toHaveLength(1);
       expect(JSON.parse(requests[0]!)).toMatchObject({ threadId: 'form.1f' });
       expect(requests[0]).toContain('"zip":"12345"');

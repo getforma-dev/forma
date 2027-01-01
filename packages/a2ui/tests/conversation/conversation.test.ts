@@ -42,6 +42,45 @@ const PRESS = { name: 'add', surfaceId: 'shopping', sourceComponentId: 'add', ti
 
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; });
 
+it('a person who asked too often reads how long to wait, without a line of the application', async () => {
+  const busy = (after?: string): Response => new Response(JSON.stringify({ error: 'Too many requests.', code: 'TOO_MANY_REQUESTS' }), { status: 429, headers: { 'Content-Type': 'application/json', ...(after && { 'Retry-After': after }) } });
+  const waits: [string | undefined, string][] = [
+    ['42', 'Not right now. Try again in 42 seconds.'], ['1', 'Not right now. Try again in 2 seconds.'],
+    ['91', 'Not right now. Try again in 2 minutes.'], ['86400', 'Not right now. Try again in 24 hours.'],
+    // Nothing that can be read, a time that is over, and none: as before.
+    ...['soon', '0', undefined].map((after): [string | undefined, string] => [after, 'The assistant is still answering. Try again in a moment.']),
+  ];
+  const resting = new Response(null, { status: 503, headers: { 'Retry-After': '42' } });
+  const { place, notice } = page(marked(), ...waits.map(([after]) => busy(after)), resting, busy('42'), busy('42'));
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+  await talk.opened;
+  for (const [after, says] of waits) {
+    await talk.say('Milk');
+    expect([notice.textContent, notice.querySelector('button')], after).toEqual([says, null]);
+  }
+  // A server that rests says it too. Its button goes, because to load the page again would be one request more.
+  await talk.say('Milk');
+  expect([notice.textContent, notice.querySelector('button')]).toEqual(['Not right now. Try again in 42 seconds.', null]);
+  talk.dispose();
+  // The words are the page's to choose, in its own language, and a sentence for the code comes first.
+  for (const [words, says] of [[{ wait: (seconds: number) => `Noch ${seconds} Sekunden.` }, 'Noch 42 Sekunden.'], [{ codes: { TOO_MANY_REQUESTS: 'Slow down.' } }, 'Slow down.']] as const) {
+    const own = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice, words) });
+    await own.say('Milk');
+    expect(notice.textContent).toBe(says);
+    own.dispose();
+  }
+});
+
+it('a person who has too many runs open reads that the assistant is still answering, and no time that nobody knows', async () => {
+  const busy = new Response(JSON.stringify({ error: 'Too many runs are in progress.', code: 'TOO_MANY_RUNS' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '1' } });
+  const { place, notice } = page(marked(), busy);
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+  await talk.opened;
+  await talk.say('Milk');
+  expect(notice.textContent).toBe('The assistant is still answering. Try again in a moment.');
+  talk.dispose();
+});
+
 describe('the cases that one call has to carry', () => {
   it('1. a page without server drawing starts empty, by the same call: it asks for its thread, and then for the screen', async () => {
     const { agent, kinds, asked, place } = page('<main><div data-forma-place="list"></div></main>', EMPTY, steps(LIST));
@@ -91,7 +130,7 @@ describe('the cases that one call has to carry', () => {
     // ---
     expect([first.kind, second.kind, second.code]).toEqual(['done', 'refused', 'LIST_FULL']);
     expect(output.textContent).toBe('Buy milk / Milk is on the list. / And everything else');
-    expect(told).toEqual([first, second]);
+    expect(told).toEqual([{ kind: 'sent' }, first, { kind: 'sent' }, second]);
     talk.dispose();
   });
 
@@ -169,6 +208,15 @@ describe('the cases that one call has to carry', () => {
     }
   });
 
+  it('a surface has the label that the page gives it by its id, and any other the one of the place', async () => {
+    const plan = steps(LIST, snapshot([surface('Monday: soup', 'plan')], 'a2ui-surface-plan'));
+    const { place } = page(marked(), plan, EMPTY);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, labelOf: id => (id === 'plan' ? 'Your plan' : undefined), tell: () => undefined });
+    await talk.say('Plan the week');
+    expect([...place!.querySelectorAll('.a2ui-surface')].map(frame => [frame.getAttribute('aria-label'), frame.querySelector('.a2ui-surface-label')?.textContent])).toEqual([['Assistant', 'Assistant'], ['Your plan', 'Your plan']]);
+    talk.dispose();
+  });
+
   it('8. an application that has outgrown it takes the parts in hand, and they are the ones that the conversation uses', async () => {
     const { agent, asked, place } = page(marked(), steps(LIST), steps(snapshot([surface('Nothing', 'shopping')], 'a2ui-surface-shopping')), EMPTY);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
@@ -208,7 +256,7 @@ describe('what must not happen to a person', () => {
     expect([first, second, third, fourth].map(follows)).toEqual([undefined, { version: 1, runId: first?.runId }, { version: 1, runId: second?.runId }, undefined]);
     // The standard's own member for a run that spawned this one is left alone.
     expect(agent.requests.map(request => 'parentRunId' in request)).toEqual(Array(5).fill(false));
-    expect(told.map(({ kind }) => kind)).toEqual(['behind', 'done', 'done', 'failed', 'done']);
+    expect(told.map(({ kind }) => kind)).toEqual(['behind', ...['done', 'done', 'failed', 'done'].flatMap(kind => ['sent', kind])]);
     talk.dispose();
   });
 
@@ -253,7 +301,8 @@ describe('what must not happen to a person', () => {
     // It throws while the conversation waits for its thread, too, and the thread comes.
     expect((await loud.opened).kind).toBe('done');
     expect((await loud.say('Milk')).kind).toBe('done');
-    expect(errors).toEqual(Array(3).fill('Error: a slip'));
+    // While it waits, with the thread, and before and after the sentence.
+    expect(errors).toEqual(Array(4).fill('Error: a slip'));
     loud.dispose();
 
     errors.length = 0;
@@ -295,7 +344,7 @@ describe('what must not happen to a person', () => {
       expect((await talk.say('Eggs')).kind).toBe('done');
       // The bridge knows what the server painted, so the same screen from the first run leaves the nodes.
       expect(place!.querySelector('input')).toBe(input);
-      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'done']);
+      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'sent', 'done']);
       talk.dispose();
     }
     // The page went away meanwhile: nothing is sent, and what is drawn after all goes too.
@@ -383,7 +432,7 @@ describe('what must not happen to a person', () => {
     allow(true);
     expect((await first).kind).toBe('done');
     expect(book).toHaveBeenCalledOnce();
-    expect(kinds()).toEqual(['busy', 'done']);
+    expect(kinds()).toEqual(['sent', 'busy', 'done']);
 
     // An agent that answers each result with another call.
     let n = 1;
@@ -437,6 +486,42 @@ describe('what must not happen to a person', () => {
     expect((await talk.say('Milk')).kind).toBe('failed');
     expect(agent.requests).toHaveLength(3);
     expect(place!.querySelector('[data-a2ui-surface="shopping"]')?.textContent).toContain('Milk');
+    talk.dispose();
+  });
+
+  it('a sentence and a press that only bring the question of another tab are still with the person, and go out once, after the answer', async () => {
+    // The end of a run in which the server asked the open question again and did nothing else, as `forma-ag-ui` marks it.
+    const again = ASKS.map(event => ({ ...event, metadata: { forma: { askedAgain: { version: 1 } } } })) as ScriptStep[];
+    const { agent, told, place, notice } = page(marked(), message('m1', 'Hello.'), again, message('m2', 'It stays.'), again, message('m3', 'It stays.'), message('m4', 'Milk is on the list.'));
+    const say = tellPerson(notice);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: outcome => { told.push(outcome); say(outcome); } });
+    const { store } = talk.client;
+    const said = () => selectMessages(store).map(({ content }) => content);
+    expect((await talk.say('Good morning')).kind).toBe('done');
+    expect((await talk.say('Buy milk')).kind).toBe('asked');
+    expect(notice.textContent).toBe('The assistant has a question. Answer it first.');
+    // What was said before stays, and what the server did not keep is not shown as if it had.
+    expect(said()).toEqual(['Good morning', 'Hello.']);
+    expect(selectAnswerable(store).map(({ id }) => id)).toEqual(['q1']);
+    const no = [{ interruptId: 'q1', status: 'cancelled' as const }];
+    expect((await talk.answer(no)).kind).toBe('done');
+    expect(JSON.stringify(agent.requests.at(-1))).not.toContain('Buy milk');
+    // A press is no other.
+    expect((await talk.send({ action: PRESS })).kind).toBe('asked');
+    await talk.answer(no);
+    expect((await talk.say('Buy milk')).kind).toBe('done');
+    expect(said()).toEqual(['Good morning', 'Hello.', 'It stays.', 'It stays.', 'Buy milk', 'Milk is on the list.']);
+    expect(notice.textContent).toBe('');
+    talk.dispose();
+  });
+
+  it('a page that asks for its screen and gets the question of another tab has opened', async () => {
+    const again = ASKS.map(event => ({ ...event, metadata: { forma: { askedAgain: { version: 1 } } } })) as ScriptStep[];
+    const { place, asked, notice } = page(marked(MORE), EMPTY, again);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    expect((await talk.opened).kind).toBe('done');
+    expect([asked(), notice.textContent]).toEqual([['replay', 'paint'], '']);
+    expect(selectAnswerable(talk.client.store)).toHaveLength(1);
     talk.dispose();
   });
 
@@ -545,6 +630,9 @@ describe('what the person is told', () => {
     expect(status.textContent).toBe('The connection was lost. Look at the page before you try again.Load the page again');
     tell({ kind: 'refused', code: 'LIST_FULL' });
     expect(status.textContent).toBe('The list is full.');
+    // The agent did get it and said no, so the same again is no help, and neither is the page loaded again.
+    tell({ kind: 'refused', code: 'NOT_ON_SUNDAYS' });
+    expect([status.textContent, status.childNodes.length]).toEqual(['That was not done.', 1]);
     // A code that is a member of every object is nobody's sentence.
     tell({ kind: 'failed', code: 'constructor' });
     expect(status.textContent).toBe('The assistant did not get that. Try again.Load the page again');

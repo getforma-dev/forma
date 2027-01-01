@@ -58,6 +58,16 @@ export interface RenderContext {
   /** Where the instance's relative paths start, and its row in a template. */
   readonly scope: Scope;
   /**
+   * True where HTML takes no block: the instance stands in a component whose children are in a `button`, as those of a
+   * Button are. Draw text there, with emphasis and code, and no heading, list or paragraph.
+   */
+  readonly phrasing: boolean | undefined;
+  /**
+   * True where a person answers for what they read: in the forms for an agent's questions. A text stands there as it was
+   * written, with every sign, because a sign can be a part of a path or of a sum.
+   */
+  readonly verbatim: boolean | undefined;
+  /**
    * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
    * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
    *
@@ -67,8 +77,11 @@ export interface RenderContext {
    * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
    * one of the same large object, and only the surface as a whole can tell that it is too much. One that reads a list
    * says how long it is, and how many rows it will draw of it.
+   *
+   * With `rows`, each entry of a list that the agent wrote into the property is a row that `as` will count. Such a list
+   * is then counted before anything is made of it, and one that finds no room is not resolved at all.
    */
-  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
+  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T, rows?: boolean): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
   /**
@@ -77,7 +90,7 @@ export interface RenderContext {
    */
   awaited(name: string): () => boolean;
   /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */
-  bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
+  bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T, rows?: boolean): WritableBinding<T>;
   /**
    * A tracked getter for every rule of `@checks` that failed, in order. One of severity `error` makes a control invalid,
    * and the others are advice. A rule that cannot be resolved has failed. One that has no `severity` is not known yet,
@@ -119,8 +132,11 @@ export interface RenderContext {
    *
    * While it is open the dialog stands at the end of the surface, so an event in it does not reach the component's
    * element. Listen on the dialog itself. Null, for a component that has left, does nothing.
+   *
+   * `pressed` is where the person is again when it closes: the `target` of their press. Without it that is what has the
+   * focus now, and Safari gives a button that is pressed with the mouse none.
    */
-  openDialog(dialog: HTMLDialogElement | null): void;
+  openDialog(dialog: HTMLDialogElement | null, pressed?: Element): void;
   /**
    * The address, if the page may load a picture, a sound or a film from it: see `MountOptions.mediaOrigins`. An address
    * goes into an attribute only through here.
@@ -170,8 +186,13 @@ export interface MountOptions {
   idPrefix?: string;
 }
 
+/** What `mountSurface` takes beside them. The forms for an agent's questions set it: `RenderContext.verbatim`. */
+export interface Verbatim {
+  verbatim?: boolean;
+}
+
 /** What `renderSurfaces` takes. */
-export interface SurfacesOptions extends Omit<MountOptions, 'label'> {
-  /** As in `MountOptions`, for all surfaces or for each by its id. Two that stand beside each other are told apart by it. */
-  label?: string | ((surfaceId: string) => string);
+export interface SurfacesOptions extends MountOptions {
+  /** The label of one surface, by its id. Where it gives nothing, `label` holds. Two that stand beside each other are told apart by it. */
+  labelOf?(surfaceId: string): string | undefined;
 }

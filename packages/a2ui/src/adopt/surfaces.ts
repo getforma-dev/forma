@@ -7,8 +7,10 @@ import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
 import { loadCalled } from '../engine/check.js';
 import { isObject, nestsDeeper, own } from '../engine/json.js';
 import { MAX_NESTING } from '../engine/limits.js';
+import { JUDGED } from '../engine/judged.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
+import { select } from '../renderer/focus.js';
 import { drawRoot, type Position, type View } from '../renderer/kernel.js';
 import { drawSurfaces, type Mounted, type Place, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
@@ -126,9 +128,9 @@ function takeOut(content: Element): () => void {
         back: () => { field.value = field.defaultValue; },
         again() {
           field.value = value;
-          if (typeof selectionStart === 'number') field.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined);
+          select(field, { selectionStart, selectionEnd, selectionDirection });
           // The shorter text of the server has no place that far down.
-          if (scrollTop || scrollLeft) Object.assign(field, { scrollTop, scrollLeft });
+          Object.assign(field, { scrollTop, scrollLeft });
         },
       });
     }
@@ -151,7 +153,7 @@ function takeOut(content: Element): () => void {
  */
 function tellWhere(content: Element): void {
   const { activeElement } = document;
-  if (content.contains(activeElement)) activeElement?.dispatchEvent(new Event('focusin', { bubbles: true }));
+  if (content.contains(activeElement)) activeElement?.dispatchEvent(new Event('focus'));
   for (const each of content.querySelectorAll('*')) if (each.scrollTop || each.scrollLeft) each.dispatchEvent(new Event('scroll'));
 }
 
@@ -246,6 +248,7 @@ export function hydrateSurfaces(
       frame.inert = surface === undefined;
       continue;
     }
+    processor[JUDGED](surfaceId);
     const { messageId, locale, timeZone, mediaOrigins, computed } = block;
     if (typeof messageId === 'string') entry.paint = { messageId, messages: block.messages };
     // 3. As texts, and the list as a set of texts.

@@ -19,12 +19,13 @@ import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
 import { Bounds, noHolds, Room, type Holds } from './bounds.js';
 import { Context, type Place, type Typing } from './context.js';
-import { dress, ID } from './element.js';
+import { dress, ID, namesLater, takeRadiosOut } from './element.js';
 import { standIn, type Fallbacks } from './fallbacks.js';
+import { select } from './focus.js';
 import { mediaFrom } from './media.js';
 import type { Messages } from './messages.js';
 import { isOwn } from './tracked.js';
-import type { ComponentImplementation, MountOptions } from './types.js';
+import type { ComponentImplementation, MountOptions, Verbatim } from './types.js';
 
 /** A component, as a child position names it. */
 export interface Reference {
@@ -80,6 +81,8 @@ export interface Held extends Instance {
   readonly property: string;
   /** Levels below the root. */
   readonly depth: number;
+  /** HTML takes no block in it: its component says so of its children, or one around it does. */
+  readonly phrasing: boolean | undefined;
   state: InstanceState;
   /** Something else must be drawn in its place: it failed and the agent has sent its component again since, or it was left out while the page took over what a server drew. */
   mended: boolean;
@@ -91,6 +94,8 @@ export interface Held extends Instance {
   way?: string;
   /** Looks again at what is said of a button in its own markup, because something in that has another name. */
   recheck?: ((button: Element) => void) | undefined;
+  /** The element of its component. There while it is in a row. */
+  element?: Element | undefined;
   /** What stands on the page while it is not drawn. Null where nothing does. */
   standIn?: Element | null;
   /** What to run when it ends. */
@@ -105,6 +110,8 @@ export interface View {
   readonly idPrefix: string;
   /** What the application calls the frame around it. */
   readonly label: string;
+  /** Texts stand as they were written: `RenderContext.verbatim`. */
+  readonly verbatim: boolean | undefined;
   /** Whose element it is, for each instance on the page, and whose dialog. */
   readonly owners: WeakMap<Element, Held>;
   /** The settings that a person is typing in. */
@@ -160,7 +167,7 @@ export interface View {
   miss(instance: Held, isAbsent: boolean): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false, room = new Room()): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '', verbatim }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> & Verbatim = {}, adopting = (): boolean => false, room = new Room()): View {
   const waiting = new Set<() => void>();
   let busy = false;
   let budget: Budget | undefined;
@@ -171,7 +178,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), typing: new Set(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
+    surface, idPrefix, label, verbatim, owners: new WeakMap(), typing: new Set(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     text(value) {
       if (value === null || typeof value !== 'object') return toText(value);
       // Data is changed in place, so a text is good for as long as nothing was written.
@@ -300,6 +307,8 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     const ending = gone;
     gone = [];
     for (const instance of ending) {
+      // Where whatever is around this ends, its elements have yet to leave the page.
+      takeRadiosOut(instance.element);
       instance.end?.();
       // It holds on to the element, and a position keeps the last instances it had.
       instance.end = undefined;
@@ -345,7 +354,14 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   createEffect(on(instances, now => {
     if (now === placed) return;
     const staying = new Set(now);
-    for (const instance of placed) if (!staying.has(instance)) gone.push(instance);
+    for (const instance of placed) if (!staying.has(instance)) {
+      gone.push(instance);
+      takeRadiosOut(instance.element);
+    }
+    // Core moves some of those that stay when their order is another one, and does not say which. A new one has no element yet.
+    const stayed = placed.filter(instance => instance.element && staying.has(instance));
+    let at = 0;
+    if (now.some(instance => instance.element && instance !== stayed[at++])) for (const { element } of stayed) namesLater(element, true);
     placed = now;
     view.commit(write);
   }));
@@ -439,7 +455,7 @@ function instanceOf({ surface, bounds, adopting }: View, parent: Held | undefine
   // has no view. Its row is then of no run, which makes the key `~Type:id`, and it is made anew when the page has taken over.
   const waits = untrack(adopting) && (state !== 'resolved' || !!entry?.browserOnly);
   return {
-    key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state,
+    key, round: waits ? '' : round, componentId: id, type, catalog, scope, suffix, parent, property, depth, state, phrasing: parent?.phrasing || entry?.phrasing,
     mended: waits, released: false, holds, positions: new Map(), releases: new Set(),
   };
 }
@@ -495,12 +511,15 @@ function draw(view: View, instance: Held, retry: () => void): Node {
           instance.releases.delete(end);
           end();
         }
-        instance.recheck = undefined;
+        instance.recheck = instance.element = undefined;
       });
       const context = new Context(view, instance, place);
       // The empty box of a server for a component without a view is not the component's to draw.
       return dress(instance.round === '' ? view.box?.() : implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
+        instance.element = element;
         view.owners.set(element, instance);
+        // A view that names its radio buttons itself has put them into its own element by now, and nothing around it yet.
+        namesLater(element);
         keepAccessible(view, instance, context, element);
       });
     });
@@ -529,10 +548,11 @@ function focusIn(parent: Node): (() => void) | undefined {
   const field = root.activeElement;
   if (!(field instanceof HTMLElement) || !parent.contains(field)) return undefined;
   const { selectionStart, selectionEnd, selectionDirection } = field as Partial<HTMLInputElement>;
+  const selected = { selectionStart, selectionEnd, selectionDirection };
   return () => {
     // Whatever has the focus now was given it on purpose.
     if (!field.isConnected || (root.activeElement !== null && root.activeElement !== document.body)) return;
     field.focus({ preventScroll: true });
-    if (typeof selectionStart === 'number') (field as HTMLInputElement).setSelectionRange(selectionStart, selectionEnd ?? selectionStart, selectionDirection ?? undefined);
+    select(field, selected);
   };
 }

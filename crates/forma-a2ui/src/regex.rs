@@ -46,7 +46,6 @@ const SPACE: &[(u32, u32)] = &[
 const LINE_ENDS: &[(u32, u32)] = &[(0x0a, 0x0a), (0x0d, 0x0d), (0x2028, 0x2029)];
 
 /// Whether `\s` takes a character, and JavaScript's `trim`.
-#[cfg(feature = "eval")]
 pub(crate) fn is_space(character: char) -> bool {
     let character = u32::from(character);
     SPACE

@@ -65,6 +65,8 @@ export class Meter {
   constructor(surfaceIds: () => readonly string[], frameOf: FrameOf) {
     this.#surfaceIds = surfaceIds;
     this.#frameOf = frameOf;
+    // Also what a server drew and the page has yet to take over: the page does not build it.
+    for (const component of componentsIn(document.documentElement)) this.#known.add(component);
     this.#find(new Set());
   }
 
@@ -88,8 +90,9 @@ export class Meter {
     const [built, changed] = [new Set<Element>(), new Set<Element>()];
     const gone = this.#settle(built, changed);
     for (const field of this.#fields()) {
-      const owner = ownerOf(field);
-      if (owner !== null && !built.has(owner) && this.#held.get(field) !== heldBy(field)) changed.add(owner);
+      const [owner, held] = [ownerOf(field), this.#held.get(field)];
+      // Nothing is known of a field in a surface that was found just now.
+      if (owner !== null && held !== undefined && !built.has(owner) && held !== heldBy(field)) changed.add(owner);
     }
     this.#records = [];
     this.#isOpen = false;
@@ -156,14 +159,14 @@ export class Meter {
     return Math.max(0, gone);
   }
 
-  /** Follows the surfaces that are drawn since the last look. Everything in them is new. */
+  /** Follows the surfaces that are drawn since the last look. What is in them is new, unless it stood on the page before. */
   #find(built: Set<Element>): void {
     for (const id of this.#surfaceIds()) {
       const frame = this.#frameOf(id);
       if (frame === undefined || !frame.isConnected || this.#frames.get(id)?.frame.deref() === frame) continue;
       const components = componentsIn(frame);
       this.#frames.set(id, { frame: new WeakRef(frame), count: components.length });
-      for (const component of components) {
+      for (const component of components) if (!this.#known.has(component)) {
         this.#known.add(component);
         built.add(component);
       }

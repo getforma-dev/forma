@@ -27,7 +27,7 @@ use crate::Validator;
 ///
 /// | Provider | A call begins | The next piece | The end |
 /// |---|---|---|---|
-/// | Anthropic Messages | `content_block_start` with a `tool_use` block, which has the `name` | `content_block_delta` whose `delta` is an `input_json_delta`: its `partial_json` | `message_delta`: a `stop_reason` of `max_tokens` is cut off, and `usage` has the output tokens. The input tokens came in `message_start` |
+/// | Anthropic Messages | `content_block_start` with a `tool_use` block, which has the `name` | `content_block_delta` whose `delta` is an `input_json_delta`: its `partial_json` | `message_stop`. Each `message_delta` before it, and there can be more than one, may have the `stop_reason` and in `usage` the output tokens so far: `max_tokens` and `model_context_window_exceeded` are cut off, and `refusal` is an error. The input tokens came in `message_start` |
 /// | OpenAI Responses | `response.output_item.added` with an item of the type `function_call`, which has the `name` | `response.function_call_arguments.delta`: its `delta` | `response.completed` with the `usage`, or `response.incomplete`, which is cut off |
 /// | OpenAI Chat Completions | The first chunk of `delta.tool_calls[i]`, which has `function.name` | `function.arguments` of each chunk with the same `index` | The chunk with a `finish_reason`: `length` is cut off. The usage comes in a chunk of its own when the request asks for it |
 ///
@@ -57,7 +57,7 @@ use crate::Validator;
 /// struct MyModel { client: Client }
 ///
 /// /// The response, which closes its connection when it is dropped.
-/// struct Answer { events: Events, input: Usage }
+/// struct Answer { events: Events, usage: Usage, stopped: String }
 ///
 /// impl StreamingProvider for MyModel {
 ///     type Parts = Answer;
@@ -65,7 +65,7 @@ use crate::Validator;
 ///     async fn stream(&self, request: &ModelRequest<'_>) -> Result<Answer, std::io::Error> {
 ///         // As for a whole answer, with `"stream": true`, and `"eager_input_streaming": true` on the tool.
 ///         let events = self.client.post("…", request, true).await?;
-///         Ok(Answer { events, input: Usage::default() })
+///         Ok(Answer { events, usage: Usage::default(), stopped: String::new() })
 ///     }
 /// }
 ///
@@ -79,8 +79,8 @@ use crate::Validator;
 ///             match event["type"].as_str() {
 ///                 Some("message_start") => {
 ///                     // Tokens that were read from a cache stand beside these: see `Usage::cache_read`.
-///                     self.input = Usage::new(tokens(&event["message"]["usage"], "input_tokens"), None);
-///                     return Ok(Piece::Usage(self.input));
+///                     self.usage = Usage::new(tokens(&event["message"]["usage"], "input_tokens"), None);
+///                     return Ok(Piece::Usage(self.usage));
 ///                 }
 ///                 Some("content_block_start") if event["content_block"]["type"] == "tool_use" => {
 ///                     let name = event["content_block"]["name"].as_str().unwrap_or_default();
@@ -90,14 +90,22 @@ use crate::Validator;
 ///                     let text = event["delta"]["partial_json"].as_str().unwrap_or_default();
 ///                     return Ok(Piece::Arguments(text.into()));
 ///                 }
+///                 // One or more of them. The last one with a reason has the reason, and the last one the count.
 ///                 Some("message_delta") => {
+///                     if let Some(stopped) = event["delta"]["stop_reason"].as_str() {
+///                         self.stopped = stopped.to_owned();
+///                     }
 ///                     let written = tokens(&event["usage"], "output_tokens");
-///                     let usage = Usage::new(self.input.input_tokens(), written);
-///                     let cut_off = event["delta"]["stop_reason"] == "max_tokens";
-///                     return Ok(Piece::End { cut_off, usage });
+///                     self.usage = Usage::new(self.usage.input_tokens(), written);
 ///                 }
-///                 // An `error` event, and a response that ends without a `message_delta`.
-///                 Some("error") | None => return Err(std::io::ErrorKind::ConnectionAborted.into()),
+///                 Some("message_stop") if self.stopped != "refusal" => {
+///                     let cut_off = matches!(&*self.stopped, "max_tokens" | "model_context_window_exceeded");
+///                     return Ok(Piece::End { cut_off, usage: self.usage });
+///                 }
+///                 // A refusal, an `error` event, and a response that ends without a `message_stop`.
+///                 Some("message_stop" | "error") | None => {
+///                     return Err(std::io::ErrorKind::ConnectionAborted.into());
+///                 }
 ///                 _ => {}
 ///             }
 ///         }
@@ -378,7 +386,7 @@ impl<P: StreamingProvider> Stream<'_, P> {
                         // It is not read to its end: a model that never stops would never be judged.
                         drop(arriving);
                         let refusal = Refusal::Unreadable(too_long());
-                        self.became(Outcome::of(&refusal));
+                        self.refused(&refusal);
                         self.state = State::Refused {
                             refusal,
                             reply: Reply::default(),
@@ -444,12 +452,9 @@ impl<P: StreamingProvider> Stream<'_, P> {
                                 Err(says) => (Reply::default(), Err(Refusal::Unreadable(says))),
                             };
                             match judged {
-                                Ok(after) => {
-                                    self.became(Outcome::Valid);
-                                    return self.finish(after);
-                                }
+                                Ok(after) => return self.finish(start, after),
                                 Err(refusal) => {
-                                    self.became(Outcome::of(&refusal));
+                                    self.refused(&refusal);
                                     self.state = State::Refused {
                                         refusal,
                                         reply,
@@ -492,12 +497,9 @@ impl<P: StreamingProvider> Stream<'_, P> {
                     };
                     self.cost(reply.usage);
                     match start.judge(&reply) {
-                        Ok((_, after)) => {
-                            self.became(Outcome::Valid);
-                            return self.finish(after);
-                        }
+                        Ok((_, after)) => return self.finish(start, after),
                         Err(refusal) => {
-                            self.became(Outcome::of(&refusal));
+                            self.refused(&refusal);
                             self.state = State::Refused {
                                 refusal,
                                 reply,
@@ -517,6 +519,12 @@ impl<P: StreamingProvider> Stream<'_, P> {
         }
     }
 
+    fn refused(&mut self, refusal: &Refusal) {
+        if let Some(attempt) = self.attempts.last_mut() {
+            attempt.refused(refusal);
+        }
+    }
+
     fn cost(&mut self, usage: Usage) {
         if let Some(attempt) = self.attempts.last_mut() {
             attempt.usage = usage;
@@ -531,7 +539,15 @@ impl<P: StreamingProvider> Stream<'_, P> {
     }
 
     /// Takes the page to the screen that was judged.
-    fn finish(&mut self, after: Validator) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
+    fn finish(
+        &mut self,
+        start: &Start<'_>,
+        after: Validator,
+    ) -> Result<Option<Vec<Value>>, DrawError<P::Error>> {
+        if let Some(attempt) = self.attempts.last_mut() {
+            attempt.outcome = Outcome::Valid;
+            attempt.without_data = start.without_data(&after);
+        }
         let drawing = self.drawing;
         let id = drawing.surface_id.as_str();
         let mut sent = Vec::new();

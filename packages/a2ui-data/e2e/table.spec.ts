@@ -1,6 +1,7 @@
 // The Table and the Figure of "Forma Data" in a browser: what a person sees before and after the page runs, at 320
 // pixels and with large text, and what a press sends. The same DOM from the server and from the page is gate G5:
 // packages/a2ui/e2e/server-parity.spec.ts, the group "every entry of the gallery of Forma Data".
+import type { Page } from '@playwright/test';
 import { startServer } from '../../a2ui/e2e/support/parity/server.js';
 import { ENTRIES, expect, openGallery, openServed, rowsOf, test } from './support.js';
 
@@ -118,6 +119,151 @@ test('the period of a figure keeps its place in the sentence, also in another sc
   expect(before!.left).toBeGreaterThanOrEqual(period!.right);
 });
 
+/** What stands on each line of these elements as the browser breaks it, in the order of the text. Marks of direction are left out, because nobody sees them. */
+const linesOf = (page: Page, selector: string): Promise<string[][]> => page.locator(selector).evaluateAll(all => all.map(element => {
+  const lines: [top: number, text: string][] = [];
+  const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+  for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+    for (const [at, letter] of [...node.nodeValue!].entries()) {
+      if (/[\u061c\u200b\u200e\u200f\u2066-\u2069]/.test(letter)) continue;
+      const range = document.createRange();
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const box = [...range.getClientRects()].find(({ width }) => width > 0);
+      if (!box) continue;
+      const last = lines.at(-1);
+      if (last && Math.abs(last[0] - box.bottom) < box.height / 2) last[1] += letter;
+      else lines.push([box.bottom, letter]);
+    }
+  }
+  return lines.map(([, text]) => text.trim());
+}));
+const figureOf = (id: string, figure: object): (typeof ENTRIES)[number] => ({ id, page: 'Below 0', state: 'below', messages: [{ version: '1.0', createSurface: { surfaceId: id, catalogId: 'https://getforma.dev/a2ui/catalogs/data/v1/catalog.json', components: [{ id: 'root', component: 'Figure', label: 'Profit', figure: { '@path': '/app/figure' } }], dataModel: { app: { figure } } } }] });
+/** Amounts below 0: in a short sentence and in a long one, with a unit before the number and behind it, with a period in another script, with a unit of several words, and one that is longer than a line of a telephone. */
+const BELOW = [
+  ...['week 49', 'the week before last', 'the twelve months before that', 'November'].map((period, at) => figureOf(`euro-${at}`, { value: -11484.5, unit: 'EUR', previous: -10920, period })),
+  figureOf('dollar', { value: -11484.5, unit: 'USD', previous: -10920.25, period: 'week 49' }),
+  figureOf('kilos', { value: -12, unit: 'kg', previous: -10920.5, period: 'week 49' }),
+  figureOf('alone', { value: 5, previous: -4 }),
+  figureOf('script', { value: -11484.5, unit: 'EUR', previous: -10920, period: 'الأسبوع 49' }),
+  figureOf('words', { value: -48210, unit: 'runs per working day', previous: -45310, period: 'week 49' }),
+  figureOf('longest', { value: -1, unit: 'EUR', previous: -123456789012345.67, period: 'week 49' }),
+];
+
+for (const [language, sign] of [['en-US', '-'], ['de-DE', '-'], ['ar-EG', '-'], ['de-CH', '-'], ['fa', '\u2212']] as const) {
+  test(`no line of a figure ends with the sign of an amount, on a telephone in ${language}, and nothing pushes the page wider`, async ({ page, problems }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    const isRtl = /^(?:ar|fa)/.test(language);
+    let broken = 0;
+    for (const text of ['100', '200']) for (const entries of [undefined, BELOW]) {
+      await page.unrouteAll();
+      await openGallery(page, problems, `lang=${language}&text=${text}${isRtl ? '&dir=rtl' : ''}`, entries ?? ENTRIES.filter(({ page }) => /figure|shares/i.test(page)));
+      for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) for (const width of [360, 340, 320]) {
+        await page.setViewportSize({ width, height: 740 });
+        await page.evaluate(font => { document.body.style.fontFamily = font; }, font);
+        const sentences = await linesOf(page, '.a2ui-figure-change');
+        const numbers = await linesOf(page, '.a2ui-figure-number > .a2ui-said');
+        const at = `${text} % ${font} ${width}`;
+        expect([...sentences, ...numbers].flat().filter(line => /[-\u2212]\P{Nd}*$|\($/u.test(line)), at).toEqual([]);
+        // The amounts are there, each with its sign on its own line, and only the one that is longer than a line goes on.
+        const signed = sentences.filter(lines => lines.join('').includes(sign));
+        expect(signed.length, at).toBeGreaterThanOrEqual(entries ? BELOW.length : 2);
+        broken += sentences.filter(lines => lines.length > 1).length;
+        expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), at).toBe(0);
+        // An amount is in two pieces only where a whole line does not hold it.
+        const torn = await page.locator('.a2ui-amount').evaluateAll(all => all.flatMap(amount => {
+          const { top, bottom } = amount.getBoundingClientRect();
+          const line = Number.parseFloat(getComputedStyle(amount).lineHeight);
+          if (!amount.textContent || bottom - top < 1.5 * line) return [];
+          const room = amount.parentElement!.parentElement!.getBoundingClientRect().width;
+          (amount as HTMLElement).style.whiteSpace = 'nowrap';
+          (amount as HTMLElement).style.maxInlineSize = 'none';
+          const { width } = amount.getBoundingClientRect();
+          amount.removeAttribute('style');
+          return [{ text: amount.textContent, isLonger: width > room - 17 }];
+        }));
+        expect(torn.filter(({ isLonger }) => !isLonger), at).toEqual([]);
+        if (width === 360) expect(torn.filter(({ text }) => !/\p{Nd}{3}(?:.\p{Nd}{3}){3}|runs per working day/u.test(text)), `${at}: every amount but the longest and the one with a unit of several words is whole`).toEqual([]);
+      }
+    }
+    expect(broken, 'some sentence has to break, or this shows nothing').toBeGreaterThan(10);
+  });
+}
+
+test('a figure breaks its lines between words, in its unit and in the words of the application, on a telephone', async ({ page, problems, browserName }) => {
+  const figures = [
+    figureOf('above', { value: 48210, unit: 'runs per working day', previous: 45310, period: 'week 49' }),
+    figureOf('below', { value: -4821, unit: 'runs per working day', previous: -4531, period: 'week 49' }),
+    figureOf('hyphen', { value: -4, unit: 'van-hours', previous: -5, period: 'week 49' }),
+    // The other two do not end a line with a slash, and take the word apart where the line is full.
+    ...(browserName === 'firefox' ? [figureOf('slash', { value: -4, unit: 'parcels/day', previous: -5, period: 'week 49' })] : []),
+    figureOf('own', { value: -12840, text: 'twelve thousand below the plan', previous: -5, period: 'week 49' }),
+  ];
+  const wordsOf = (text: string): string[] => text.split(/\s+|(?<=[-/])/);
+  let broken = 0;
+  for (const text of ['100', '200']) for (const width of [360, 320]) for (const font of ['', 'Verdana, "DejaVu Sans", sans-serif']) {
+    // The number and the first word of its unit are one piece, and with text at 200 % only 360 pixels hold it in every font.
+    if (text === '200' && width === 320) continue;
+    await page.unrouteAll();
+    await page.setViewportSize({ width, height: 740 });
+    await openGallery(page, problems, `text=${text}`, figures);
+    await page.evaluate(font => { document.body.style.fontFamily = font; }, font);
+    const selector = '.a2ui-figure-number > :is(.a2ui-plain, .a2ui-said), .a2ui-figure-change';
+    const texts = (await page.locator(selector).allTextContents()).map(text => wordsOf(text.replace(/[\u2068\u2069]/g, '')));
+    const lines = await linesOf(page, selector);
+    expect(lines).toHaveLength(3 * figures.length);
+    expect(lines.flatMap((lines, at) => lines.flatMap(wordsOf).filter(word => !texts[at]!.includes(word))), `${text} % ${font} ${width}`).toEqual([]);
+    broken += lines.filter(lines => lines.length > 1).length;
+  }
+  expect(broken, 'some of them have to break, or this shows nothing').toBeGreaterThan(10);
+});
+
+test('an amount below 0 is copied as it was written, and each of its signs stands where it does in a sentence of one piece', async ({ page, problems }) => {
+  for (const settings of ['lang=en-US', 'lang=en-US&dir=rtl', 'lang=de-DE&dir=rtl', 'lang=ar-EG', 'lang=ar-EG&dir=rtl', 'lang=fa&dir=rtl', 'lang=he&dir=rtl', 'lang=tr', 'lang=tr&dir=rtl']) {
+    await page.unrouteAll();
+    await openGallery(page, problems, settings, BELOW.slice(0, 8));
+    const all = await page.locator('.a2ui-figure-change').evaluateAll(all => all.map(change => {
+      /** From left to right, as the eye has them. */
+      const seen = (element: Element): string => {
+        const letters: [left: number, letter: string][] = [];
+        const texts = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) for (const [at, letter] of [...node.nodeValue!].entries()) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          const { left, width } = range.getBoundingClientRect();
+          if (width > 0 && letter.trim()) letters.push([left, letter]);
+        }
+        return letters.sort(([one], [other]) => one - other).map(([, letter]) => letter).join('');
+      };
+      const selection = getSelection()!;
+      selection.selectAllChildren(change);
+      const copied = String(selection);
+      selection.removeAllRanges();
+      const text = change.textContent!;
+      const split = seen(change);
+      const parts = change.childElementCount;
+      const kept = [...change.childNodes];
+      change.replaceChildren(text);
+      const whole = seen(change);
+      change.replaceChildren(...kept);
+      return { text, copied, split, whole, parts, direction: getComputedStyle(change).direction };
+    }));
+    expect(all).toHaveLength(8);
+    for (const { text, copied, split, whole, parts, direction } of all) {
+      // It is that of the words. One period is in Arabic, and in Turkish the period is what the sentence begins with.
+      expect(direction, `${settings}: ${text}`).toBe(settings.startsWith('lang=ar') ? 'rtl' : 'ltr');
+      expect(parts).toBe(1);
+      // Firefox copies a space that does not break as an ordinary one, wherever it stands.
+      expect(copied.trim().replace(/\u00a0/g, ' '), settings).toBe(text.trim().replace(/\u00a0/g, ' '));
+      expect(split, `${settings}: ${text}`).toBe(whole);
+    }
+    const written = await page.evaluate(lang => new Intl.NumberFormat(lang, { style: 'currency', currency: 'EUR' }).format(-10920), settings.slice(5).split('&')[0]!);
+    expect(all[0]!.text, settings).toContain(`(${written})`);
+    if (settings.startsWith('lang=tr')) for (const at of [0, 7]) expect(all[at]!.split, settings).toContain(`(${written})`);
+  }
+});
+
 test('a table without rows, and one without headings, ends in one line', async ({ page, problems }) => {
   await openGallery(page, problems, 'page=Table states');
   const lines = (selector: string): Promise<string[]> => page.locator(selector).evaluateAll(all => all.map(each => getComputedStyle(each).borderBlockEndWidth));
@@ -161,7 +307,7 @@ test('on paper every table is as wide as the sheet, and no number is cut', async
 test.describe('at 320 pixels with text at 200 %', () => {
   test.use({ viewport: { width: 320, height: 640 } });
 
-  test('a name is no wider than the box that it stands in, and the box shows that there is more to the side', async ({ page, problems }) => {
+  test('a name is no wider than the box that it stands in, and the box shows that there is more to the side', async ({ page, problems, browserName }) => {
     for (const direction of ['ltr', 'rtl']) {
       await openGallery(page, problems, `page=Table states&text=200&dir=${direction}`);
       for (const entry of ['table-one', 'table-own-text', 'table-long']) {
@@ -182,6 +328,8 @@ test.describe('at 320 pixels with text at 200 %', () => {
         const more = await shade();
         await box.evaluate((box, rtl) => { box.scrollLeft = rtl ? -box.scrollWidth : box.scrollWidth; }, direction === 'rtl');
         expect([more < 245, await shade()], `${entry} ${direction}: ${more}`).toEqual([true, 255]);
+        // For a picture the test's tool adds a style to the page. The policy refuses it, and WebKit says so on the console.
+        if (browserName === 'webkit') problems.splice(0, Infinity, ...problems.filter(problem => !/Refused to apply a stylesheet/.test(problem)));
       }
     }
   });
@@ -244,6 +392,79 @@ test('cards with a figure and a sentence stand side by side where they fit, and 
     expect(await lines(), `${width}`).toBe(expected);
     expect(await row.evaluate(row => row.scrollWidth - row.clientWidth), `${width}`).toBe(0);
   }
+});
+
+/** Of the first row of an entry: what each child holds beside its padding, on which line it starts, and how far the row scrolls. */
+const sharesOf = (page: Page, entry: string): Promise<{ widths: number[]; lines: number; out: number }> => page.locator(`#${entry} .a2ui-row, [data-a2ui-surface="${entry}"] .a2ui-row`).evaluate(row => {
+  const children = [...row.children];
+  return {
+    widths: children.map(child => { const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(child); return child.getBoundingClientRect().width - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd); }),
+    lines: new Set(children.map(child => Math.round(child.getBoundingClientRect().top))).size,
+    out: row.scrollWidth - row.clientWidth,
+  };
+});
+
+test('a figure and a table take their share of a row, as the page draws them and as the server wrote them, and go below each other on a telephone', async ({ page, problems }) => {
+  const entries = ['weighted-figures', 'weighted-table'] as const;
+  const check = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: 740 });
+    for (const entry of entries) {
+      const { widths, lines, out } = await sharesOf(page, entry);
+      expect({ lines, out }, `${entry} at ${width}`).toEqual({ lines: 1, out: 0 });
+      expect(widths[1]! / widths[0]!, `${entry} at ${width}`).toBeCloseTo(2, 1);
+    }
+    // Without a weight a table takes the room that the figure leaves.
+    const { widths, lines } = await sharesOf(page, 'table-in-a-row');
+    expect(lines).toBe(1);
+    expect(widths[1]).toBeGreaterThan(300);
+  };
+  const checkNarrow = async (): Promise<void> => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    for (const entry of ['weighted-table', 'table-in-a-row']) {
+      const { widths, lines, out } = await sharesOf(page, entry);
+      expect({ lines, out }, entry).toEqual({ lines: 2, out: 0 });
+      expect(widths[1], entry).toBeGreaterThan(280);
+    }
+  };
+  // A style attribute of the server needs a policy that lets one in. Without it the page sets the share when it runs.
+  await openServed(page, ['weighted-figures', 'weighted-table', 'table-in-a-row'].map(htmlOf).join(''), "default-src 'none'; style-src 'self'; style-src-attr 'unsafe-inline'");
+  await check(768);
+  await checkNarrow();
+  await page.unrouteAll();
+  await openGallery(page, problems, 'page=Shares of a row');
+  await check(1280);
+  await check(768);
+  await checkNarrow();
+  // With large text two figures do not fit beside each other either, and no number is cut.
+  await openGallery(page, problems, 'page=Shares of a row&text=200');
+  for (const entry of entries) expect(await sharesOf(page, entry), entry).toMatchObject({ lines: 2, out: 0 });
+});
+
+test('a table is as wide as the column that it stands in, however that aligns its children, also in a card and in a list, and in a sideways list as wide as the list lets it be', async ({ page, problems }) => {
+  /** How much room is left beside each of the four tables, and the width of the last one beside the most that its list lets it have. */
+  const check = async (width: number): Promise<void> => {
+    await page.setViewportSize({ width, height: 900 });
+    const measured = await page.locator(':is(#table-in-a-column, [data-a2ui-surface="table-in-a-column"]) .a2ui-table').evaluateAll(tables => tables.map(table => {
+      const { paddingInlineStart, paddingInlineEnd, borderInlineStartWidth, borderInlineEndWidth } = getComputedStyle(table.parentElement!);
+      const edges = [paddingInlineStart, paddingInlineEnd, borderInlineStartWidth, borderInlineEndWidth].map(parseFloat);
+      return { table: table.getBoundingClientRect().width, room: table.parentElement!.getBoundingClientRect().width - edges.reduce((sum, edge) => sum + edge), cut: table.querySelector('.a2ui-table-box')!.scrollWidth - table.querySelector('.a2ui-table-box')!.clientWidth };
+    }));
+    expect(measured.length).toBe(4);
+    const [alone, carded, listed, sideways] = measured;
+    for (const { table, room } of [alone!, carded!, listed!]) expect(Math.abs(table - room), `${width}: ${table} of ${room}`).toBeLessThan(1);
+    // Each of what holds one is as wide as the column too, and not only as wide as its table.
+    const surface = await page.locator(':is(#table-in-a-column, [data-a2ui-surface="table-in-a-column"]) .a2ui-column').first().evaluate(column => [...column.children].map(child => child.getBoundingClientRect().width - column.getBoundingClientRect().width));
+    // A list has room for the ring of what has the focus outside of its edges.
+    for (const less of surface) expect(less, `${width}: ${surface}`).toBeGreaterThan(-1);
+    expect(Math.abs(sideways!.table - Math.min(320, sideways!.room * 0.85)), `${width}: ${sideways!.table} of ${sideways!.room}`).toBeLessThan(1);
+    if (width > 700) expect([alone!.cut, carded!.cut, listed!.cut]).toEqual([0, 0, 0]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+  };
+  await openServed(page, htmlOf('table-in-a-column'));
+  for (const width of [1280, 768, 360]) await check(width);
+  await page.unrouteAll();
+  await openGallery(page, problems, 'page=Tables in a column');
+  for (const width of [1280, 768, 360]) await check(width);
 });
 
 test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {

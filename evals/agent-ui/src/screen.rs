@@ -10,6 +10,7 @@
 //! | The tabs themselves | From the HTML of the surface as it is |
 //! | The message of a rule in `@checks` | Read when the rule fails now, or when a person can make it fail: it reads what a control writes |
 //! | The value and the limits of a date field | As the component has them. A server leaves them to the page, which knows the time zone |
+//! | The number of an item in an ordered list | Counted from the list's `start`: a browser draws it, and no text holds it |
 //!
 //! A `Table` and a `Figure` of the catalog "Forma Data" are read from the same HTML: the caption, the headings with
 //! their units, each row by its name, and each cell and number as the data has it. A page then writes a number in the
@@ -875,10 +876,24 @@ fn collect<'a>(
         }
         _ => {}
     }
+    // A text that an agent wrote as Markdown is elements: a heading, a paragraph, a list. An ordered list shows the
+    // number of each item, which stands in no text.
+    let mut number = match element.name.as_str() {
+        "ol" => element
+            .attribute("start")
+            .map_or(Some(1), |start| start.parse::<u64>().ok()),
+        _ => None,
+    };
     for child in &element.children {
         match child {
             Node::Text(text) => words.push(text.clone()),
-            Node::Element(inner) => collect(inner, &around, controls, words),
+            Node::Element(inner) => {
+                if let (Some(now), "li") = (number, inner.name.as_str()) {
+                    words.push(format!("{now}."));
+                    number = now.checked_add(1);
+                }
+                collect(inner, &around, controls, words);
+            }
         }
     }
 }

@@ -64,6 +64,19 @@ test('the coordinated release packs its eight packages and leaves the experiment
       const block = text => text.split('[[package]]').find(each => each.includes(`name = "${name}"\n`));
       assert.equal(block(files.get('Cargo.lock')), block(readFileSync(resolve(ROOT, 'Cargo.lock'), 'utf8')));
     }
+    // The examples' own lock, or `cargo run --locked` of one would stop at the next release.
+    assert(files.get('examples/agent-ui/Cargo.lock').includes(`name = "forma-server"\nversion = "${version}"`));
+    // And the starter's own two manifests, or its test would build with the last release beside this one. What it asks
+    // of the experimental line, and all the rest, stays.
+    const starter = 'packages/create-app/unreleased/agent-surface', source = path => readFileSync(resolve(ROOT, starter, path), 'utf8');
+    const pins = text => Object.fromEntries([...text.matchAll(/^ *"?((?:@getforma\/|forma-)[\w-]+)"?(?: = |: )(?:\{ version = )?"([^"]+)"/gm)].map(([, name, wanted]) => [name, wanted]));
+    for (const [path, moved, kept] of [['Cargo.toml', ['forma-ir', 'forma-server'], ['forma-a2ui', 'forma-ag-ui']], ['admin/package.json', ['@getforma/core', '@getforma/build', '@getforma/compiler'], ['@getforma/a2ui', '@getforma/ag-ui']]]) {
+      const before = pins(source(path)), after = files.get(`${starter}/${path}`);
+      assert.deepEqual(Object.keys(before).sort(), [...moved, ...kept].sort(), path);
+      assert.deepEqual(pins(after), { ...before, ...Object.fromEntries(moved.map(name => [name, `=${version}`])) }, path);
+      const rest = text => moved.reduce((text, name) => text.replace(new RegExp(`(${name}"?(?: = |: )")[^"]+`), '$1'), text);
+      assert.equal(rest(after), rest(source(path)), path);
+    }
     assert.match(files.get('crates/forma-a2ui/Cargo.toml'), new RegExp(`^forma-server = .*"=${version.replaceAll('.', '\\.')}"`, 'm'));
   }
 });

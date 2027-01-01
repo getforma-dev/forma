@@ -70,3 +70,17 @@ it('a modal shows its trigger alone, and is named after what was pressed', () =>
   const dialog = document.querySelector('dialog')!;
   expect([dialog.getAttribute('aria-label'), dialog.className, dialog.textContent]).toEqual(['More about a', 'a2ui-modal-dialog', 'Closeb']);
 });
+
+it('a modal opens in a DOM without `innerText`, such as jsdom, and has its name', () => {
+  const property = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'innerText')!;
+  Reflect.deleteProperty(HTMLElement.prototype, 'innerText');
+  try {
+    const { root } = draw({ component: 'Modal', trigger: 'open', content: 'b' }, { id: 'open', component: 'Button', child: 'a', action: { event: { name: 'open' } } });
+    const button = root().querySelector('button')!;
+    expect(button.innerText).toBeUndefined();
+    button.click();
+    expect(document.querySelector('dialog')?.getAttribute('aria-label')).toBe('a');
+  } finally {
+    Object.defineProperty(HTMLElement.prototype, 'innerText', property);
+  }
+});

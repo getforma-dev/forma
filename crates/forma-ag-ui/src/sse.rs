@@ -32,6 +32,24 @@ pub fn frame(event: &Event) -> Result<Vec<u8>, serde_json::Error> {
     Ok(bytes)
 }
 
+/// How long the [`frame`] of an event is, without making it.
+pub(crate) fn frame_len(event: &Event) -> Result<usize, serde_json::Error> {
+    struct Count(usize);
+    impl Write for Count {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0 += bytes.len();
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(b"data: \n\n".len());
+    write_json(event, &mut count)?;
+    Ok(count.0)
+}
+
 /// Writes `value` as JSON, and stops with an error past [`MAX_DEPTH`]. Without
 /// the stop, a deep enough value overflows the stack, which no caller can catch.
 pub(crate) fn write_json(value: &impl Serialize, out: impl Write) -> serde_json::Result<()> {

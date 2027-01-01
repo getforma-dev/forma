@@ -438,6 +438,21 @@ describe('@getforma/build — functional', () => {
     expect(manifest.routes['/']!.budget_warn_threshold).toBe(128);
   }, 15_000);
 
+  it('says nothing of a budget while it watches: that output is not minified', async () => {
+    const cssFile = join(srcDir, 'app.css');
+    writeFileSync(cssFile, 'main { color: red; }');
+    const warn = vi.spyOn(console, 'warn');
+    const warned = async (watch: boolean) => {
+      warn.mockClear();
+      // A stylesheet alone, so that no watcher of esbuild is left.
+      const { warnings } = await build({ entryPoints: [], routes: { '/': { js: [], css: ['app'] } }, cssEntries: [{ input: cssFile, outfile: 'app.css' }], outputDir: outDir, budgetThreshold: 1, watch });
+      return [warnings.length, warn.mock.calls.filter(([line]) => String(line).includes('Budget exceeded')).length];
+    };
+    expect(await warned(false)).toEqual([1, 1]);
+    expect(await warned(true)).toEqual([0, 0]);
+    warn.mockRestore();
+  }, 15_000);
+
   // ---- Test 10/11: config validation ------------------------------------
   it('rejects a route that names an asset no entry produces', async () => {
     const entryFile = join(srcDir, 'app.ts');

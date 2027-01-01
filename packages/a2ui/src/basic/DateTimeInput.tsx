@@ -22,7 +22,9 @@ const outside = (props: DateTimeInputProps): boolean => props.stage !== 'typing'
 const range = (props: DateTimeInputProps): string => (outside(props) ? rangeSentence(props.shown, props.earliest, props.latest, props.type) : '');
 export const derive: DateTimeInputDerive = {
   ...judged,
-  shown: ({ value = '', type }) => toControl(value, type),
+  // While a person changes one part, the control holds nothing. The view goes on giving what it gave: Firefox empties
+  // every part of a control whose `value` attribute is written anew, and the person would type all of them again.
+  shown: ({ value = '', type, form = '', stage }) => toControl(value || (/typing|mending/.test(stage) ? form : ''), type),
   earliest: props => limitOf(props, 'min', props.type),
   // A browser lets a year have six digits, unless the limit has four.
   latest: props => limitOf(props, 'max', props.type, '23:59') || toControl('9999-12-31', props.type, '23:59'),
@@ -37,8 +39,9 @@ export const on: DateTimeInputHandlers = {
     // While a person changes one part, the control holds nothing. The value before says how the next one is written.
     const form = props.value || props.form;
     follow(gesture);
-    set('value', fromControl(value, props.type, form, [props.min ?? '', props.max ?? '']));
+    // Before the value, which the view may show in its place.
     set('form', form);
+    set('value', fromControl(value, props.type, form, [props.min ?? '', props.max ?? '']));
   },
   change: follow,
   focusout: follow,

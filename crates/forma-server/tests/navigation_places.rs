@@ -222,6 +222,43 @@ async fn a_full_document_has_the_language_that_any_of_its_owners_names() {
         .is_ok());
 }
 
+#[tokio::test]
+async fn a_full_document_has_the_direction_that_any_of_its_owners_names() {
+    let from_the_right = || ctx().with_dir("rtl");
+    for (shell, leaf, expected) in [
+        (ctx(), ctx(), "<html lang=\"en\">"),
+        (ctx(), from_the_right(), "<html lang=\"en\" dir=\"rtl\">"),
+        (from_the_right(), ctx(), "<html lang=\"en\" dir=\"rtl\">"),
+        (
+            from_the_right(),
+            from_the_right().with_lang("he"),
+            "<html lang=\"he\" dir=\"rtl\">",
+        ),
+    ] {
+        let response = branch_of(&shell, &leaf).into_document_response().unwrap();
+        let (_, html) = body(response).await;
+        assert!(html.contains(expected), "{expected}: {html}");
+    }
+
+    let two = || branch_of(&ctx().with_dir("ltr"), &from_the_right());
+    let error = two().into_document_response().unwrap_err();
+    assert_eq!(error.code(), "RENDER-601");
+    let message = error.to_string();
+    assert!(
+        message.contains(r#"two directions for one document: "ltr" and "rtl""#),
+        "{message}"
+    );
+    // The answer to a navigation has none, so there is nothing to disagree about.
+    let (_, answer) = body(two().into_navigation_response().unwrap()).await;
+    let (_, without) = body(
+        branch_of(&ctx(), &ctx())
+            .into_navigation_response()
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(answer, without);
+}
+
 #[test]
 fn a_place_that_an_owner_does_not_have_is_refused_when_the_owner_is_rendered() {
     let named = |name: &str| ctx().with_place(name, RawHtml::trusted(GIVEN));

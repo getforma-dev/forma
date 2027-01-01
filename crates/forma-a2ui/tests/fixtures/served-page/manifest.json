@@ -2,7 +2,7 @@
   "version": 2,
   "writer": "3.2.0",
   "app": "shop",
-  "build": "dcdc6040e3137993",
+  "build": "dbed54433f3952c7",
   "aliases": {
     "orders.ir": "orders.d14a1f7f.ir"
   },
@@ -118,6 +118,11 @@
         "Video": "Video.c64acbc2.ir"
       },
       "server": {
+        "Text": {
+          "markdown": [
+            "text"
+          ]
+        },
         "Image": {
           "derive": {
             "alt": {
@@ -170,6 +175,9 @@
             "open": false,
             "title": ""
           }
+        },
+        "Button": {
+          "phrasing": true
         },
         "TextField": {
           "state": {

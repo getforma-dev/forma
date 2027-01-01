@@ -87,6 +87,7 @@ use crate::check::Problem;
 use crate::server::{views, ViewsError};
 use crate::ssr::{Page, SurfaceHtml, Views};
 use crate::surface::Surface;
+use crate::types::ErrorCode;
 use crate::validate::Validator;
 
 /// The name of the custom event that says that something was not done, in a run that came to its end all the same:
@@ -348,7 +349,8 @@ pub enum Failed {
     /// that is left out when it is empty and has no `default`. Nothing was saved and nothing sent, as above: with
     /// such a state the thread could not be read again.
     NotKept,
-    /// The run cannot be written: the page has gone, the store failed, or an event breaks an order rule.
+    /// The run cannot be written: the page has gone, the store failed, an event breaks an order rule, or a page would
+    /// read no more of it. In the last case a surface that was being written goes back to what it was.
     Run(RunError<ThreadSinkError>),
     /// Something else, in the application's words for its log: its database, or its model.
     Other(String),
@@ -447,9 +449,16 @@ impl<C: Conversation> Turn<'_, C> {
         &self.thread
     }
 
-    /// What the person said in words, if the request is for that.
+    /// What the person said in words, if the request is for that. A request that brings the answer to a question
+    /// says nothing by itself: the sentence from before the question was heard then, and is not said again. Words
+    /// that come with an answer for the first time are said.
     #[must_use]
     pub fn said(&self) -> Option<&str> {
+        let is_answer =
+            !(self.input.answers().is_empty() && self.input.repeated_answers().is_empty());
+        if is_answer && !self.input.is_question_new() {
+            return None;
+        }
         let question = self.input.question();
         match &question
             .filter(|_| self.page.asks == Asks::Question)?
@@ -500,8 +509,9 @@ impl<C: Conversation> Turn<'_, C> {
     /// - [`Failed::Run`] with a store that failed. The run takes nothing more, and ends with `THREAD_NOT_SAVED`.
     ///
     /// The log has heard of each, and the person is told when the run ends. So a thread never holds what cannot be
-    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page has gone: what was saved
-    /// is there when it comes back.
+    /// shown or read. Any other error is of [`screen`](Conversation::screen), or the page did not get all of the
+    /// screen: it has gone, or the run has sent as much as a page reads ([`SequenceError::RunTooLarge`]). Then the
+    /// state is saved, and the page gets its screen with the next run.
     pub async fn show(&mut self) -> Result<(), Failed> {
         self.has_tried = true;
         let state = serde_json::to_value(&self.state).map_err(Failed::other)?;
@@ -734,6 +744,7 @@ impl<C: Conversation> Turn<'_, C> {
         page: &Validator,
         messages: &[Value],
     ) -> Result<(), Failed> {
+        self.has_room()?;
         let update = self.surfaces.add(&self.page, page, surface_id, messages)?;
         self.unwritten.retain(|id| id != surface_id);
         self.surfaces.keep(&mut self.run);
@@ -747,13 +758,38 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// When the rest does not fit into one event, or the run cannot be written.
     pub async fn written(&mut self, surface_id: &str, page: &Validator) -> Result<(), Failed> {
+        self.has_room()?;
+        let before = self.surfaces.clone();
         let rest = self.surfaces.written(page, surface_id)?;
         // Not after a model that failed and left nothing of it.
         if page.surface(surface_id).is_some() {
             self.unfinished.retain(|id| id != surface_id);
         }
         self.surfaces.keep(&mut self.run);
-        Ok(rest.send(&mut self.run).await?)
+        let sent = rest.send(&mut self.run).await;
+        if matches!(sent, Err(RunError::Sequence(_))) {
+            // The run did not take it, so nobody has the end of the surface, and it is not written.
+            self.surfaces = before;
+            self.surfaces.keep(&mut self.run);
+        }
+        Ok(sent?)
+    }
+
+    /// After the first thing that the run did not take, no surface is written on, whatever became of that error: the page
+    /// may lack a part of it, and would never get it.
+    fn has_room(&self) -> Result<(), Failed> {
+        if self.run.is_full() {
+            return Err(RunError::Sequence(SequenceError::RunTooLarge).into());
+        }
+        Ok(())
+    }
+
+    /// When the run may send no more, the surfaces that it was writing go back to what they were. The run knows it, and
+    /// not the error: `reply` may have dropped that, or made another one of it.
+    async fn take_back(&mut self) {
+        if self.run.is_full() {
+            self.surfaces.take_back(&mut self.run).await;
+        }
     }
 
     /// Ends the run, however `reply` ended.
@@ -779,6 +815,7 @@ impl<C: Conversation> Turn<'_, C> {
                 "STATE_NOT_SHOWN",
                 &"the state was changed after the last show(), or never shown, so it is not saved",
             );
+            self.take_back().await;
             // On an error the page has gone.
             let _ = self.run.fail(NOT_KEPT, "STATE_NOT_SHOWN").await;
             return;
@@ -788,6 +825,7 @@ impl<C: Conversation> Turn<'_, C> {
         if result.is_ok() && !self.has_tried {
             result = self.show().await;
         }
+        self.take_back().await;
         let mut is_said = false;
         let ended = match result {
             // The page has gone, which is nobody's fault, or the store failed, which was said when it did.
@@ -797,7 +835,15 @@ impl<C: Conversation> Turn<'_, C> {
             Err(Failed::TooLarge) => self.run.fail(TOO_LARGE, "TOO_LARGE").await.map(drop),
             Err(Failed::NotKept) => self.run.fail(NOT_KEPT, "STATE_NOT_KEPT").await.map(drop),
             Err(error) => {
-                say("REPLY_FAILED", &error);
+                let lacks = |problem: &Problem| problem.code == ErrorCode::CatalogNotFound;
+                if matches!(&error, Failed::Surface(problems) if problems.iter().any(lacks)) {
+                    // The catalogs of a run are those that both sides have, so the words say which these are.
+                    let both: Vec<&str> = self.page.catalogs.iter().map(|it| it.id()).collect();
+                    let detail = format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script");
+                    say("REPLY_FAILED", &detail);
+                } else {
+                    say("REPLY_FAILED", &error);
+                }
                 is_said = true;
                 self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
@@ -938,33 +984,53 @@ pub struct Setup<'a> {
     pub file: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     /// Renders the page once with the context that it is given, as the page's handler does. It is called before
     /// the server listens, with every place filled: a place that the page's markup does not have stops the server
-    /// here, and no request.
-    pub page: &'a dyn Fn(&RenderCtx) -> Result<PageResponse, RenderError>,
+    /// here, and no request. For a [`PageHandle`](forma_server::PageHandle): `&|ctx| Ok(page.render(&Home {}, ctx)?)`.
+    pub page: &'a dyn Fn(&RenderCtx) -> Result<PageResponse, Box<RenderError>>,
     /// The names of the places in the page's markup that surfaces stand in:
     /// `<div data-forma-place="NAME"></div>`, outside every island. The first one is the conversation's own.
     pub places: &'a [&'static str],
     /// Your public origin, from your configuration and never from a request.
     pub origin: &'a str,
-    /// Where pictures, sound and films may come from. `None` is `origin` alone, as on a page that says nothing. A list
-    /// stands in its place, so it names `origin` too if media come from there. **The page has to say the same list**, as
-    /// `mediaOrigins` of `conversation`: with another one it draws the surfaces again itself. The browser also asks the
-    /// `img-src` and `media-src` of your content security policy.
-    pub media_origins: Option<&'a [&'a str]>,
     /// The path of the page. A relative address of media continues it.
     pub path: &'a str,
     /// What the application calls the frame around a surface. The page reads it from the document.
     pub label: &'a str,
     /// The language of the page.
     pub locale: &'a str,
-    /// The time zone in which a date with a time is shown, such as `Europe/Berlin`. `None` shows it as it is written.
-    /// **The page has to say the same**, as `timeZone` of `conversation`.
-    pub time_zone: Option<&'a str>,
     /// The endpoint of the agent's route, with the store of the threads: `RunEndpoint::new(store)`, and its
     /// budget, its audit log, its limits. Each visitor is a thread: keep them where they expire, or sign people in.
-    /// Its policy is set here, from `policy`.
+    /// Its policy is set here, from [`Options::policy`].
     pub endpoint: RunEndpoint,
-    /// What else a page may send, such as the results of the tools that it runs: `DefaultTrustPolicy::new()` for
-    /// nothing. The surfaces are let in already, and the state of a page is never read.
+    /// What few applications set: `Options::default()` for none of it.
+    pub options: Options<'a>,
+}
+
+/// What few applications set, for [`Setup::options`]. Name what you set, and leave the rest:
+/// `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
+///
+/// **The page has to say the same as the first four**, in the options of `conversation` of
+/// `@getforma/a2ui/conversation`, and by the Text of its catalog. Neither says anything of them by default, which is the same.
+#[derive(Default)]
+#[allow(missing_debug_implementations, clippy::exhaustive_structs)]
+pub struct Options<'a> {
+    /// Where pictures, sound and films may come from. `None` is [`Setup::origin`] alone. A list stands in its place, so
+    /// it names your own origin too if media come from there. The page has it as `mediaOrigins`: with another list it
+    /// draws the surfaces again itself. The browser also asks the `img-src` and `media-src` of your content security
+    /// policy.
+    pub media_origins: Option<&'a [&'a str]>,
+    /// The time zone in which a date with a time is shown, such as `Europe/Berlin`. `None` shows it as it is written.
+    /// The page has it as `timeZone`.
+    pub time_zone: Option<&'a str>,
+    /// The label of one surface, by its id, for surfaces that stand beside each other: a person who does not see the page
+    /// tells one from the other by it. Where it gives `None`, and where there is none, [`Setup::label`] holds. The page
+    /// has it as `labelOf`: it writes its own label over another.
+    pub label_of: Option<fn(&str) -> Option<String>>,
+    /// The components whose texts are written as they are, with their `#` and `*`: `&["Text"]` for a page whose Text is
+    /// `plainText` of `@getforma/a2ui/basic`. Without it the server writes the Markdown of a text as elements, and such a
+    /// page draws the surface again itself. As [`Views::plain`], for each catalog that has the name.
+    pub plain: &'a [&'a str],
+    /// What else a page may send, such as the results of the tools that it runs. The default is nothing.
+    /// The surfaces are let in already, and the state of a page is never read.
     pub policy: DefaultTrustPolicy,
 }
 
@@ -1005,6 +1071,7 @@ pub struct Conversations<C: Conversation> {
     catalogs: Arc<[Arc<Catalog>]>,
     views: Arc<[Views]>,
     drawn_for: Arc<Page>,
+    label_of: Option<fn(&str) -> Option<String>>,
     places: Arc<[&'static str]>,
     drawing: Arc<Semaphore>,
 }
@@ -1018,6 +1085,7 @@ impl<C: Conversation> Clone for Conversations<C> {
             catalogs: Arc::clone(&self.catalogs),
             views: Arc::clone(&self.views),
             drawn_for: Arc::clone(&self.drawn_for),
+            label_of: self.label_of,
             places: Arc::clone(&self.places),
             drawing: Arc::clone(&self.drawing),
         }
@@ -1066,7 +1134,9 @@ impl<C: Conversation> Conversations<C> {
             let catalog = Catalog::from_json(&document).map_err(|error| unreadable(&error))?;
             let catalog = Arc::new(catalog);
             let views = views(setup.manifest, Arc::clone(&catalog), setup.file);
-            drawn_with.push(views.map_err(StartError::Views)?);
+            let views = views.map_err(StartError::Views)?;
+            let plain = setup.options.plain.iter();
+            drawn_with.push(plain.fold(views, |views, name| views.plain(name)));
             catalogs.push(catalog);
         }
         if setup.places.is_empty() {
@@ -1075,9 +1145,10 @@ impl<C: Conversation> Conversations<C> {
         let filled = setup.places.iter().fold(RenderCtx::new(), |ctx, place| {
             ctx.with_place(*place, RawHtml::trusted(String::new()))
         });
-        (setup.page)(&filled).map_err(|error| StartError::Page(Box::new(error)))?;
+        (setup.page)(&filled).map_err(StartError::Page)?;
         let own = [setup.origin];
-        let media_origins = setup.media_origins.unwrap_or(&own);
+        let options = setup.options;
+        let media_origins = options.media_origins.unwrap_or(&own);
         let app = Arc::new(app);
         let store = Watched {
             app: Arc::clone(&app),
@@ -1085,7 +1156,7 @@ impl<C: Conversation> Conversations<C> {
         };
         let endpoint = setup.endpoint.with_store(store);
         let endpoint = endpoint
-            .policy(allow_surfaces(setup.policy))
+            .policy(allow_surfaces(options.policy))
             .state_from_thread();
         Ok(Self {
             app,
@@ -1095,11 +1166,12 @@ impl<C: Conversation> Conversations<C> {
             views: drawn_with.into(),
             drawn_for: Arc::new(Page {
                 locale: setup.locale.to_owned(),
-                time_zone: setup.time_zone.map(str::to_owned),
+                time_zone: options.time_zone.map(str::to_owned),
                 media_origins: media_origins.iter().map(|&it| it.to_owned()).collect(),
                 label: setup.label.to_owned(),
                 address: Some(format!("{}{}", setup.origin, setup.path)),
             }),
+            label_of: options.label_of,
             places: setup.places.into(),
             drawing: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
         })
@@ -1404,11 +1476,16 @@ impl<C: Conversation> Conversations<C> {
             placed.push((place, surface));
         }
         let (views, page) = (Arc::clone(&self.views), Arc::clone(&self.drawn_for));
+        let label_of = self.label_of;
         let permit = Arc::clone(&self.drawing).acquire_owned().await.ok()?;
         let work = tokio::task::spawn_blocking(move || {
             let _permit = permit;
             let mut html = Vec::new();
+            let mut page = Page::clone(&page);
+            let label = page.label.clone();
             for (place, surface) in &placed {
+                let own = label_of.and_then(|label_of| label_of(surface.id()));
+                page.label = own.unwrap_or_else(|| label.clone());
                 // No state goes into the document: the page sends none back.
                 match surfaces.serve(surface, None, &views, &page) {
                     Ok(written) => html.push((*place, written)),

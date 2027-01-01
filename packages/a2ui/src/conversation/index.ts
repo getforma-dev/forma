@@ -6,7 +6,7 @@
 // later one sends everything again.
 import {
   activities, createAgUiClient, interrupts, resume, selectInterrupts, snapshots, text,
-  type AgUiClient, type ResumeEntry, type RunRequest, type RunResult,
+  type AgUiClient, type EventFamily, type Message, type ResumeEntry, type RunRequest, type RunResult,
 } from '@getforma/ag-ui';
 import type { Served } from '../adopt/surfaces.js';
 import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
@@ -19,7 +19,8 @@ import type { PageTools } from './tools.js';
 /**
  * What became of something that was to go to the agent.
  * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
- * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
+ * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
+ * - `busy`, `asked`: the agent has nothing of it. Another request is under way, or the server has one. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
  * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
@@ -27,7 +28,7 @@ import type { PageTools } from './tools.js';
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
 export interface Outcome {
-  readonly kind: 'done' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
+  readonly kind: 'done' | 'sent' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
   /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. */
   readonly code?: string;
   /** The HTTP status of a refusal: 401 from a sign-in that has ended. */
@@ -43,7 +44,7 @@ interface Drawn {
   dispose(): void;
 }
 /** What draws them: `renderSurfaces`, or `hydrateWhenReady` of `@getforma/a2ui/adopt`, which may have a file to wait for. */
-type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; mediaOrigins?: readonly string[] }) => Drawn | Promise<Drawn>;
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; labelOf?(surfaceId: string): string | undefined; mediaOrigins?: readonly string[] }) => Drawn | Promise<Drawn>;
 
 export interface ConversationOptions {
   /** The agent's route, on the page's own origin. */
@@ -53,6 +54,7 @@ export interface ConversationOptions {
   /**
    * Where the surfaces stand: the place that the server filled (`<div data-forma-place>`), or any element of a page that
    * no server drew into. Give what `querySelector` gave: without an element the person is told, and nothing throws.
+   * While a press, a sentence or an answer of this page is on its way, it has the attribute `data-forma-working`.
    */
   place: Element | null;
   /** Hears what became of each thing, a request that was not sent included: `tellPerson(element)`, or your own. It is first called after `conversation` has returned. */
@@ -64,9 +66,9 @@ export interface ConversationOptions {
   hydrate?: Draw;
   /** Asked before a button of a surface opens an address, an e-mail or a call. Only `true` opens it. As for `MessageProcessor`. */
   onOpenUrl?(url: string): boolean;
-  /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Setup::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
+  /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Options::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
   mediaOrigins?: readonly string[];
-  /** The time zone of dates, such as `Europe/Berlin`. As `Setup::time_zone` of the server that drew the page. */
+  /** The time zone of dates, such as `Europe/Berlin`. As `Options::time_zone` of the server that drew the page. */
   timeZone?: string;
   /** For a surface that stands elsewhere than in `place`: its element. */
   placeOf?(surfaceId: string): Element | undefined;
@@ -74,6 +76,8 @@ export interface ConversationOptions {
   threadId?: string;
   /** What the application calls the frame around each surface: one name for all. A served place brings the one that its server drew with. */
   label?: string;
+  /** The label of one surface, by its id. Where it gives nothing, `label` holds. As `Options::label_of` of the server that drew the page: the page writes its own over another. */
+  labelOf?(surfaceId: string): string | undefined;
   /** The tools that the page runs: `pageTools(registry)`. */
   tools?: PageTools;
   /** A `fetch` of your own, as for a header with each request. */
@@ -97,7 +101,7 @@ export interface Conversation {
   readonly bridge: SurfaceBridge;
   /** On a page that arrived drawn they are there when `opened` has settled. Before, there are none. */
   readonly surfaces: Drawn;
-  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. */
+  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. A question is taken away by what `askPerson` or `askYesOrNo` gave. */
   dispose(): void;
 }
 
@@ -111,6 +115,8 @@ const REFUSED = 'forma.conversation.refused';
 const NOT_FINISHED = 'forma.conversation.not_finished';
 /** How often the results of the page's tools go back before the agent has to be done. */
 const MAX_ROUNDS = 8;
+/** On the place while a request of this page is on its way. A stylesheet shows it: that of the Basic Catalog does, after half a second. */
+const WORKING = 'data-forma-working';
 
 /**
  * Opens the conversation of a page. Call it once, from the page's entry, before anything else of the page starts: it
@@ -136,7 +142,19 @@ export function conversation(options: ConversationOptions): Conversation {
   const processor = new MessageProcessor<ComponentImplementation>({
     catalogs: [...options.catalogs], ...(options.timeZone !== undefined && { timeZone: options.timeZone }), ...(options.onOpenUrl && { onOpenUrl: options.onOpenUrl }),
   });
-  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
+  /** What the request on its way brings to the conversation: the words of the person. */
+  let brought: readonly Message[] = [];
+  /** Whether its run only asked an open question once more. The end of the run then has a mark of `forma-ag-ui`: the agent did not run, and nothing of the request was kept. */
+  let isAsked = false;
+  /** So the words are not in the conversation here either. They are the person's still, as after every request that the agent did not get. */
+  const unheard: EventFamily = {
+    name: 'unheard', types: ['RUN_FINISHED'], init: () => undefined,
+    reduce(event, { conversation }) {
+      isAsked = event.type === 'RUN_FINISHED' && !!(event.metadata?.forma as { askedAgain?: unknown } | undefined)?.askedAgain;
+      if (isAsked) conversation.replace(conversation.all().filter(({ id }) => !brought.some(each => each.id === id)));
+    },
+  };
+  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), unheard, ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
   const { store } = client;
   const bridge = createSurfaceBridge(processor);
   const label = options.label ?? mark?.getAttribute('data-label') ?? undefined;
@@ -165,7 +183,7 @@ export function conversation(options: ConversationOptions): Conversation {
   document.addEventListener('input', hear);
 
   // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }) });
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.labelOf && { labelOf: options.labelOf }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }) });
   /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
   const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
 
@@ -195,11 +213,14 @@ export function conversation(options: ConversationOptions): Conversation {
     const runId = crypto.randomUUID();
     let refused: string | undefined;
     let isRun = false;
+    isAsked = false;
     const { onRequest, onEvent } = bridge.hooks(store);
     const said = await bridge.input(asks);
     // Beside what the bridge says under `forma`: the run that this page has all of the thread up to.
     const forwardedProps = { ...said.forwardedProps, forma: { ...(said.forwardedProps as { forma?: object } | undefined)?.forma, ...(lastRun !== undefined && { follows: { version: 1, runId: lastRun } }) } };
-    const request = { threadId, runId, messages: store.conversation(), ...said, forwardedProps, ...more };
+    const had = store.conversation();
+    const request = { threadId, runId, messages: had, ...said, forwardedProps, ...more };
+    brought = request.messages.filter(message => !had.includes(message));
     const result = await client.run(request, {
       onRequest,
       onEvent(event) {
@@ -218,7 +239,7 @@ export function conversation(options: ConversationOptions): Conversation {
     if (result.status !== 'finished') lastRun = undefined;
     else if (!asks.replay) lastRun = runId;
     const { status, failure: { code, status: http } = {} } = result;
-    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
+    const kind = status === 'finished' ? (isAsked && !asks.paint ? 'asked' : refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
     // after an answer that broke off: the agent may have taken it.
     if (kind !== 'done' && kind !== 'cut') typed ??= carried;
@@ -263,10 +284,14 @@ export function conversation(options: ConversationOptions): Conversation {
     // Nothing else goes out before the answer: the agent would only ask once more.
     if (more?.resume === undefined && selectInterrupts(store).length > 0) return told({ kind: 'asked' });
     isBusy = true;
+    // Until the agent is done, with the rounds of the page's tools. Not `aria-busy`: a screen reader may leave out what is under it.
+    place?.setAttribute(WORKING, '');
+    told({ kind: 'sent' });
     try {
       return told(await request(asks, more));
     } finally {
       isBusy = false;
+      place?.removeAttribute(WORKING);
     }
   };
   const stopActions = processor.onAction(action => void send({ action }));
@@ -310,6 +335,7 @@ export function conversation(options: ConversationOptions): Conversation {
     get surfaces() { return surfaces; },
     dispose() {
       isDisposed = true;
+      place?.removeAttribute(WORKING);
       wake?.();
       document.removeEventListener('input', hear);
       stopActions();

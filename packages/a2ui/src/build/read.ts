@@ -21,6 +21,8 @@ export interface ReadComponent {
   readonly name: string; readonly doc: string | undefined;
   readonly settings: readonly Setting[]; readonly derived: readonly Derived[]; readonly state: NonNullable<Drawing['state']>;
   readonly checks: boolean; readonly browserOnly: boolean; readonly pending: boolean;
+  /** Its children stand where HTML takes no block. */
+  readonly phrasing: boolean;
   /** What the view file exports beside the view. */
   readonly exports: { readonly on: boolean; readonly derive: boolean };
   readonly keys: NonNullable<Drawing['keys']>;
@@ -145,7 +147,7 @@ function viewsIn(folder: string): Views {
 }
 
 function readComponent(name: string, schema: RawSchema, notes: Drawing, model: Model, declaredAt: Trace, views: Views, ticket: string | undefined): ReadComponent {
-  const { keys = {}, state = {}, derive = {}, browserOnly = false } = notes;
+  const { keys = {}, state = {}, derive = {}, browserOnly = false, phrasing = false } = notes;
   const refuse = (message: string, at: Trace = declaredAt): never => { throw new CatalogError(`${name}: ${message}`, at); };
 
   const checks = (schema.allOf ?? []).some(part => part.$ref?.endsWith('/Checkable') === true);
@@ -209,11 +211,12 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
   if (view !== undefined && later.length > 0 && !view.exports('derive')) refuse(`${view.file} does not export "derive", which holds the function for ${names(later.map(each => `"${each.target}"`))}`, derive[later[0]?.target ?? '']?.at);
 
   return {
-    name, doc: firstSentence(schema.description), settings, derived, state, checks, browserOnly, pending: ticket !== undefined, keys: browserOnly ? {} : keys,
+    name, doc: firstSentence(schema.description), settings, derived, state, checks, browserOnly, phrasing, pending: ticket !== undefined, keys: browserOnly ? {} : keys,
     exports: { on: view?.exports('on') === true, derive: later.length > 0 },
-    drawing: browserOnly ? { browserOnly } : {
+    drawing: browserOnly ? { browserOnly, ...(phrasing && { phrasing }) } : {
       ...(Object.keys(keys).length > 0 && { keys }), ...(Object.keys(state).length > 0 && { state }),
       ...(derived.length > 0 && { derive: Object.fromEntries(Object.entries(derive).map(([target, rule]) => [target, ruleData(rule)])) }),
+      ...(phrasing && { phrasing }),
     },
     allowedParents: limitOf(schema, 'allowedParents'), allowedChildren: limitOf(schema, 'allowedChildren'),
   };

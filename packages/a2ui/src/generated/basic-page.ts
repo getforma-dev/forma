@@ -100,6 +100,7 @@ export const parts: CatalogParts = {
     }),
     Button: /* @__PURE__ */ componentParts<ButtonProps>({
       at: BUTTON_COMPONENT,
+      phrasing: true,
       draw: Button,
       on: buttonOn,
       defaults: { variant: 'default' },

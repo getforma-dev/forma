@@ -765,6 +765,42 @@ fn a_component_that_an_update_left_behind_is_not_read() {
     assert!(holds(&json!({ "reads": "Ines" }), &after).is_ok());
 }
 
+/// A text that a model wrote as Markdown is on the screen as a person finds it (FORMA-622): a heading without its
+/// signs, the number of each item of an ordered list, which a browser draws and no text holds, and in a button the
+/// words alone. A text of more than 100,000 characters is not read, and a person finds its signs.
+#[test]
+fn a_text_that_a_model_wrote_as_markdown_is_read_as_a_person_finds_it() {
+    let long = format!("## Not read{}", " x".repeat(50_000));
+    let more = vec![
+        text("title", json!("## Your **order** A-2291")),
+        text(
+            "steps",
+            json!("3. Pack `it`\n4. Send\n\n- by *post*\n\n1. Done"),
+        ),
+        json!({ "id": "go", "component": "Button", "child": "go_words", "action": { "event": { "name": "go" } } }),
+        text("go_words", json!("### Send **now**")),
+        text("long", json!(long)),
+    ];
+    let screen = screen_of(
+        "basic",
+        column(json!(["title", "steps", "go", "long"]), more),
+        json!({}),
+    );
+    let read = &screen.text[..screen.text.find("## Not read").expect("the long text")];
+    assert_eq!(
+        read.split_whitespace().collect::<Vec<_>>().join(" "),
+        "Your order A-2291 3. Pack it 4. Send by post 1. Done Send now"
+    );
+    assert!(!read.contains(['#', '*', '`']), "{read}");
+    assert!(holds(
+        &json!({ "control": "button", "called": "Send now" }),
+        &screen
+    )
+    .is_ok());
+    assert!(holds(&json!({ "reads": "3. Pack it" }), &screen).is_ok());
+    assert!(holds(&json!({ "reads": "5. Send" }), &screen).is_err());
+}
+
 #[test]
 fn words_are_compared_plain_and_a_number_is_not_found_inside_a_longer_one() {
     assert_eq!(

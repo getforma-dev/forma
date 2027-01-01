@@ -41,6 +41,7 @@ pub struct RenderCtx {
     body_prefix: Option<crate::RawHtml>,
     places: Vec<crate::place::Given>,
     lang: Option<String>,
+    dir: Option<String>,
 }
 
 impl RenderCtx {
@@ -156,8 +157,8 @@ impl RenderCtx {
     /// attribute. Without this call the document says `en`, as every document did before.
     /// [`with_place`](Self::with_place) has an example with both.
     ///
-    /// It sets no direction. For a language that is written from the right, such as `ar`, the page's own markup says
-    /// so: `dir="rtl"` on an element around what is in that language.
+    /// It sets no direction, also for a language that is written from the right, such as `ar`: a tag does not say in
+    /// which script its language is written here. [`with_dir`](Self::with_dir) sets it.
     ///
     /// **Native navigation.** Any owner may name the language of a full document, and two owners that name
     /// different ones are refused (`RENDER-601`). The answer to a navigation carries no language: the document
@@ -176,6 +177,35 @@ impl RenderCtx {
     /// The language that [`with_lang`](Self::with_lang) set, if any.
     pub fn lang(&self) -> Option<&str> {
         self.lang.as_deref()
+    }
+
+    /// The direction of this response, for `<html dir>`: `rtl`, `ltr`, or `auto`, which leaves it to the browser. It is
+    /// escaped as an attribute. Without this call the document has no `dir`, and a browser reads it from left to right.
+    ///
+    /// On `<html>` it turns the whole page, with its scroll bar and whatever stands outside of the application's own
+    /// elements. A part in another direction says so itself, with a `dir` in the markup of the page.
+    ///
+    /// ```
+    /// use forma_server::RenderCtx;
+    ///
+    /// let ctx = RenderCtx::new().with_lang("ar").with_dir("rtl");   // <html lang="ar" dir="rtl">
+    /// ```
+    ///
+    /// **Native navigation.** As with [`with_lang`](Self::with_lang): any owner may name the direction of a full
+    /// document, and two different ones are refused (`RENDER-601`). The answer to a navigation carries none, so a page
+    /// in another direction is reached with a full load.
+    ///
+    /// Verified by: crates/forma-server/tests/internal_renderer/places.rs > "the_document_has_the_direction_that_the_handler_set_and_keeps_every_byte_without_one"
+    ///
+    /// Verified by: crates/forma-server/tests/navigation_places.rs > "a_full_document_has_the_direction_that_any_of_its_owners_names"
+    #[must_use]
+    pub fn with_dir(mut self, dir: impl Into<String>) -> Self {
+        self.dir = Some(dir.into());
+        self
+    }
+
+    pub(crate) fn dir(&self) -> Option<&str> {
+        self.dir.as_deref()
     }
 
     pub(crate) fn places(&self) -> &[crate::place::Given] {

@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::catalog::{Catalog, ComponentEntry};
 use crate::check::MAX_DEPTH;
-use crate::data::{index, length_for, longest_list, Data};
+use crate::data_model::{index, length_for, longest_list, Data};
 use crate::evaluator::{Reference, MAX_PROBLEMS};
 use crate::pointer::DataPath;
 use crate::types::ErrorCode;
@@ -319,6 +319,13 @@ impl Tree {
 
     pub(crate) fn data_written(&mut self, longest: usize) {
         self.longest = longest;
+    }
+
+    /// Whether there is a component that the root does not reach. Only a cycle, which no message may bring, would
+    /// hide one.
+    #[cfg(feature = "agui")]
+    pub(crate) fn leaves_out(&self) -> bool {
+        self.placed.contains_key(ROOT) && !self.loose.is_empty()
     }
 
     /// What a run left open: no root, children that did not come, and the components sent since the last

@@ -1,6 +1,7 @@
 // What a person hears who does not see the page, and what they reach who have only a keyboard. The automatic audit finds a
 // part of what can be wrong: the rest is docs/design/agent-ui/A11Y-CHECK.md, which a person does.
-import { test as onGallery, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { chromeSession, test as onGallery } from './support/engine.js';
 import type { Rig } from './pages/rig.js';
 import { audit, reading, readings, toldOf } from './support/accessibility.js';
 import { serve } from './support/basic.js';
@@ -53,7 +54,7 @@ const KNOWN: Record<string, string[]> = {
   // A sign is drawn in the field over the options, and an empty field has no text to measure.
   'color-contrast input': ['accessibility-choice-picker-filter', 'choice-picker-filterable', 'choice-picker-filtered'],
   // Half out of sight in a box that scrolls.
-  'color-contrast p': ['image-fit'],
+  'color-contrast span.a2ui-text': ['image-fit'],
   'color-contrast button.a2ui-tab': ['tabs-many'],
   // The standard has no setting for captions, so nobody can say on the page whether a film needs any.
   'video-caption video': ['accessibility-video', 'video-default', 'video-loading', 'video-rtl'],
@@ -362,7 +363,7 @@ test('rows with settings let go of their elements when they leave', async ({ pag
     stage.send(rig.messages.data('/rows', [{ n: 'one' }]));
     stage.send(rig.messages.components([{ id: 'root', component: 'Text', text: 'x' }]));
   });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
@@ -377,7 +378,7 @@ test('a dialog that closed is forgotten, also when an agent said something of wh
   await page.getByRole('button', { name: 'Close' }).click();
   await expect(page.locator('dialog')).toHaveCount(0);
   await page.keyboard.press('Tab');
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);

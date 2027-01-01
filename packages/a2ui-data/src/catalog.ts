@@ -24,6 +24,9 @@ const Dataset = named('Dataset', object({
   source: [optional(string), 'Where it is from, in a few words.'],
 }), 'A table that the application placed.');
 
+// In the words of the Basic Catalog, so that a model which reads both is told it once.
+const Weight = named('Weight', number, "The relative weight of this component within a Row or Column. This is similar to the CSS 'flex-grow' property. Note: this may ONLY be set when the component is a direct descendant of a Row or Column.");
+
 // What a page writes in the person's language, and so only when it runs: a number or a date, and the page's own words.
 const later = inPage('');
 
@@ -40,9 +43,10 @@ const Figure = defineComponent({
       good: [optional(choice('up', 'down', 'neither'), 'neither'), 'Which way is good news. It chooses a colour and never a word.'],
       asOf: [optional(dateTime), 'When it was read.'],
     })), 'Bind it to a figure under /app. Never write the number yourself.'],
+    weight: optional(Weight),
   },
-  // The number, its change in words, which way it went, what that means, when it was read, and the language of the page's own words.
-  derive: { said: later, change: later, direction: inPage('none'), tone: inPage('plain'), read: later, lang: later },
+  // The number, its change in words (with an amount below 0 as a part of its own) and the direction of those, whether its unit has several words, which way it went, what that means, when it was read, and the language of the page's own words.
+  derive: { said: later, change: later, below: later, rest: later, dir: later, unit: later, direction: inPage('none'), tone: inPage('plain'), read: later, lang: later },
 });
 
 const Table = defineComponent({
@@ -54,6 +58,7 @@ const Table = defineComponent({
     descending: [optional(bound(boolean)), 'Whether the largest is to come first. Bind it: the same press writes it.'],
     sort: [optional(action('sort_rows', { by: 'sortBy', descending: 'descending' })), 'Raised after a press on a heading. Without it the headings are no buttons.'],
     more: [optional(action('more_rows')), 'Raised by the button under the rows, which is there while `total` says that there are more.'],
+    weight: optional(Weight),
   },
   derive: {
     // A date, a number with its unit, or "no value".

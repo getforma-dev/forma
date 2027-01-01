@@ -3,9 +3,11 @@ import { createEffect } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
 import { own } from '../engine/json.js';
 import { parts } from '../generated/basic-page.js';
-import { createCatalog } from '../renderer/compiled.js';
+import { compiled, createCatalog } from '../renderer/compiled.js';
+import type { ComponentParts } from '../renderer/parts.js';
 import type { ComponentImplementation, RenderContext } from '../renderer/types.js';
 import { functions } from './functions.js';
+import { richText } from './rich-text.js';
 
 export const BASIC_CATALOG_ID = parts.id;
 
@@ -13,15 +15,23 @@ export const BASIC_CATALOG_ID = parts.id;
 export type BasicReplacement = { readonly impl: ComponentImplementation } | { readonly later: object };
 
 /**
+ * Text as it is written, with its `#` and `*`: for `createBasicCatalog({ components: { Text: { impl: plainText } } })`.
+ * A server that draws for such a page is told the same: `Views::plain("Text")` of `forma-a2ui`.
+ */
+export const plainText: ComponentImplementation = /* @__PURE__ */ compiled(parts.schema, parts.components.Text as ComponentParts<never>);
+
+/**
  * The standard's Basic Catalog, with `components` laid over the parts of the same name. What an agent may send stays as
  * the catalog says. Throws for a name that is not one of the 18.
+ *
+ * Text draws the Markdown that an agent wrote in it, unless `components` has another Text.
  */
 export function createBasicCatalog({ components = {} }: { readonly components?: Readonly<Record<string, BasicReplacement>> } = {}): Catalog<ComponentImplementation> {
   const unknown = Object.keys(components).find(name => !Object.hasOwn(parts.components, name));
   if (unknown !== undefined) throw new Error(`"${unknown}" is not a component of the Basic Catalog. There is ${Object.keys(parts.components).join(', ')}.`);
   return createCatalog({
     ...parts, functions, root: weigh,
-    components: Object.fromEntries(Object.entries(parts.components).map(([name, part]) => [name, { ...part, ...own(components, name) }])),
+    components: Object.fromEntries(Object.entries(parts.components).map(([name, part]) => [name, { ...part, ...own({ Text: { impl: richText }, ...components }, name) }])),
   });
 }
 

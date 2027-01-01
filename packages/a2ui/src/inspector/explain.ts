@@ -61,6 +61,7 @@ const SERVER: Readonly<Record<string, string>> = {
   TOO_LARGE: 'The state, or a surface with all of its data, is larger than a page reads. The server kept what it had before.',
   STORE_FAILED: 'The server could not read or write the thread.',
   RUN_ID_USED: 'A run had this id before. Each request needs a new one.',
+  RUN_TOO_LARGE: 'The run would have sent more than a page reads of one response, so the server ended it. The page and the thread have what came until then.',
   RUN_ABANDONED: 'The code of the agent ended without closing the run.',
   STATE_REFUSED: 'The server does not take the state that the page sent.',
   TOOL_RESULT_REFUSED: 'The server does not wait for the result of this tool call.',

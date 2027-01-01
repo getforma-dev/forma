@@ -1992,9 +1992,10 @@
       "title": "Rich text in Text",
       "status": "adapt",
       "use": "Everything we draw",
-      "rule": "Text nodes by default. An optional entry builds DOM nodes from a small subset. Never an HTML string.",
+      "rule": "The small part of Markdown that a model writes in a Text is drawn, as DOM nodes and in the first HTML of a server. The Basic Catalog of 1.0 has no setting for a heading, and in the recordings of gate G6 the two larger models wrote such signs in 51 of 75 answers for it. A page that wants a text as it is written names `plainText`. Never an HTML string.",
       "ticket": [
-        "FORMA-489"
+        "FORMA-489",
+        "FORMA-622"
       ],
       "upstream": [
         "F-RND-16"
@@ -3362,6 +3363,21 @@
       "where": "A custom event named `forma.input.dropped`",
       "versionField": "`value.version`",
       "peer": "Passes it through or ignores it",
+      "covers": []
+    },
+    {
+      "id": "forma-asked-again",
+      "protocol": "ag-ui",
+      "title": "A run that only asked an open question again",
+      "status": "addition",
+      "use": "All of them",
+      "rule": null,
+      "ticket": [
+        "FORMA-597"
+      ],
+      "where": "`metadata.forma.askedAgain` on the `RUN_FINISHED` with the interrupts",
+      "versionField": "`metadata.forma.askedAgain.version`",
+      "peer": "Ignores it, and may send the words again with the answers, which the server takes",
       "covers": []
     },
     {

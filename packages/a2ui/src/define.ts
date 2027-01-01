@@ -234,6 +234,8 @@ export interface Drawing {
   readonly derive?: { readonly [name: string]: Rule };
   /** The file exports a `ComponentImplementation` and not a view. The server leaves its place empty. */
   readonly browserOnly?: true;
+  /** Its children stand where HTML takes no block, as in a `button`. A text in them is drawn without headings, lists and paragraphs. */
+  readonly phrasing?: true;
 }
 export interface DeclaredComponent { readonly schema: JsonSchema; readonly drawing: Drawing; readonly defs: Definitions; readonly at: Trace }
 
@@ -250,9 +252,10 @@ export function defineComponent<const F extends Fields, const S extends { readon
   readonly state?: S;
   readonly derive?: { readonly [name: string]: Rule<NoInfer<(keyof F | keyof S) & string>> };
   readonly browserOnly?: true;
+  readonly phrasing?: true;
 }): DeclaredComponent {
   const at = here(defineComponent);
-  const { description, props, checks, allowedParents, allowedChildren, state, derive, browserOnly } = declared;
+  const { description, props, checks, allowedParents, allowedChildren, state, derive, browserOnly, phrasing } = declared;
   const { schema, keys, defs } = record(props, at);
   const contexts: Definitions[] = [];
   const actions = Object.entries(props).flatMap(([name, field]) => {
@@ -274,7 +277,7 @@ export function defineComponent<const F extends Fields, const S extends { readon
   return {
     at,
     defs: together([defs, ...contexts], at),
-    drawing: { ...(Object.keys(keys).length > 0 && { keys }), ...(state && { state }), ...(derive && { derive: derive as Drawing['derive'] & {} }), ...(browserOnly && { browserOnly }) },
+    drawing: { ...(Object.keys(keys).length > 0 && { keys }), ...(state && { state }), ...(derive && { derive: derive as Drawing['derive'] & {} }), ...(browserOnly && { browserOnly }), ...(phrasing && { phrasing }) },
     schema: {
       type: 'object', description, ...(allowedParents && { allowedParents }), ...(allowedChildren && { allowedChildren }),
       ...(actions.length > 0 && { metadata: { extensions: { dev_getforma_actions: { version: 1, actions: Object.fromEntries(actions) } } } }),

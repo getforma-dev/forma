@@ -19,6 +19,8 @@ use forma_ag_ui::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[cfg(feature = "conversation")]
+use crate::action::IssuedSurface;
 use crate::action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
 use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
 use crate::catalog::Catalog;
@@ -34,6 +36,9 @@ use crate::PROTOCOL_VERSION;
 pub(crate) const ACTIVITY: &str = "a2ui-surface";
 /// The key of the messages in its content (2.1).
 pub(crate) const OPERATIONS: &str = "a2ui_operations";
+/// The key beside them that says of a full paint that what its root does not reach was left behind by an update, so
+/// that the page does not report it as a mistake (2.3).
+pub(crate) const LEFT_BEHIND: &str = "forma.leftBehind";
 /// Forma's additions in `forwardedProps` (4), each with a version of its own.
 pub(crate) const FORMA: &str = "forma";
 pub(crate) const VERSION: u64 = 1;
@@ -346,6 +351,18 @@ pub struct PageSurfaces {
     /// By surface, how many JSON values its activity may hold beyond the half that a page starts a run with.
     #[serde(skip)]
     added: BTreeMap<String, usize>,
+    /// What the surfaces were that this run writes and has not written to their end.
+    #[cfg(feature = "conversation")]
+    #[serde(skip)]
+    before: BTreeMap<String, Before>,
+}
+
+/// A surface before a run began to write it, to go back to. Without a state the page did not have it.
+#[cfg(feature = "conversation")]
+#[derive(Debug, Clone)]
+struct Before {
+    state: Option<SurfaceState>,
+    offers: Option<IssuedSurface>,
 }
 
 /// What this run sent of a surface that is written message by message.
@@ -419,7 +436,8 @@ impl PageSurfaces {
             let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
             if let (Some(id), Some(messages)) = (surface_id, messages) {
                 // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
-                surfaces.added.insert(id.to_owned(), over_half(messages));
+                let over = over_half(&activity.content);
+                surfaces.added.insert(id.to_owned(), over);
                 surfaces.drawn.insert(id.to_owned(), messages.clone());
             }
         }
@@ -478,7 +496,11 @@ impl PageSurfaces {
             None => (new.paint()?, None),
         };
         let creation = json!(creation);
-        let whole = paint(new.id(), vec![creation.clone()]);
+        // It was judged, so what is not reached now was left behind.
+        let leaves_out = new.state().is_some_and(SurfaceState::leaves_out);
+        let content = content(vec![creation.clone()], leaves_out);
+        let over = over_half(&content);
+        let whole = paint(new.id(), content);
         if !fits(&whole) {
             return Err(vec![too_large(new.id())]);
         }
@@ -498,7 +520,7 @@ impl PageSurfaces {
             }
             _ => {
                 self.repaint(new, &creation)?;
-                (Some(whole), over_half([&creation]))
+                (Some(whole), over)
             }
         };
         self.added.insert(new.id().to_owned(), added);
@@ -533,6 +555,8 @@ impl PageSurfaces {
     fn issue(&mut self, new: &Surface) {
         self.issued.issue(new);
         self.writing.remove(new.id());
+        #[cfg(feature = "conversation")]
+        self.before.remove(new.id());
         // What a thread keeps of a surface goes when its offers do.
         let issued = &self.issued;
         let is_kept = |id: &String| issued.sends_data_model(id).is_some();
@@ -615,6 +639,9 @@ impl PageSurfaces {
     /// A `createSurface` among the messages is taken at its word on `sendDataModel`. So hold what a model or
     /// another agent wrote to what it may say first, as `agent::ModelKit` does.
     ///
+    /// A page reports a component that nothing names as a mistake. When a surface that was there before goes out in full,
+    /// it does not: an update may have left the component behind. [`Validator::complete`] on your own copy finds both.
+    ///
     /// # Errors
     ///
     /// When the surface has to go out in full and does not fit into one event, as for [`show`](Self::show). The
@@ -632,6 +659,8 @@ impl PageSurfaces {
         let creates = messages
             .iter()
             .any(|message| message.get("createSurface").is_some());
+        #[cfg(feature = "conversation")]
+        self.remember(request, surface_id);
         if let Some(own) = &mut self.page {
             // What `page` took, this copy takes too.
             messages.iter().for_each(|message| drop(own.check(message)));
@@ -671,28 +700,32 @@ impl PageSurfaces {
                 Ok(SurfaceUpdate(None))
             };
         }
-        let whole = self.whole(surface_id, surface);
+        // What a creation brings is all new, so there the page may say that nothing names it.
+        let leaves_out = !creates && surface.leaves_out();
+        let whole = self.whole(surface_id, surface, leaves_out);
         if let (Err(_), Some(sent)) = (&whole, self.sent.get_mut(surface_id)) {
             sent.refused();
         }
         whole
     }
 
-    /// The surface in full, as a validator holds it.
+    /// The surface in full, as a validator holds it. `leaves_out`: an update left something behind in it.
     fn whole(
         &mut self,
         surface_id: &str,
         surface: &SurfaceState,
+        leaves_out: bool,
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
         let creation = creation(surface_id, surface);
         let values = count([&creation]);
-        let whole = paint(surface_id, vec![creation]);
+        let content = content(vec![creation], leaves_out);
+        let over = over_half(&content);
+        let whole = paint(surface_id, content);
         if !fits(&whole) {
             return Err(vec![too_large(surface_id)]);
         }
         let sent = self.sent.entry(surface_id.to_owned()).or_default();
         sent.painted(values);
-        let over = (2 + values).saturating_sub(MAX_CHANGED_VALUES);
         self.added.insert(surface_id.to_owned(), over);
         self.changes.remove(surface_id);
         Ok(SurfaceUpdate(Some(whole)))
@@ -714,13 +747,56 @@ impl PageSurfaces {
         let mut last = SurfaceUpdate(None);
         if let Some(surface) = page.surface(surface_id) {
             if self.sent.get(surface_id).is_some_and(|it| !it.is_whole) {
-                last = self.whole(surface_id, surface)?;
+                last = self.whole(surface_id, surface, surface.leaves_out())?;
             }
             let returns = surface.sends_data_model();
             self.issued.issue_state(surface_id, surface, returns);
         }
         self.writing.remove(surface_id);
+        #[cfg(feature = "conversation")]
+        self.before.remove(surface_id);
         Ok(last)
+    }
+
+    /// Notes what a surface is, the first time that this run writes to it.
+    #[cfg(feature = "conversation")]
+    fn remember(&mut self, request: &PageRequest, surface_id: &str) {
+        if self.before.contains_key(surface_id) {
+            return;
+        }
+        self.recall(&request.catalogs);
+        let page = self.page.as_ref();
+        let before = Before {
+            state: page.and_then(|page| page.surface(surface_id)).cloned(),
+            offers: self.issued.surface(surface_id).cloned(),
+        };
+        self.before.insert(surface_id.to_owned(), before);
+    }
+
+    /// Takes the page back to what the surfaces were that this run began to write, when it may send no more of them
+    /// ([`SequenceError::RunTooLarge`](forma_ag_ui::SequenceError::RunTooLarge)). What they offered then is offered
+    /// again. One that does not arrive stays among the [`unwritten`](Self::unwritten).
+    #[cfg(feature = "conversation")]
+    pub(crate) async fn take_back<S: Sink>(&mut self, run: &mut Run<S>) {
+        for (surface_id, before) in std::mem::take(&mut self.before) {
+            let mut back = self.clone();
+            let update = match (&before.state, before.offers) {
+                (Some(state), Some(offers)) => {
+                    back.issued.put_back(&surface_id, offers);
+                    back.writing.remove(&surface_id);
+                    back.whole(&surface_id, state, state.leaves_out())
+                }
+                _ => Ok(back.remove(&surface_id)),
+            };
+            let Ok(update) = update else { continue };
+            // Kept first, as every change is. A thread that is saved here has the end of this run too.
+            back.keep(run);
+            if update.send(run).await.is_ok() {
+                *self = back;
+            } else {
+                self.keep(run);
+            }
+        }
     }
 
     /// The surfaces that were never written to their end: a run was stopped, or lost, in the middle. A page may
@@ -738,6 +814,8 @@ impl PageSurfaces {
         self.issued.withdraw(surface_id);
         self.changes.remove(surface_id);
         self.writing.remove(surface_id);
+        #[cfg(feature = "conversation")]
+        self.before.remove(surface_id);
         self.sent.remove(surface_id);
         self.drawn.remove(surface_id);
         self.added.remove(surface_id);
@@ -845,6 +923,8 @@ impl PageSurfaces {
             if !messages.iter().all(|message| page.check(message).is_ok()) {
                 let _ = page.check(&deletion(&surface_id));
             }
+            // It was sent and judged by the runs before. What an update left behind in it is no mistake of a change now.
+            let _ = page.complete(&surface_id);
         }
         self.page = Some(page);
     }
@@ -862,6 +942,10 @@ impl PageSurfaces {
             let mut page = Validator::new(new.catalogs().to_vec(), ValidationConfig::outgoing());
             page.check(creation)?;
             self.page = Some(page);
+        }
+        // `new` is judged, so what it leaves out was left behind, and the next change is not to be blamed for it.
+        if let Some(page) = &mut self.page {
+            let _ = page.complete(new.id());
         }
         self.changes.remove(new.id());
         Ok(())
@@ -911,15 +995,25 @@ fn deletion(surface_id: &str) -> Value {
 /// A page that is full refuses that part and reports it (2.7).
 fn removal(surface_id: &str) -> Event {
     let creation = message("createSurface", json!({ "surfaceId": surface_id }));
-    paint(surface_id, vec![creation, deletion(surface_id)])
+    let messages = vec![creation, deletion(surface_id)];
+    paint(surface_id, content(messages, false))
+}
+
+/// What an activity holds after a full paint (2.1, 2.3).
+fn content(messages: Vec<Value>, leaves_out: bool) -> BTreeMap<String, Value> {
+    let mut content = BTreeMap::from([(OPERATIONS.to_owned(), Value::Array(messages))]);
+    if leaves_out {
+        content.insert(LEFT_BEHIND.to_owned(), json!(true));
+    }
+    content
 }
 
 /// A full paint (2.3).
-fn paint(surface_id: &str, messages: Vec<Value>) -> Event {
+fn paint(surface_id: &str, content: BTreeMap<String, Value>) -> Event {
     Event::ActivitySnapshot(ActivitySnapshotEvent {
         message_id: activity_id(surface_id),
         activity_type: ACTIVITY.to_owned(),
-        content: BTreeMap::from([(OPERATIONS.to_owned(), Value::Array(messages))]),
+        content,
         replace: Some(true),
         ..Default::default()
     })
@@ -954,10 +1048,10 @@ fn count<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
     messages.into_iter().map(count_values).sum()
 }
 
-/// How far an activity with these messages is over the half that a page starts a run with. The content and its list
-/// are two values more.
-fn over_half<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
-    (2 + count(messages)).saturating_sub(MAX_CHANGED_VALUES)
+/// How far an activity with this content is over the half that a page starts a run with. The content itself is a value
+/// too.
+fn over_half(content: &BTreeMap<String, Value>) -> usize {
+    (1 + count(content.values())).saturating_sub(MAX_CHANGED_VALUES)
 }
 
 /// Only what changed (2.4).

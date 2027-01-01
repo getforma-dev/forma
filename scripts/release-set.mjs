@@ -178,14 +178,24 @@ export function versionFiles(root, version, { legacyInventory = false } = {}) {
   }
   files.set('package-lock.json', JSON.stringify(lock, null, 2) + '\n');
   // Active nested-workspace consumers must follow the coordinated set too.
-  // Historical source donors predate the native router fixture; do not invent it.
+  // Historical source donors predate the last two of them; do not invent one.
   const cargoLocks = ['Cargo.lock', 'e2e/Cargo.lock', 'fuzz/Cargo.lock'];
-  const nativeProofLock = 'experiments/forma-router-native/server/Cargo.lock';
-  if (existsSync(join(root, nativeProofLock))) cargoLocks.push(nativeProofLock);
+  for (const path of ['experiments/forma-router-native/server/Cargo.lock', 'examples/agent-ui/Cargo.lock']) {
+    if (existsSync(join(root, path))) cargoLocks.push(path);
+  }
   for (const path of cargoLocks) {
     let text = read(path);
     text = text.replace(/(\[\[package\]\]\nname = "forma-(?:ir|ir-derive|server)"\nversion = ")[^"]+"/g, `$1${version}"`);
     files.set(path, text);
+  }
+  // The starter that is not offered yet (FORMA-537) has no lock and is no seed. Its test builds it against the crates
+  // and packages beside it, so what it asks of them follows, or Cargo takes the last release from the registry too.
+  const starter = 'packages/create-app/unreleased/agent-surface';
+  if (existsSync(join(root, starter))) {
+    files.set(`${starter}/Cargo.toml`, replaceTemplateCargoRequirements(read(`${starter}/Cargo.toml`), () => `=${version}`));
+    const page = JSON.parse(read(`${starter}/admin/package.json`));
+    for (const name of NPM.map(name => `@getforma/${name}`)) for (const kind of ['dependencies', 'devDependencies']) if (page[kind][name]) page[kind][name] = `=${version}`;
+    files.set(`${starter}/admin/package.json`, JSON.stringify(page, null, 2) + '\n');
   }
   // Source seeds never invent the hash of an archive containing this commit.
   const previous = JSON.parse(read('packages/create-app/package.json')).version;
@@ -352,7 +362,8 @@ export function stageNpmLock(manifest, lock, packages, artifactDir, local = fals
   return { manifest, lock };
 }
 export function stageCargoLock(text, packages, local = false, rootName, recorded) {
-  if (!local && recorded) return mergeRecordedCargoLock(text, packages, recorded);
+  // The records are sorted anew, and one that had a blank line behind it may be the last now. Cargo writes none there.
+  if (!local && recorded) return mergeRecordedCargoLock(text, packages, recorded).replace(/(\r?\n)+$/, '$1');
   if (local) assertCargoCandidateLock(text, packages, rootName);
   return text.split(/(?=\[\[package\]\])/).map(block => {
     const name = /^name = "([^"]+)"/m.exec(block)?.[1];

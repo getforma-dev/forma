@@ -1,5 +1,5 @@
 // The page that a person goes through with a screen reader does what docs/design/agent-ui/A11Y-CHECK.md says of it.
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/engine.js';
 import { audit, toldOf } from './support/accessibility.js';
 import { assertBuilt, open } from './support/page.js';
 

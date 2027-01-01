@@ -93,10 +93,10 @@ test('all real template consumers including optional navigation accept the stage
       // root rename as the packed scaffold gate. No archive checksum is used
       // to resolve a dependency: all three candidates are explicit local paths.
       let lock = stageCargoLock(readFileSync(join(source, 'Cargo.lock'), 'utf8'), candidates, false, undefined, recorded);
-      lock = stageCargoLock(lock, candidates, true).replaceAll('{{PROJECT_NAME}}', name).replaceAll('{{project-name}}', name);
+      lock = stageCargoLock(lock, candidates, true).replaceAll('__PROJECT_NAME__', name);
       writeFileSync(join(dir, 'Cargo.lock'), lock);
       placeCargoLockRoot(join(dir, 'Cargo.lock'), name);
-      const manifest = readFileSync(join(source, 'Cargo.toml'), 'utf8').replaceAll('{{PROJECT_NAME}}', name).replaceAll('{{project-name}}', name);
+      const manifest = readFileSync(join(source, 'Cargo.toml'), 'utf8').replaceAll('__PROJECT_NAME__', name);
       writeFileSync(join(dir, 'Cargo.toml'), manifest + '\n[patch.crates-io]\n' + crates.map(p => `${p.name} = { path = ${JSON.stringify(join(ROOT, 'crates', p.name))} }\n`).join(''));
       writeFileSync(join(dir, 'src/main.rs'), 'fn main() {}\n');
       const before = readFileSync(join(dir, 'Cargo.lock'), 'utf8');

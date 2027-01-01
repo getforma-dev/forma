@@ -1,7 +1,7 @@
 // The page of the conformance cases: the published files, and what one step of a case left behind.
 import { h, onError } from '@getforma/core';
 import { MessageProcessor, renderSurfaces, toWireError, type A2uiReport, type Catalog, type ComponentImplementation, type SurfaceView, type UserAction } from '@getforma/a2ui';
-import { basicCatalog, createBasicCatalog, richText } from '@getforma/a2ui/basic';
+import { basicCatalog } from '@getforma/a2ui/basic';
 import { catalogFromDocument, describeView, type ViewNode } from '@getforma/a2ui/testing';
 import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
 import { optionsFor } from '../../tests/renderer/options.js';
@@ -19,8 +19,6 @@ export interface Setup {
   rules: Rules | undefined;
   /** Where media may come from. */
   mediaOrigins: string[];
-  /** Whether Text draws its Markdown. */
-  rich: boolean;
 }
 export type Outline = Omit<ViewNode, 'element' | 'children'> & { children?: Outline[]; /** Elements directly inside its own. */ elements?: number; control?: Control; shown?: Shown };
 
@@ -115,9 +113,8 @@ function drawnByCase(document: unknown): Catalog<ComponentImplementation> {
   return { ...catalog, components: Object.fromEntries(Object.entries(catalog.components).map(([name, entry]) => [name, { ...entry, impl: impl(Object.keys(components[name]?.properties ?? {}).filter(each => each !== 'component')) }])) };
 }
 
-function start({ basic, documents, rules, mediaOrigins, rich }: Setup) {
-  const standard = rich ? createBasicCatalog({ components: { Text: { impl: richText } } }) : basicCatalog;
-  const catalogs = [...basic.map(id => ({ ...standard, id, functions: { ...standard.functions, incrementCounter } })), ...documents.map(drawnByCase)];
+function start({ basic, documents, rules, mediaOrigins }: Setup) {
+  const catalogs = [...basic.map(id => ({ ...basicCatalog, id, functions: { ...basicCatalog.functions, incrementCounter } })), ...documents.map(drawnByCase)];
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs, ...optionsFor(rules) });
   const host = document.body.appendChild(document.createElement('main'));
   let seen: Pick<Outcome, 'reports' | 'actions' | 'outbound' | 'heldAtDeletion' | 'errors'>;

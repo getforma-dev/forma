@@ -207,8 +207,12 @@ export async function createApp(options: CreateAppOptions): Promise<CreateAppRes
 
     restoreGitignores(dest);
 
-    // Replace ALL placeholder variants
+    // Replace ALL placeholder variants. The one with underscores is the crate's:
+    // whoever takes a crate from this repository by git has Cargo read every
+    // manifest in it, and braces are no name for a package (FORMA-612).
+    // Verified by: scripts/agent-ui-git-dependency.test.mjs > "Cargo says nothing of a template to whoever takes a crate from this repository by git"
     replacePlaceholders(dest, {
+      __PROJECT_NAME__: name,
       '{{PROJECT_NAME}}': name,
       '{{APP_NAME}}': applicationName(name),
       '{{project-name}}': name,

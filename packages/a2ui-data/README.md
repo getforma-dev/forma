@@ -36,7 +36,8 @@ processor.onAction(action => { /* `sort_rows` and `more_rows` go to your server,
 // Then, as they arrive: processor.processMessages(messages);
 ```
 
-On the server, with [`forma-a2ui`](../../crates/forma-a2ui/README.md), ten lines:
+On the server, with [`forma-a2ui`](../../crates/forma-a2ui/README.md) and its feature `data`, ten lines. `Table` is of the
+module `forma_a2ui::data`, `Dataset` and `Column` are of `forma_a2ui::dataset`, and `path` is of `forma_a2ui::typed`:
 
 ```rust
 let depot = Column::text("depot", "Depot");
@@ -45,13 +46,17 @@ let table = Dataset::from_records([depot, parcels], &records)?
     .share_of("parcels", "Share")?
     .sorted_by("parcels", Order::Descending)?
     .source("dispatch log");
-let shown = json!({ "title": "Parcels by depot", "data": { "@path": "/app/depots" } });
+let shown = Table::new().title("Parcels by depot").data(path("/app/depots"));
 let mut surface = Surface::new("depots", &catalogs)?;
-surface.component("root", "Table", shown)?;
+surface.add("root", shown)?;
 surface.data("/app/depots", table.placed())?;
 ```
 
-`records` is what your query returned: anything that `serde` writes as an object for each record. The share counts every
+A page with `conversation` names the catalog in three places: `catalogs: ['@getforma/a2ui-data']` of the build,
+`Setup::catalogs` of the server, and `catalogs` of the page's script. When the log of the server says that the catalog "is not
+here", the server or the page does not name it. `REPLY_FAILED` lists those that both have.
+
+`forma_a2ui::data::CATALOG` is the document that `catalogs` is made from. `records` is what your query returned: anything that `serde` writes as an object for each record. The share counts every
 record and the order is of all of them, because both are made before the table is cut to its first 200 rows. The page
 then shows this, and a server that draws the first HTML writes the same table with scripts off:
 
@@ -87,10 +92,11 @@ Beside a `text` the earlier number is left out, because it has no such words: "d
 
 An agent then writes `{"id": "root", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}`,
 or a `Figure` with a `label` and `figure`. In a surface of the Basic Catalog each of the two says
-`"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`.
+`"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json"`. The builders of the crate write it. Both take a `weight`, their share of a Row, as every component of the Basic Catalog does.
 
 **When a model writes the screen**, it names neither the catalog nor a number. On a Rust server the model kit of
-`forma-a2ui` takes this catalog beside the Basic Catalog, `ModelKit::new(..)?.with_catalog(..)?`, and the application
+`forma-a2ui` takes this catalog beside the Basic Catalog: `ModelKit::new(..)?.with_catalog(&document, data::INSTRUCTIONS)?`, with the
+text that a model is told of it. And the application
 places each table with one sentence about it: `Drawing::with_dataset("depots", "Parcels by depot in week 50", &table)`.
 The model is told that sentence, the headings with their kinds and units, and how many rows there are of how many. It is
 told no cell. It answers with a heading, a sentence and a `Table` that is bound to `/app/depots`, and the kit writes
@@ -112,7 +118,7 @@ and when it does not, the rows and the mark stay as they were.
 
 - A server draws both components into the first HTML: see [the crate's README](../../crates/forma-a2ui/README.md#write-a-surface-into-the-first-response). Name the package in your build, `catalogs: ['@getforma/a2ui-data']`, and with `ssr` the manifest lists its views.
 - The first HTML has every number as the data holds it, `12840`, with its unit in the heading, and every day as `2026-12-07`. When the page runs, it writes them in the person's language: `12,840`, `€51,360.50`, `Dec 7, 2026`. A number with a `text` of its own stays as you wrote it.
-- A number has every decimal that you placed, up to 15 digits, and a column fills up to its longest, so round an average before you place it. A currency is rounded to its own decimals, `€0.05` for 0.0467, and only an amount that would then read 0 is written in full. Where the rest matters, give the number a `text`. Whole numbers are exact up to 2^53.
+- A number has every decimal that you placed, up to 15 digits, and a column fills up to its longest, so round an average before you place it. A currency is rounded to its own decimals, `€0.05` for 0.0467, and only an amount that would then read 0 is written in full. Where the rest matters, give the number a `text`. A long amount below 0 is better without one: only in a number that the page writes does the sign never stand alone at the end of a line. Whole numbers are exact up to 2^53.
 - That a table is cut is not in the first HTML. If your readers may have no scripts, say it in `source`.
 - A table is a `<table>` with a caption, a heading for each column and each row, and `aria-sort` from the data. An empty cell is a dash, read out as "no value", and never a 0.
 - The table scrolls sideways when it must, with a shade at its edge, and its first column stays. No cell scrolls: a long word breaks. On paper the table takes the width of the sheet.

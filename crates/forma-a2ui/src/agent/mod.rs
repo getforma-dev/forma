@@ -40,6 +40,7 @@
 mod answer;
 mod catalogs;
 mod draw;
+mod logged;
 mod model;
 mod placed;
 mod reader;

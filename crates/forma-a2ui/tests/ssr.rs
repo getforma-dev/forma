@@ -13,11 +13,13 @@ mod hostile;
 mod startup;
 #[path = "ssr/support.rs"]
 mod support;
+#[path = "ssr/text.rs"]
+mod text;
 
 use forma_a2ui::agui::PageSurfaces;
 use forma_a2ui::eval::COMPUTED;
 use forma_a2ui::ssr::{render, RenderError};
-use forma_a2ui::{decode_action, ActionError, Surface};
+use forma_a2ui::{decode_action, ActionError, Surface, ValidationConfig, Validator};
 use serde_json::{json, Value};
 
 use support::{
@@ -507,7 +509,7 @@ fn a_late_function_leaves_its_binding_empty() {
 }
 
 #[test]
-fn a_weight_is_written_as_a_browser_writes_it_and_only_for_the_basic_catalog() {
+fn a_weight_is_written_as_a_browser_writes_it() {
     let stage = Stage::new();
     let weighted =
         |id: &'static str, weight: Value| (id, "Text", json!({ "text": id, "weight": weight }));
@@ -909,6 +911,93 @@ fn nothing_is_written_of_a_surface_that_a_page_would_refuse() {
         stage.render(&rootless),
         Err(RenderError::Surface(_))
     ));
+}
+
+/// What a page holds of a surface: every component, drawn or not, and the data.
+fn held(page: &Validator) -> Value {
+    let surface = page.surface("s").expect("the surface");
+    let mut ids: Vec<&str> = surface.component_ids().collect();
+    ids.sort_unstable();
+    let components: Vec<_> = ids.iter().map(|id| surface.component(id)).collect();
+    json!({ "components": components, "data": surface.data() })
+}
+
+#[test]
+fn a_component_that_an_update_left_behind_is_not_drawn_and_the_page_that_takes_over_still_has_it() {
+    let stage = Stage::new();
+    let update = |components: Value| json!({ "version": "1.0", "updateComponents": { "surfaceId": "s", "components": components } });
+    let root =
+        |children: &[&str]| json!({ "id": "root", "component": "Column", "children": children });
+    let text = |id: &str, text: Value| json!({ "id": id, "component": "Text", "text": text });
+    // A line with a button in it, one component inside the other, and the rows of a list.
+    let first = json!({ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": BASIC,
+        "dataModel": { "rows": [{ "n": "row one" }, { "n": "row two" }] },
+        "components": [
+            root(&["name", "line", "list"]), text("name", json!("Ines")),
+            { "id": "line", "component": "Row", "children": ["phone", "call"] }, text("phone", json!("+1 555 0177")),
+            { "id": "call", "component": "Button", "child": "call_label", "action": { "event": { "name": "call" } } }, text("call_label", json!("Call")),
+            { "id": "list", "component": "List", "children": { "path": "/rows", "componentId": "row" } }, text("row", json!({ "@path": "n" })),
+        ] } });
+    let mut never_reloaded = Validator::new(stage.catalogs.clone(), ValidationConfig::outgoing());
+    for message in [&first, &update(json!([root(&["name"])]))] {
+        assert_eq!(never_reloaded.check(message), Ok(()));
+        assert_eq!(never_reloaded.complete("s"), Ok(()));
+    }
+
+    // The surface as the thread has it, as one message.
+    let has = held(&never_reloaded);
+    let whole = json!({ "version": "1.0", "createSurface": { "surfaceId": "s", "catalogId": BASIC, "dataModel": has["data"], "components": has["components"] } });
+    let surface = Surface::from_messages(&[whole], &stage.catalogs).expect("a surface");
+    let mut surfaces = PageSurfaces::default();
+    let html = surfaces.serve(&surface, None, &stage.views, &page());
+    let html = html.expect("it is served").as_str().to_owned();
+
+    // Nobody sees it, and nothing on it can be pressed.
+    assert_eq!(keys_of(&html), ["Column:root", "Text:name"]);
+    let tree = tree_of(&html);
+    assert!(tree.contains("Ines"));
+    assert!(!tree.contains("555") && !tree.contains("row one"), "{tree}");
+    assert_eq!(
+        json!(surfaces)["issued"]["surfaces"]["s"]["actions"],
+        json!([])
+    );
+
+    // The page that takes it over has what a page has that was never loaded again, so an update that names the
+    // line and the list once more gives both the same.
+    let mut taken_over = Validator::new(stage.catalogs.clone(), ValidationConfig::outgoing());
+    assert_eq!(taken_over.check(&block_of(&html)["messages"][0]), Ok(()));
+    assert_eq!(held(&taken_over), has);
+    for page in [&mut taken_over, &mut never_reloaded] {
+        assert_eq!(
+            page.check(&update(json!([root(&["list", "line", "name"])]))),
+            Ok(())
+        );
+        assert_eq!(page.complete("s"), Ok(()));
+    }
+    assert_eq!(held(&taken_over), held(&never_reloaded));
+    // A run can send it too, as it was served.
+    let sent = PageSurfaces::default()
+        .show(None, &surface)
+        .expect("it is sent");
+    assert_eq!(
+        json!(sent.event())["content"]["a2ui_operations"][0]["createSurface"]["components"]
+            .as_array()
+            .map(Vec::len),
+        has["components"].as_array().map(Vec::len)
+    );
+
+    // In a surface that the application builds itself it is a mistake, as it was.
+    let by_hand = stage.surface(
+        &[
+            ("root", "Text", json!({ "text": "x" })),
+            ("other", "Text", json!({ "text": "y" })),
+        ],
+        json!({}),
+    );
+    let Err(RenderError::Surface(problems)) = stage.render(&by_hand) else {
+        panic!("a component that nothing names was let through");
+    };
+    assert_eq!(problems[0].component_id.as_deref(), Some("other"));
 }
 
 #[test]

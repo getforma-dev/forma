@@ -16,7 +16,7 @@ use forma_ag_ui::types::{
 use forma_ag_ui::{rfc3339, types::RunFinishedOutcome};
 use serde_json::{json, Map, Value};
 
-use crate::agui::{ACTION, ACTIVITY, FORMA, OPERATIONS, RESTATED, VERSION};
+use crate::agui::{ACTION, ACTIVITY, FORMA, LEFT_BEHIND, OPERATIONS, RESTATED, VERSION};
 use crate::capabilities::RENDERER_CAPABILITIES;
 use crate::eval::{evaluate_checks, try_resolve_dynamic, Budget, Evaluation, Resolved};
 use crate::{Catalog, Problem, Scope, SurfaceState, ValidationConfig, Validator};
@@ -289,7 +289,7 @@ impl SurfacePage {
                         // What a person typed into a surface that nobody has touched stays (2.3).
                         let has_it = self.drawn.get(&event.message_id) == Some(messages);
                         if !(has_it && is_restated(event)) {
-                            self.paint(&event.message_id, messages);
+                            self.paint(&event.message_id, &event.content);
                         }
                         painted = Some(event.message_id.clone());
                     }
@@ -320,8 +320,7 @@ impl SurfacePage {
                     self.owned.clear();
                     self.drawn.clear();
                     for activity in surfaces {
-                        let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
-                        self.paint(&activity.id, messages.map_or(&[][..], Vec::as_slice));
+                        self.paint(&activity.id, &activity.content);
                         painted = Some(activity.id.clone());
                     }
                 }
@@ -344,7 +343,9 @@ impl SurfacePage {
     }
 
     /// A full paint takes the place of what the activity had.
-    fn paint(&mut self, activity: &str, messages: &[Value]) {
+    fn paint(&mut self, activity: &str, content: &BTreeMap<String, Value>) {
+        let messages = content.get(OPERATIONS).and_then(Value::as_array);
+        let messages = messages.map_or(&[][..], Vec::as_slice);
         let mut old = self.owned.remove(activity).unwrap_or_default();
         self.drawn.remove(activity);
         let created = messages
@@ -361,6 +362,12 @@ impl SurfacePage {
         }
         for message in messages {
             self.apply(activity, message);
+        }
+        if content.get(LEFT_BEHIND) == Some(&Value::Bool(true)) {
+            for id in self.owned.get(activity).into_iter().flatten() {
+                // What is not reached now is no mistake. The end of the run still finds what did not come.
+                let _ = self.shown.complete(id);
+            }
         }
     }
 

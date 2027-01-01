@@ -301,10 +301,12 @@ impl NavigationBranch {
     /// subsequent branch replacements.
     ///
     /// The document has the language that an owner's [`RenderCtx::with_lang`]
-    /// named. Two owners that name different ones are refused with `RENDER-601`,
-    /// because a document has one `lang`.
+    /// named, and the direction of [`RenderCtx::with_dir`]. Two owners that name
+    /// different ones are refused with `RENDER-601`, because a document has one
+    /// `lang` and one `dir`.
     pub fn into_document_response(mut self) -> Result<PageResponse, RenderError> {
-        let lang = self.lang()?;
+        let lang = self.agreed("languages", RenderCtx::lang)?;
+        let dir = self.agreed("directions", RenderCtx::dir)?;
         let metadata =
             bounded_json(&self.envelope(false)?, self.limit).map_err(|_| self.budget())?;
         let metadata = String::from_utf8(metadata)
@@ -371,6 +373,9 @@ impl NavigationBranch {
         if let Some(lang) = lang {
             root.ctx = root.ctx.with_lang(lang);
         }
+        if let Some(dir) = dir {
+            root.ctx = root.ctx.with_dir(dir);
+        }
         let config = PageConfig {
             title: &title,
             route_pattern: &root.route,
@@ -421,18 +426,22 @@ impl NavigationBranch {
         })
     }
 
-    /// The one language that the owners name, if any does.
-    fn lang(&self) -> Result<Option<String>, RenderError> {
-        let mut named = self.owners.iter().filter_map(|owner| owner.ctx.lang());
-        let Some(lang) = named.next() else {
+    /// What the owners say of the one document, if any does.
+    fn agreed(
+        &self,
+        what: &str,
+        named: fn(&RenderCtx) -> Option<&str>,
+    ) -> Result<Option<String>, RenderError> {
+        let mut said = self.owners.iter().filter_map(|owner| named(&owner.ctx));
+        let Some(first) = said.next() else {
             return Ok(None);
         };
-        match named.find(|other| *other != lang) {
+        match said.find(|other| *other != first) {
             Some(other) => Err(refusal(
                 &self.route,
-                format!("owners name two languages for one document: {lang:?} and {other:?}"),
+                format!("owners name two {what} for one document: {first:?} and {other:?}"),
             )),
-            None => Ok(Some(lang.to_owned())),
+            None => Ok(Some(first.to_owned())),
         }
     }
 

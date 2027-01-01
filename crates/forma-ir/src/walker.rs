@@ -19,7 +19,7 @@ use std::rc::Rc;
 mod arrangement;
 pub use arrangement::{
     elements, text_slots, walk_children, ArrangementLimits, ChildPosition, Children, Component,
-    MarkupElement, TextSlot,
+    MarkupElement, MarkupPiece, TextSlot,
 };
 
 // ---------------------------------------------------------------------------
@@ -376,6 +376,11 @@ trait Seat {
     /// arrangement number their islands each for itself.
     const NAMES_ISLANDS: bool;
 
+    /// Whether a server slot without a value may be a mistake of the handler. The
+    /// caller of an arrangement gives a component what it has: a setting that
+    /// nobody sent is an ordinary absence.
+    const EXPECTS_VALUES: bool;
+
     /// Count one element or text node.
     fn count_node(state: &mut WalkState) -> Result<(), IrError>;
 
@@ -384,6 +389,15 @@ trait Seat {
 
     /// Whether U+200B stands in the place of an empty text.
     fn holds_empty_texts(&self) -> bool;
+
+    /// Writes what the caller has read the text of this slot into, and says
+    /// whether there was something: then the slot writes no text.
+    fn write_pieces(
+        &mut self,
+        slot_id: u16,
+        out: &mut String,
+        state: &mut WalkState,
+    ) -> Result<bool, IrError>;
 
     /// Open the child position at this slot and let the caller fill it.
     fn fill_position(
@@ -413,6 +427,7 @@ struct Page;
 
 impl Seat for Page {
     const NAMES_ISLANDS: bool = false;
+    const EXPECTS_VALUES: bool = true;
 
     #[inline(always)]
     fn count_node(state: &mut WalkState) -> Result<(), IrError> {
@@ -428,6 +443,11 @@ impl Seat for Page {
     #[inline(always)]
     fn holds_empty_texts(&self) -> bool {
         true
+    }
+
+    #[inline(always)]
+    fn write_pieces(&mut self, _: u16, _: &mut String, _: &mut WalkState) -> Result<bool, IrError> {
+        Ok(false)
     }
 
     #[inline(always)]
@@ -466,12 +486,12 @@ impl Seat for Page {
 /// handler likely has a bug. The warning is informational and does not affect
 /// output.
 #[cfg_attr(not(feature = "tracing"), allow(unused_variables))]
-fn check_slot_source(module: &IrModule, slot_id: u16, value: &SlotValue) {
+fn check_slot_source<S: Seat>(module: &IrModule, slot_id: u16, value: &SlotValue) {
     // Gated as a whole: with `tracing` off there is nothing to report, so the
     // lookup should not run at all. (It is an O(1) index lookup now either
     // way, but the source should say what it means.)
     #[cfg(feature = "tracing")]
-    if let Some(entry) = module.slot_entry(slot_id) {
+    if let Some(entry) = module.slot_entry(slot_id).filter(|_| S::EXPECTS_VALUES) {
         if entry.source == SlotSource::Server && matches!(value, SlotValue::Null) {
             tracing::warn!(
                 slot_id = slot_id,
@@ -1052,8 +1072,13 @@ fn walk_range_impl<S: Seat>(
                     seat.fill_position(slot_id, slots.get(slot_id), out, state, depth)?;
                     continue;
                 }
+                // A slot whose text the caller has read into elements writes
+                // those, and no marker.
+                if seat.write_pieces(slot_id, out, state)? {
+                    continue;
+                }
 
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
                 state.note_row_level_content();
                 let mut number = ryu_js::Buffer::new();
                 let value = slots.get(slot_id).text_ref(&mut number);
@@ -1116,7 +1141,7 @@ fn walk_range_impl<S: Seat>(
                 let attr_str_idx = read_u32(ops, pos)?;
                 let slot_id = read_u16(ops, pos + 4)?;
                 pos += 6;
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
 
                 if state.pending_tag_close {
                     let attr_name = strings.get(attr_str_idx)?;
@@ -1298,7 +1323,7 @@ fn walk_range_impl<S: Seat>(
                 // the one stable root the key needs (BUILD-613 from source).
                 state.note_row_level_content();
 
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
                 let condition = slots.get(slot_id).as_bool();
                 let then_start = pos;
                 // Checked, and bounded by the enclosing region: a corrupt
@@ -1388,7 +1413,7 @@ fn walk_range_impl<S: Seat>(
                 let body_len = read_u32(ops, pos + 4)? as usize;
                 pos += 8;
 
-                check_slot_source(module, slot_id, slots.get(slot_id));
+                check_slot_source::<S>(module, slot_id, slots.get(slot_id));
                 // A list at a keyed row's own level is a range beside the
                 // row's root, not the root (BUILD-613 from source).
                 state.note_row_level_content();

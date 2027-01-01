@@ -1,5 +1,5 @@
 // The page and the server promise one answer: which messages are taken and what a surface holds then, which patterns
-// run, and what a patch makes of a state. Both get the same inputs, made from the fixtures by small changes.
+// run, what a text is when it is read as Markdown, and what a patch makes of a state. Both get the same inputs, made from the fixtures by small changes.
 // FUZZ_SECONDS makes a run longer, and FUZZ_SEED gives another one.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { basicCatalog } from '../../packages/a2ui/dist/basic.js';
 import { callFunction, FORMA_VALIDATION, MessageProcessor, newBudget, STRICT_VALIDATION } from '../../packages/a2ui/dist/engine.js';
 import { catalogFromDocument } from '../../packages/a2ui/dist/testing.js';
+import { readMarkdown } from '../../packages/a2ui/src/basic/markdown.ts';
 import { createAgUiClient, selectState, state } from '../../packages/ag-ui/dist/index.js';
 import { scriptAgent } from '../../packages/ag-ui/dist/testing.js';
 import { campaign } from '../../packages/shared/fuzz.ts';
@@ -145,6 +146,20 @@ test('the page and the server give one answer to a pattern', { timeout: Infinity
     }
     assert.equal(refused, await ask({ pattern }), JSON.stringify(pattern));
     return refused === null;
+  });
+});
+
+test('the page and the server read one text as Markdown', { timeout: Infinity }, async () => {
+  // A server writes the elements of a text into the first HTML, and the page takes over what it would have drawn itself.
+  const { texts } = read('spec/agent-ui/corpus/markdown/cases.json');
+  const isWords = tree => tree.length === 0 || (tree.length === 1 && tree[0].tag === 'p' && tree[0].nodes.every(node => typeof node === 'string'));
+  await campaign(texts, async input => {
+    if (typeof input !== 'string') return false;
+    const text = wire(input);
+    const tree = readMarkdown(text, () => {});
+    assert.deepEqual(await ask({ markdown: text }), wire(tree), JSON.stringify(text));
+    // Taken: a text with a sign that makes an element. The others are words alone.
+    return !isWords(tree);
   });
 });
 
