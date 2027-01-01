@@ -2581,7 +2581,7 @@ The whole rule, entry by entry of what a context can hold. Each row is tried by 
 | The name of the action and of an entry | In quotes, with what would end the line or the quotes as escapes | The same | P "a_sentence_ends_no_line_and_is_bounded_in_what_it_tells_and_in_what_it_names" |
 
 - Cost if wrong: an application whose own catalog has its fields finds that a model is not told what a person typed into them, and says it to the model itself with a `Message::User`, as it says everything else that it wants a model to know. A model that puts a field of the Basic Catalog into the same member of the data as a component of the application's is not told that field either. Both are words that a model does not get, and neither is a record that it does.
-- What remains the application's: a component that it writes by hand and that writes into a path which no setting is bound to, a function of its own that it has put under the id of the Basic Catalog, and a surface that its screen took away and makes again after the thread has had 64 others, whose record of what was placed is gone by then.
+- What remains the application's: a component that it writes by hand and that writes into a path which no setting is bound to, a component or a function of its own that it has put in place of one of the Basic Catalog, under that catalog's id, and a surface that its screen took away and makes again after the thread has had 64 others, whose record of what was placed is gone by then.
 
 ## 10. Seams for tickets that own no module above
 
