@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
+import type { CliRefusal } from '../../src/core/codes.js';
 import { makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
 import { CLI } from './r3-verify-app.js';
@@ -21,11 +22,13 @@ async function nextOf(overrides: object): Promise<string[]> {
   write(path.join(admin, 'node_modules', '@babel', 'traverse', 'package.json'), JSON.stringify({ name: '@babel/traverse', version: '7.29.18' }));
   const pkg = JSON.parse(readFileSync(path.join(admin, 'package.json'), 'utf8'));
   write(path.join(admin, 'package.json'), JSON.stringify({ ...pkg, overrides }));
-  const refused = checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: CLI });
-  return refused.then(
-    () => expect.unreachable('check did not refuse'),
-    (err) => (expect(err.code).toBe('CLI-001'), err.next),
-  );
+  try {
+    await checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: CLI });
+  } catch (err) {
+    expect((err as CliRefusal).code).toBe('CLI-001');
+    return (err as CliRefusal).next;
+  }
+  throw new Error('check did not refuse');
 }
 
 describe('BB-300: the line for the Babel that the compiler misreads, beside an override', () => {

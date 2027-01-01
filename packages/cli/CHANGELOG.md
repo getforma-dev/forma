@@ -44,10 +44,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where `package.json` overrides `@babel/traverse` for every package, the line of
   `CLI-001` for a Babel that the compiler misreads is npm's scoped override. npm
   refused the install command that stood there, and the same line came back.
-- `forma check` bundles the pages with the esbuild that the app's build loads.
-  Where the app or another package, such as vite 4, brings an older esbuild than
-  `@getforma/build` needs, npm keeps two copies, and the check reported
-  `CHECK-001` for an app that builds.
+- `forma check` uses the esbuild that the app's build loads, also where the app or
+  another package, such as vite 4, brings an older one and npm keeps two copies.
+  With a very old one at the top, it reported `CHECK-001` for an app that builds.
 - A file of the app in a folder beside `admin/` that imports a package which
   `admin/node_modules` holds is `CHECK-001` at that import. esbuild does not find
   the package from there, so the build stops, and the check said "no findings".
