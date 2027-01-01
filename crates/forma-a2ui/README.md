@@ -217,7 +217,7 @@ Everything is made once, before the server listens:
 |---|---|
 | `catalogs`, `manifest`, `file` | The catalog documents, the one of the surfaces first, and the build's manifest and files, in which the compiled views are found and held to their digests. [The build](#in-a-page-of-forma-server) writes them with `ssr: true` and `catalogs: ['@getforma/a2ui/basic']` |
 | `page`, `places` | The page is rendered once with every place filled, so a place that its markup does not have stops the server before it listens. The first place is the conversation's own |
-| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
+| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request. The origin is written as a browser writes `location.origin`, as `https://shop.example` or `http://localhost:3000`: the page compares it with its own, so another spelling stops the start and the error says what to write. The agent's route takes the requests of this origin, also behind a proxy that changes `Host`, and of no other |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the five below. **The page says the same of the first four** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`, and by its Text. By default neither says anything of them, which is the same |

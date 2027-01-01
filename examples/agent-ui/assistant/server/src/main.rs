@@ -105,8 +105,7 @@ async fn main() {
     let port = port.unwrap_or_else(|_| stop("FORMA_PORT must be a number from 0 to 65535"));
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await;
     let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
-    let origin = listener.local_addr().map(|address| format!("http://{address}"));
-    let origin = origin.unwrap_or_else(|error| stop(error));
+    let origin = listener.local_addr().map(origin::of).unwrap_or_else(|error| stop(error));
 
     let setup = Setup {
         catalogs: &[basic::CATALOG],

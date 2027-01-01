@@ -138,6 +138,8 @@ async fn main() {
     let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
     let origin = listener.local_addr().map(|address| format!("http://{address}"));
     let origin = origin.unwrap_or_else(|error| stop(error));
+    // As a browser writes it, which `Setup::origin` asks for: without the port that `http` has by itself.
+    let origin = origin.strip_suffix(":80").unwrap_or(&origin).to_owned();
 
     // The conversation, made once. A view that is missing, or a place that the page does not have, stops the server.
     let setup = Setup {

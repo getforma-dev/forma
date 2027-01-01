@@ -64,6 +64,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use axum::extract::{FromRequestParts, Request, State};
+use axum::http::uri::Authority;
 use axum::response::IntoResponse;
 use axum::routing::{post, MethodRouter};
 use forma_ag_ui::types::{Interrupt, UserMessageContent};
@@ -989,7 +990,12 @@ pub struct Setup<'a> {
     /// The names of the places in the page's markup that surfaces stand in:
     /// `<div data-forma-place="NAME"></div>`, outside every island. The first one is the conversation's own.
     pub places: &'a [&'static str],
-    /// Your public origin, from your configuration and never from a request.
+    /// Your public origin, from your configuration and never from a request, as a browser writes `location.origin`:
+    /// the scheme and the host in lower case, the port where it is not the scheme's own, and no path: `https://shop.example`,
+    /// `http://localhost:3000`. The page compares the text with its own, so any other spelling stops the start
+    /// ([`StartError::Origin`]). It is where media may come from, the address of the page with [`path`](Self::path),
+    /// and the one origin whose requests the agent's route takes behind a proxy that changes `Host`, as if the endpoint
+    /// had it from `RunEndpoint::allow_origin`.
     pub origin: &'a str,
     /// The path of the page. A relative address of media continues it.
     pub path: &'a str,
@@ -1046,12 +1052,15 @@ pub enum StartError {
     Page(Box<RenderError>),
     /// No place was named.
     NoPlace,
+    /// [`Setup::origin`] is not an origin as a browser writes it. The words name the value, and what to write in its
+    /// place where it is only written differently.
+    Origin(String),
 }
 
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Catalog(message) => f.write_str(message),
+            Self::Catalog(message) | Self::Origin(message) => f.write_str(message),
             Self::Views(error) => error.fmt(f),
             Self::Page(error) => error.fmt(f),
             Self::NoPlace => f.write_str("Setup::places names no place: write the name of the element that the surfaces stand in, as in <div data-forma-place=\"NAME\"></div>"),
@@ -1060,6 +1069,63 @@ impl fmt::Display for StartError {
 }
 
 impl std::error::Error for StartError {}
+
+/// An origin as a browser writes `location.origin`, or nothing for text that names none: `http` or `https`, a host,
+/// and a port where it is not the scheme's own.
+fn location_origin(text: &str) -> Option<String> {
+    let (scheme, rest) = text.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let own_port = match scheme.as_str() {
+        "https" => 443,
+        "http" => 80,
+        _ => return None,
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority: Authority = rest.get(..end)?.parse().ok()?;
+    let host = authority.host().to_ascii_lowercase();
+    let host = match host.strip_prefix('[').and_then(|it| it.strip_suffix(']')) {
+        Some(address) => format!("[{}]", address.parse::<std::net::Ipv6Addr>().ok()?),
+        None => host,
+    };
+    let is_name = |byte: u8| byte.is_ascii_alphanumeric() || b"-._".contains(&byte);
+    // A name whose last part is a number is an address, which a browser writes as four numbers.
+    let last = host.trim_end_matches('.').rsplit('.').next()?;
+    let is_address = last.bytes().all(|byte| byte.is_ascii_digit());
+    if authority.as_str().contains('@')
+        || host.is_empty()
+        || !(host.starts_with('[') || host.bytes().all(is_name))
+        || (is_address && host.parse::<std::net::Ipv4Addr>().is_err())
+    {
+        return None;
+    }
+    // The text and not `Authority::port`, which has nothing both for no port and for one that is no number.
+    let raw = authority.as_str();
+    let port = raw.rsplit_once(':').filter(|_| !raw.ends_with(']'));
+    let is_number = |port: &&str| port.bytes().all(|byte| byte.is_ascii_digit());
+    match port.map(|(_, port)| port).filter(|port| !port.is_empty()) {
+        None => Some(format!("{scheme}://{host}")),
+        Some(port) => match Some(port).filter(is_number)?.parse::<u16>().ok()? {
+            port if port == own_port => Some(format!("{scheme}://{host}")),
+            port => Some(format!("{scheme}://{host}:{port}")),
+        },
+    }
+}
+
+/// Holds [`Setup::origin`] to the text that a browser writes: the page compares it with its own `location.origin`,
+/// and with another spelling it would draw every surface anew, which nobody sees.
+fn check_origin(origin: &str) -> Result<(), StartError> {
+    let says = match location_origin(origin) {
+        Some(written) if written == origin => return Ok(()),
+        Some(written) => {
+            let path = origin.get(written.len()..).unwrap_or_default();
+            let has_path = origin.starts_with(&written) && path.starts_with('/') && path.len() > 1;
+            let path = if has_path { ". The path of the page goes into Setup::path" } else { "" };
+            format!("Setup::origin is {origin:?}, and a browser writes that origin as {written:?}: write it so, because the page compares it with its own location.origin{path}")
+        }
+        None => format!("Setup::origin is {origin:?}, which is no origin: write the scheme and the host that people open, and the port where it is not the scheme's own, as in \"https://shop.example\" or \"http://localhost:3000\""),
+    };
+    Err(StartError::Origin(says))
+}
 
 /// The conversations of an application: one [`Conversation`], with all that a request needs. Clones share
 /// everything.
@@ -1118,13 +1184,15 @@ struct Drawn {
 
 impl<C: Conversation> Conversations<C> {
     /// Before the server listens: reads the catalogs, loads their compiled views and holds each to its digest,
-    /// renders the page once to see that it has every place, and gives the endpoint its policy.
+    /// renders the page once to see that it has every place, and gives the endpoint its policy. The agent's route
+    /// takes the requests of [`Setup::origin`], and of no other origin that the endpoint was not given itself.
     ///
     /// # Errors
     ///
-    /// When a catalog cannot be read, a view is missing or cannot be drawn, or the page lacks a place. Do not start
-    /// then.
+    /// When the origin is not written as a browser writes it, a catalog cannot be read, a view is missing or cannot
+    /// be drawn, or the page lacks a place. Do not start then.
     pub fn new(app: C, setup: Setup<'_>) -> Result<Self, StartError> {
+        check_origin(setup.origin)?;
         let mut catalogs = Vec::new();
         let mut drawn_with = Vec::new();
         for document in setup.catalogs {
@@ -1154,8 +1222,10 @@ impl<C: Conversation> Conversations<C> {
             app: Arc::clone(&app),
             store: setup.endpoint.store(),
         };
+        // Behind a proxy that changes `Host`, a browser without `Sec-Fetch-Site` is known by this alone.
         let endpoint = setup.endpoint.with_store(store);
         let endpoint = endpoint
+            .allow_origin(setup.origin)
             .policy(allow_surfaces(options.policy))
             .state_from_thread();
         Ok(Self {

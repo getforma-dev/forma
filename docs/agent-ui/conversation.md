@@ -560,8 +560,8 @@ A press while there is no network at all does not leave the page. The outcome is
   visitor shares one thread.
 - **Keep the threads somewhere.** `MemoryThreadStore` loses them when the server stops. Write a `ThreadStore` over
   your database, and let old threads expire.
-- **Name your public origin**, in `Setup`, from your configuration and never from a request. A request from another
-  site is refused before its body is read.
+- **Name your public origin**, in `Setup`, from your configuration and never from a request, as a browser writes
+  it: `https://shop.example`, with no path. A request from another site is refused before its body is read.
 - **Decide who may do what, in `reply`.** A press says what a person wants, and not that they may.
 - **Bound what a person sends**: the length of a name, the range of a number.
 - **Ask before what cannot be undone.**
