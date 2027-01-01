@@ -6,6 +6,7 @@ import type { AssetManifest, AssetMetadata, BuildConfig, RouteManifest } from '.
 import type { EntryProducts } from './entry-products.js';
 import type { RouteClass } from './route-size.js';
 import type { ServerViews } from './views.js';
+import { pageSheet } from './page-css.js';
 
 export function generateManifest(
   config: BuildConfig,
@@ -72,9 +73,14 @@ export function generateManifest(
     const jsFiles = (staticRoute ? mapping.js.slice(1) : mapping.js).map(
       (name) => assets[`${name}.js`] ?? `${name}.js`,
     );
-    const cssFiles = mapping.css.map(
-      (name) => assets[`${name}.css`] ?? `${name}.css`,
-    );
+    // First the sheets of what the page's entries import, in the order of `js`, then those the route names: the
+    // application's own sheet has the last word over a library's. An entry without a browser output has its sheet
+    // too (FORMA-650, page-css.ts).
+    // Verified by: packages/build/tests/page-css.test.ts > "links the sheet a page imports to the routes of the page, before the application's own"
+    const cssFiles = [
+      ...mapping.js.flatMap((name) => assets[pageSheet(`${name}.js`)] ?? []),
+      ...mapping.css.map((name) => assets[`${name}.css`] ?? `${name}.css`),
+    ];
     const modulepreload = [...new Set(jsFiles.flatMap(file => staticDependencies[file] ?? []))].filter(file => !jsFiles.includes(file));
 
     // Use route-level fonts if specified, otherwise all fonts

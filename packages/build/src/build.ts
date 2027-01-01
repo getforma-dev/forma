@@ -38,6 +38,7 @@ import { createRequire } from 'node:module';
 import { BASIC_CATALOG, catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
 import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
+import { cssModulesBundledApart, holdsCssModule, pageSheet, pageSheetFile, sheetsOfServerEntryAlone } from './page-css.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
 import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutputFiles, symlinkedOutputProblem } from './output.js';
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
@@ -165,6 +166,7 @@ function generateCss(
     const inputs = Array.isArray(entry.input) ? entry.input : [entry.input];
     const outPath = join(config.outputDir, entry.outfile);
 
+    // One input: validateConfig refuses more, which Tailwind would not read.
     if (entry.tailwind && inputs.length > 0) {
       runTailwind(inputs[0], outPath);
     } else {
@@ -409,6 +411,24 @@ function validateConfig(config: BuildConfig): void {
     (config.cssEntries ?? []).map((e) => basename(e.outfile, '.css')),
   );
 
+  // Verified by: packages/build/tests/page-css.test.ts > "refuses a cssEntry that has the name of a page's own sheet, with the two names, before anything is written"
+  // Verified by: packages/build/tests/page-css.test.ts > "refuses tailwind with more than one input before anything is written, and says to @import the others"
+  for (const css of config.cssEntries ?? []) {
+    // The page's sheet would take the place of the application's without a word, which is how FORMA-650 was found.
+    // Compared without case, as the file systems of macOS and Windows compare names.
+    const page = config.entryPoints.find(entry => pageSheet(entry.outfile).toLowerCase() === String(css.outfile).toLowerCase());
+    if (page) {
+      problems.push(
+        `cssEntries: outfile '${css.outfile}' is the name of the style sheet that the entry '${page.outfile}' brings with what it imports: name the cssEntry something else`,
+      );
+    }
+    if (css.tailwind && Array.isArray(css.input) && css.input.length > 1) {
+      problems.push(
+        `cssEntries: '${css.outfile}' has tailwind: true and ${css.input.length} inputs. Tailwind reads one file: name that one, and @import the others in it`,
+      );
+    }
+  }
+
   const baseNames = (route: string, key: 'js' | 'css', value: unknown): string[] => {
     if (Array.isArray(value)) return value;
     problems.push(
@@ -646,6 +666,9 @@ type SsrPluginFactory = (opts: {
   onSourcesChanged?: (page: string) => void;
 }) => esbuild.Plugin;
 
+/** A file of a bundling pass, under the name the build writes it. */
+interface BundleOutput { path: string; contents: Uint8Array }
+
 /** What every SSR plugin instance of one build is given besides its page. */
 type SsrPluginShared = Pick<Parameters<SsrPluginFactory>[0], 'strict' | 'onDiagnostics' | 'onSourcesChanged'>;
 
@@ -718,7 +741,9 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   // Verified by: packages/build/tests/catalog-views.test.ts > "the standard catalog by its name does nothing in a build without ssr, and the build says so"
   if (config.catalogs?.includes(BASIC_CATALOG) && !config.ssr) console.warn(`Warning: catalogs names '${BASIC_CATALOG}', which does nothing in a build without ssr: it brings the views of the Basic Catalog for a server that draws surfaces, and only a build with ssr writes for a server`);
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
-  await assertNoServerFunctions(config, sharedOptions(config), legacyImports);
+  const sourceGraphs = await assertNoServerFunctions(config, sharedOptions(config), legacyImports);
+  const unlinked = sourceGraphs ? sheetsOfServerEntryAlone(config, sourceGraphs) : [];
+  if (unlinked.length > 0) throw new Error(`@getforma/build: a style sheet that no page would link\n  - ${unlinked.join('\n  - ')}`);
   // What the config itself deprecates, each said once per build() call,
   // production and watch alike, on the console and in BuildResult.warnings.
   const deprecations = [...compatibilityWarnings];
@@ -895,10 +920,14 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       if (!result.metafile) throw new Error('BUILD-611 entry result is missing its output graph');
       const candidates = entryProducts(config, entries, result, compiler?.getSsrEntryProducts);
       const nextGraph = splitGraph(result.metafile, [...entries], distDir, browserEntries(config, entries, candidates), graphEntries);
-      const outputs = (result.outputFiles ?? []).filter(file => file.path.endsWith('.ir') || nextGraph.files.has(basename(file.path)));
+      // A page's own sheet is written, and reported, under its own name (page-css.ts).
+      const written = (path: string): string => join(dirname(path), nextGraph.sheets.get(basename(path)) ?? basename(path));
+      const outputs: BundleOutput[] = (result.outputFiles ?? []).map(file => ({ path: written(file.path), contents: file.contents }))
+        .filter(file => file.path.endsWith('.ir') || nextGraph.files.has(basename(file.path)));
       const metafile = { ...result.metafile, outputs: Object.fromEntries(Object.entries(result.metafile.outputs)
-        .filter(([file]) => nextGraph.files.has(basename(file)))) };
-      return { candidates, nextGraph, outputs, metafile };
+        .map(([file, output]) => [written(file), output] as const).filter(([file]) => nextGraph.files.has(basename(file)))) };
+      const cssModules = entries.map(entry => basename(entry.outfile, '.js')).filter(name => holdsCssModule(metafile, nextGraph.assets[pageSheet(`${name}.js`)]));
+      return { candidates, nextGraph, outputs, metafile, cssModules };
     };
     const coreGraphs = new Map<string, esbuild.Metafile>();
     let duplicateCore: ReturnType<typeof duplicateCoreDiagnostic>;
@@ -957,7 +986,12 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       const entries = config.entryPoints.filter(entry => group.owners.includes(basename(entry.outfile, '.js')));
       const candidates = entryProducts(config, entries, result, compiler?.getSsrEntryProducts);
       validateNavigationProduct(group, result, candidates);
-      return candidates;
+      // A group is one script, so what its owners import is one sheet: the group's own, as a page has its own.
+      const script = navigationFilename(group), sheet = basename(script, '.js') + '.css';
+      const written = (path: string): string => basename(path) === sheet ? join(dirname(path), pageSheetFile(script, sheet)) : path;
+      const outputs: BundleOutput[] = result.outputFiles!.map(file => ({ path: written(file.path), contents: file.contents }));
+      const metafile = { ...result.metafile!, outputs: Object.fromEntries(Object.entries(result.metafile!.outputs).map(([file, output]) => [written(file), output])) };
+      return { candidates, outputs, metafile };
     };
 
     // ── The deployment identity (FORMA-186, DR-29; L-6 as amended by L-56) ──
@@ -979,7 +1013,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         const quietBase = { ...base, logLevel: 'silent' as const };
         const noDiagnostics: SsrPluginShared = { onDiagnostics: () => {} };
         const files: IdentityFile[] = [];
-        const take = (outputs: readonly esbuild.OutputFile[]) => {
+        const take = (outputs: readonly BundleOutput[]) => {
           for (const file of outputs) files.push({ name: basename(file.path), bytes: file.contents });
         };
         await withoutIrChatter(async () => {
@@ -991,7 +1025,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
             for (const outputs of results) take(outputs);
             for (const group of navigationGroups) {
               const result = await esbuild.build(groupOptionsFor(group, quietBase, noDiagnostics));
-              classifyGroup(group, result); take(result.outputFiles!);
+              take(classifyGroup(group, result).outputs);
             }
           }
         });
@@ -1053,6 +1087,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       const initialProducts = new Map<string, EntryProducts>();
       const initialCoreGraphs = new Map<string, esbuild.Metafile>();
       const initialIr: Record<string, string> = {};
+      // Each entry whose sheet holds a CSS module, with the bundle it is in (page-css.ts).
+      const cssModuleKeys = new Map<string, string>();
+      let cssModulesApart = '';
       const publishWatch=(result:esbuild.BuildResult,key:string,entries:readonly BuildEntry[])=>{
         if(result.errors.length||!result.metafile)return false;
         let classified: ReturnType<typeof classify>;
@@ -1098,6 +1135,12 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           initialGraphs.set(key,nextGraph); initialProducts.set(key,candidates); Object.assign(initialIr,nextIr);
           initialCoreGraphs.set(key,classified.metafile);
         }
+        // Said when it begins and when it changes. A production build refuses it.
+        for (const [name, bundle] of cssModuleKeys) if (bundle === key) cssModuleKeys.delete(name);
+        for (const name of classified.cssModules) cssModuleKeys.set(name, key);
+        const apart = cssModulesBundledApart(config.routes, cssModuleKeys).join('\n');
+        if (apart && apart !== cssModulesApart) console.warn(`Warning: ${apart}`);
+        cssModulesApart = apart;
         for(const file of result.outputFiles??[])if(file.path.endsWith('.ir'))console.log(`   IR rewritten: ${basename(file.path)} in ${Math.round(performance.now()-cycleStarted)} ms`);
         if(accepted){lastManifest=text;ready(accepted);}
         return true;
@@ -1193,6 +1236,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     // their hashed names (FORMA-180 F3).
     const metafiles: esbuild.Metafile[] = [];
     const buildFailures: unknown[] = [];
+    // Each entry whose sheet holds a CSS module, with the bundle it was in: the entries of one pass.
+    const cssModuleBundles = new Map<string, readonly BuildEntry[]>();
+    const recordCssModules = (names: readonly string[], bundle: readonly BuildEntry[]): void => { for (const name of names) cssModuleBundles.set(name, bundle); };
     if (splitGraphs.length) {
       const built: SplitGraph[] = [];
       for (const entries of splitGraphs) {
@@ -1201,6 +1247,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           const classified = classify(result, entries);
           publishOutputFiles(classified.outputs);
           metafiles.push(classified.metafile);
+          recordCssModules(classified.cssModules, entries);
           built.push(classified.nextGraph); products = new Map([...products, ...classified.candidates]);
           for (const entry of entries) {
             if (config.serverInlined?.includes(entry.outfile)) cpSync(join(distDir, classified.nextGraph.assets[entry.outfile]), join(distDir, entry.outfile));
@@ -1216,15 +1263,16 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           publishOutputFiles(classified.outputs);
           products = new Map([...products, ...classified.candidates]);
           metafiles.push(classified.metafile);
+          recordCssModules(classified.cssModules, [entry]);
         }),
       );
       for (const attempt of attempts) if (attempt.status === 'rejected') buildFailures.push(attempt.reason);
       for (const group of navigationGroups) {
         try {
           const result = await esbuild.build(groupOptionsFor(group, shared, pluginShared));
-          const candidates = classifyGroup(group, result);
-          publishOutputFiles(result.outputFiles!);
-          products = new Map([...products, ...candidates]); metafiles.push(result.metafile!);
+          const { candidates, outputs, metafile } = classifyGroup(group, result);
+          publishOutputFiles(outputs);
+          products = new Map([...products, ...candidates]); metafiles.push(metafile);
         } catch (error) { buildFailures.push(error); }
       }
     }
@@ -1246,12 +1294,19 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     if (errors.length > 0) throw strictFailure(errors, collector.browserPages());
     if (buildFailures.length) throw buildFailures[0];
     if (firstPassFailure) throw firstPassFailure;
+    // Watch mode, which keeps going, warns of the same.
+    const apart = cssModulesBundledApart(config.routes, cssModuleBundles);
+    if (apart.length > 0) throw new Error(`@getforma/build: CSS modules whose class names can meet\n  - ${apart.join('\n  - ')}`);
 
     mark('bundle');
 
     // ── Content hashing ───────────────────────────────────────────────
     const assets = hashAssets(config, graph?.assets);
-    for (const group of navigationGroups) for (const owner of group.owners) assets[`${owner}.js`] = assets[navigationFilename(group)];
+    for (const group of navigationGroups) for (const owner of group.owners) {
+      assets[`${owner}.js`] = assets[navigationFilename(group)];
+      const sheet = assets[pageSheet(navigationFilename(group))];
+      if (sheet) assets[pageSheet(`${owner}.js`)] = sheet;
+    }
     printBundleSummary(metafiles, assets, shownDir);
     console.log(`   ${Object.keys(assets).length} assets hashed`);
     if (views) {
