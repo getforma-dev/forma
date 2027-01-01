@@ -82,7 +82,11 @@ pub(crate) struct Server<C: Conversation<Owner = You>> {
 
 impl<C: Conversation<Owner = You>> Server<C> {
     pub(crate) fn start(app: C) -> Self {
-        let talk = with_setup(&page(), |setup| Conversations::new(app, setup)).expect("it starts");
+        Self::of(with_setup(&page(), |setup| Conversations::new(app, setup)).expect("it starts"))
+    }
+
+    /// A server around a conversation that a guide set up itself, as with a second catalog or with labels.
+    pub(crate) fn of(talk: Conversations<C>) -> Self {
         let route = Router::new().route("/agent", talk.agent());
         Self { talk, route: Arc::new(Mutex::new(route)) }
     }
@@ -106,7 +110,7 @@ impl<C: Conversation<Owner = You>> Server<C> {
         );
         let id = self.talk.open(&You, name).await;
         let page = TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs();
-        let mut tab = SurfacePage::new(page, vec![Arc::clone(&self.talk.catalogs()[0])]);
+        let mut tab = SurfacePage::new(page, self.talk.catalogs().to_vec());
         // What a page does when it opens: it asks for its thread, and then for the screen as it is.
         tab.reload().await.expect("the thread");
         let mut paint = tab.request();
