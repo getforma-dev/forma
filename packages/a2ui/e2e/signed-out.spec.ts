@@ -90,6 +90,15 @@ test.describe('a person whose sign-in has ended', () => {
     });
   }
 
+  for (const status of [302, 307]) {
+    test(`reads nothing of a sign-in when the route of the agent has moved and is not there: a ${status} to an address that answers 404`, async ({ page, problems }) => {
+      // The server of the test has nothing at that address. The browser follows, and the answer is of another address.
+      expect(await send(page, answer(status, { location: '/moved' }))).toEqual([{ kind: 'sent' }, { kind: 'failed', status: 404 }]);
+      await expect(page.locator('#notice')).toHaveText('That cannot be done from this page right now.Load the page again');
+      expect(problems.splice(0).filter(problem => !/404|Failed to load resource/.test(problem))).toEqual([]);
+    });
+  }
+
   test('reads what they read before when an answer is no run and was not redirected: that the assistant did not get it', async ({ page, problems }) => {
     expect(await send(page, answer(200, { 'content-type': 'text/html; charset=utf-8' }, SIGN_IN))).toEqual([{ kind: 'sent' }, { kind: 'failed', status: 200 }]);
     await expect(page.locator('#notice')).toHaveText('The assistant did not get that. Try again.Load the page again');
