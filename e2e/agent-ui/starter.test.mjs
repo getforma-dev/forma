@@ -67,7 +67,9 @@ async function visit(server, { scripts = true, ...options } = {}) {
   };
   const each = () => page.locator('[data-a2ui-id="each"]');
   const said = () => page.locator('#said li').allTextContents();
-  return { page, context, response, problems, over, say, each, said };
+  /** Waits until this many things were said, and to their end: the line of an answer is there before its words. */
+  const heard = async count => { await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count); await over(); };
+  return { page, context, response, problems, over, say, each, said, heard };
 }
 
 test('the starter is not offered yet: no name, no help and no file of the package that goes to npm has it', { timeout: 900_000 }, () => {
@@ -169,7 +171,7 @@ test('a person changes a field and presses the button, then says a sentence, all
 
   await person.say('dinner was 94 for 3 with 20% tip');
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '37.60 each');
-  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
+  await person.heard(2);
   assert.deepEqual(await person.said(), ['dinner was 94 for 3 with 20% tip', '112.80 with the tip, between 3: 37.60 each.']);
   // The field is empty when the answer has ended, and that is after its words.
   await page.waitForFunction(() => document.querySelector('#words').value === '');
@@ -178,23 +180,22 @@ test('a person changes a field and presses the button, then says a sentence, all
 
   // A sentence without a number changes nothing, and the agent says what it takes.
   await person.say('hello');
-  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 4);
+  await person.heard(4);
   assert.match((await person.said())[3], /^Tell me the bill/);
   assert.equal(await person.each().textContent(), '37.60 each');
   // So does a number that the rules cannot read: they do not guess, and do not answer with the bill from before.
   for (const [at, words] of ['$1,200 for 4', '94,50 for 2'].entries()) {
     await person.say(words);
-    await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, 6 + 2 * at);
+    await person.heard(6 + 2 * at);
     assert.match((await person.said()).at(-1), /^Tell me the bill/, words);
     assert.equal(await page.locator('[data-a2ui-id="sum"]').textContent(), '94.00 and 20 % tip is 112.80, between 3', words);
   }
   // What a person types is held to what a bill can be.
   await person.say('-5 for 99999 with 1e999 %');
-  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 10);
+  await person.heard(10);
   // A slider shows no more than its own end, so the sums say what the agent kept.
   assert.equal(await page.locator('[data-a2ui-id="sum"]').textContent(), '5.00 and 30 % tip is 6.50, between 12');
   assert.equal(await person.each().textContent(), '0.55 each');
-  await person.over();
   await page.getByLabel('The bill').fill('99999999999999999999');
   await page.getByRole('button', { name: 'Split it' }).click();
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="sum"]').textContent.startsWith('1000000.00 and 30 %'));
@@ -203,9 +204,10 @@ test('a person changes a field and presses the button, then says a sentence, all
   // Loaded again: the screen is in the first response as the thread has it, and the words come back with the thread.
   await person.say('60 for 4 with 0 %');
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '15.00 each');
+  await person.heard(12);
   const again = await page.reload();
   assert.match(await again.text(), />15\.00 each</);
-  await page.waitForFunction(() => document.querySelectorAll('#said li').length === 12);
+  await person.heard(12);
   // A build for production has no inspector: the page has the two buttons of the application, and no third.
   assert.deepEqual(await page.getByRole('button').allTextContents(), ['Split it', 'Send']);
   assert.deepEqual(person.problems, []);
@@ -392,6 +394,7 @@ test('with the feature and a key, a model draws the screen: the request is the o
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'after a moment');
   assert.equal(model.requests.length, early + 2);
   assert.deepEqual(model.requests.at(-1).body, model.requests.at(-2).body);
+  await person.over();
   assert.equal(await page.locator('#notice').textContent(), '');
 
   // Each way an answer can fail leaves the screen as it was, and tells the person. An answer that works takes the sentence away.
