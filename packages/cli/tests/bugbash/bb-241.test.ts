@@ -9,6 +9,7 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODES } from '../../src/core/codes.js';
+import { STACK_APP_LINE } from '../../src/core/project.js';
 import { install, makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 import { forma } from '../scaffold-app.js';
 import { installCli } from './r3-fixtures.js';
@@ -95,9 +96,10 @@ describe('BB-241: CLI-015 in an app without the CLI', () => {
     });
   });
 
-  it('guard: one line, as before, in an app that has the CLI, in a TypeScript-only app and in none', async () => {
+  it('guard: one line, as before, in an app that has the CLI and in none; in a TypeScript-only app, which has no admin/, the way to a Stack app (BB-296)', async () => {
     const root = makeStack(tempDir());
     installCli(root);
-    for (const cwd of [root, makeTsOnly(tempDir()), tempDir()]) expect(await refused(cwd)).toEqual([LAUNCH]);
+    for (const cwd of [root, tempDir()]) expect(await refused(cwd)).toEqual([LAUNCH]);
+    expect(await refused(makeTsOnly(tempDir()))).toEqual([STACK_APP_LINE]);
   });
 });

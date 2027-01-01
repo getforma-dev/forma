@@ -88,7 +88,9 @@ import { targetOwner, unitOrigins, type UnitOrigins } from '../core/cargo-units.
 import { appCrates, type AppCrate } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
+import { ADMIN_LINKED_NEXT } from '../core/install-links.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
+import { importedSheets, LINT_CATALOGUE } from '../core/lint.js';
 import { CONFIG_FILE_CAP, findProject, linkNote, notReadReason, npxLine, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
   cap,
@@ -116,7 +118,8 @@ import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type Se
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, fileAbove, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
-import { rootAliases } from './check.js';
+import { runToolchain } from '../core/toolchain.js';
+import { pagesBundle, rootAliases } from './check.js';
 import { findingExplainDoc } from './explain.js';
 
 const input = z
@@ -132,7 +135,7 @@ export { VERIFY_CATALOGUE };
 
 /** The SSR build as a next line gives it: the script, and where npm runs (`in admin/`, `in the app root`). */
 const ssrBuildIn = (where: string, script: 'build:ssr' | 'build' = 'build:ssr') => `npm run ${script} ${where}, then forma verify full`;
-const npmCiIn = (where: string, line = 'npm ci') => `${line} ${where} (with network approval), then forma verify again`;
+const npmCiIn = (where: string, line = 'npm ci') => (line === ADMIN_LINKED_NEXT ? line : `${line} ${where} (with network approval), then forma verify again`);
 
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
@@ -200,7 +203,7 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   } catch {
     // No bundle for this version: codes keep their message, without why and fix.
   }
-  return (code, message) => VERIFY_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? withMessageFix(rows.get(code) ?? null, code, message);
+  return (code, message) => VERIFY_CATALOGUE[code] ?? LINT_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? withMessageFix(rows.get(code) ?? null, code, message);
 }
 
 /**
@@ -485,7 +488,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       st.steps.build = 'failed';
       const install = reinstallLine(project.npmDir, { project, cwd }, env);
       if (install.cause !== '') {
-        st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${install.cause}run ${install.run}${install.why}`));
+        st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${install.says(`run ${install.run}${install.why}`)}`));
         st.next.push(install.next, npxLine(project, cwd, `verify ${level}`));
         return false;
       }
@@ -563,6 +566,25 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     }
   }
   return !failed;
+}
+
+/**
+ * After a build that passed: whether the app's own style sheets are still there
+ * (CHECK-104, BB-297). The build writes the one that a page imports over the one
+ * of cssEntries without a word, so check's own bundle of the pages is asked; only
+ * where a page and a sheet of cssEntries share a name, which takes esbuild's start
+ * and some milliseconds. Where check would refuse (esbuild is a link to another
+ * folder), nothing is said of a build that passed.
+ */
+async function sheetsLevel(project: Project, config: BuildConfig | null, st: RunState): Promise<boolean> {
+  if (!config?.cssEntries?.some(([outfile]) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
+  const toolchain = runToolchain();
+  const lost = await pagesBundle(project, config, project, toolchain)
+    .then((bundle) => importedSheets(config, bundle, project).filter((d) => d.strict), () => [])
+    .finally(() => toolchain.close());
+  st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
+  if (lost.length > 0) st.steps.dist = 'failed';
+  return lost.length === 0;
 }
 
 function distLevel(project: Project, manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
@@ -837,6 +859,7 @@ async function depInfoPlan(
   if (own.more || declaredWorkspace(realRoot) !== null || fileAbove(realRoot, 'Cargo.toml')) {
     const meta = await cargoMeta(project, session, env);
     for (const p of meta?.packages ?? []) add({ name: p.name, dir: realDir(path.dirname(p.manifest)), lib: p.lib ?? null, bins: p.bins });
+    noteScripts(meta, packages);
     // A path crate that the workspace excludes is no package of --no-deps.
     if (meta?.workspaceRoot !== undefined) workspace = realDir(meta.workspaceRoot);
     if (workspace !== realRoot) addEach(appCrates(workspace).crates);
@@ -846,10 +869,14 @@ async function depInfoPlan(
   const at = cargoTargetDir(project.root, env);
   const host = !('unknown' in at) && at.sub !== '' ? [realDir(path.join(debugDir, '..', '..', 'debug'))] : [];
   st.readOrigins = () => unitOrigins([debugDir, ...host], workspace, packages, !isInsideRel(path.relative(workspace, debugDir)));
-  const origins = st.readOrigins();
+  let origins = st.readOrigins();
   const crates = plan.kind === 'here' ? [] : [...plan.crates];
   const seeds = crates.length;
   let origin = plan.kind === 'here' ? null : targetOwner(plan.from);
+  // BB-293: where only what a build script left is from another folder, cargo is asked whether the crate has one now.
+  const asked = packages.filter((p) => p.script === undefined && !crates.includes(p.name) && origins.of(p).scriptOnly);
+  for (const p of asked) if (p.script === undefined) noteScripts(await cargoMeta(project, session, env, path.join(p.dir, 'Cargo.toml')), packages);
+  if (asked.length) origins = st.readOrigins();
   for (const p of packages) {
     if (crates.includes(p.name)) continue;
     const found = origins.of(p);
@@ -858,6 +885,14 @@ async function depInfoPlan(
     origin ??= found.origin;
   }
   return crates.length === 0 ? true : { crates, origin, cratesOnly: seeds === 0 };
+}
+
+/** Notes in `packages` which of them has a build script, for those that cargo's answer names. */
+function noteScripts(meta: CargoMeta | null, packages: readonly PackageUnits[]): void {
+  for (const p of meta?.packages ?? []) {
+    const units = packages.find(({ dir }) => dir === realDir(path.dirname(p.manifest)));
+    if (units) units.script = p.script === true;
+  }
 }
 
 /** cargo's rule for a package name; only such a name goes onto cargo's command line. */
@@ -872,10 +907,11 @@ const cleanArgs = (crates: readonly string[]) => ['clean', '--locked', ...crates
  * cargo's own answer about the workspace, `cargo metadata --no-deps` (D68a):
  * its packages, their folders and their bins. Null when cargo gives none (a
  * Cargo.toml it cannot read, a cargo that was stopped): the callers keep the
- * answers they had, and the build's own error speaks.
+ * answers they had, and the build's own error speaks. `manifest`: of the
+ * workspace of that Cargo.toml, for a path crate that the app's does not name.
  */
-async function cargoMeta(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv): Promise<CargoMeta | null> {
-  const r = await session.run('cargo metadata', 'cargo', [...METADATA_ARGS], { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
+async function cargoMeta(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, manifest?: string): Promise<CargoMeta | null> {
+  const r = await session.run('cargo metadata', 'cargo', [...METADATA_ARGS, ...(manifest === undefined ? [] : ['--manifest-path', manifest])], { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
   return r.error || r.code !== 0 ? null : parseMetadata(r.stdout);
 }
 
@@ -1316,7 +1352,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd);
+          const built = (await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd)) && (!live() || (await sheetsLevel(project, config, st)));
           // Not of a stopped run, which has little time left for its answer (BB-122).
           if (!session.abortedBy) atBuildEnd = snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime());
           manifest = manifestOfRun();

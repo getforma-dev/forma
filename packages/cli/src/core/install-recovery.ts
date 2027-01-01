@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked, isOutside, linksNote, moduleLinks, unlinkCommand } from './install-links.js';
 
 function fileExists(file: string): boolean {
   return statSync(file, { throwIfNoEntry: false })?.isFile() === true;
@@ -30,9 +31,10 @@ function readNpmJson(file: string, cap: number): { version?: unknown; packages?:
   }
 }
 
-function npmInstallOwner(target: string): string | null {
+function npmInstallOwner(target: string, linked: boolean): string | null {
   const pkg = path.join(target, 'node_modules', '@getforma', 'cli');
-  const installed = readNpmJson(path.join(pkg, 'package.json'), 1024 * 1024)?.version;
+  // Behind a link is the version that another project installed.
+  const installed = linked ? undefined : readNpmJson(path.join(pkg, 'package.json'), 1024 * 1024)?.version;
   const lockCap = 16 * 1024 * 1024;
   let owner: string | undefined;
   let recorded = false;
@@ -93,11 +95,34 @@ try {
   // A launcher can start with a directory that has already disappeared.
 }
 
+// The npm folder whose node_modules has the package at `pkg`, a real path, as
+// the working directory or the launch path leads to it. Node gives the real
+// path alone: where a folder on the way is a link, that is in another checkout,
+// which no line may change (BB-292).
+function startedFrom(pkg: string): string | null {
+  const folders: string[] = [];
+  if (launchDirectory) {
+    for (let dir = launchDirectory, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) folders.push(dir, path.join(dir, 'admin'));
+  }
+  if (process.argv[1]) folders.push(path.resolve(process.argv[1], '../../../../..'));
+  return folders.find(dir => realPath(path.join(dir, 'node_modules', '@getforma', 'cli')) === pkg) ?? null;
+}
+
+function realPath(file: string): string {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    return file;
+  }
+}
+
+const BROKEN = "part of @getforma/cli's install is missing or broken";
+
 // This runs even if every other file in the CLI is missing. The built CLI uses
 // it for a dependency or a worker that could only be loaded later.
 export function installRecovery(moduleURL: string | URL): { message: string; next: string[] } {
   const fallback = {
-    message: "part of @getforma/cli's install is missing or broken; run npm ci --include=dev in the folder whose node_modules holds it",
+    message: `${BROKEN}; run npm ci --include=dev in the folder whose node_modules holds it`,
     next: ['npm ci --include=dev'],
   };
   try {
@@ -105,10 +130,18 @@ export function installRecovery(moduleURL: string | URL): { message: string; nex
     const modules = path.resolve(path.dirname(fileURLToPath(moduleURL)), '../../..');
     // pnpm keeps the package in its store, below the folder that it installed (BB-276).
     const store = modules.indexOf(path.join(path.sep, 'node_modules', '.pnpm') + path.sep);
-    const local = store < 0 ? path.dirname(modules) : modules.slice(0, store);
-    if (path.basename(modules) !== 'node_modules' || !fileExists(path.join(local, 'package.json'))) return fallback;
-    const other = store >= 0 ? 'pnpm' : otherInstaller(local);
-    const target = other === null ? npmInstallOwner(local) : local;
+    let local = store < 0 ? path.dirname(modules) : modules.slice(0, store);
+    const pkg = realPath(path.resolve(path.dirname(fileURLToPath(moduleURL)), '..'));
+    const app = startedFrom(pkg);
+    if (app !== null && adminLinked(app)) return { message: `${BROKEN}; ${ADMIN_LINKED}`, next: [ADMIN_LINKED_NEXT] };
+    // A copy that is neither in the app nor in a project around it is another one's, behind a link: the app gets its own.
+    const home = app === null ? null : realPath(app);
+    const linked = home !== null && isOutside(home, pkg) && isOutside(local, home);
+    if (linked) local = home;
+    else if (path.basename(modules) !== 'node_modules') return fallback;
+    if (!fileExists(path.join(local, 'package.json'))) return fallback;
+    const other = store >= 0 && !linked ? 'pnpm' : otherInstaller(local);
+    const target = other === null ? npmInstallOwner(local, linked) : local;
     if (!target) return {
       message: "npm's installation records disagree about which project should restore this copy of @getforma/cli",
       next: ['Check which npm project should own this CLI and use its intended lockfile to restore the dependencies'],
@@ -117,15 +150,14 @@ export function installRecovery(moduleURL: string | URL): { message: string; nex
     const cwd = realpathSync.native(launchDirectory);
     let folder = path.relative(cwd, target).split(path.sep).join('/') || '.';
     if (folder.startsWith('-')) folder = './' + folder;
-    return recoveryIn(target, folder, other);
+    return recoveryIn(target, folder, other, local);
   } catch {
     return fallback;
   }
 }
 
-function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | null): { message: string; next: string[] } {
+function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | null, local: string): { message: string; next: string[] } {
   const locked = ['package-lock.json', 'npm-shrinkwrap.json'].some(name => fileExists(path.join(target, name)));
-  const message = "part of @getforma/cli's install is missing or broken; reinstall the dependencies of the npm project that owns it";
   // The command is shared by POSIX shells and Windows terminals. Never embed
   // absolute paths or a name that could be interpreted by either shell.
   const portable = !path.isAbsolute(folder) && /^[\p{L}\p{M}\p{N} ._/'(),+-]+$/u.test(folder);
@@ -136,16 +168,19 @@ function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | nul
   const npm = `npm --prefix ${prefix}`;
   const next = [];
   if (!portable) next.push(`Open the ${other === null ? 'npm ' : ''}project that owns this install in your terminal`);
-  // Through a linked node_modules the lines below would write into another folder (BB-289, as ownInstall in project.ts).
-  const modules = path.join(target, 'node_modules');
-  if (lstatSync(modules, { throwIfNoEntry: false })?.isSymbolicLink()) {
-    next.push(`node -e "fs.unlinkSync(process.argv[1])" ${prefix === '.' ? '"node_modules"' : `"${folder}/node_modules"`}`);
-  }
+  // Through such links the lines below would change another folder (BB-289, BB-292, as ownInstall in project.ts).
+  const links = [...new Set([target, local])].flatMap(dir => {
+    const from = [prefix === '.' ? '' : folder, path.relative(target, dir).split(path.sep).join('/')].filter(Boolean);
+    return moduleLinks(dir).map(link => [...from, link].join('/'));
+  });
+  if (links.length === 1 && links[0].endsWith('node_modules')) next.push(`node -e "fs.unlinkSync(process.argv[1])" "${links[0]}"`);
+  else if (links.length) next.push(unlinkCommand(links));
+  const message = `${BROKEN}; ${links.length ? linksNote(links, false, 'the next lines give this app') : `reinstall the dependencies of the ${other === null ? 'npm ' : ''}project that owns it`}`;
   if (other !== null) {
     // Without these pnpm and yarn 1 do not look for a file that is missing in a package.
     const flags = other === 'pnpm' ? ' --force --prod=false' : isYarn1(target) ? ' --check-files --production=false' : '';
     next.push(`${other} ${other === 'pnpm' ? '--dir' : '--cwd'} ${prefix} install${flags}`);
-    return { message: message.replace('npm project', 'project'), next };
+    return { message, next };
   }
   if (!locked) next.push(`${npm} install --package-lock-only --package-lock=true --include=dev`);
   next.push(`${npm} ci --include=dev`);

@@ -69,9 +69,10 @@ beforeAll(() => {
   for (const t of TEMPLATES) base[t] = scaffold(t);
 }, 900_000);
 
+// Windows holds a program that has just ended for a moment longer.
 afterAll(() => {
-  for (const dir of copies) rmSync(dir, { recursive: true, force: true });
-  if (!keep) rmSync(work, { recursive: true, force: true });
+  for (const dir of copies) rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  if (!keep) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 describe('forma add --write, then check and verify full, on the 3.2.0 templates', () => {

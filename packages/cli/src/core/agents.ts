@@ -34,7 +34,7 @@ import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { addCli, assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, packageManager, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, installerLine, installLines, linkNote, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
+import { declaresPackage, installerLine, installHow, installLines, linkNote, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
 import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -86,7 +86,7 @@ export interface ClientEntry {
 }
 
 export interface AgentsOutcome {
-  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.6`. */
+  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.7`. */
   block: string;
   files: AgentsFile[];
   steps: string[];
@@ -132,7 +132,7 @@ function shownStamp(stamp: string): string {
   return projectText(stripUnsafe(stamp), 60);
 }
 
-/** `3.2.0 cli=3.2.6` from a BEGIN line. */
+/** `3.2.0 cli=3.2.7` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
 }
@@ -609,7 +609,7 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
       : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
         `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
-  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; ${linkNote(path.join(root, 'admin'), '', '; ')}run the next line in admin/`, nextLinesFor(verdict.nearest, path.join(root, 'admin')));
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; ${installHow(path.join(root, 'admin'), 'run the next line in admin/')}`, nextLinesFor(verdict.nearest, path.join(root, 'admin')));
 }
 
 /** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
@@ -631,9 +631,9 @@ function blockCli(root: string): string | null {
 function refuseOlderCli(project: Project, cliVersion: string, cwd: string = project.npmDir): void {
   const locked = packageManager(project.npmDir) === 'npm' ? (lockedVersions(project)?.('@getforma/cli') ?? null) : null;
   if (locked === null || !olderVersion(cliVersion, locked)) return;
-  const { cause, line, next, why } = reinstallLine(project.npmDir, { project, cwd });
+  const { says, line, next, why } = reinstallLine(project.npmDir, { project, cwd });
   // The lock's version is read from the project, so the message is marked as CLI-001's is.
-  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; ${cause}run ${line} in admin/${why}`, [next], {
+  throw new CliRefusal('CLI-003', `This CLI is @getforma/cli ${cliVersion}, older than the ${locked} that admin/package-lock.json gives: the install is stale; ${says(`run ${line} in admin/${why}`)}`, [next], {
     untrusted_fields: ['message'],
   });
 }
@@ -691,7 +691,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
     // Only a strict semver has a minor, as in readVersions; anything else is a
     // mismatch, shown through the one version helper (BB-043): quoted, capped.
     if (projectMinor(installed) !== cliMinor) {
-      throw new CliRefusal('CLI-001', `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; run the next line in admin/`, report.next, {
+      throw new CliRefusal('CLI-001', `admin/node_modules has @getforma/core ${versionInText(installed)}; this CLI writes the Forma ${cliMinor}.x rules; ${report.how}`, report.next, {
         untrusted_fields: ['message'],
       });
     }

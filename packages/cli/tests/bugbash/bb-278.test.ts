@@ -47,7 +47,7 @@ async function run(units: Record<string, 'here' | 'elsewhere'>, more: string[] =
       write(path.join(debug, `${script}.d`), `${at(where)}/${script}: build.rs\n`);
     } else if (unit !== 'app') write(path.join(debug, 'deps', `${name}-0123456789abcdef.d`), `${at(where)}/deps/lib${name}-0123456789abcdef.rlib: src/lib.rs\n`);
   }
-  const member = (name: string, dir: string, targets: object[]) => ({ name, id: name, manifest_path: path.join(dir, 'Cargo.toml'), targets });
+  const member = (name: string, dir: string, targets: object[]) => ({ name, id: name, manifest_path: path.join(dir, 'Cargo.toml'), targets: [...targets, { kind: ['custom-build'], name: 'build-script-build' }] });
   const crate = (name: string, lib = name) => {
     const dir = path.join(workspace, 'crates', name);
     write(path.join(dir, 'Cargo.toml'), `[package]\nname = "${name}"\nversion = "0.1.0"\n`);

@@ -144,7 +144,7 @@ const NOT_COMPARED = {
 /** `runCatalogs` of the app's own @getforma/build. */
 async function loadRunner(project: Project, cwd: string): Promise<RunCatalogs> {
   const at = { project, cwd };
-  const found = resolveInstalled(project.npmDir, '@getforma/build', false, at, './catalogs');
+  const found = resolveInstalled(project.npmDir, '@getforma/build', false, at, undefined, './catalogs');
   if (!found) {
     const { cause, run, next, why } = reinstallLine(project.npmDir, at);
     throw new CliRefusal('CLI-003', `@getforma/build is not installed; ${cause}run ${run}${why}`, [next]);
