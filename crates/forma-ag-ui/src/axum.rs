@@ -408,8 +408,9 @@ impl WebOrigin {
 ///
 /// The [`RunBudget`] is asked after all of these and after whatever your handler refuses
 /// itself: by [`respond`](Self::respond), at the moment when the run is about to be opened.
-/// So a request that starts no run takes nothing from the ledger, and what your handler does
-/// before `respond` runs also for an owner whose ledger is empty.
+/// So a request that is refused before that takes nothing from the ledger, and what your
+/// handler does before `respond` runs also for an owner whose ledger is empty. A run that does
+/// nothing for the person is opened without it: [`without_budget`](Self::without_budget).
 ///
 /// # A page that does not know what was asked
 ///
@@ -759,6 +760,12 @@ impl<O> ThreadRequest<O> {
         self.0.revision.is_none()
     }
 
+    /// The same request, whose run is opened without the ledger: see [`RunRequest::without_budget`].
+    #[must_use]
+    pub fn without_budget(self) -> Self {
+        Self(self.0.without_budget())
+    }
+
     /// The state that the run starts from, as a type of the application's: see
     /// [`TrustedInput::state_as`].
     ///
@@ -838,6 +845,26 @@ impl<O> RunRequest<O> {
         &self.input
     }
 
+    /// The same request, whose run is opened without asking the [`RunBudget`]: it takes nothing,
+    /// and an owner whose ledger is empty has it too.
+    ///
+    /// **For a run that asks no model and does nothing for the person**, such as one that only
+    /// sends a page the screen that the thread has. Decide that from what the server makes of
+    /// the request, and not from what the page calls it: a page can say that it wants the
+    /// screen alone and bring words, an answer, a press or the result of a tool with it. So
+    /// look at [`input`](Self::input) first: at `is_question_new`, `results`, `answers` and
+    /// `repeated_answers`.
+    ///
+    /// Everything else holds as for any run: how often the owner may ask, one open run for the
+    /// thread, and the save. The response counts as an open run of its owner until its last
+    /// event is handed to the connection, as every response does that costs no budget.
+    #[must_use]
+    pub fn without_budget(mut self) -> Self {
+        self.budget = None;
+        self.slot = self.slot.or_else(|| self.lease.as_ref().map(Lease::slot));
+        self
+    }
+
     /// Saves what the page brought to the thread, starts the run and gives its
     /// response. `work` writes the run, as with [`RunStream::spawn`].
     ///
@@ -852,7 +879,8 @@ impl<O> RunRequest<O> {
     /// cancelled, and `work` is not called.
     ///
     /// The application's [`RunBudget`] is asked here, and nowhere before: when `work` is about
-    /// to be called and nothing is saved yet. A request that was refused until now has taken
+    /// to be called and nothing is saved yet, and not after
+    /// [`without_budget`](Self::without_budget). A request that was refused until now has taken
     /// nothing from the ledger. What your handler did before this call it did without the
     /// ledger's yes, so what costs something belongs into `work`.
     ///

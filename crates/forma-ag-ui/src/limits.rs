@@ -56,13 +56,15 @@ impl Default for Limits {
 ///
 /// # What takes one from the ledger
 ///
-/// Every way in which a request can end:
+/// Every way in which a request can end. With a `Conversation` of `forma-a2ui` a page that is
+/// loaded takes nothing:
 ///
 /// | The request | The ledger |
 /// |---|---|
 /// | Is refused while it is read: the site it came from, the owner, how often they ask, the body, a thread with an open run, too many open runs, the store, the [`TrustPolicy`](crate::TrustPolicy), a run id that was used, an answer that is not taken | Not asked |
 /// | Is refused after that and before `RunRequest::respond`: by `RunRequest::owning`, by a typed state that cannot be read, by an error of your handler, or by what stands on the endpoint, as a `Conversation` of `forma-a2ui` refuses a thread of somebody else, a thread that no server made, a page without a catalog in common and a page of another release | Not asked |
 /// | Asks for its thread alone | Not asked |
+/// | Opens its run [`without_budget`](crate::RunRequest::without_budget), as a `Conversation` of `forma-a2ui` does for a page that asks for its screen alone | Not asked, also when its thread cannot be saved |
 /// | Names none of the questions that are open, so they are asked once more | Not asked |
 /// | Hears no from the ledger: `BUDGET_SPENT` | Asked. Whether a no takes something is the ledger's own |
 /// | Opens its run, however that run ends | Takes one |

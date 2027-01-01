@@ -96,6 +96,10 @@ impl SurfacePage {
     /// questions and surfaces, and then for the screen as it is now. While a question of the agent is open nothing is
     /// painted, as on a page: the answer brings the screen. Gives the events of both requests.
     ///
+    /// Where another run changed the thread between the two (`THREAD_CHANGED`), it begins again with the thread, as a
+    /// page does, and gives up the fifth time. A page waits in between, and this does not. The events are those of the
+    /// last time.
+    ///
     /// No request makes a thread. Make it first, as the handler of the page does: `Conversations::open`.
     ///
     /// # Errors
@@ -106,13 +110,23 @@ impl SurfacePage {
     ///
     /// As [`run`](Self::run).
     pub async fn open(&mut self) -> Result<Vec<Event>, Refused> {
-        let mut events = self.reload().await?;
-        if self.questions().is_empty() {
+        let mut changes = 0;
+        loop {
+            let mut events = self.reload().await?;
+            if !self.questions().is_empty() {
+                return Ok(events);
+            }
             let mut paint = self.request();
             paint.forwarded_props = Some(json!({ FORMA: { "paint": { "version": VERSION } } }));
-            events.extend(self.run(paint).await?);
+            match self.run(paint).await {
+                Ok(painted) => {
+                    events.extend(painted);
+                    return Ok(events);
+                }
+                Err(refused) if refused.code == "THREAD_CHANGED" && changes < 4 => changes += 1,
+                Err(refused) => return Err(refused),
+            }
         }
-        Ok(events)
     }
 
     /// The code with which the last run told the person that something was not done, in a run that came to its end all

@@ -1495,7 +1495,9 @@ impl<C: Conversation> Conversations<C> {
     /// What the route of the agent does with a request, for a handler of your own: refuses a thread that is not
     /// this person's and a state that cannot be read, reads what the page says of its surfaces, and starts the run
     /// for [`Conversation::reply`]. The `RunBudget` of the endpoint is asked after these refusals, when the run is
-    /// about to be opened: a request that is refused here takes nothing from it.
+    /// about to be opened: a request that is refused here takes nothing from it. Neither does one that only asks for
+    /// the screen, as a page does that opens: [`Conversation::screen`] makes it, as it does for
+    /// [`serve`](Self::serve), and `reply` is not called.
     ///
     /// # Errors
     ///
@@ -1533,16 +1535,22 @@ impl<C: Conversation> Conversations<C> {
         // names its own in another order was drawn with that one all the same.
         page.catalogs
             .sort_by_key(|it| self.catalogs.iter().position(|own| own.id() == it.id()));
+        // Nothing but the screen is asked for, as by a page that was just opened.
+        let is_paint = page.asks == Asks::Paint
+            && input.answers().is_empty()
+            && input.repeated_answers().is_empty()
+            && input.results().is_empty();
+        // That asks no model, so it costs nothing. New words that come with it are kept in the thread, which does.
+        let request = if is_paint && !input.is_question_new() {
+            request.without_budget()
+        } else {
+            request
+        };
         let app = Arc::clone(&self.app);
         let respond = request.respond_as(move |owner, input, run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
             let screen = screen_of(input.kept(SCREEN));
             let thread = name_of(input.kept(NAME), input.thread_id());
-            // Nothing but the screen is asked for, as by a page that was just opened.
-            let is_paint = page.asks == Asks::Paint
-                && input.answers().is_empty()
-                && input.repeated_answers().is_empty()
-                && input.results().is_empty();
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();
             let mut unwritten = surfaces.unwritten();
