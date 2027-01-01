@@ -1,4 +1,4 @@
-// CI runs the one command in two jobs side by side. These hold that the two parts
+// CI runs the one command in three jobs side by side. These hold that the parts
 // are the whole list, and that the list is what the one command runs (FORMA-613).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -15,15 +15,15 @@ const read = path => readFileSync(join(ROOT, path), 'utf8');
 const plan = validatePlan();
 const ids = pieces(plan).map(row => row.id);
 
-test('the two parts together are the whole list, each in its order', () => {
+test('the parts together are the whole list, each in its order', () => {
   const parts = PARTS.map(part => partPlan(plan, part));
   assert.deepEqual(ids.filter(id => parts.some(part => part.includes(id))), ids);
   for (const part of parts) assert.deepEqual(part, ids.filter(id => part.includes(id)));
-  // Only what both need is done twice: the installation and the builds.
-  assert.deepEqual(parts[0].filter(id => parts[1].includes(id)), ['s00', 's11']);
+  // Only what every part needs is done more than once: the installation and the builds.
+  for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) assert.deepEqual(parts[a].filter(id => parts[b].includes(id)), ['s00', 's11']);
 });
 
-test('a stage in neither part, in an unknown one or in no list is refused', () => {
+test('a stage in no part, in an unknown one or in no list is refused', () => {
   const refused = (change, message) => {
     const altered = structuredClone(plan); change(altered);
     assert.throws(() => validatePlan(ROOT, altered), message);
@@ -68,8 +68,8 @@ test('the one command runs the whole list, and with the name of a part that part
     assert.deepEqual(one.ran, own);
     assert(one.stdout.includes(`R17 runs the part ${part}: ${own.length} stages`), one.stdout);
     for (const id of own) assert.match(one.stdout, new RegExp(`^check: ${id} took \\d+s$`, 'm'));
-    // At the end, what the job beside it runs, and nothing else.
-    const [, rest] = one.stdout.split(`Not in this part (${part}), but in the job beside it:\n`);
+    // At the end, what the jobs beside it run, and nothing else.
+    const [, rest] = one.stdout.split(`Not in this part (${part}), but in the jobs beside it:\n`);
     assert.deepEqual([...rest.matchAll(/^  (\S+)  \S/gm)].map(match => match[1]), ids.filter(id => !own.includes(id)));
     assert.match(rest, new RegExp(`every gate of the part ${part} passed in`));
   }
@@ -84,21 +84,26 @@ test('a stage that fails ends its part, and an unknown part runs nothing', () =>
     const refused = check(args);
     assert.notEqual(refused.status, 0);
     assert.deepEqual(refused.ran, []);
-    assert.match(refused.stderr, /framework(\|| or )agent-ui/);
+    assert.match(refused.stderr, /framework(\|| or )agent-ui(\|| or )agent-ui-pages/);
   }
 }));
 
 test('a stage in two pieces runs what its pieces run', () => {
   // The commands themselves, from the real catalogue with functions in place of the programs.
   const commands = id => {
-    const result = spawnSync('bash', ['-euc', `step() { :; }\ncargo() { echo "cargo $*"; }\nnpm() { echo "npm $*"; }\nsource scripts/check-stages.sh\nforma_check_stage ${id}`], { cwd: ROOT, encoding: 'utf8' });
+    const result = spawnSync('bash', ['-euc', `step() { :; }\ncargo() { echo "cargo $*"; }\nnpm() { echo "npm $*"; }\nnode() { echo "node $*"; }\nsource scripts/check-stages.sh\nforma_check_stage ${id}`], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim().split('\n');
   };
   const split = Object.fromEntries(plan.stages.filter(row => row.split).map(row => [row.id, row.split.map(piece => piece.id)]));
-  assert.deepEqual(Object.keys(split), ['s08', 's12']);
+  assert.deepEqual(Object.keys(split), ['s08', 's12', 's32']);
   assert.deepEqual(commands('s08'), split.s08.flatMap(commands));
   assert.deepEqual(split.s08.flatMap(commands), ['cargo test --locked -p forma-server --all-features', 'cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features']);
+  // What needs a browser is in the one piece, and the rest in the other.
+  const [still, pages] = split.s32.map(commands);
+  assert.deepEqual(commands('s32'), [...still, ...pages]);
+  assert.deepEqual(pages, ['npm run test:browser -w packages/a2ui -w packages/a2ui-data']);
+  assert.equal(still.length, 4); assert(!still.some(command => command.includes('browser')), still.join('\n'));
   assert.deepEqual(commands('s12'), ['npm test --workspaces']);
   const workspaces = split.s12.flatMap(id => {
     const [command, ...rest] = commands(id);
@@ -108,11 +113,11 @@ test('a stage in two pieces runs what its pieces run', () => {
   assert.deepEqual(workspaces.sort(), [...JSON.parse(read('package.json')).workspaces].sort());
 });
 
-test('CI has one job for each part, and the release asks for both', () => {
+test('CI has one job for each part, and the release asks for all of them', () => {
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const { check } = jobs;
   const legs = check.strategy.matrix.include;
-  assert.deepEqual(legs.map(({ job, part }) => ({ job, part })), [{ job: 'check', part: 'framework' }, { job: 'check-agent-ui', part: 'agent-ui' }]);
+  assert.deepEqual(legs.map(({ job, part }) => ({ job, part })), [{ job: 'check', part: 'framework' }, { job: 'check-agent-ui', part: 'agent-ui' }, { job: 'check-agent-ui-pages', part: 'agent-ui-pages' }]);
   assert.deepEqual(Object.keys(check.strategy.matrix), ['include']);
   assert.equal(check.name, '${{ matrix.job }}');
   // The split brings the time down, not a higher limit; without one a job may run for six hours.
@@ -123,6 +128,10 @@ test('CI has one job for each part, and the release asks for both', () => {
   assert.equal(commands.length, 1);
   assert.equal(commands[0].run, 'npm run check -- ${{ matrix.part }}');
   assert(!('if' in commands[0]) && !('continue-on-error' in commands[0]));
+  // Every step that names the browser, its version or its caches is left out of the one part without a browser test.
+  const browser = check.steps.filter(step => /playwright|chromium/i.test(JSON.stringify({ ...step, with: step.with?.key })) && !step.uses?.startsWith('actions/upload'));
+  assert.equal(browser.length, 5);
+  assert.deepEqual(check.steps.filter(step => step.if === "matrix.part != 'agent-ui'"), browser);
   // Two uploads of one run cannot share a name, so each names its part or belongs to one.
   for (const step of check.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')))
     assert(step.with.name.endsWith('-${{ matrix.part }}') || step.if === "always() && matrix.part == 'framework'", step.with.name);
@@ -133,5 +142,6 @@ test('CI has one job for each part, and the release asks for both', () => {
   assert.match(refusal([]) ?? '', /unreadable/);
   assert.match(refusal(['check-agent-ui']), /CI job check did not run/);
   assert.match(refusal(['check']), /CI job check-agent-ui did not run/);
-  assert.match(refusal(['check', 'check-agent-ui']), /CI job release-workflow did not run/);
+  assert.match(refusal(['check', 'check-agent-ui']), /CI job check-agent-ui-pages did not run/);
+  assert.match(refusal(['check', 'check-agent-ui', 'check-agent-ui-pages']), /CI job release-workflow did not run/);
 });

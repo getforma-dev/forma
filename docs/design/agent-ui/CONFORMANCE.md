@@ -250,7 +250,7 @@ Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-5
 |---|---|
 | `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
 | `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third |
-| `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui` of CI |
+| `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui-pages` of CI |
 | `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
 
 A pull request runs everything in Chromium. Beside that the job `agent-ui-engines` runs, in Firefox and in WebKit, what can differ between engines: the files that say "yes", which are the takeover, the focus and the keyboard, dialogs, dates and numbers, text in fields, media, streams, the policy and the look from right to left. It runs on macOS, where WebKit is the engine of Safari. `scripts/agent-ui-engines.test.mjs` holds this table to the files that are there and to the job.

@@ -202,11 +202,19 @@ forma_check_stage() {
       npx playwright test --config e2e/ssr/indexed-products.config.ts --project=chromium --workers=1 --grep 'indexed products: complete public set' --output test-results/indexed-chromium
       ;;
     s32)
-      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
+      forma_check_stage s32-agent-ui
+      forma_check_stage s32-agent-ui-pages
+      ;;
+    s32-agent-ui)
+      # No browser: the job of this part installs none (ci.yml).
+      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs"
       npm run typecheck -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       npm run check:pack -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       node scripts/agent-ui-size.mjs
       node --test scripts/agent-ui-*.test.mjs
+      ;;
+    s32-agent-ui-pages)
+      step "agent UI: the renderer in Chromium"
       npm run test:browser -w packages/a2ui -w packages/a2ui-data
       ;;
     s33)
