@@ -4,7 +4,6 @@
 // the rule for a package that is not installed (D36); this one is installed, and
 // no npm install mends it.
 
-import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { build, check, DOORS, lintApp, tsconfig, type Given } from '../lint-app.js';
 
@@ -35,10 +34,9 @@ describe('BB-295: a package that is installed, and that the importing file does 
     expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
   });
 
-  it('control: a package that is in no node_modules of the app stays no finding (D36)', async () => {
-    const root = app("import x from 'not-installed';\nexport const now = x;\n");
+  it('control: a package that package.json names and that is in no node_modules of the app stays no finding (D36)', async () => {
+    const root = app("import x from 'not-installed';\nexport const now = x;\n", { 'package.json': JSON.stringify({ name: 'admin', dependencies: { 'not-installed': '^1.0.0' } }) });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "not-installed"'] });
     expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
-    expect(path.basename(root)).toBe('shop');
   });
 });

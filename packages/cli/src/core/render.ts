@@ -523,6 +523,8 @@ export interface RawDiagnostic {
   line: number;
   column: number;
   message: string;
+  /** In place of the code's own fix line: this CLI's words, with no more of the project than a name that npm takes. */
+  fix?: string;
   /** The file whose text esbuild's or TypeScript's message may quote; not shown (BB-177). */
   quotes?: string;
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
@@ -694,7 +696,7 @@ export function renderDiagnostic(raw: RawDiagnostic, ctx: PathContext, catalogue
     title: renderCatalogue(entry?.title),
     message: renderMessage(raw.message, ctx),
     why: renderCatalogue(entry?.why),
-    fix: renderCatalogue(entry?.fix),
+    fix: renderCatalogue(raw.fix ?? entry?.fix),
     doc: code === 'UNKNOWN' ? null : (docs?.(code) ?? null),
   };
   if (raw.chain?.length) {

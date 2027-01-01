@@ -22,9 +22,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   app's import of it, with the first reason and its place. An alias or a `#name`
   that leads nowhere is `CHECK-001` too; it was an info line. The files that a
   page imports by a pattern, such as ``import(`./${lang}.json`)``, are checked,
-  and the line that said they were not is gone. A package that is not installed
-  is still no finding. Where esbuild is not installed, or does not answer, one
-  info line says that the imports were not checked.
+  and the line that said they were not is gone. A package that `package.json`
+  names and that is not installed is still no finding. Where esbuild is not
+  installed, or does not answer, one info line says that the imports were not
+  checked.
 - Where `node_modules/@getforma`, or another scope folder, is a link to another
   checkout's, each suggested install command first removes the link, and the
   message names it. The `npm install` and `npm i -D -E` that the CLI suggested
@@ -40,6 +41,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - A file of the app in a folder beside `admin/` that imports a package which
   `admin/node_modules` holds is `CHECK-001` at that import. esbuild does not find
   the package from there, so the build stops, and the check said "no findings".
+- An import of a package that is not installed, and that `package.json` does not
+  name, is `CHECK-001`, with the line that installs it. TypeScript says nothing of
+  an import without names, of one in a `.js` file and of one in a style sheet, so
+  `import 'leaflet/dist/leaflet.css'` before `npm i leaflet` was "no findings".
 - A style sheet that a page imports is `CHECK-104`. `@getforma/build` 3.2 links
   only the style sheets of `cssEntries`, and writes an imported one to
   `<page>.css`. In an app from the dashboard template that is the name of the

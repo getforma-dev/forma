@@ -564,32 +564,30 @@ snippet, except in the shell's text form, which prints all of it.
 
 - `compiler`: each server-rendered entry through the app's own compiler and
   esbuild (`write:false`);
-- `lint` (`src/core/lint.ts`): what the app's build refuses of any page,
-  `CHECK-001` in esbuild's words. The check makes the first pass of the build
+- `lint` (`src/core/lint.ts`): `CHECK-001`, what the app's build refuses of
+  any page, in esbuild's words. The check makes the first pass of the build
   itself, in memory: one bundle of every entry of `build.ts` with the esbuild
   that the build loads, installed packages included (`src/core/bundle.ts`). It
   finds a file or an import that is not there, a file type with no loader
   (`.svg`), a name that another file or a package does not export, syntax that
   the build does not take (JSX or types in a `.js` file, JSON with a comment
-  or a trailing comma, also in a `package.json` that the build reads), and a
-  package that cannot be bundled for a browser, which is one finding at the
-  app's import of it. A package that is not installed is no finding. A module,
-  a folder or a linked package outside the app root is not read, and an info
-  line names it. `CHECK-001` is also an entry of `build.ts` that is not there,
-  is a directory, or goes through a dangling link or link loop, and (a note) a
-  navigation group's client that is not there. `BUILD-808`: a `'use server'`
-  directive. `CHECK-101`: a signal or memo that can change, read once as a JSX
-  child or non-event attribute (the rule of the 3.3 compiler's `BUILD-304`,
-  skipped when the installed compiler has it), in every file of the app that
-  this bundle took. `CHECK-102` (a note): a mounted SSR page missing from
-  `ssrEntryPoints`. `CHECK-103`: a syntax error in `build.ts` (exit 2), or (a
-  note) entries that are not a plain literal or not there, so that the check
-  could not find the pages. `CHECK-104`: a style sheet that a page imports, an
-  error where it replaces one of `cssEntries` (in `forma verify` too) or where
-  the page is in a navigation group, else a note that no route links it. Where
-  there is no bundle (esbuild is not installed, or did not answer), one info
-  line says that the imports were not checked, and the files for `CHECK-101`
-  are found by the layer's own walk, which judges nothing
+  or a trailing comma), and a package that cannot be bundled for a browser, as
+  one finding at the app's import of it. A package that `package.json` names
+  and that is not installed is no finding. What is outside the app root is not
+  read, and an info line names it. `CHECK-001` is also an entry of `build.ts`
+  that is not there or is a directory, and (a note) a navigation group's
+  client that is not there. `BUILD-808`: a `'use server'` directive.
+  `CHECK-101`: a signal or memo that can change, read once as a JSX child or
+  non-event attribute (the rule of the 3.3 compiler's `BUILD-304`, skipped
+  when the installed compiler has it), in every file of the app that this
+  bundle took. `CHECK-102` (a note): a mounted SSR page missing from
+  `ssrEntryPoints`. `CHECK-103`: a syntax error in `build.ts`, or (a note)
+  entries that are not a plain literal or not there. `CHECK-104`: a style
+  sheet that a page imports, an error where it replaces one of `cssEntries`
+  (in `forma verify` too) or where the page is in a navigation group, else a
+  note that no route links it. Where there is no bundle (esbuild is not
+  installed, or did not answer), one info line says that the imports were not
+  checked, and the layer finds the files for `CHECK-101` by its own walk
   (`src/core/app-imports.ts`);
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
