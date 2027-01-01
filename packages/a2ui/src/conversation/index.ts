@@ -68,7 +68,7 @@ export interface ConversationOptions {
   onOpenUrl?(url: string): boolean;
   /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Options::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
   mediaOrigins?: readonly string[];
-  /** The time zone of dates, such as `Europe/Berlin`. As `Options::time_zone` of the server that drew the page. */
+  /** The time zone of dates, such as `Europe/Berlin`. A page that a server drew takes the server's `Options::time_zone` where this is left out, and is drawn again where this names another. */
   timeZone?: string;
   /** For a surface that stands elsewhere than in `place`: its element. */
   placeOf?(surfaceId: string): Element | undefined;

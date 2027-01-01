@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D66, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D67, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -423,7 +423,7 @@ export class SurfaceModel<I = unknown> {
   onDisposed(listener: () => void): () => void;
 }
 export interface Environment {
-  readonly locale: string; readonly timeZone: string | undefined; now(): Date; onOpenUrl?(url: string): boolean;
+  readonly locale: string; timeZone: string | undefined; now(): Date; onOpenUrl?(url: string): boolean;   // timeZone: written once by `./adopt`, for a page that names none and takes the server's (D67)
 }
 export interface ComponentModel<I = unknown> {
   readonly id: string;
@@ -1011,6 +1011,7 @@ All paths are under `packages/a2ui/src/`.
 | File | One job | Owner |
 |---|---|---|
 | `adopt/surfaces.ts` | `hydrateSurfaces`, the entry `./adopt`, and `hydrateWhenReady`, which first waits for the files of the functions that the frames call (FORMA-616) ([SSR.md](SSR.md) 4.2). It reads the block, compares the settings, takes out what a person entered and enters it again, and hands the tree of `drawRoot` to core's `hydrateIsland` inside the frame that `renderer/mount.ts` wires. It holds no code that adopts or draws. It is no file of `renderer/`, which imports no way to draw an element or to take one over | FORMA-511 |
+| `adopt/why.ts` | What a developer is told when a page did not keep what a server drew: the sentences for each refusal, with the settings that differ and what core found. `surfaces.ts` names it only in a build for development (D67) | FORMA-639 |
 | `basic/index.ts` | `basicCatalog`, `BASIC_CATALOG_ID`, and `createBasicCatalog`, which lays an application's replacements over the generated `parts` ([DEFINITION.md](DEFINITION.md) section 9). `createCatalog` over those, the functions, and `root`, which applies `weight` | FORMA-486; FORMA-488 |
 | `basic/catalog.ts` | `fromDocument` with upstream's document: the entries of [DEFINITION.md](DEFINITION.md) section 9. Runs in Node only | FORMA-488 |
 | `basic/{Text,Image,Icon,Divider,Video,AudioPlayer}.tsx` | The display set | FORMA-488 writes Text; FORMA-489 |
@@ -2151,7 +2152,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - Gate G3 (FORMA-499) passed with this ceiling and left it as it is. A page with everything is less than a third of that of the official renderer for Lit, as the [benchmark](../../../bench/agent-ui/README.md) measures it. What comes next, such as reasoning and subagents, has the 2,015 bytes that are left (section 9.4) and what it can take out.
 - `./approvals` may add 4,850 bytes gzip to the page that has everything else, and adds 4,791 (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`). It was 4,700 and 4,610 until FORMA-632: the forms take what they use of the page as a list of 18 things, named once where it is made and once where it is taken, and that is the 194. It buys a page with `conversation` the forms as a file that comes later and shares none with it (section 9.4).
 - `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 3,339 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,724 gzip. What every catalog gained with it took 21 bytes of the reserve.
-- `./adopt` may add 2,100 bytes gzip to the page that has everything else, and adds 1,944 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 40. FORMA-534 changed nothing of it but one word, and the measure moved by 12 with the renderer around it. It moved by 39 when what writes a date left the page (FORMA-622): the two shared repeats, and a compressor counts those to whoever comes second. So it was 2,000 before, and its own code is what it was. FORMA-631 took 28 off it: what sets a selection again is shared with the renderer. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
+- `./adopt` may add 2,100 bytes gzip to the page that has everything else, and adds 1,983 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8). FORMA-639 took 32 of that: the time zone that a page takes from the server, and the one place that every refusal goes through, which a build for development says its reason from (D67). Before that it was 1,944: 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 40. FORMA-534 changed nothing of it but one word, and the measure moved by 12 with the renderer around it. It moved by 39 when what writes a date left the page (FORMA-622): the two shared repeats, and a compressor counts those to whoever comes second. So it was 2,000 before, and its own code is what it was. FORMA-631 took 28 off it: what sets a selection again is shared with the renderer. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
 - `./conversation` may add 4,900 bytes gzip to the page that has everything else, and adds 4,816 (`ADDED_ENTRIES`, D55). The mark on the place while a request is on its way and the sentence for a person without a network are 86 of it (FORMA-624), which every page with `conversation` and `tellPerson` has. It was 3,700 and 3,494 until `askPerson` (FORMA-632, section 9.4), which is 974: the function with the wait for its file, the file that does not come and the choice of a catalog, the list that the forms are handed, the words of the forms (382), and 39 for the one rule of the view and the focus that `askYesOrNo` now shares. Another 90 are the moment that the forms' sentence stands empty, so that it is read out, and the button that waits for a network. The forms themselves are not in it. Before that it was 2,800 and 2,792 until a review of the whole branch: a question that takes no press at once and says when its time is over, sentences and a question that come into view, the focus that goes to it and back, and the three options of the engine were 600 of the rest, and how long to wait, which `tellPerson` says (FORMA-615), the other 120. On a page that has the same parts by hand `conversation` alone is 1,870, `tellPerson` 1,100, `askYesOrNo` 570, `askPerson` 1,120, and `pageTools` 1,264 on a page that calls it with one tool, since what runs a tool comes with the first call (it was 3,430: section 9.7). A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
 
 ### 9.1 What the ceiling of 48,000 left
@@ -2392,7 +2393,7 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 
 ### 9.7 The tools of a page come with the first call (FORMA-637)
 
-**D66. What reads and runs the calls of a page's tools is a file of its own, which a page loads when the first call of a stream arrives. The stream waits for it there.** A page with `conversation`, `askPerson` and one tool of its own had 69,850 bytes of agent UI code with 6,000 characters of an application's own, and the build stops at 68,500. It has 67,724 now. Most visits never see a call of a tool.
+**D66. What reads and runs the calls of a page's tools is a file of its own, which a page loads when the first call of a stream arrives. The stream waits for it there.** A page with `conversation`, `askPerson` and one tool of its own had 69,850 bytes of agent UI code with 6,000 characters of an application's own, and the build stops at 68,500. It has 67,787 now. Most visits never see a call of a tool.
 
 | Question | Decided |
 |---|---|
@@ -2408,19 +2409,34 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 - **The file imports nothing.** As in D57 and D60: what it uses of the page is one list of 16 things, which `take` of `families/tools.ts` hands to it, and a test holds that the file stands alone and that the page is one file beside it.
 - **One cell belongs to the page**, the third (rule 6 of section 1): what `families/tools.ts` has of the file. An `import()` answers a turn later also for a file that is there, and a stream cannot wait a turn at every call.
 - **`selectToolCalls` stays in the first load**, with what reads the arguments of a call: 224 bytes gzip. A conversation can hold calls that no event of this page brought, and a selector cannot wait for a file.
-- **What every client pays**: 65 bytes gzip for the wait, whether or not a family has a file. The page that names only `text()`, `steps()` and `activities()` stays under its line of 9,900.
+- **What every client pays**: about 55 bytes gzip for the wait, whether or not a family has a file. The page that names only `text()`, `steps()` and `activities()` stays under its line of 9,900, with 9,888 after FORMA-645.
 
-| Page, gzip, built by `@getforma/build` with `codeSplitting` | Before | Now |
+| Page, gzip, built by `@getforma/build` with `codeSplitting` | Before | Now, with FORMA-645 and FORMA-639 |
 |---|---|---|
-| The README's conversation in one call, without a tool | 66,310 | 66,375 |
-| The same with `pageTools` and one tool | 69,740, and the build stops | 67,639 |
-| The same with 6,000 characters of an application's own | 69,850, and the build stops | 67,724 |
-| What the tools add to that page | 3,430 | 1,264: the family 723, `selectPendingToolCalls` 49, the registry 439, `pageTools` 53 |
-| The page of the ceiling, with every family | 66,485 | 64,382 |
+| The README's conversation in one call, without a tool | 66,310 | 66,441 |
+| The same with `pageTools` and one tool | 69,740, and the build stops | 67,698 |
+| The same with 6,000 characters of an application's own | 69,850, and the build stops | 67,787 |
+| What the tools add to that page | 3,430 | 1,259: the family about 720, `selectPendingToolCalls` 50, the registry 440, `pageTools` 50 |
+| The page of the ceiling, with every family | 66,485 | 64,393 |
 | The file that comes with the first call | | 7,474 bytes, 3,597 gzip |
 
-- **Not reached:** the build warns from 67,130 bytes, and the page with a tool and 6,000 characters is 594 over that. What the tools add was to be under 900, and is 1,264. The 364 between are `selectToolCalls` with the reader of arguments (224), the four things of `messages.ts` that the file is handed (about 90), and what the registry does for a call that is run by hand before the file is there.
+- **Not reached:** the build warns from 67,130 bytes, and the page with a tool and 6,000 characters is 657 over that. What the tools add was to be under 900, and is 1,259. The 359 between are `selectToolCalls` with the reader of arguments (224), the four things of `messages.ts` that the file is handed (about 90), and what the registry does for a call that is run by hand before the file is there.
 - **Cost if wrong:** a stream that stops for one request at the first call of a visit, and a run that fails where a call was answered as failed before, when the file does not come. Taking it back is the import in `families/tools.ts`: with a static import of `tool-calls.ts` a page has everything from the start, and `load` gives nothing.
+
+### 9.8 A page that draws again says why (FORMA-639)
+
+**D67. A page that does not keep what a server drew tells the developer why, in a build for development, and takes the server's time zone where it names none.** A page refused a frame when the two sides did not say the same, drew the screen itself, and what was typed before the scripts came was lost. Nothing said so. The starter's README had an address that did exactly this, `localhost` beside `127.0.0.1`, and three reviews did not see it.
+
+| Question | Decided |
+|---|---|
+| Who hears it, and where? | The developer, in one `console.warn` for each frame that was refused, which begins `[forma]` as core's do. `Served.why` has the same sentences, and the inspector shows them at the surface, whose components it counts as built anew |
+| What does it say? | What happened, then what to do, and no name that only this package knows. For `settings`: each setting that differs, with both values, and where each side sets it. For `html`: what core found where it expected something else, by the code and the words of core's own error, which is heard through core's `onError` while the nodes are taken, and the two usual reasons. One sentence for each other refusal |
+| How is it kept out of a production page? | `adopt/why.ts` has every word, and `adopt/surfaces.ts` names it only where `process.env.NODE_ENV` is not `production`: the flag at the site, in the shape that a bundler folds while it parses, as the three other places of this package that speak to a developer have it. A production bundle has none of the words, and `packages/a2ui/e2e/drawn-again.spec.ts` reads one. A twin of the entry under the condition `development`, as `@getforma/ag-ui` has one for D66, would cost every production page the code that hands the details over |
+| The time zone | A page that names none takes the one in the block, before it compares: it is written into the environment of the processor, which every surface shares, so a surface that comes later has it too. A time zone that only the page names is no difference either. Both name one and they differ: `settings`, as before. 12 bytes gzip |
+| The label | Left out, as the one of the two that costs more: 46 bytes gzip, where both were to be under 80 and the time zone is 12, and `./conversation` has 46 bytes left of its allowance. A page of `conversation` has the server's one label from the place already. What is left is a server with `Options::label_of` and a page without `labelOf`: the page still writes the one label over the server's. To keep the server's there, `conversation` has to tell the takeover which label its script named and which one the place brought |
+| The list of media origins | Stays a comparison. It says where a page may load from, so each side says it |
+
+- Cost if wrong: a warning that a developer did not ask for, in development alone. For the time zone: a page that relied on showing dates as written while its server named a zone now shows them in that zone.
 
 ## 10. Seams for tickets that own no module above
 

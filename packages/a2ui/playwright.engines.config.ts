@@ -10,7 +10,7 @@ import all from './playwright.config.js';
 // which takes as long as the rest.
 export const DIFFER = [
   // The takeover of what a server drew.
-  'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern',
+  'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern', 'drawn-again',
   // The focus and the keyboard.
   'focus', 'repaint-focus', 'button', 'check-box', 'choice-picker', 'tabs', 'list-keys',
   // Dialogs, and the forms for an agent's questions and what runs a page's tools as files that come later.

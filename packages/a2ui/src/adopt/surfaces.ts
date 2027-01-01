@@ -3,7 +3,7 @@
 //
 // Nothing here adopts or draws. Core's `hydrateIsland` takes the nodes, for the tree that `mountSurface` mounts, and
 // `renderer/mount.ts` does everything around it. A drawing that core refuses is mounted in its place.
-import { createEffect, createSignal, h, hydrateIsland } from '@getforma/core';
+import { createEffect, createSignal, h, hydrateIsland, onError } from '@getforma/core';
 import { loadCalled } from '../engine/check.js';
 import { isObject, nestsDeeper, own } from '../engine/json.js';
 import { MAX_NESTING } from '../engine/limits.js';
@@ -14,6 +14,7 @@ import { select } from '../renderer/focus.js';
 import { drawRoot, type Position, type View } from '../renderer/kernel.js';
 import { drawSurfaces, type Mounted, type Place, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
+import { why, type Detail } from './why.js';
 
 /** What the server painted, for `SurfaceBridge.served`. */
 export interface Paint {
@@ -30,12 +31,18 @@ export interface Served {
    * - `repeated`: an earlier frame has the same surface id. This one is removed.
    * - `block`, `version`: the block beside the HTML cannot be read, or is of another version. The frame stays, and cannot be used.
    * - `messages`: the engine refused the paint. What it holds is drawn in the frame's place. If it holds nothing, as above.
-   * - `settings`: the server drew with another language, time zone or list of media origins.
+   * - `settings`: the server drew with another language, another time zone or another list of media origins. A time zone
+   *   that only one side names is no difference: a page that names none takes the server's.
    * - `html`: the page would have drawn something else.
    *
    * After the last two the page's own drawing stands in the frame's place.
    */
   readonly refusal?: 'repeated' | 'block' | 'version' | 'messages' | 'settings' | 'html';
+  /**
+   * In a build for development, after a refusal: what happened and what to do about it, in sentences. The console was
+   * told the same, in one warning for the frame, and the inspector shows it at the surface.
+   */
+  readonly why?: string;
   /** The run state that the surface was drawn from, if the block names one. Send it as `state` until a run has started. */
   readonly shows?: unknown;
   /** There when the page now shows what the server painted, and the block named an activity. Hand it to the bridge. */
@@ -215,15 +222,20 @@ export function hydrateSurfaces(
   host: Host,
   options: Omit<MountOptions, 'idPrefix'> = {},
 ): { view(surfaceId: string): SurfaceView | undefined; readonly served: readonly Served[]; dispose(): void } {
-  const served: { surfaceId: string; refusal?: Served['refusal']; shows?: unknown; paint?: Paint }[] = [];
+  const served: { surfaceId: string; refusal?: Served['refusal']; why?: string; shows?: unknown; paint?: Paint }[] = [];
   const places = new Map<string, Place>();
   for (const frame of framesOf(host)) {
     const surfaceId = idOf(frame);
     const entry: (typeof served)[number] = { surfaceId };
     served.push(entry);
+    /** `detail` is what a build for development has to say beyond the kind: every other build passes `false`, and has no word of `why.ts`. */
+    const refuse = (refusal: NonNullable<Served['refusal']>, detail?: Detail | false): void => {
+      entry.refusal = refusal;
+      if (process.env.NODE_ENV !== 'production') console.warn(`[forma] ${entry.why = why(surfaceId, refusal, detail || {})}`);
+    };
     // 1. The first frame of an id wins, whatever became of it: `view(id)` and the DOM ids can stand for one only.
     if (places.has(surfaceId)) {
-      entry.refusal = 'repeated';
+      refuse('repeated');
       frame.remove();
       continue;
     }
@@ -231,7 +243,7 @@ export function hydrateSurfaces(
     places.set(surfaceId, { place: frame });
     const block = read(frame);
     if (typeof block === 'string') {
-      entry.refusal = block;
+      refuse(block);
       frame.inert = true;
       continue;
     }
@@ -244,24 +256,27 @@ export function hydrateSurfaces(
     const shows = own(block, 'shows');
     if (shows !== undefined) entry.shows = shows;
     if (isRefused || surface === undefined) {
-      entry.refusal = 'messages';
+      refuse('messages');
       frame.inert = surface === undefined;
       continue;
     }
     processor[JUDGED](surfaceId);
     const { messageId, locale, timeZone, mediaOrigins, computed } = block;
     if (typeof messageId === 'string') entry.paint = { messageId, messages: block.messages };
-    // 3. As texts, and the list as a set of texts.
+    // 3. As texts, and the list as a set of texts. The list is a matter of trust, so both sides say it.
     const origins = new Set(options.mediaOrigins ?? [location.origin]);
     const { environment } = surface;
-    if (locale !== environment.locale || (timeZone ?? undefined) !== environment.timeZone || !Array.isArray(mediaOrigins) || new Set(mediaOrigins).size !== origins.size || !mediaOrigins.every(origin => origins.has(origin as string))) {
-      entry.refusal = 'settings';
+    // A page that names no time zone takes the server's, for this surface and for those that come later: it is the
+    // environment of every surface of the processor. One that only the page names is no difference either.
+    if (typeof timeZone === 'string') environment.timeZone ??= timeZone;
+    if (locale !== environment.locale || (timeZone ?? environment.timeZone) !== environment.timeZone || !Array.isArray(mediaOrigins) || new Set(mediaOrigins).size !== origins.size || !mediaOrigins.every(origin => origins.has(origin as string))) {
+      refuse('settings', process.env.NODE_ENV !== 'production' && { server: { locale, timeZone, mediaOrigins }, page: { ...environment, mediaOrigins: [...origins] } });
       continue;
     }
     const [name, content] = frame.children as unknown as readonly (HTMLElement | undefined)[];
     // The three elements of a frame, as `mount.ts` makes them.
     if (!frame.matches('.a2ui-surface') || !name?.matches('p.a2ui-surface-label') || !content?.matches(`div.${CONTENT}`)) {
-      entry.refusal = 'html';
+      refuse('html', process.env.NODE_ENV !== 'production' && { found: 'the frame is not a section with its label and its box, as a server writes one' });
       continue;
     }
 
@@ -270,6 +285,8 @@ export function hydrateSurfaces(
         const [adopting, setAdopting] = createSignal(true);
         /** Whether core holds the nodes for the tree. */
         let isLive = false;
+        /** What core said of the nodes, if it refused them. */
+        let found: unknown;
         let view: Mounted;
         /** The page's own drawing, in the place of what is there. */
         const mountOver = (): void => {
@@ -288,6 +305,8 @@ export function hydrateSurfaces(
             holdEmpty(content);
             /** What the tree holds. Its nodes are on the page already, so there is nothing to put there. */
             const drawn: { node: Node; instances: Position } = { node: new DocumentFragment(), instances: () => [] };
+            // Core tells whoever listens what it found where it expected something else. Only a build for development asks.
+            const stop = process.env.NODE_ENV !== 'production' && onError(error => { found = error; });
             try {
               hydrateIsland(() => {
                 // Core does not tell its caller of a refusal (FORMA-571). An effect starts only when the nodes are taken,
@@ -306,6 +325,7 @@ export function hydrateSurfaces(
             } catch {
               // A refusal like any other. The page's own drawing meets the same fault, and reports it.
             }
+            if (stop) stop();
             kernel.computed = undefined;
             if (!isLive) return drawn;
             // The label is the application's, and the server may have another.
@@ -323,7 +343,7 @@ export function hydrateSurfaces(
           },
         });
         if (isLive) return { get element() { return view.element; }, instances: () => view.instances(), dispose: () => view.dispose(), leave: () => view.leave() };
-        entry.refusal = 'html';
+        refuse('html', process.env.NODE_ENV !== 'production' && { found });
         mountOver();
         return view;
       },
@@ -332,3 +352,5 @@ export function hydrateSurfaces(
   // 6.
   return { ...drawSurfaces(processor, host, options, places), served };
 }
+
+declare const process: { readonly env: { readonly NODE_ENV?: string } };

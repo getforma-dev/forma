@@ -127,11 +127,12 @@ server's elements over: it draws the surface again itself, in the same moment. N
 work of the server was for nothing, and in that surface the person loses the focus and what they typed before the
 script ran.
 
-By default neither side says anything, which is the same. These are the things that one side can say:
+By default neither side says anything, which is the same. These are the things that one side can say. In a build for
+development the console says which of them differs, with what each side has.
 
 | The server, in `Setup` | The page, to `conversation` | When only one says it, or they differ |
 |---|---|---|
-| `options.time_zone` | `timeZone` | The page draws the surface again |
+| `options.time_zone` | Nothing. The page takes the server's | Only a page that names another one draws the surface again |
 | `options.media_origins` | `mediaOrigins` | The page draws the surface again. The order of the list does not matter |
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
 | `options.label_of` | `labelOf` | The page writes its own label over the server's. A person may hear one name and then the other |
@@ -139,7 +140,7 @@ By default neither side says anything, which is the same. These are the things t
 | `label` | Nothing. The place brings it | |
 | `locale` | Nothing. The page reads the language of the document, which `serve` sets | A handler that has set another language itself gets its page without the screen, and your log hears `NOT_DRAWN` |
 
-The dinner is at a time, so it says a time zone, on both sides:
+The dinner is at a time, so the server says a time zone. The page above says the same one, and could leave it out:
 
 ```rust
 Options { time_zone: Some("Europe/Lisbon"), ..Options::default() }
