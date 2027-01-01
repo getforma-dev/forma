@@ -4,16 +4,17 @@
 use axum::Router;
 use forma_a2ui::agent::{Drawing, Message, ModelKit, Recorded, Reply, ToolCall, Usage};
 use forma_a2ui::basic::{self, Button, Column, Text, TextField};
-use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Showing, Turn, REFUSED};
-use forma_a2ui::testing::SurfacePage;
+use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn, REFUSED};
 use forma_a2ui::typed::{path, Event as Press};
 use forma_a2ui::{Surface, ValidationConfig, Validator};
-use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::Event;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::kit::You;
+use forma_a2ui::testing::SurfacePage;
+use forma_ag_ui::testing::TestPage;
+
+use crate::kit::{page, You};
 
 /// What a thread remembers: the tools that are out.
 #[derive(Default, Serialize, Deserialize)]
@@ -64,9 +65,21 @@ impl Conversation for Shed {
     }
 }
 
-/// The conversations of the shed, as `main` makes them. Here the page is the fixture of `kit`.
+/// What the starter has in its state, without the page.
+struct App {
+    talk: Conversations<Shed>,
+}
+
+/// What `app` of the starter does, with the page of `kit`. `e2e/agent-ui/guides.test.mjs` runs such a test in the
+/// starter itself.
+fn app(origin: &str) -> App {
+    let talk = crate::kit::with_setup(&page(), |setup| Conversations::new(Shed, Setup { origin, ..setup }));
+    App { talk: talk.expect("it starts") }
+}
+
+/// The conversations of the shed, as `main` makes them.
 fn shed() -> Conversations<Shed> {
-    crate::kit::with_setup(&crate::kit::page(), |setup| Conversations::new(Shed, setup)).expect("it starts")
+    app("https://shed.example").talk
 }
 
 /// A page for a test, on the thread `shelf` of one person. It does what the script of a page does when it opens.

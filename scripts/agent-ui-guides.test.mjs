@@ -321,11 +321,11 @@ test('the guide on components: what it says of the types, of the text for a mode
     return compile(new Map([...example, [`src/catalogs/club/${file}`, code.replace(from, to)]]), exampleOf('components.md')).said.join('\n');
   };
   assert.deepEqual(compile(example, exampleOf('components.md')).said, []);
-  // A setting without its sentence does not compile.
-  says('Without the sentence it does not compile');
+  // A setting without its sentence does not compile, and the build refuses it too.
+  says('Without the sentence the build stops');
   assert.match(after('catalog.ts', "target: [number, 'What is needed. More than 0.'],", 'target: [number],'), /catalog\.ts:\d+: .*not assignable/);
   // A handler writes what is bound, and raises what is declared.
-  says("`set('label', ...)` compiles, and `set('target', ...)` and `raise('take')` do not");
+  says("`set('label', ...)` is right, and `set('target', ...)` and `raise('take')` are mistakes");
   const click = "if ((event.target as Element).closest('button')) raise('give', 'once');";
   assert.equal(after('Goal.tsx', "input({ event, set }) {", "input({ event, set }) { set('label', 'A roof');"), '');
   assert.match(after('Goal.tsx', "input({ event, set }) {", "input({ event, set }) { set('target', 1);"), /Goal\.tsx:\d+: Argument of type '"target"' is not assignable/);
@@ -353,7 +353,7 @@ test('the guide on components: what it says of the types, of the text for a mode
   // Nothing of the drawing is in the document: a rule of `derive`, a state, a word of the view.
   const document = read(`${folder}generated/catalog.json`);
   assert(!/derive|filled|goal-bar|inPage/.test(document) && /"step"/.test(read(`${folder}generated/server.json`)));
-  says('`derive`, `state` | No. They are in `server.json` and in the script of the page, and not in the document');
+  says('`derive` | No. It is in `server.json` and in the script of the page, and not in the document');
 
   // A release: the document is kept, and another sentence under its id stops the build with what the guide quotes.
   const copy = mkdtempSync(join(ROOT, 'e2e/agent-ui/guides/.release-'));
@@ -400,13 +400,16 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   for (const range of ['--a2ui-spacing-xs', '--a2ui-spacing-l', '--a2ui-color-on-secondary', '--a2ui-color-on-surface', '--a2ui-color-on-input']) assert(sheet.includes(`var(${range}`), range);
   for (const [name, fallback] of [['--a2ui-border-radius', '0.5rem'], ['--a2ui-border-width', '1px'], ['--a2ui-grid-base', '0.5rem'], ['--a2ui-font-scale', '1.2'], ['--a2ui-line-height-headings', '1.2'], ['--a2ui-top', '0px']]) assert(sheet.replaceAll(/\s+/g, '').includes(`var(${name},${fallback})`), `${name}: ${fallback}`);
   for (const name of ['--bg', '--fg', '--muted', '--accent', '--border']) assert(sheet.includes(`var(${name}`) && text.includes(`\`${name}\``), name);
+  // A field has the background and the text colour of the surface.
+  says('| A field, and the text in it | The background of the surface, and its text colour |');
+  assert(sheet.includes('--_a2ui-input: var(--a2ui-color-input, var(--_a2ui-bg));'));
   // The layer, the classes, and that it has no rule for print.
   assert.match(sheet, /@layer a2ui\s*\{/);
   for (const name of text.match(/`a2ui-[a-z-]+`/g)) assert(sheet.includes(`.${name.slice(1, -1)}`), name);
   assert(!/print/.test(sheet));
   says('`basic.css` has no rule for print');
   // What moves: once in 1.6 seconds, after half a second, in an eighth of a second, and only for who did not ask for less.
-  says('once in 1.6 seconds');
+  says('once in about three seconds');
   const moves = [...sheet.matchAll(/(?<![\w-])(animation|transition): ([^;}]+)/g)];
   assert.deepEqual(moves.map(([, kind, how]) => `${kind} ${/^a2ui-wait 1\.6s |^opacity 0s 0\.5s$|^background-color 0\.12s, color 0\.12s, border-color 0\.12s$/.exec(how)?.[0].trim()}`).sort(), ['animation a2ui-wait 1.6s', 'animation a2ui-wait 1.6s', 'animation a2ui-wait 1.6s', 'transition background-color 0.12s, color 0.12s, border-color 0.12s', 'transition opacity 0s 0.5s']);
   // Each of them stands in a block for a person who did not ask for less motion, but for the line that only comes.
@@ -424,6 +427,8 @@ test('the guide on the look: its names, its numbers and its sentences are those 
     const from = sheet.lastIndexOf(STILL, index);
     assert.equal(from >= 0 && isIn(from, index), !rule.startsWith('transition: opacity'), rule);
   }
+  // There and back again is one breath.
+  for (const [, how] of sheet.matchAll(/animation: (a2ui-wait [^;}]+)/g)) assert.match(how, /1\.6s .*infinite alternate/);
   assert(sheet.includes('[data-forma-working]') && text.includes('`[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after`'));
   assert.match(sheet, /--_a2ui-target: 24px/);
   says('is never lower than 24 pixels');
@@ -455,6 +460,14 @@ test('the guide on the look: its names, its numbers and its sentences are those 
 test('the guide on testing: the numbers and the names that it gives are those of the packages', () => {
   const says = saysIn('testing.md');
   const text = guide('testing.md');
+  // What the guide installs is what runs its tests here, each in its major version.
+  const [, installs] = /`npm install --save-dev ([^`]+)`/.exec(text);
+  const majors = installs.split(' ').map(name => name.split('@'));
+  assert.deepEqual(majors.map(([name]) => name), ['vitest', 'vite', 'happy-dom']);
+  for (const [name, major] of majors) assert.equal(JSON.parse(read(`node_modules/${name}/package.json`)).version.split('.')[0], major, name);
+  // The function of the starter that a test calls.
+  says('makes the page and its conversation in one function, `app`');
+  assert(read(`${STARTER}/src/main.rs`).includes('\nfn app(origin: &str) -> App {\n'));
   // A page gives up an agent that says nothing after the time that the client has by default.
   const [, idle] = /idleTimeoutMs: ([\d_]+),/.exec(read('packages/ag-ui/src/limits.ts'));
   assert.equal(Number(idle.replaceAll('_', '')), 30_000);

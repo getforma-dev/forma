@@ -38,6 +38,12 @@ body {
 .goal-bar rect {
   fill: var(--accent);
 }
+
+.goal-give button,
+.goal-give input {
+  min-block-size: 24px;
+  font: inherit;
+}
 /* src/app.css */
 @media print {
   :root {

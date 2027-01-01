@@ -18,8 +18,9 @@ const GIVE = { event: { name: 'give', context: { amount: { '@path': '/gift' } } 
 
 it('the goal that an agent writes is its label, a bar that is a quarter full, and one line', async () => {
   // The component as the guide writes it, letter for letter.
-  const [, written] = /An agent can now write `(\{[^`]+\})`/.exec(GUIDE)!;
-  screen = await drawSurface([catalog, basicCatalog], { components: [{ ...JSON.parse(written!), id: 'root' }] });
+  const [, written] = /\+ \.component\("roof", "Goal", json!\((.+?)\)\)\?/.exec(GUIDE)!;
+  const settings = JSON.parse(written!.replaceAll(/(^|\s)\+ /g, ' ').replace(/,\s*\+?\s*\}$/, '}'));
+  screen = await drawSurface([catalog, basicCatalog], { components: [{ ...settings, id: 'root', component: 'Goal' }] });
   const goal = screen.element('root');
   says('a person sees **A new roof**, and under it `1250 of 5000 euros`');
   expect([goal.querySelector('strong')!.textContent, goal.querySelector('p')!.textContent]).toEqual(['A new roof', '1250 of 5000 euros']);
@@ -78,4 +79,15 @@ it('a setting that the catalog does not have is refused by the page, and so is a
     const drawn = drawSurface([catalog, basicCatalog], { components: [{ id: 'root', component: 'Goal', label: 'A new roof', raised: 0, target: 5000, ...wrong }] });
     await expect(drawn, place).rejects.toThrow(new RegExp(`VALIDATION_FAILED[^]*${place}`));
   }
+});
+
+it('what a person types is lost where the agent gave a value and no path, and the page reports it', async () => {
+  says('what was typed is lost, and a page that was built with `npm run dev` reports a warning');
+  screen = await drawSurface([catalog, basicCatalog], { components: [{ id: 'root', component: 'Goal', label: 'A new roof', raised: 0, target: 5000, amount: 10, give: GIVE }] });
+  const field = screen.element('root').querySelector('input')!;
+  field.value = '20';
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  await Promise.resolve(); // a page reports after the handler
+  expect(screen.reports()).toMatchObject([{ code: 'DATA_ERROR', level: 'warning', path: '/amount' }]);
+  expect(screen.data('/')).not.toMatchObject({ gift: 20 });
 });

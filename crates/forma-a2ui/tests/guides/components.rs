@@ -6,12 +6,13 @@
 //! holds the first to the build, and a test below holds the second to the document.
 
 use std::error::Error;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use forma_a2ui::agent::{Drawing, Message, ModelKit, Recorded, Reply, ToolCall, Usage};
-use forma_a2ui::basic::{Column, Text};
+use forma_a2ui::basic::{Column, List, Text};
 use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_a2ui::testing::SurfacePage;
 use forma_a2ui::typed::path;
@@ -44,7 +45,7 @@ mod build_script {
     }
 }
 
-use club::{Goal, GoalGive};
+use club::{Goal, GoalGive, GoalUnit};
 
 /// The folder of the guide's catalog, from this crate.
 macro_rules! of_the_catalog {
@@ -153,10 +154,15 @@ fn manifest(ids: &[&str]) -> String {
 
 /// The server of the club, which draws with both catalogs.
 fn start() -> Server<Club> {
+    start_with(Club)
+}
+
+/// A server that draws with both catalogs.
+fn start_with<C: Conversation<Owner = You>>(app: C) -> Server<C> {
     let (page, manifest) = (crate::kit::page(), manifest(&[club::CATALOG_ID]));
     let talk = crate::kit::with_setup(&page, |setup| {
         let setup = Setup { manifest: &manifest, file: &file, ..setup };
-        Conversations::new(Club, Setup { catalogs: &[basic::CATALOG, CLUB], ..setup })
+        Conversations::new(app, Setup { catalogs: &[basic::CATALOG, CLUB], ..setup })
     });
     Server::of(talk.expect("it starts"))
 }
@@ -209,7 +215,7 @@ async fn the_first_html_has_the_goal_as_the_view_draws_it_with_what_only_the_pag
     assert!(goal.contains("<strong>A new roof</strong>") && goal.contains("<p>0 of 5000 euros</p>"), "{goal}");
     // A default of the catalog, and a value that a rule of the catalog works out from it: the server has both.
     assert!(goal.contains("euros") && goal.contains("step=\"5\""), "{goal}");
-    says("`step` is in the first HTML, because a rule is data");
+    says("`step` is in the first HTML");
     // What a function of the page works out is what the catalog says that it is until then.
     assert!(goal.contains("<rect height=\"4\" width=\"0\">"), "{goal}");
     says("the bar is empty in the first HTML until the script of the page has run");
@@ -246,6 +252,55 @@ async fn a_press_brings_what_the_person_typed_and_the_server_holds_it_to_what_a_
         assert_eq!(refused(&events), ["PRESS_REFUSED"], "{wrong}");
     }
     assert_eq!(server.state("fund").await, json!({ "raised": 20 }));
+}
+
+/// A club that collects for several things, one `Goal` for each. Whatever is pressed, it notes the amount.
+struct Goals;
+
+impl Conversation for Goals {
+    type Owner = You;
+    type State = Vec<Value>;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let goal = Goal::new().label(path("name")).raised(path("raised")).target(40).unit(GoalUnit::Hours);
+        let mut surface = Surface::new("goals", showing.catalogs)?;
+        surface
+            .add("root", List::new().children(path("/goals").each("goal")))?
+            .add("goal", goal.amount(path("gift")).give(GoalGive::new()))?
+            .data(
+                "/goals",
+                json!([
+                    { "name": "Paint the fence", "raised": 12, "gift": 1 },
+                    { "name": "Mow the pitch", "raised": 3, "gift": 2 },
+                ]),
+            )?;
+        Ok(surface.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        if let Some(press) = turn.pressed("give") {
+            turn.state.push(press.context["amount"].clone());
+        }
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        eprintln!("{failure}");
+    }
+}
+
+#[tokio::test]
+async fn in_a_list_an_action_brings_what_the_row_of_its_component_holds() {
+    let server = start_with(Goals);
+    let mut tab = server.tab("goals").await;
+    assert_eq!(tab.surface("goals").component("goal").expect("the goal")["unit"], "hours");
+    says("`.unit(GoalUnit::Hours)`");
+    says("bind it to the id in the row, and let the action bring it");
+    // The call as the guide on testing writes it: the surface, the component, the setting of the action, and the row.
+    for row in ["/goals/1", "/goals/0"] {
+        tab.run(tab.raising("goals", "goal", "give", row)).await.unwrap();
+    }
+    assert_eq!(server.state("goals").await, json!([2, 1]));
 }
 
 #[test]
@@ -315,7 +370,7 @@ fn second_version() -> Arc<Catalog> {
 }
 
 /// A page of the thread `fund` that was built with these catalogs, before it has asked for anything.
-async fn page_with(server: &Server<Club>, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
+async fn page_with<C: Conversation<Owner = You>>(server: &Server<C>, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
     let id = server.talk.open(&You, "fund").await;
     let router = axum::Router::new().route("/agent", server.talk.agent());
     SurfacePage::new(TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs(), catalogs)
@@ -349,6 +404,65 @@ async fn a_page_with_another_version_is_not_drawn_for_and_one_with_no_catalog_in
     // A page that is loaded then has the catalogs of the server, and its screen.
     let tab = server.tab("fund").await;
     assert!(tab.surface("fund").component("roof").is_some());
+}
+
+/// An agent with a database of its own, which here is a count of what was written to it.
+struct Ledger {
+    written: Arc<AtomicU32>,
+    /// Whether `reply` begins with `turn.show()`.
+    shows_first: bool,
+}
+
+impl Conversation for Ledger {
+    type Owner = You;
+    type State = Fund;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        Ok(fund(showing.state.raised, showing.catalogs)?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        if self.shows_first {
+            turn.show().await?;
+        }
+        self.written.fetch_add(1, Ordering::SeqCst);
+        turn.state.raised += 1;
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        eprintln!("{failure}");
+    }
+}
+
+#[tokio::test]
+async fn on_an_older_page_reply_has_run_before_show_fails_and_one_that_shows_first_has_done_nothing() {
+    says("**The thread is as it was, but `reply` has run.**");
+    says("begin `reply` with `turn.show().await?`");
+    for (shows_first, wanted) in [(false, 1), (true, 0)] {
+        let written = Arc::new(AtomicU32::new(0));
+        let server = start_with(Ledger { written: Arc::clone(&written), shows_first });
+        let standard = Arc::clone(&server.talk.catalogs()[0]);
+        let mut older = page_with(&server, vec![standard, second_version()]).await;
+        older.reload().await.expect("the thread");
+        let before = server.state("fund").await;
+        let events = older.run(older.saying("20 for the roof")).await.expect("a run");
+        assert!(events.iter().any(|event| json!(event)["code"] == "REPLY_FAILED"), "{events:?}");
+        assert_eq!(written.load(Ordering::SeqCst), wanted, "shows first: {shows_first}");
+        assert_eq!(server.state("fund").await, before, "the thread is as it was");
+
+        // With no catalog in common the request is refused before `reply`.
+        let mut alone = page_with(&server, vec![second_version()]).await;
+        alone.reload().await.expect("the thread");
+        alone.run(alone.saying("20 for the roof")).await.expect_err("nothing in common");
+        assert_eq!(written.load(Ordering::SeqCst), wanted);
+
+        // On a page of today it is written once, either way.
+        let mut tab = server.tab("fund").await;
+        tab.run(tab.saying("20 for the roof")).await.unwrap();
+        assert_eq!(written.load(Ordering::SeqCst), wanted + 1);
+        assert_eq!(tab.surface("fund").data()["raised"], 1);
+    }
 }
 
 #[test]

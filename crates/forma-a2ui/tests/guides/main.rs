@@ -9,6 +9,7 @@
 mod components;
 mod conversation;
 mod kit;
+mod look;
 mod testing;
 
 /// A guide with its module, both as text.
@@ -22,6 +23,7 @@ macro_rules! guide {
 const GUIDES: &[(&str, &str, &str)] = &[
     guide!("components.md", "components.rs"),
     guide!("conversation.md", "conversation.rs"),
+    guide!("look.md", "look.rs"),
     guide!("testing.md", "testing.rs"),
 ];
 
