@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { iconWords, questionWords, untold, wordsFor, type MessageKey, type Messages } from '../../src/renderer/messages.js';
+import { iconWords, questionWords, untold, wordsFor, WORKING, type MessageKey, type Messages } from '../../src/renderer/messages.js';
 
 const SOURCE = resolve(import.meta.dirname, '../../src');
 /** What reads a text out or shows it. A single word in one of these is enough. */
@@ -87,10 +87,10 @@ it('messages.json of the package lists every sentence with its name, and a trans
   const { icons, ...sentences } = list;
   // No language: whoever translates the file and leaves that line would have every word marked as English.
   expect('lang' in list).toBe(false);
-  // Every name of the two tables, in their order, each with the sentence that the package says.
-  const names = untold({}, []) as MessageKey[];
+  // Every name of the two tables, in their order, and then the one of `showTalk`, each with the sentence that the package says.
+  const names = untold({}, []) as (MessageKey | 'working')[];
   expect(names.length).toBeGreaterThan(35);
-  expect(Object.entries(sentences)).toEqual(names.map(name => [name, questionWords(name).text]));
+  expect(Object.entries(sentences)).toEqual(names.map(name => [name, name === 'working' ? WORKING : questionWords(name).text]));
   // Every icon of the Basic Catalog, with what it says in a button that has no words.
   const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json'), 'utf8')) as { components: { Icon: unknown } };
   const enums: string[][] = [];
@@ -114,7 +114,7 @@ it('messages.json of the package lists every sentence with its name, and a trans
   expect(untold({ ...translated, icons: {} }, all)).toEqual(['icons']);
   expect(untold({ ...translated, icons: {} }, [])).toEqual([]);
   for (const name of names) {
-    const { text, lang: said } = questionWords(name, translated, { label: 'ת', number: 1, all: 2, left: 1, answer: 'ת', limit: 3 });
+    const { text, lang: said } = name === 'working' ? { text: translated.working ?? WORKING, lang: translated.lang } : questionWords(name, translated, { label: 'ת', number: 1, all: 2, left: 1, answer: 'ת', limit: 3 });
     expect([name, /[a-z]{2}/i.test(text), said]).toEqual([name, false, 'he']);
   }
   // One that leaves names out says which, with the icons as one name.

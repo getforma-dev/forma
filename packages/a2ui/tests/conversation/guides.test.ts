@@ -7,6 +7,7 @@ import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { message, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createBasicCatalog } from '../../src/basic.js';
+import * as agUi from '../../../ag-ui/src/index.js';
 import * as talking from '../../src/conversation.js';
 import { snapshot, surface } from '../bridge/support.js';
 
@@ -103,11 +104,49 @@ describe('troubleshooting.md', () => {
   });
 });
 
-it('the script for the rest of `conversation` opens a thread that no server wrote, sends its header, and leaves nothing when it is closed', async () => {
-  const code = /^```ts\n(\/\/ panel\.ts\n.*?)^```$/ms.exec(guide('conversation.md'))![1]!;
+/** The blocks of TypeScript of a guide whose first line names this file, as the module that they are. */
+function run<T>(file: string): T {
+  const code = new RegExp(`^\x60\x60\x60ts\\n(// ${file}\\n.*?)^\x60\x60\x60$`, 'ms').exec(guide('conversation.md'))![1]!;
   const { outputText } = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-  const exports = {} as { openPacking(panel: Element, threadId: string, token: string): { talk: talking.Conversation; close(): void } };
-  new Function('require', 'exports', outputText)((name: string) => (name.endsWith('/basic') ? { basicCatalog } : talking), exports);
+  const exports = {} as T;
+  new Function('require', 'exports', outputText)((name: string) => (name.endsWith('/basic') ? { basicCatalog } : name === '@getforma/ag-ui' ? agUi : talking), exports);
+  return exports;
+}
+
+it('lines of your own in place of `showTalk` show who says what, as text and once, and the field keeps its words until the agent has them', async () => {
+  const { showLines } = run<{ showLines(talk: talking.Conversation, said: Element, form: HTMLFormElement): void }>('lines.ts');
+  const { agent, talk } = page(`${marked()}<ol></ol><form><input><button disabled></button></form>`, message('m', 'On the ', '<b>list</b>.'), refuse(503, 'STORE_FAILED'));
+  const [said, form, field] = [document.querySelector('ol')!, document.querySelector('form')!, document.querySelector('input')!];
+  showLines(talk, said, form);
+  for (const [words, left] of [[' Milk ', ''], ['Eggs', 'Eggs']]) {
+    const before = agent.requests.length;
+    field.value = words!;
+    form.querySelector('button')!.click();
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(before + 1));
+    await vi.waitFor(() => expect(talk.client.store.status()).not.toBe('running'));
+    await vi.waitFor(() => expect(field.value).toBe(left));
+  }
+  expect([...said.children].slice(0, 2).map(({ textContent, childElementCount }) => [textContent, childElementCount])).toEqual([['You: Milk', 0], ['Assistant: On the <b>list</b>.', 0]]);
+});
+
+it('Enter in a `textarea` sends with the three lines of the guide, and Shift with Enter and the Enter of an input method do not', async () => {
+  const { agent, talk } = page(`${marked()}<form><textarea></textarea><button disabled></button></form>`, []);
+  const field = document.querySelector('textarea')!;
+  run('enter.ts');
+  const press = (init: KeyboardEventInit = {}): boolean => field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...init }));
+  field.value = 'Milk';
+  // Before the script of the conversation listens the button is disabled, and nothing goes out.
+  press();
+  talking.showTalk(talk, { form: document.querySelector('form') });
+  expect([press({ shiftKey: true }), press({ isComposing: true }), press({ key: 'a' })]).toEqual([true, true, true]);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(agent.requests).toHaveLength(0);
+  expect(press()).toBe(false);
+  await vi.waitFor(() => expect(agent.requests).toHaveLength(1));
+});
+
+it('the script for the rest of `conversation` opens a thread that no server wrote, sends its header, and leaves nothing when it is closed', async () => {
+  const exports = run<{ openPacking(panel: Element, threadId: string, token: string): { talk: talking.Conversation; close(): void } }>('panel.ts');
 
   const question = { type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'q', reason: 'approval', message: 'Clear the list?' }] } } as unknown as ScriptStep;
   const agent = scriptAgent([], [snapshot([surface('Socks')]) as unknown as ScriptStep], [...message('m', 'May I?'), question]);

@@ -1,10 +1,12 @@
-// What a page tells the person of a conversation, and what the agent asks: every kind of question, as forms that come
-// with the first one, or the one question that needs no form, a yes or a no. Each writes into an element of the page's
-// own, and every word can be replaced. A page that says everything itself imports none of them.
+// What a page tells the person of a conversation, what the agent asks: every kind of question, as forms that come with
+// the first one, or the one question that needs no form, a yes or a no. And what stands beside the screens of the agent:
+// what was said, that it works, and the field to talk. Each writes into elements of the page's own, and every word can be
+// replaced. A page that says everything itself imports none of them, and docs/agent-ui/conversation.md shows how.
 import { selectAnswerable, type PendingInterrupt, type ResumeEntry } from '@getforma/ag-ui';
 import type { Catalog } from '../engine/catalog.js';
 import { rest } from '../renderer/focus.js';
 import { KIT } from '../renderer/forms-kit.js';
+import { WORKING } from '../renderer/messages.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
 import type { Conversation, Outcome } from './index.js';
 
@@ -351,5 +353,82 @@ export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'proces
     removeEventListener('online', online);
     forms?.end();
     sentence.remove();
+  };
+}
+
+/** Writes only what is another text: a screen reader may say again what is written again. */
+const write = <K extends string>(node: Record<K, string | null>, name: K, text: string): void => { if (node[name] !== text) node[name] = text; };
+
+/** The elements of `showTalk`. Each may be left out. Give what `querySelector` gave. */
+export interface TalkParts {
+  /**
+   * Gets one child for each message, in order, with the role of whoever said it as its class: an `li` in a list, and a
+   * `p` elsewhere. It holds these and nothing else, so send it empty. With `role="log"` a screen reader says what is new.
+   */
+  said?: Element | null;
+  /** Has a sentence while the agent works, and not while the page opens: nobody has asked for anything then. With `role="status"` a screen reader says it. */
+  working?: Element | null;
+  /** Its first field for text, an `input` or a `textarea`, and its submit button. Send the button disabled: it works only from this call on. */
+  form?: HTMLFormElement | null;
+}
+
+/** The words of `showTalk`. They go before those of the conversation's `messages`, where the sentence has the same name. */
+export interface TalkWords {
+  /** Stands in `working`. */
+  working: string;
+}
+
+/**
+ * Shows what was said and that the agent works, and sends what a person writes, in elements of the page's own. What is
+ * said is text and never HTML, and what is no text in a message is left out. The same words again change nothing, so a
+ * screen reader says each once, and a message that grows while it comes changes its one text.
+ *
+ * The words of the person stay in the field until the agent has them, and after that too when they typed on meanwhile.
+ * A field without words sends nothing. `tell` of the conversation hears what became of them.
+ *
+ * It gives the way to stop: what was said stays, the sentence goes, and the button is disabled again, so that no
+ * browser sends the form by itself. A page that wants another look than this writes its own.
+ */
+export function showTalk({ client: { store }, say, opened, messages }: Pick<Conversation, 'client' | 'messages' | 'opened' | 'say'>, { said, working, form }: TalkParts, words?: Partial<TalkWords>): () => void {
+  const controls = [...form?.elements ?? []] as HTMLInputElement[];
+  const field = controls.find(({ type }) => type.startsWith('text'));
+  const button = controls.find(({ type }) => type === 'submit');
+  if (process.env.NODE_ENV !== 'production') {
+    const missing = Object.entries({ said, working, form }).flatMap(([name, element]) => (element === null ? [`\`${name}\` is no element`] : []));
+    if (form && !field) missing.push('`form` has no field for text');
+    if (form && !button) missing.push('`form` has no submit button');
+    if (missing.length > 0) console.warn(`[forma] showTalk: ${missing.join(', ')}. The page goes without it.`);
+  }
+  /** What the page asks for while it opens is for itself, and nobody waits for an answer. */
+  let isOpen = false;
+  const draw = (): void => {
+    // What `selectMessages` of `@getforma/ag-ui` gives, without what that keeps for a page that asks more of a message.
+    const all = said ? store.conversation().filter(({ role }) => !['tool', 'reasoning', 'activity'].includes(role)) : [];
+    if (working) write(working, 'textContent', isOpen && store.status() === 'running' ? words?.working ?? messages?.working ?? WORKING : '');
+    all.forEach(({ role, content }, at) => {
+      const line = said!.children[at] ?? said!.appendChild(document.createElement(said!.matches('ol,ul') ? 'li' : 'p'));
+      write(line, 'className', role);
+      write(line.firstChild ?? line.appendChild(new Text()), 'nodeValue', typeof content === 'string' ? content : '');
+    });
+    while (said?.children[all.length]) said.children[all.length]?.remove();
+  };
+  draw();
+  const stop = store.subscribe(draw);
+  void opened.then(() => { isOpen = true; draw(); });
+  const send = async (event: Event): Promise<void> => {
+    event.preventDefault();
+    const sent = field?.value.trim();
+    if (sent && (await say(sent)).kind === 'done' && field?.value.trim() === sent) field.value = '';
+  };
+  form?.addEventListener('submit', send);
+  if (button) button.disabled = false;
+  return () => {
+    stop();
+    form?.removeEventListener('submit', send);
+    if (button) button.disabled = true;
+    isOpen = false;
+    draw();
+    // A page that opens only after this changes them no more.
+    working = said = null;
   };
 }

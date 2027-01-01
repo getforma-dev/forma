@@ -258,8 +258,8 @@ behind each name, and keep what stands in braces, such as `{label}`.
 
 A name that the file leaves out is said in English, and marked as English for a screen reader. So is an icon without a
 word under `icons`, where it is all that a button has. A page that was built with `npm run dev` says on the console
-which names those are. Your words are read in the language of the page around them. Only where they are in another one,
-add a line for it, such as `"lang": "de"`.
+which names those are. Only `working` has no such mark, because it stands in an element of yours. Your words are read in
+the language of the page around them. Only where they are in another one, add a line for it, such as `"lang": "de"`.
 
 Three functions take words of their own, as an argument and not from the file: `tellPerson`, `askPerson` for its two
 sentences, and `askYesOrNo`. So does `createDataCatalog` of `@getforma/a2ui-data`. What an agent writes is in the

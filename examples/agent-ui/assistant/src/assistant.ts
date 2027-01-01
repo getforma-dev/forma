@@ -1,8 +1,8 @@
 // The script of the page: its conversation with the assistant, which may stop to ask.
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
-import { beside } from '../../beside.js';
+import { askPerson, conversation, showTalk, tellPerson } from '@getforma/a2ui/conversation';
+import { inspect } from '@getforma/a2ui/inspector';
 
 const main = document.querySelector('main')!;
 const talk = conversation({
@@ -17,4 +17,6 @@ const talk = conversation({
 askPerson(talk, main.querySelector('#question')!, {
   messages: { approve: 'Yes, cancel it', send: 'Pause it', decline: 'No, keep it' },
 });
-beside(talk, main);
+showTalk(talk, { said: main.querySelector('#said'), working: main.querySelector('#working'), form: main.querySelector('form') });
+// The panel that shows what the agent sent, which only a build with `--watch` has in it.
+inspect(talk);

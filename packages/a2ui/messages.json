@@ -39,6 +39,7 @@
   "longest": "Please enter at most {limit} characters.",
   "least": "Please enter {limit} or more.",
   "most": "Please enter {limit} or less.",
+  "working": "The assistant is working on it.",
   "icons": {
     "accountCircle": "account",
     "add": "add",

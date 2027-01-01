@@ -30,6 +30,11 @@ export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', '.
  * no part of the total, so that the ceiling says what it costs to draw what an agent sends.
  */
 export const ADDED_ENTRIES = Object.freeze({ '@getforma/a2ui/approvals': 4_950, '@getforma/a2ui/adopt': 2_100, '@getforma/a2ui/conversation': 5_150, '@getforma/a2ui-data': 3_500 });
+/**
+ * Functions of such an entry that are not in its allowance, because a page that does not name them carries nothing of
+ * them. Each has a line of its own, which the size test of the package holds.
+ */
+export const APART = Object.freeze({ '@getforma/a2ui/conversation': ['showTalk'] });
 /** Of the development entries, the ones a build runs in Node. A page that reaches one must not bundle. */
 export const NODE_ENTRIES = Object.freeze(['./define', './build']);
 /** What a build reads and hands to a server. No page may download it, so it has no size here. */
@@ -80,7 +85,7 @@ export const measure = code => ({
 
 /** Each public entry's size, and `page`: the source of the page the ceiling is about, which names all that the page entries export. */
 export async function measureEntries(root = ROOT) {
-  const entries = {}, everything = [];
+  const entries = {}, everything = [], names = {};
   for (const [index, { specifier, page, node, style }] of publicEntries(root).entries()) {
     if (style) {
       entries[specifier] = measure(readFileSync(style));
@@ -88,12 +93,13 @@ export async function measureEntries(root = ROOT) {
     }
     const built = await bundle(`export * from ${JSON.stringify(specifier)};`, root, node ? 'node' : 'browser');
     entries[specifier] = measure(built.loaded);
+    names[specifier] = built.exports.filter(name => !APART[specifier]?.includes(name));
     // Named one by one: `export *` twice would drop a name that both entries export.
     if (page && built.exports.length) everything.push(`export { ${built.exports.map(name => `${name} as e${index}_${name}`).join(', ')} } from ${JSON.stringify(specifier)};`);
   }
   const page = everything.join('\n'), total = measure((await bundle(page, root)).loaded), added = {};
   for (const { specifier, adds } of publicEntries(root)) if (adds !== undefined) {
-    const { gzip } = measure((await bundle(`${page}\nexport * from ${JSON.stringify(specifier)};`, root)).loaded);
+    const { gzip } = measure((await bundle(`${page}\nexport { ${names[specifier].join(', ')} } from ${JSON.stringify(specifier)};`, root)).loaded);
     added[specifier] = { gzip: gzip - total.gzip, allowance: adds };
   }
   return { entries, page, total, added };

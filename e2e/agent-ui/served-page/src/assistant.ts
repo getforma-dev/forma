@@ -2,7 +2,7 @@
 // runs. One call takes those nodes over, and from then on holds the conversation with the agent.
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { askYesOrNo, conversation, tellPerson } from '@getforma/a2ui/conversation';
+import { askYesOrNo, conversation, showTalk, tellPerson } from '@getforma/a2ui/conversation';
 
 const main = document.querySelector('main')!;
 // What the person is told, in an element with `role="status"`. The sentences that name the list are this page's own.
@@ -33,15 +33,8 @@ const talk = conversation({
 askYesOrNo(talk, main.querySelector('#question')!);
 
 // A person can also say in words what to buy. The words stay until the agent has them, and so does what was typed
-// meanwhile.
-const form = main.querySelector('form')!;
-const field = form.querySelector('input')!;
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  const words = field.value;
-  if ((await talk.say(words)).kind === 'done' && field.value === words) field.value = '';
-});
-form.querySelector('button')!.disabled = false;
+// meanwhile. This page shows no list of what was said, and its place shows that the agent works.
+showTalk(talk, { form: main.querySelector('form') });
 
 // For a test too: what became of each surface that the server drew.
 void talk.opened.then(() => {

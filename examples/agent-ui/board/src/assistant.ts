@@ -1,9 +1,9 @@
 // The script of the page: its conversation with the agent of the board.
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { conversation, tellPerson } from '@getforma/a2ui/conversation';
+import { conversation, showTalk, tellPerson } from '@getforma/a2ui/conversation';
+import { inspect } from '@getforma/a2ui/inspector';
 import { dataCatalog } from '@getforma/a2ui-data';
-import { beside } from '../../beside.js';
 
 const main = document.querySelector('main')!;
 const talk = conversation({
@@ -16,4 +16,6 @@ const talk = conversation({
   hydrate: hydrateWhenReady,
   tell: tellPerson(main.querySelector('#notice')!),
 });
-beside(talk, main);
+showTalk(talk, { said: main.querySelector('#said'), working: main.querySelector('#working'), form: main.querySelector('form') });
+// The panel that shows what the agent sent, which only a build with `--watch` has in it.
+inspect(talk);

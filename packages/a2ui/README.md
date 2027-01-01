@@ -61,7 +61,7 @@ under it says what became of a request that did not get through. The
 
 | Entry | What it is | Where it is explained |
 |---|---|---|
-| `@getforma/a2ui/conversation` | `conversation`, with `tellPerson`, `askPerson`, `askYesOrNo` and `pageTools`. The only entry that loads `@getforma/ag-ui` | [A conversation](../../docs/agent-ui/conversation.md) |
+| `@getforma/a2ui/conversation` | `conversation`, with `showTalk`, `tellPerson`, `askPerson`, `askYesOrNo` and `pageTools`. The only entry that loads `@getforma/ag-ui` | [A conversation](../../docs/agent-ui/conversation.md) |
 | `@getforma/a2ui/basic` | `basicCatalog`: the standard's 18 components and its 14 functions. `createBasicCatalog` and `plainText`, for a part of it in your own way | [Screens](../../docs/agent-ui/screens.md), [Components](../../docs/agent-ui/components.md#a-part-of-the-basic-catalog-in-your-own-way) |
 | `@getforma/a2ui/basic.css` | The stylesheet of those components, in one cascade layer | [How it looks](../../docs/agent-ui/look.md) |
 | `@getforma/a2ui/adopt` | `hydrateWhenReady` and `hydrateSurfaces`, for a page whose surfaces a server drew into the first HTML | [The first response](../../docs/agent-ui/first-response.md) |
@@ -89,9 +89,10 @@ What `conversation` takes, and what it gives:
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` | [The rest of `conversation`](../../docs/agent-ui/conversation.md#the-rest-of-conversation) |
 | `limits` | The caps of the page's client. The page ends a request after five minutes: `{ responseTimeoutMs: 900_000 }` for an agent that needs longer | [A lost connection](../../docs/agent-ui/conversation.md#a-lost-connection) |
 | `talk.say(words)`, `talk.answer(entries)`, `talk.send(asks, more)` | One door: one request at a time, and nothing while the agent waits for an answer. Each gives an `Outcome`, and `tell` gets the same one. `talk.send({ paint: true })` asks for the screen as it is | [The outcomes](../../docs/agent-ui/conversation.md#what-became-of-it-the-outcomes), [The rest of `conversation`](../../docs/agent-ui/conversation.md#the-rest-of-conversation) |
-| `talk.opened`, `talk.dispose()` | Settles when the page has what its document did not bring. And lets go of everything that `conversation` made: nothing is sent after it. Call what `askPerson` or `askYesOrNo` returned as well, which takes the question away | [The rest of `conversation`](../../docs/agent-ui/conversation.md#the-rest-of-conversation) |
+| `talk.opened`, `talk.dispose()` | Settles when the page has what its document did not bring. And lets go of everything that `conversation` made: nothing is sent after it. Call what `showTalk`, `askPerson` or `askYesOrNo` returned as well, which lets go of their elements | [The rest of `conversation`](../../docs/agent-ui/conversation.md#the-rest-of-conversation) |
 | `talk.threadId`, `talk.label`, `talk.messages` | The id of the thread, the label of the surfaces, which a question is named with too, and the words that the surfaces and the forms are drawn with | [The rest of `conversation`](../../docs/agent-ui/conversation.md#the-rest-of-conversation) |
 | `talk.client`, `talk.processor`, `talk.bridge`, `talk.surfaces` | The parts that the conversation uses, for an application that has outgrown it | [A page without `conversation`](../../docs/agent-ui/by-hand-page.md) |
+| `showTalk(talk, { said, working, form }, words?)` | What was said, that the agent works, and the field to talk, in elements of yours. Each may be left out | [What a person says](../../docs/agent-ui/conversation.md#what-a-person-says) |
 | `tellPerson(element, words?)` | One sentence in `element` for each outcome, and after some a button that loads the page again. Give each code of your own agent a sentence in `codes` | [The outcomes](../../docs/agent-ui/conversation.md#what-became-of-it-the-outcomes) |
 | `askPerson(talk, element, options?)`, `askYesOrNo(talk, element, words?)` | Draws what the agent stopped to ask: every kind of question as a form, or one question with two buttons | [Questions](../../docs/agent-ui/questions.md) |
 
