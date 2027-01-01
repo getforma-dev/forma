@@ -309,7 +309,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 
 | What | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| All of `packages/a2ui`: tests, of them ended early, time | 803 with the development build's, 0, 5.2 min | 750, 83, 8.9 min | 750, 86, 6.1 to 7.0 min |
+| All of `packages/a2ui`: tests, of them ended early, time | 804 with the development build's, 0, 4.6 min | 751, 83, 7.7 min | 751, 86, 5.8 to 7.0 min |
 | The files that say "yes": tests, of them ended early, time | | 328, 22, 3.0 min | 328, 25, 2.1 min |
 | `packages/a2ui-data` | 17 tests, 11 s | 17, 11 s | 17, 11 s |
 | The served example, without the server's own tests | 21 tests, 28 s | 21, 52 s | 21, 44 s |
@@ -317,7 +317,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 
 ### A test that does not run to its end
 
-A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 750 tests. In WebKit three more end early, for the last two rows here.
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 751 tests. In WebKit three more end early, for the last two rows here.
 
 | Why | Where | In |
 |---|---|---|
