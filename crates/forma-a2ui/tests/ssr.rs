@@ -23,7 +23,8 @@ use forma_a2ui::{decode_action, ActionError, Surface, ValidationConfig, Validato
 use serde_json::{json, Value};
 
 use support::{
-    block_of, block_text, element, keys_of, page, tags_of, tree_of, words_of, Stage, BASIC, REPORTS,
+    basic_document, block_of, block_text, element, json_of, keys_of, page, tags_of, tree_of,
+    views_of, words_of, Stage, BASIC, REPORTS,
 };
 
 fn text(id: &'static str, words: &str) -> (&'static str, &'static str, Value) {
@@ -734,6 +735,97 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
     assert_eq!(button.get("aria-disabled"), Some("true"));
     assert!(tree.contains("Accept the terms first."));
     assert!(!tree.contains("Say your name."));
+}
+
+#[test]
+fn the_sentences_that_a_server_writes_by_itself_are_in_the_words_of_the_application() {
+    let no_address = json!({ "@call": "email", "args": { "value": "nobody" } });
+    // A template that comes from the data and calls what no catalog has: the rule cannot be worked out.
+    let unknown = json!({ "@call": "formatString", "args": { "value": { "@path": "/typed" } } });
+    let checked = |rule: Value| json!({ "label": "ת", "value": true, "@checks": [rule] });
+    let components = [
+        (
+            "root",
+            "Column",
+            json!({ "children": ["mail", "broken", "own"] }),
+        ),
+        (
+            "mail",
+            "CheckBox",
+            checked(json!({ "condition": no_address })),
+        ),
+        (
+            "broken",
+            "CheckBox",
+            checked(json!({ "condition": unknown })),
+        ),
+        (
+            "own",
+            "CheckBox",
+            checked(json!({ "condition": unknown, "message": "של הסוכן." })),
+        ),
+    ];
+    let data = json!({ "typed": "${secret_of_ada(value: 1)}" });
+
+    // Without words they are the English sentences of the list that a translation starts from.
+    let list = json_of("packages/a2ui/messages.json");
+    let english = [
+        list["email"].as_str().expect("email"),
+        list["unchecked"].as_str().expect("unchecked"),
+    ];
+    let stage = Stage::new();
+    let html = stage.draw(&components, data.clone());
+    let read = words_of(tree_of(&html));
+    assert!(
+        read.contains(english[0]) && read.contains(english[1]) && read.contains("של הסוכן."),
+        "{read}"
+    );
+
+    // With the file that the page gives as `messages`: the two that a server writes, and no English word.
+    let words = r#"{ "lang": "he", "email": "נא להזין כתובת דואר.", "unchecked": "לא ניתן לבדוק.", "close": "סגור", "icons": { "home": "בית" } }"#;
+    let translated = Stage {
+        catalogs: stage.catalogs.clone(),
+        views: Stage::new()
+            .views
+            .into_iter()
+            .map(|views| views.messages(words).expect("the words"))
+            .collect(),
+    };
+    let html = translated.draw(&components, data.clone());
+    let read = words_of(tree_of(&html));
+    for said in ["נא להזין כתובת דואר.", "לא ניתן לבדוק.", "של הסוכן."]
+    {
+        assert!(read.contains(said), "{said}: {read}");
+    }
+    assert!(
+        !read.chars().any(|letter| letter.is_ascii_alphabetic()),
+        "an English word: {read}"
+    );
+
+    // A file that leaves the two out leaves them in English, and names that a server does not write are the page's.
+    let partly = Stage {
+        catalogs: stage.catalogs.clone(),
+        views: Stage::new()
+            .views
+            .into_iter()
+            .map(|views| views.messages(r#"{ "close": 7 }"#).expect("the words"))
+            .collect(),
+    };
+    assert_eq!(
+        partly.draw(&components, data.clone()),
+        stage.draw(&components, data)
+    );
+    // What is no list of words stops the start, and says why.
+    for (text, why) in [
+        ("[]", "no JSON object"),
+        ("{", "no JSON"),
+        (r#"{ "email": 5 }"#, r#""email" that is no text"#),
+        (r#"{ "unchecked": null }"#, r#""unchecked" that is no text"#),
+    ] {
+        let (_, views) = views_of(&basic_document());
+        let refused = views.messages(text).expect_err(text);
+        assert!(refused.contains(why), "{text}: {refused}");
+    }
 }
 
 #[test]

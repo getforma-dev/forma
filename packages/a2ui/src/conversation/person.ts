@@ -230,6 +230,7 @@ export interface AskWords {
   reload: string;
 }
 
+/** `messages` are the words of the forms, in place of those that the conversation was given. */
 export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
   /** What the forms are drawn with. Without it, the first catalog of the conversation that has every component of a form. */
   catalog?: Catalog<ComponentImplementation>;
@@ -243,7 +244,7 @@ export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
  * takes a yes or a no needs no file: `askYesOrNo`.
  *
  * The forms are drawn with `catalog`, or else with the first catalog of the conversation that has every component of a
- * form. While the file is on its way for more than half a second, `element` says that the assistant has a question.
+ * form, and in the words that the conversation was given as `messages`. While the file is on its way for more than half a second, `element` says that the assistant has a question.
  * When it does not come, or no catalog can draw a form, it says that the question cannot be shown, with a button that
  * loads the page again: a browser may keep a failed import, so nothing asks a second time. Without a network the button
  * comes when the network is back. Nothing is answered for the person, the question stays open, and a file that comes
@@ -255,7 +256,7 @@ export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
  *
  * Give it an element with `role="group"` and a label. It gives the way to stop.
  */
-export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'processor'>, element: Element, { words = {}, ...options }: AskOptions = {}): () => void {
+export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'processor' | 'messages'>, element: Element, { words = {}, ...options }: AskOptions = {}): () => void {
   const { coming = 'The assistant has a question.', missing = 'The question cannot be shown right now.', reload = WORDS.reload } = words;
   const { store } = talk.client;
   const [change, back] = attend(element as HTMLElement);
@@ -294,7 +295,7 @@ export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'proces
     void import('../approvals/forms.js').finally(() => timers?.forEach(clearTimeout)).then(async ({ openForms }) => {
       if (isOver) return;
       // Throws when no catalog has what a form is made of.
-      forms = openForms(KIT, talk.processor.catalogs, element, { ...options, answer });
+      forms = openForms(KIT, talk.processor.catalogs, element, { messages: talk.messages, ...options, answer });
       await new Promise(done => setTimeout(done, LIVE));
       if (isOver) return;
       const after = change(asked.length > 0);

@@ -1147,7 +1147,7 @@ pub struct Setup<'a> {
 /// What few applications set, for [`Setup::options`]. Name what you set, and leave the rest:
 /// `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
 ///
-/// **The page has to say the same as the first four**, in the options of `conversation` of
+/// **The page has to say the same as the first four and as `messages`**, in the options of `conversation` of
 /// `@getforma/a2ui/conversation`, and by the Text of its catalog. Neither says anything of them by default, which is the same.
 #[derive(Default)]
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
@@ -1168,6 +1168,11 @@ pub struct Options<'a> {
     /// `plainText` of `@getforma/a2ui/basic`. Without it the server writes the Markdown of a text as elements, and such a
     /// page draws the surface again itself. As [`Views::plain`], for each catalog that has the name.
     pub plain: &'a [&'a str],
+    /// The words of the page's language, in place of the English sentences of the package: the text of the JSON file
+    /// that the page gives to `conversation` as `messages`, as with `include_str!`. The server writes two of them into
+    /// the first HTML, `email` and `unchecked`, and a page that has other words for those draws such a surface again
+    /// itself. As [`Views::messages`], for each catalog. `messages.json` of `@getforma/a2ui` lists every name.
+    pub messages: Option<&'a str>,
     /// What else a page may send, such as the results of the tools that it runs. The default is nothing.
     /// The surfaces are let in already, and the state of a page is never read.
     pub policy: DefaultTrustPolicy,
@@ -1185,6 +1190,8 @@ pub enum StartError {
     Page(Box<RenderError>),
     /// No place was named.
     NoPlace,
+    /// [`Options::messages`] is no JSON object, or has a value that is no text where a server reads one.
+    Messages(String),
     /// [`Setup::origin`] is not an origin as a browser writes it. The words name the value, and what to write in its
     /// place where it is only written differently.
     Origin(String),
@@ -1194,6 +1201,7 @@ impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Catalog(message) | Self::Origin(message) => f.write_str(message),
+            Self::Messages(message) => write!(f, "Options::messages: {message}"),
             Self::Views(error) => error.fmt(f),
             Self::Page(error) => error.fmt(f),
             Self::NoPlace => f.write_str("Setup::places names no place: write the name of the element that the surfaces stand in, as in <div data-forma-place=\"NAME\"></div>"),
@@ -1378,7 +1386,12 @@ impl<C: Conversation> Conversations<C> {
             let views = views(setup.manifest, Arc::clone(&catalog), setup.file);
             let views = views.map_err(StartError::Views)?;
             let plain = setup.options.plain.iter();
-            drawn_with.push(plain.fold(views, |views, name| views.plain(name)));
+            let views = plain.fold(views, |views, name| views.plain(name));
+            let views = match setup.options.messages {
+                Some(messages) => views.messages(messages).map_err(StartError::Messages)?,
+                None => views,
+            };
+            drawn_with.push(views);
             catalogs.push(catalog);
         }
         if setup.places.is_empty() {

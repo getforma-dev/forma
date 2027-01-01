@@ -623,16 +623,17 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         places: &[&'static str],
         origin: &str,
     ) -> Result<Self, StartError> {
-        Self::start_with(app, store, places, origin, &[CATALOG])
+        Self::start_with(app, store, places, origin, &[CATALOG], None)
     }
 
-    /// The same, for an application that draws with these catalogs.
+    /// The same, for an application that draws with these catalogs, and with these words where it has its own.
     fn start_with(
         app: C,
         store: Arc<dyn ThreadStore>,
         places: &[&'static str],
         origin: &str,
         catalogs: &[&str],
+        messages: Option<&str>,
     ) -> Result<Self, StartError> {
         let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
@@ -661,6 +662,7 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             options: Options {
                 // What else a page may send: the result of the one tool that it runs.
                 policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
+                messages,
                 ..Options::default()
             },
         };
@@ -1075,8 +1077,15 @@ async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_
 ) {
     let store = || Arc::new(MemoryThreadStore::new());
     let start = |catalogs: &[&str]| {
-        Server::start_with(Shop::default(), store(), &["orders"], ORIGIN, catalogs)
-            .expect("it starts")
+        Server::start_with(
+            Shop::default(),
+            store(),
+            &["orders"],
+            ORIGIN,
+            catalogs,
+            None,
+        )
+        .expect("it starts")
     };
     let (v1, v2) = (club("v1"), club("v2"));
     let server = start(&[CATALOG, &v2]);
@@ -1200,6 +1209,73 @@ async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_
         (422, "A2UI_CATALOG_MISMATCH")
     );
     assert_eq!(server.talk.app().log(), Vec::<String>::new());
+}
+
+/// A conversation whose screen has a rule that an address does not pass, and no sentence of the agent for it.
+struct Invitations;
+
+impl Conversation for Invitations {
+    type Owner = Visitor;
+    type State = ();
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let no_address = json!({ "@call": "email", "args": { "value": "nobody" } });
+        let held = json!({ "child": "send", "action": { "event": { "name": "send" } }, "@checks": [{ "condition": no_address }] });
+        let mut surface = Surface::new("orders", showing.catalogs)?;
+        surface.component("root", "Button", held)?.component(
+            "send",
+            "Text",
+            json!({ "text": "שלח" }),
+        )?;
+        Ok(surface.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        turn.show().await
+    }
+
+    fn failed(&self, _: &Failure<'_>) {}
+}
+
+#[tokio::test]
+async fn the_first_html_has_the_words_of_the_application_for_what_the_server_writes_by_itself() {
+    let start = |messages: Option<&str>| {
+        let store = Arc::new(MemoryThreadStore::new());
+        Server::start_with(
+            Invitations,
+            store,
+            &["orders"],
+            ORIGIN,
+            &[CATALOG],
+            messages,
+        )
+    };
+    let english = "Please enter a valid email address (e.g. user@example.com).";
+    let plain = start(None)
+        .expect("it starts")
+        .document("ann", "week")
+        .await;
+    assert!(plain.contains(english), "{plain}");
+    // The file that the page gives to `conversation` as `messages`, with the names that only a page says too.
+    let words = r#"{ "lang": "he", "email": "נא להזין כתובת דואר.", "close": "סגור", "icons": { "home": "בית" } }"#;
+    let own = start(Some(words))
+        .expect("it starts")
+        .document("ann", "week")
+        .await;
+    assert!(
+        own.contains("נא להזין כתובת דואר.") && !own.contains(english),
+        "{own}"
+    );
+    // The button is held back for the same reason in both.
+    let held = |html: &str| html.matches("aria-disabled=\"true\"").count();
+    assert_eq!((held(&own), held(&plain)), (1, 1));
+    // What is no list of words stops the start.
+    let refused = start(Some("[1]")).err().expect("it does not start");
+    assert!(matches!(&refused, StartError::Messages(_)), "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        "Options::messages: the messages are no JSON object"
+    );
 }
 
 #[tokio::test]

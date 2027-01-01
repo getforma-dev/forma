@@ -207,6 +207,26 @@ For print, write the rule yourself. The desk prints its screens on white, and ke
 }
 ```
 
+## In another language
+
+What the package says itself is English: `Part of this could not be shown.`, the button that closes a dialog, what is
+wrong with an entry in the form of a question. A page in another language gives it words of its own, in one file of
+JSON. `messages.json` in the folder of `@getforma/a2ui` lists every sentence by its name. Copy it, write your words
+behind each name, and keep what stands in braces, such as `{label}`.
+
+| Who | Gets the file as |
+|---|---|
+| The page | `messages` of `conversation`. The surfaces and the forms of `askPerson` are drawn with it |
+| The server | `messages` in the `Options` of its `Setup`, as `Some(include_str!("../admin/src/words.json"))`. It writes two of the sentences into the first HTML |
+
+A name that the file leaves out is said in English, and marked as English for a screen reader. A page that was built
+with `npm run dev` says on the console which names those are. Where your words are in another language than the page
+around them, the file says so as `"lang"`.
+
+Three functions take words of their own, as an argument and not from the file: `tellPerson`, `askPerson` for its two
+sentences, and `askYesOrNo`. So does `createDataCatalog` of `@getforma/a2ui-data`. What an agent writes is in the
+language that your agent writes in. A page from right to left needs `dir="rtl"` and nothing else.
+
 ## What a person hears
 
 A person who does not see the page finds the surface by its frame. It is a region with your label as its name, and the
@@ -298,9 +318,6 @@ Why a part is missing is never on the page. It is in the inspector, and the reas
 ## What does not work yet
 
 - **Print has no rule**, as above.
-- **The sentences of the package are English**: `new content`, `Part of this could not be shown.` and the others.
-  `conversation` has no option for them. The layer below takes a list of words in another language:
-  [the README of the package](../../packages/a2ui/README.md#while-a-surface-arrives) has it.
 - **A component of your own cannot read what a surface worked out**, such as the colour of the words on your accent.
   It has the names of your page.
 

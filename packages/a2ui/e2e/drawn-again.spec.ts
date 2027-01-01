@@ -18,6 +18,8 @@ interface Says {
   /** Changes the first text of the document before the page takes it over, as a script of the application might. */
   readonly changes?: boolean;
   readonly inspects?: boolean;
+  /** The words of the page, as an application gives them to `conversation`. */
+  readonly messages?: Readonly<Record<string, string>>;
 }
 interface App { served(): { refusal: string | null; why: string | null }[]; send(messages: Body[]): void; kept(): boolean; leave(): void }
 declare const app: App;
@@ -32,7 +34,7 @@ const SCRIPT = `
   const arrived = [...main.querySelectorAll('section *')];
   if (says.changes) main.querySelector('.a2ui-text').append(' (edited)');
   const processor = new MessageProcessor({ catalogs: [basicCatalog], ...(says.timeZone && { timeZone: says.timeZone }) });
-  const taken = hydrateSurfaces(processor, main, says.mediaOrigins ? { mediaOrigins: says.mediaOrigins } : {});
+  const taken = hydrateSurfaces(processor, main, { ...(says.mediaOrigins && { mediaOrigins: says.mediaOrigins }), ...(says.messages && { messages: says.messages }) });
   if (says.inspects) inspect({ processor, views: taken });
   globalThis.app = {
     served: () => taken.served.map(({ refusal = null, why = null }) => ({ refusal, why })),
@@ -66,7 +68,7 @@ function built(mode: Mode): Promise<Map<string, string>> {
 }
 
 /** What only the reasons say. */
-const WORDS = ['before the script ran is lost', 'Setup::origin', 'Options::media_origins', 'Options::time_zone', 'Setup::locale', 'usual reasons', 'as a server writes one', 'Say the same on both sides', 'an id of its own', 'from the same release', 'Let nothing but the page write'];
+const WORDS = ['before the script ran is lost', 'Setup::origin', 'Options::media_origins', 'Options::time_zone', 'Options::messages', 'Setup::locale', 'usual reasons', 'as a server writes one', 'Say the same on both sides', 'an id of its own', 'from the same release', 'Let nothing but the page write'];
 
 test.describe('a page that arrives drawn', () => {
   test.beforeAll(assertBuilt);
@@ -75,8 +77,8 @@ test.describe('a page that arrives drawn', () => {
    * Opens the page with what a server drew of `surfaces`, each with its own settings, and gives what the console was
    * warned of. What core says of nodes that it does not take is an error of the console, and is not among them.
    */
-  async function open(page: Page, problems: string[], mode: Mode, says: Says, surfaces: readonly (readonly [Body, Drawing?])[], lang = 'en'): Promise<string[]> {
-    const html = (await Promise.all(surfaces.map(([message, drawing = {}]) => page.evaluate(([message, drawing]) => rig.write([message], drawing), [message, drawing] as const)))).join('');
+  async function open(page: Page, problems: string[], mode: Mode, says: Says, surfaces: readonly (readonly [Body, Drawing?])[], lang = 'en', written: (html: string) => string = html => html): Promise<string[]> {
+    const html = written((await Promise.all(surfaces.map(([message, drawing = {}]) => page.evaluate(([message, drawing]) => rig.write([message], drawing), [message, drawing] as const)))).join(''));
     const own = await built(mode);
     await page.route(`${HERE}/app/**`, route => {
       const name = new URL(route.request().url()).pathname.replace('/app/', '');
@@ -126,6 +128,40 @@ test.describe('a page that arrives drawn', () => {
     // The page's own drawing stands there, with the text that it draws.
     await expect(page.locator('[data-a2ui-id=title]')).toHaveText('The dinner');
   });
+
+  // A button that a rule holds back, and no sentence of the agent for it: the function `email` says its own.
+  const INVITATION: Body = { version: '1.0', createSurface: { surfaceId: 'dinner', catalogId: BASIC, components: [
+    { id: 'root', component: 'Button', child: 'send', action: { event: { name: 'send' } }, '@checks': [{ condition: { '@call': 'email', args: { value: 'nobody' } } }] },
+    { id: 'send', component: 'Text', text: 'שלח' },
+  ] } };
+  const ENGLISH = 'Please enter a valid email address (e.g. user@example.com).';
+  const OWN = 'נא להזין כתובת דואר.';
+  /** As a server writes it that was given the same words as `Options::messages`. */
+  const inWords = (html: string): string => {
+    expect(html.split(ENGLISH)).toHaveLength(2);
+    return html.replace(ENGLISH, OWN);
+  };
+  const SAME_FILE = 'A page with words of its own gives the server the same ones: `messages` of `conversation` and `Options::messages` are one file.';
+
+  test('keeps what a server drew in the words of the application when it has the same words', async ({ page, problems }) => {
+    expect(await open(page, problems, 'development', { messages: { email: OWN } }, [[INVITATION, { locale: 'he' }]], 'he', inWords)).toEqual([]);
+    expect([await served(page), await page.evaluate(() => app.kept())]).toEqual([[{ refusal: null, why: null }], true]);
+    await expect(page.locator('.a2ui-error')).toHaveText(OWN);
+  });
+
+  for (const [name, says, written, reads] of [
+    ['a server without them and a page with them', { messages: { email: OWN } }, undefined, OWN],
+    ['a server with them and a page without them', {}, inWords, ENGLISH],
+  ] as const) {
+    test(`draws a surface again in its own words when the two sides have other words, and says where both get them: ${name}`, async ({ page, problems }) => {
+      const [warned, ...more] = await open(page, problems, 'development', says, [[INVITATION, { locale: 'he' }]], 'he', written);
+      expect(more).toEqual([]);
+      expect(warned).toContain('The HTML of the server is not what the page draws: ');
+      expect(warned).toContain(SAME_FILE);
+      expect(await served(page)).toEqual([{ refusal: 'html', why: warned }]);
+      await expect(page.locator('.a2ui-error')).toHaveText(reads);
+    });
+  }
 
   test('says so when it has to draw a surface again that it had taken over, once, with the same words in the inspector, and not for a surface that an agent or the page takes away', async ({ page, problems }) => {
     expect(await open(page, problems, 'development', { inspects: true }, [[surface('dinner')], [surface('other')]])).toEqual([]);

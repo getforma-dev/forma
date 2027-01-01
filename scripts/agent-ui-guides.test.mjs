@@ -651,10 +651,24 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   const built = readdirSync(join(ROOT, 'packages/a2ui/dist')).filter(file => file.endsWith('.js')).map(file => read(`packages/a2ui/dist/${file}`)).join('\n');
   for (const sentence of ['Part of this could not be shown.', 'This could not be shown.']) assert(built.includes(`"${sentence}"`) && text.includes(`\`${sentence}\``), sentence);
   assert(built.includes('"{label}: new content"') && text.includes('`Front desk: new content`'));
-  // `conversation` takes no words of the application: the guide says so, and the type is the list.
+  // In another language: `conversation` and the server take one file of words, whose names are the list of the package.
   const options = /interface ConversationOptions \{([^]*?)\n\}/.exec(read('packages/a2ui/dist/conversation.d.ts'))[1];
-  assert(!/messages\??:/.test(options) && /labelOf\?/.test(options));
-  says('`conversation` has no option for them');
+  assert(/messages\?: Messages;/.test(options) && /labelOf\?/.test(options));
+  says('| The page | `messages` of `conversation`. The surfaces and the forms of `askPerson` are drawn with it |');
+  assert(/pub messages: Option<&'a str>,/.test(read('crates/forma-a2ui/src/conversation.rs')));
+  says('`messages` in the `Options` of its `Setup`, as `Some(include_str!("../admin/src/words.json"))`');
+  const list = JSON.parse(read('packages/a2ui/messages.json'));
+  says('`messages.json` in the folder of `@getforma/a2ui` lists every sentence by its name');
+  assert(JSON.parse(read('packages/a2ui/package.json')).files.includes('messages.json'));
+  for (const sentence of ['Part of this could not be shown.', 'This could not be shown.']) assert(Object.values(list).includes(sentence), sentence);
+  assert(list.news.includes('{label}') && text.includes('such as `{label}`'));
+  // The server writes two of them: the ones that its own evaluation says.
+  says('It writes two of the sentences into the first HTML');
+  assert.deepEqual([...read('crates/forma-a2ui/src/ssr/views.rs').matchAll(/word\("(\w+)"\)/g)].map(([, name]) => name), ['email', 'unchecked']);
+  // A build for development says which names are left in English.
+  says('A page that was built with `npm run dev` says on the console which names those are');
+  assert(read('packages/a2ui/src/conversation/index.ts').includes("process.env.NODE_ENV !== 'production' && options.messages"));
+  assert(!/sentences of the package are English/.test(text));
   // The colours of the guide can be read: 4.5 to 1, each on its background, in both schemes.
   const pairs = Object.fromEntries([...text.matchAll(/(--\w+): light-dark\((#\w{6}), (#\w{6})\)/g)].map(([, name, light, dark]) => [name, [light, dark]]));
   const light = hex => { const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };

@@ -85,6 +85,8 @@ A `button` or a `span` moves nothing by itself: HTML's rules for authors allow n
 
 The page compares the language, the time zone and the media list with its own: the first two as text, the lists as sets of texts, so order and repeats do not matter. If one differs it does not adopt, and mounts its own drawing. A time zone that only one side names is no difference: a page that names none takes the server's (FORMA-639).
 
+**The words of a page in another language (FORMA-652).** A server writes two sentences by itself, where a rule did not pass and the agent gave none: what the function `email` says of a text that is no address, and what stands at a rule that could not be worked out. `Views::messages` takes the application's words for them, as the text of the JSON file that the page gives as `messages`, and `Options::messages` of a conversation hands it to the views of every catalog. They are no setting of the block: a page with other words than its server finds another text where it draws its own, which is the refusal `html` of section 4.2, as for a Text that only one side reads as Markdown. Every other sentence of the package is the page's alone: what holds it is empty, hidden or closed in the first HTML.
+
 ## 3. Where the values come from (FORMA-508)
 
 | Step | Rule | Whose |

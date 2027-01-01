@@ -382,6 +382,49 @@ describe('what must not happen to a person', () => {
     talk.dispose();
   });
 
+  it('the words of the page go to its surfaces and to the forms of askPerson, and a build for development says which names are left in English', async () => {
+    const { askPerson } = await import('../../src/conversation.js');
+    const list = JSON.parse((await import('node:fs')).readFileSync((await import('node:path')).resolve(import.meta.dirname, '../../messages.json'), 'utf8')) as Record<string, string>;
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // A surface whose only component never comes: the page says so under it, in its own words.
+    const half = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['missing'] }] })], 'a2ui-surface-shopping');
+    const asks = steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'q1', reason: 'input', message: 'כמה?', responseSchema: { type: 'object', properties: { count: { type: 'integer', title: 'כמות' } }, required: ['count'] } }] } });
+    const { place, notice } = page(marked(), steps(half), asks);
+    const words = { lang: 'he', incomplete: 'חלק חסר.', failed: 'לא ניתן להציג.', send: 'שלח', decline: 'דחה', asked: '{label} מחכה.', question: '{label}: {number}/{all}', needed: 'חובה.' };
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, messages: words, tell: tellPerson(notice) });
+    expect(talk.messages).toBe(words);
+    // The developer hears once which names the page leaves in English, and where every name stands.
+    expect(warned).toHaveBeenCalledTimes(1);
+    const [[line]] = warned.mock.calls as [[string]];
+    expect(line).toMatch(/^\[forma\] conversation: `messages` has no "icons", "label", "building", /);
+    expect(line).toContain('`messages.json` of @getforma/a2ui lists every name');
+    for (const name of Object.keys(words)) if (name !== 'lang') expect(line, name).not.toContain(`"${name}"`);
+    for (const name of Object.keys(list)) if (!(name in words)) expect(line, name).toContain(`"${name}"`);
+
+    await talk.say('Milk');
+    const said = place!.querySelector('.a2ui-surface-notice');
+    expect([said?.textContent, said?.getAttribute('lang')]).toEqual([words.incomplete, 'he']);
+
+    // The forms of a question are drawn with the same words, without a second mention of them.
+    const question = document.querySelector<HTMLElement>('#question')!;
+    const stop = askPerson(talk, question);
+    await talk.say('How many?');
+    await vi.waitFor(() => expect(question.querySelector('button')).not.toBeNull(), { timeout: 5_000 });
+    const buttons = [...question.querySelectorAll('button')].map(button => button.textContent);
+    expect(buttons).toEqual(expect.arrayContaining([words.send, words.decline]));
+    expect(question.textContent).toContain('Assistant מחכה.');
+    expect(question.textContent).not.toMatch(/Send|Decline|waiting for your answer/);
+    stop();
+    talk.dispose();
+
+    // Words that are whole, and a page that gives none, are told nothing.
+    warned.mockClear();
+    const whole = { ...list, icons: {} };
+    for (const messages of [whole, undefined]) conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, ...(messages && { messages }), tell: () => undefined }).dispose();
+    expect(warned).not.toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
   it('a page of another release reads that it is out of date, and what was typed stays in its field', async () => {
     const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
     const screen = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft: '' }, sendDataModel: true })], 'a2ui-surface-shopping');

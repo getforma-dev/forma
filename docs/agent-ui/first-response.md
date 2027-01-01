@@ -135,6 +135,7 @@ development the console says which of them differs, with what each side has.
 | `options.time_zone` | Nothing. The page takes the server's | Only a page that names another one draws the surface again |
 | `options.media_origins` | `mediaOrigins` | The page draws the surface again. The order of the list does not matter |
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
+| `options.messages` | `messages` | The same file of words on both sides, for [a page in another language](look.md#in-another-language). With other words the page draws again a surface that shows one of the two sentences which a server writes |
 | `options.label_of` | `labelOf` | The page writes its own label over the server's. A person may hear one name and then the other |
 | `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads `This cannot be used right now.`, and your log hears `REPLY_FAILED`. With no catalog in common, or with another version of one of yours, they read `This page is out of date.` |
 | `label` | Nothing. The place brings it | |

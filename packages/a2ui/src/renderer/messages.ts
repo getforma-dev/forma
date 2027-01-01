@@ -97,6 +97,9 @@ function filled(key: MessageKey, english: string, messages: Messages = {}, value
   return { text: text.replace(/\{(\w+)\}/g, (whole, name: string) => String(own(values, name) ?? whole)), lang };
 }
 
+/** The names that an application's words leave in English, for a build that tells the developer. `messages.json` of the package lists every name. */
+export const untold = (messages: Messages): string[] => ['icons', ...Object.keys({ ...ENGLISH, ...QUESTIONS })].filter(name => !Object.hasOwn(messages, name));
+
 export const wordsFor = (key: Key, messages?: Messages, values?: Values): Words => filled(key, ENGLISH[key], messages, values);
 /** The same for a form, which says some of the others too. */
 export const questionWords = (key: MessageKey, messages?: Messages, values?: Values): Words => filled(key, { ...ENGLISH, ...QUESTIONS }[key], messages, values);

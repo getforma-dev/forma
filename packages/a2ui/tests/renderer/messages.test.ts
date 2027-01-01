@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { iconWords, wordsFor } from '../../src/renderer/messages.js';
+import { iconWords, questionWords, untold, wordsFor, type MessageKey, type Messages } from '../../src/renderer/messages.js';
 
 const SOURCE = resolve(import.meta.dirname, '../../src');
 /** What reads a text out or shows it. A single word in one of these is enough. */
@@ -80,4 +80,38 @@ it('the words of an application replace those of the package one by one, each ma
   expect(wordsFor('filtered', { filtered: '{all}: {left} {other} {constructor}' }, { left: 3, all: 12 }).text).toBe('12: 3 {other} {constructor}');
   // The name is the agent's.
   expect([iconWords('constructor', messages).text, iconWords('__proto__', messages).lang]).toEqual(['constructor', 'en']);
+});
+
+it('messages.json of the package lists every sentence with its name, and a translation of all of it leaves nothing in English', () => {
+  const list = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../messages.json'), 'utf8')) as Record<string, string> & { icons: Record<string, string> };
+  const { lang, icons, ...sentences } = list;
+  expect(lang).toBe('en');
+  // Every name of the two tables, in their order, each with the sentence that the package says.
+  const names = untold({}).filter(name => name !== 'icons') as MessageKey[];
+  expect(names.length).toBeGreaterThan(35);
+  expect(Object.entries(sentences)).toEqual(names.map(name => [name, questionWords(name).text]));
+  // Every icon of the Basic Catalog, with what it says in a button that has no words.
+  const catalog = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json'), 'utf8')) as { components: { Icon: unknown } };
+  const enums: string[][] = [];
+  const find = (node: unknown): void => {
+    if (typeof node !== 'object' || node === null) return;
+    const { enum: values } = node as { enum?: unknown };
+    if (Array.isArray(values) && values.includes('shoppingCart')) enums.push(values as string[]);
+    Object.values(node).forEach(find);
+  };
+  find(catalog.components.Icon);
+  expect(enums).toHaveLength(1);
+  expect(Object.entries(icons)).toEqual(enums[0]!.map(name => [name, iconWords(name).text]));
+
+  // A translation: the list with other words under every name. No name is left, and no sentence is the English one.
+  const other = (text: string): string => text.replace(/[a-z]+(?![^{]*\})/gi, word => 'ש'.repeat(word.length));
+  const translated = { ...Object.fromEntries(Object.entries(sentences).map(([name, text]) => [name, other(text)])), lang: 'he', icons: Object.fromEntries(Object.keys(icons).map(name => [name, 'ש'])) } as Messages;
+  expect(untold(translated)).toEqual([]);
+  for (const name of names) {
+    const { text, lang: said } = questionWords(name, translated, { label: 'ת', number: 1, all: 2, left: 1, answer: 'ת', limit: 3 });
+    expect([name, /[a-z]{2}/i.test(text), said]).toEqual([name, false, 'he']);
+  }
+  // One that leaves names out says which, with the icons as one name.
+  expect(untold({ lang: 'he', close: 'סגור', news: 'חדש' })).toEqual(['icons', ...names.filter(name => name !== 'close' && name !== 'news')]);
+  expect(untold(Object.create({ close: 'inherited' }) as Messages)).toContain('close');
 });

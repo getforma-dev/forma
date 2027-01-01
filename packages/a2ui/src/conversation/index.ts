@@ -12,6 +12,7 @@ import type { Served } from '../adopt/surfaces.js';
 import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
 import type { Catalog } from '../engine/catalog.js';
 import { MessageProcessor } from '../engine/processor.js';
+import { untold, type Messages } from '../renderer/messages.js';
 import { renderSurfaces, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation } from '../renderer/types.js';
 import type { PageTools } from './tools.js';
@@ -49,7 +50,7 @@ interface Drawn {
   dispose(): void;
 }
 /** What draws them: `renderSurfaces`, or `hydrateWhenReady` of `@getforma/a2ui/adopt`, which may have a file to wait for. */
-type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; labelOf?(surfaceId: string): string | undefined; mediaOrigins?: readonly string[] }) => Drawn | Promise<Drawn>;
+type Draw = (processor: MessageProcessor<ComponentImplementation>, host: (surfaceId: string) => Element | undefined, options?: { label?: string; labelOf?(surfaceId: string): string | undefined; mediaOrigins?: readonly string[]; messages?: Messages }) => Drawn | Promise<Drawn>;
 
 export interface ConversationOptions {
   /** The agent's route, on the page's own origin. */
@@ -83,6 +84,13 @@ export interface ConversationOptions {
   label?: string;
   /** The label of one surface, by its id. Where it gives nothing, `label` holds. As `Options::label_of` of the server that drew the page: the page writes its own over another. */
   labelOf?(surfaceId: string): string | undefined;
+  /**
+   * The words of the page's language, in place of the English ones that the package says to a person in a surface and in
+   * the forms of `askPerson`: the names of `messages.json` of the package, all of them or some. A file of JSON with
+   * them is also what `Options::messages` of the server takes, which draws the page with two of them: give both sides
+   * the same file. A build for development says which names are left in English.
+   */
+  messages?: Messages;
   /** The tools that the page runs: `pageTools(registry)`. */
   tools?: PageTools;
   /** A `fetch` of your own, as for a header with each request. */
@@ -92,6 +100,8 @@ export interface ConversationOptions {
 export interface Conversation {
   /** The thread that every request names. Empty when the page has none. */
   readonly threadId: string;
+  /** The words that the conversation was given, which `askPerson` draws its forms with. */
+  readonly messages?: Messages | undefined;
   /** What a person says in words. Until it gives `done`, the words are the page's to keep. */
   say(words: string): Promise<Outcome>;
   /** One request through the same door. `asks` is for the bridge, as `{ paint: true }`, and `more` are members of the request itself. */
@@ -143,6 +153,11 @@ export function conversation(options: ConversationOptions): Conversation {
       : mark && options.threadId !== undefined && options.threadId !== threadId ? '`threadId` is not the thread of the place'
         : !options.hydrate && place.querySelector(FRAME) ? 'the place arrives drawn: pass `hydrate: hydrateWhenReady`' : '';
   if (dead) report(dead);
+  // A translation that is not whole shows two languages on one page, and nobody sees it who reads only one of them.
+  if (process.env.NODE_ENV !== 'production' && options.messages) {
+    const english = untold(options.messages);
+    if (english.length > 0) console.warn(`[forma] conversation: \`messages\` has no ${english.map(name => `"${name}"`).join(', ')}. A person reads these in English. \`messages.json\` of @getforma/a2ui lists every name with its English sentence.`);
+  }
 
   const processor = new MessageProcessor<ComponentImplementation>({
     catalogs: [...options.catalogs], ...(options.timeZone !== undefined && { timeZone: options.timeZone }), ...(options.onOpenUrl && { onOpenUrl: options.onOpenUrl }),
@@ -188,7 +203,7 @@ export function conversation(options: ConversationOptions): Conversation {
   document.addEventListener('input', hear);
 
   // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.labelOf && { labelOf: options.labelOf }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }) });
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.labelOf && { labelOf: options.labelOf }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }), ...(options.messages && { messages: options.messages }) });
   /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
   const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
 
@@ -327,6 +342,7 @@ export function conversation(options: ConversationOptions): Conversation {
 
   return {
     threadId,
+    messages: options.messages,
     send,
     say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),
     answer: async entries => {
