@@ -77,6 +77,36 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
   expect(await page.evaluate(() => globalThis.gone.map(each => each.deref()?.nodeName ?? null))).toEqual([null, null]);
 });
 
+// Chromium tells of the focus that goes while an element is being removed, and then the data may change under the removal.
+for (const end of ['dispose', 'the owner ends'] as const) test(`every surface leaves the page when the focus is on a radio button and the row of that button goes as the focus does: ${end}`, async ({ page, browserName }) => {
+  const seen = await page.evaluate(async end => {
+    const { core, messages } = rig;
+    const set = rig.stage();
+    const { views, endOwner } = core.createRoot(endOwner => ({ views: rig.renderSurfaces(set.processor, set.host), endOwner }));
+    const options = ['one', 'two', 'three'].map(value => ({ label: value, value }));
+    for (const id of ['a', 'b']) set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: [{ chosen: ['two'] }, { chosen: ['one'] }] }, components: [
+      { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'One', options, value: { '@path': 'chosen' } }] }, id));
+    await new Promise(resolve => setTimeout(resolve));
+    const radio = set.host.querySelector<HTMLElement>('[type=radio]:checked')!;
+    radio.focus();
+    const before = [document.activeElement === radio, set.host.querySelectorAll('.a2ui-surface').length, set.host.querySelectorAll('[type=radio]').length];
+    const data = ['a', 'b'].map(id => set.processor.surface(id)!.dataModel);
+    let told = 0;
+    set.host.addEventListener('focusout', () => {
+      told++;
+      for (const each of data) each.set('/rows', []);
+    });
+    let thrown = '';
+    try {
+      if (end === 'dispose') views.dispose();
+      else endOwner();
+    } catch (error) { thrown = String(error); }
+    await new Promise(resolve => setTimeout(resolve));
+    return { before, told, thrown, surfaces: set.host.querySelectorAll('.a2ui-surface').length, radios: set.host.querySelectorAll('[type=radio]').length, subscriptions: set.processor.activeSubscriptions(), codes: set.codes(), errors: rig.errors };
+  }, end);
+  expect(seen).toEqual({ before: [true, 2, 12], told: browserName === 'chromium' ? 1 : 0, thrown: '', surfaces: 0, radios: 0, subscriptions: 0, codes: [], errors: [] });
+});
+
 test('rows that leave let go of their data, and their elements, while the surface lives', async ({ page }) => {
   const seen = await page.evaluate(() => {
     const { messages } = rig;
