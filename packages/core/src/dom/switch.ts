@@ -4,16 +4,19 @@
  * Maps a reactive value to one of N render branches.
  * Caches previously rendered nodes for instant swap-back.
  *
- * Each cached branch gets its own reactive root (ownership scope) so that:
+ * Each cached branch gets its own reactive root (ownership scope), which only
+ * this switch holds, so that:
  *  1. Inner effects survive when the switch effect re-runs (alien-signals
  *     would otherwise dispose child effects linked to the parent).
  *  2. Inner effects are explicitly disposed when the branch is evicted
  *     from the cache or the switch itself is torn down.
+ *  3. The branch belongs to the switch, whoever wrote the signal that drew it
+ *     (controlEffect in reactive/effect.ts).
  *
  * SolidJS equivalent: <Switch><Match when={}>
  */
 
-import { internalEffect, untrack, createRoot, registerDisposer } from 'forma/reactive';
+import { controlEffect, untrack, createUnownedRoot } from 'forma/reactive';
 import { getNamespace, insertNs, withNamespace } from './namespace.js';
 import { branchNode, type Branch } from './normalize-text.js';
 
@@ -68,7 +71,9 @@ export function createSwitch<T>(
   // built in.
   let ns = getNamespace();
 
-  const switchDispose = internalEffect(() => {
+  // Attach a cleanup marker so external disposal (via disposeComponent or
+  // parent root teardown) can clean up all cached branches.
+  (fragment as any).__switchDispose = controlEffect(() => {
     const val = value();
     if (val === currentMatch) return; // Same branch, skip
 
@@ -106,12 +111,12 @@ export function createSwitch<T>(
     if (matchedCase) {
       let entry = cache.get(val);
       if (!entry) {
-        // Render inside a createRoot so child effects are tracked for
+        // Render inside a root of its own so child effects are tracked for
         // disposal, and inside untrack so they are NOT linked to the
         // switch effect (alien-signals disposes child effects on parent
         // re-run, which would kill reactivity in cached branches).
         let branchDispose!: () => void;
-        const node = branchNode(createRoot((dispose) => {
+        const node = branchNode(createUnownedRoot((dispose) => {
           branchDispose = dispose;
           return untrack(() => withNamespace(ns, matchedCase.render));
         }));
@@ -128,29 +133,15 @@ export function createSwitch<T>(
     if (currentNode) {
       parent.insertBefore(currentNode, endMarker);
     }
-  });
-
-  // Defense-in-depth: when the parent root is disposed, explicitly dispose
-  // all cached branches and clear references. The branch roots are already
-  // auto-registered with the parent (Solid-style ownership), but the cache
-  // Map still holds stale references that prevent GC.
-  registerDisposer(() => {
+  }, () => {
+    // The switch ends, with the owner it was made under or by
+    // __switchDispose: dispose every cached branch and drop the references.
     for (const entry of cache.values()) {
       entry.dispose();
     }
     cache.clear();
     currentNode = null;
   });
-
-  // Attach a cleanup marker so external disposal (via disposeComponent or
-  // parent root teardown) can clean up all cached branches.
-  (fragment as any).__switchDispose = () => {
-    switchDispose();
-    for (const entry of cache.values()) {
-      entry.dispose();
-    }
-    cache.clear();
-  };
 
   return fragment;
 }

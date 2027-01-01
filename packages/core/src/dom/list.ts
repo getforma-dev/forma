@@ -14,7 +14,7 @@
  * Total module budget: <2KB minified.
  */
 
-import { createSignal, internalEffect, untrack, createRoot, registerDisposer, __DEV__ } from '../reactive';
+import { createSignal, controlEffect, untrack, createUnownedRoot, registerDisposer, __DEV__ } from '../reactive';
 import { describingAdoption } from './adoption-description.js';
 import { deactivateIslandsIn } from './island-disposal.js';
 import { getNamespace, insertNs, withNamespace } from './namespace.js';
@@ -591,11 +591,14 @@ function createArrayList<T>(
   // Every generation owns all its effects, even when its root looks static.
   // Patching only children cannot transfer refs/imperative root bindings and
   // left both discarded candidates and replaced descendants subscribed.
+  // The root of a row is held by this list alone: the row belongs to the
+  // list, whoever wrote the signal that drew it (controlEffect in
+  // reactive/effect.ts).
   const renderOwned = (item: T, getIndex: () => number) => {
     let dispose!: () => void;
     let failure: unknown;
     let failed = false;
-    const element = createRoot((stop) => {
+    const element = createUnownedRoot((stop) => {
       dispose = stop;
       try {
         return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));
@@ -614,7 +617,7 @@ function createArrayList<T>(
     return { element: branchNode(element) as HTMLElement, dispose };
   };
 
-  internalEffect(() => {
+  controlEffect(() => {
     const newItems = items();
 
     // The parent is discovered lazily: once the fragment has been inserted
@@ -735,18 +738,15 @@ function createArrayList<T>(
 
     currentNodes = result.nodes;
     currentItems = result.items;
-  });
-
-  // Defense-in-depth: when the parent root is disposed, explicitly dispose
-  // all cached item roots and clear references. Item roots are already
-  // auto-registered with the parent (Solid-style ownership), but the cache
-  // Map still holds stale references that prevent GC.
-  registerDisposer(() => {
+  }, () => {
+    // The list ends with the owner it was made under: dispose every row and
+    // drop the references. The map is cleared and kept, so a row that is being
+    // drawn while this runs is found and swept when the draw returns.
     for (const cached of cache.values()) {
       deactivateIslandsIn?.(cached.element);
       cached.dispose();
     }
-    cache = new Map();
+    cache.clear();
     currentNodes = [];
     currentItems = [];
   });
