@@ -29,14 +29,16 @@
  *   FORMA-338).
  * - A function child returns text only. What it builds on a later run has no
  *   owner of its own (FORMA-558).
- * - The effect of a row never writes an array whose rows are rendered again
- *   when the item changes: each write is a new item, so each write would draw
- *   the row and run the effect again, with no end.
+ * - The effect of a row never replaces a collection whose rows are drawn again
+ *   for a new item: an array with `updateOnItemChange: 'rerender'`, or keyed
+ *   rows. Such a write makes new items, a new item draws its row again, and
+ *   the new row's effect writes again, with no end. The 100 draws that a helper
+ *   allows itself are reported then, and a program that reports anything fails.
  */
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   batch, createComputed, createEffect, createKeyedRows, createList, createRoot, createShow, createSignal,
-  createSwitch, h, mount, onCleanup, runWithOwner, untrack,
+  createSwitch, h, mount, onCleanup, onError, runWithOwner, untrack,
 } from '../index';
 import type { KeyedRows, Owner } from '../index';
 
@@ -204,7 +206,7 @@ class Program {
     if (this.profile === 'all' && r.chance(0.25)) scope.factoryWrite = { target: this.target(), value: r.int(8), mode: r.pick(MODES) };
     if (this.profile === 'all' && 'num' in reads && r.chance(0.2)) {
       const target = this.target(reads.num);
-      if (!('items' in target)) scope.effectWrite = { target, mode: r.pick(MODES) };
+      if (!('items' in target || 'store' in target)) scope.effectWrite = { target, mode: r.pick(MODES) };
     }
     for (let count = r.int(3); count > 0; count--) scope.kids.push(this.spec(depth));
     return scope;
@@ -244,7 +246,7 @@ class Program {
 
   /** A row, a branch or a case: the factory. */
   draw(scope: Scope, fresh: boolean, cached: boolean, name: string, index?: () => number, get?: () => Item): Node {
-    if (++this.draws > 200000) throw new Error('the program does not come to rest');
+    if (!fresh && ++this.draws > 5000) throw new Error('the program does not come to rest: one step drew 5,000 times');
     // A click counts where it lands: rows are in rows, and a click goes up through them.
     const element = h('p', get && !fresh ? { onClick: (event: Event) => { if (event.target === event.currentTarget) this.clicks++; } } : null,
       name, ':', () => String(this.read(scope.reads)),
@@ -302,6 +304,7 @@ class Program {
 
   step(): void {
     const r = this.random, kind = r.int(10);
+    this.draws = 0;
     if (kind < 6) {
       const target = this.profile === 'all' ? this.target() : { num: r.int(this.nums.length) }, n = r.int(8);
       const mode = this.profile === 'all' ? r.pick(MODES) : 'plain';
@@ -378,6 +381,10 @@ function runProgram(seed: number, profile: string): string | undefined {
   // The pages are in the document, as pages are.
   const hosts = [document.createElement('div'), document.createElement('div')];
   document.body.append(...hosts);
+  // Nothing may be reported: neither a binding that threw nor a helper that did not come to rest.
+  const reported: string[] = [];
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const off = onError((error, info) => { reported.push(`${info?.source}: ${(error as Error)?.message ?? error}`); });
   try {
     const before = r.int(3);
     for (let i = 0; i < before; i++) program.writer();
@@ -387,19 +394,22 @@ function runProgram(seed: number, profile: string): string | undefined {
       program.mountPage(page);
     }
     for (let i = r.int(3); i > 0; i--) program.writer();
-    let problem = program.check();
+    const check = () => reported[0] ? `reported ${reported[0]}` : program.check();
+    let problem = check();
     if (problem) return fail('after the first render', problem);
     const steps = 6 + r.int(10);
     for (let step = 1; step <= steps; step++) {
       program.step();
-      problem = program.check();
+      problem = check();
       if (problem) return fail(`after step ${step}`, problem);
     }
-    problem = program.end();
-    return problem && fail('at the end', problem);
+    problem = program.end() ?? (reported[0] && `reported ${reported[0]}`);
+    return problem ? fail('at the end', problem) : undefined;
   } catch (error) {
     return fail('thrown', String((error as Error)?.stack ?? error));
   } finally {
+    off();
+    quiet.mockRestore();
     for (const host of hosts) host.remove();
   }
 }
