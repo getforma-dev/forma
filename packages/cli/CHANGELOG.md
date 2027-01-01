@@ -6,22 +6,6 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
-- `forma check` finds what the app's build refuses when it bundles a page, on a
-  browser page and on a server-rendered one. It now makes the first step of the
-  build itself, in memory, with the app's own esbuild and with the installed
-  packages. Before, each of these was "no findings" while `npm run build`
-  failed: a package's style sheet that names pictures or fonts, such as
-  `import 'leaflet/dist/leaflet.css'`; a package that needs Node.js; a style
-  sheet of the app that names a font, or a picture that is not there; a name
-  that a `.js` file or a package does not export; `'use server'` in a browser
-  page (`BUILD-808`); and JSX in an app whose `tsconfig.json` says
-  `"jsx": "react-jsx"`. A mistake inside a package is one `CHECK-001` at the
-  app's import of it, with the first reason and its place. An alias or a `#name`
-  that leads nowhere is `CHECK-001` too; it was an info line. The files that a
-  page imports by a pattern, such as ``import(`./${lang}.json`)``, are checked,
-  and the line that said they were not is gone. A package that is not installed
-  is still no finding. Where esbuild is not installed, or does not answer, one
-  info line says that the imports were not checked.
 - `forma check` and `forma catalog` pass over the name of a package that brings
   an A2UI catalog in the `catalogs` list of build.ts (experimental), such as
   `@getforma/a2ui-data`, where the app's `@getforma/build` knows such a name.
@@ -40,6 +24,68 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma check` reads `isolated: true` on an entry of build.ts. Such an entry
   names its own source, so check passes on a clean clone with no build. On an
   owner of a navigation group it is `BUILD-827`, as the build refuses it.
+
+## [3.2.7]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.7) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.7/packages/cli)
+
+- `forma check` finds what the app's build refuses when it bundles a page, on a
+  browser page and on a server-rendered one. It now makes the first step of the
+  build itself, in memory, with the app's own esbuild and with the installed
+  packages. Before, each of these was "no findings" while `npm run build`
+  failed: a package's style sheet that names pictures or fonts, such as
+  `import 'leaflet/dist/leaflet.css'`; a package that needs Node.js; a style
+  sheet of the app that names a font, or a picture that is not there; a name
+  that a `.js` file or a package does not export; `'use server'` in a browser
+  page (`BUILD-808`); and JSX in an app whose `tsconfig.json` says
+  `"jsx": "react-jsx"`. A mistake inside a package is one `CHECK-001` at the
+  app's import of it, with the first reason and its place. An alias or a `#name`
+  that leads nowhere is `CHECK-001` too; it was an info line. The files that a
+  page imports by a pattern, such as ``import(`./${lang}.json`)``, are checked,
+  and the line that said they were not is gone. A package that `package.json`
+  names and that is not installed is still no finding. Where esbuild is not
+  installed, or does not answer, one info line says that the imports were not
+  checked.
+- Where `node_modules/@getforma`, or another scope folder, is a link to another
+  checkout's, each suggested install command first removes the link, and the
+  message names it. The `npm install` and `npm i -D -E` that the CLI suggested
+  broke the other checkout's packages. Where `admin/` itself is a link to another
+  checkout's, the CLI says so and suggests no command that installs there.
+- `forma verify full` compiled a crate again in every run where the crate had a
+  `build.rs` once, and `target/` was then copied from another checkout. It now
+  compiles it once.
+- `forma mcp` says in a TypeScript-only app that it needs a Forma Stack app, as
+  `forma agents` does. It suggested a command that runs a file in `admin/`, a
+  folder that such an app does not have.
+- For a TypeScript error inside an installed package, `forma check` says that the
+  file is not the app's to edit, and names what helps: `"skipLibCheck": true` in
+  `tsconfig.json`, or another version of the package. It said to fix the file in
+  `node_modules`.
+- Where `package.json` overrides `@babel/traverse` for every package, the line of
+  `CLI-001` for a Babel that the compiler misreads is npm's scoped override. npm
+  refused the install command that stood there, and the same line came back.
+- `forma check` uses the esbuild that the app's build loads, also where the app or
+  another package, such as vite 4, brings an older one and npm keeps two copies.
+  With a very old one at the top, it reported `CHECK-001` for an app that builds.
+- A file of the app in a folder beside `admin/` that imports a package which
+  `admin/node_modules` holds is `CHECK-001` at that import. esbuild does not find
+  the package from there, so the build stops, and the check said "no findings".
+- An import of a package that is not installed, and that `package.json` does not
+  name, is `CHECK-001`. TypeScript says nothing of an import without names, of one
+  in a `.js` file and of one in a style sheet, so
+  `import 'leaflet/dist/leaflet.css'` before `npm i leaflet` was "no findings".
+- For a picture that a page imports, `CHECK-001` says how an app shows one: the
+  Rust server gives the file, and the page names its address. It spoke of style
+  sheets, and no document had the answer.
+- A style sheet that a page imports is `CHECK-104`. `@getforma/build` 3.2 links
+  only the style sheets of `cssEntries`, and writes an imported one to
+  `<page>.css`. In an app from the dashboard template that is the name of the
+  app's own style sheet, so `import 'uplot/dist/uPlot.min.css'` replaced it, and
+  both `forma check` and `forma verify` said that all was well. It is an error in
+  both now, with what to write instead. Elsewhere it is a note: no route links
+  the style sheet.
+- The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]
 

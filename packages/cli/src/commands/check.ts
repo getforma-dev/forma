@@ -51,12 +51,13 @@ import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
+import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, pictureFix, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
   ContainmentRefusal,
   deniedToRead,
+  esbuildFolder,
   existsNotRegular,
   findProject,
   leaveLaunchFolder,
@@ -317,7 +318,7 @@ export async function pagesBundle(
   const given = { ...bundleEntries(project, config, ctx, compiler), named: compiler.named };
   const { entries } = given;
   if (entries.length === 0) return { ...given, bundled: { kind: 'bundle', errors: [], inputs: [], own: [], outside: [], unread: [], replaced: [], passes: 0 } };
-  if (!existsSync(path.join(project.npmDir, 'node_modules', 'esbuild', 'package.json'))) return { ...given, bundled: { kind: 'none', why: 'not-installed' } };
+  if (!existsSync(path.join(esbuildFolder(project.npmDir), 'package.json'))) return { ...given, bundled: { kind: 'none', why: 'not-installed' } };
   const request: BundleRequest = {
     npmDir: project.npmDir,
     root: project.root,
@@ -459,7 +460,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
       // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
-      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) d.message = esbuildWords(d.message, d.quotes, project, pathCtx);
+      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, pictureFix(d.message, d.quotes), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
@@ -467,7 +468,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const catalogue: CatalogueLookup = (code, message, file) =>
         compiler.catalogue(code, message) ??
         LINT_CATALOGUE[code] ??
-        (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file) : null) ??
+        (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file && path.relative(project.root, file)) : null) ??
         // The server's codes of a log, and the build's own code that the lint layer reports where no compiler is installed.
         (log || code === SERVER_FUNCTION ? withMessageFix(rows.get(code) ?? null, code, message) : null);
       data = renderCheck({

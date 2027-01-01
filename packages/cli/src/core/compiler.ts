@@ -23,6 +23,7 @@
 // [code, file, line, column, message], as the plugin does.
 
 import { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,7 +31,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
+import { esbuildFolder, outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
 import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -96,6 +97,18 @@ export const BUNDLE_FAILURE = 'CHECK-001';
 export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
 /** What a CHECK-001 says of a path that a style sheet writes with a slash in front. */
 export const SERVER_ROOT = "a path from the server's root";
+/**
+ * What to write in place of a page's import of a style sheet: tried with
+ * @getforma/build 3.2.0, the templates' server and a browser (BB-303). That
+ * build takes the first input alone with `tailwind: true`, so each sheet has an
+ * entry of its own; it copies a sheet as it is, and the browser passes over an
+ * @import that stands after a rule, so the sheet that it names comes first; and
+ * the server's policy allows data: for pictures and not for fonts.
+ */
+export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries of build.ts, and 'uplot' in the css list of its routes. It is copied as it is: write its pictures as data: URLs, and its fonts as url("/_assets/<file>.woff2"), with the files in fontDir. A sheet that it @imports is not followed: name that one too, before it, as input: ['a.css', 'b.css']. Only an entry with tailwind: true, of one file, follows an @import and knows @apply.`;
+const TAKES = 'The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only.';
+/** What to write in place of a page's import of a picture: tried with the templates' servers and a browser (BB-305). */
+export const PICTURE_FIX = `${TAKES} The server gives a picture: in src/main.rs, add #[derive(Embed)] #[folder = "admin/src/pictures/"] struct Pictures; and .route("/pictures/{*filename}", get(assets::serve_asset::<Pictures>)). Write <img src="/pictures/<file>"> in the page; in a navigation group, which takes no <img>, a CSS background.`;
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
@@ -138,18 +151,17 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean, e
 
 /** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
 function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
-  const { cause, run, next, why } = reinstallLine(npmDir, at);
-  return new CliRefusal('CLI-003', `${what}; ${cause}run ${run}${after}${why}`, [next], detail);
+  const { says, run, next, why } = reinstallLine(npmDir, at);
+  return new CliRefusal('CLI-003', `${what}; ${says(`run ${run}${after}${why}`)}`, [next], detail);
 }
 
 /**
- * Resolves `node_modules/<name>`'s entry file and checks that its real path lies
- * under the real path of `npmDir/node_modules`; refuses with CLI-002 otherwise.
- * Returns null when the package is not installed.
+ * Resolves `node_modules/<name>`'s entry file, or that of `pkgDir`, and checks
+ * that its real path lies under the real path of `npmDir/node_modules`; refuses
+ * with CLI-002 otherwise. Returns null when the package is not installed.
  */
-export function resolveInstalled(npmDir: string, name: string, allowMain: boolean, at?: RunsIn, entry = '.'): { file: string; version: string } | null {
+export function resolveInstalled(npmDir: string, name: string, allowMain: boolean, at?: RunsIn, pkgDir: string = path.join(npmDir, 'node_modules', ...name.split('/')), entry = '.'): { file: string; version: string } | null {
   const nodeModules = path.join(npmDir, 'node_modules');
-  const pkgDir = path.join(nodeModules, ...name.split('/'));
   if (!existsSync(path.join(pkgDir, 'package.json'))) return null;
   const pkg = readPackageJson(pkgDir);
   if (!pkg) throw reinstall(npmDir, at, `${name} in node_modules has an unreadable package.json`);
@@ -229,7 +241,7 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     // What the bundle of the pages refuses (bundle.ts): esbuild's words, or forma's own after them.
     code: BUNDLE_FAILURE,
     message: 'No loader is configured for',
-    fix: "The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only. A package's style sheet can be copied into the app without the rules that name pictures or fonts, or with them as data: URLs.",
+    fix: `${TAKES} ${SHEET_FIX}`,
   },
   {
     code: BUNDLE_FAILURE,
@@ -240,7 +252,7 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     // Tried with @getforma/build 3.2.0: a style sheet of cssEntries is not bundled, and keeps such a path.
     code: BUNDLE_FAILURE,
     message: SERVER_ROOT,
-    fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written. A style sheet that a page imports may name only files that are on this disk, by a relative path.",
+    fix: 'Put the rule in a style sheet of cssEntries in build.ts: it is copied as it is.',
   },
   ...['/jsx-runtime"', '/jsx-dev-runtime"'].map((message) => ({
     code: BUNDLE_FAILURE,
@@ -335,15 +347,30 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   }
 }
 
-/** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
+/**
+ * Stops the copy of esbuild that the compiler loaded for its transforms, where
+ * npm keeps two and it is not the build's, `own` (BB-294): a program of its own,
+ * which would stay as long as this process.
+ */
+function stopCompilers(npmDir: string, own: string): unknown {
+  try {
+    const file = realpathSync.native(path.join(esbuildFolder(npmDir, 'compiler'), 'lib', 'main.js'));
+    const loaded = createRequire(file).cache[file]?.exports as { stop?: () => unknown } | undefined;
+    return file === own ? undefined : loaded?.stop?.();
+  } catch {
+    return undefined; // Not installed.
+  }
+}
+
+/** The app's own esbuild: the one that its build loads (esbuildFolder). */
 export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEsbuild> {
-  const found = resolveInstalled(npmDir, 'esbuild', true, at);
+  const found = resolveInstalled(npmDir, 'esbuild', true, at, esbuildFolder(npmDir));
   if (!found) throw reinstall(npmDir, at, 'esbuild is not installed beside @getforma/compiler', { dir: npmDir, untrusted_fields: ['dir'] });
   const mod = (await importInstalled(found, 'esbuild', npmDir, at)) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
   if (typeof build !== 'function') throw reinstall(npmDir, at, 'the installed esbuild has no build()');
-  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop } : {}) };
+  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop: () => Promise.all([stop(), stopCompilers(npmDir, found.file)]) } : {}) };
 }
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;

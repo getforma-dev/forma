@@ -216,11 +216,19 @@ describe('mcp-nonet: as a stdio child of the built bin', () => {
 describe('mcp-nonet: only the SDK’s stdio server path is bundled', () => {
   const dist = path.join(PKG, 'dist');
   const files = readdirSync(dist).filter((f) => f.endsWith('.js'));
+  // What esbuild put in each file of dist, and what each imports that is not in the package (a module of Node.js, zod).
+  const { outputs } = JSON.parse(readFileSync(path.join(dist, 'metafile-esm.json'), 'utf8')) as {
+    outputs: Record<string, { inputs: Record<string, unknown>; imports: { path: string; external?: boolean }[] }>;
+  };
+  const made = (file: string) => outputs[`dist/${file}`];
   const chunk = files.find((f) => /^mcp-[A-Za-z0-9]+\.js$/.test(f));
   const text = chunk ? readFileSync(path.join(dist, chunk), 'utf8') : '';
-  // esbuild marks each bundled module with a `// node_modules/<path>` line (no minify).
-  const modules = [...text.matchAll(/^\/\/ node_modules\/(.+)$/gm)].map((m) => m[1]);
-  const sdk = [...new Set(modules.filter((m) => m.startsWith('@modelcontextprotocol/sdk/')).map((m) => m.replace('@modelcontextprotocol/sdk/dist/esm/', '')))];
+  const modules = chunk ? Object.keys(made(chunk).inputs).flatMap((name) => /(?:^|\/)node_modules\/(.+)$/.exec(name)?.[1] ?? []) : [];
+  const sdk = modules.filter((m) => m.startsWith('@modelcontextprotocol/sdk/')).map((m) => m.replace('@modelcontextprotocol/sdk/dist/esm/', ''));
+
+  it('esbuild’s account is of the files that are there', () => {
+    expect(Object.keys(outputs).sort()).toEqual(files.map((file) => `dist/${file}`).sort());
+  });
 
   it('the MCP chunk holds the stdio server transport and no other transport', () => {
     expect(chunk).toBeDefined();
@@ -245,28 +253,28 @@ describe('mcp-nonet: only the SDK’s stdio server path is bundled', () => {
   // one import is allowed, in the chunk that holds the probe and nowhere else:
   // verify is not an MCP tool, and the runtime tests above show the MCP door
   // makes no attempt and opens no listener.
-  const PROBE_NET_IMPORT = /^import \{ connect \} from "net";$/m;
+  const PROBE = 'src/core/serve-probe.ts';
+  const PROBE_NET_IMPORT = /\bimport\s*\{\s*connect\s*\}\s*from\s*"net"/g;
 
   it('no file in dist imports a network module, but for the verify serve probe’s loopback connect', () => {
     const NET = /^(?:node:)?(?:http|https|http2|net|tls|dgram)$/;
     let probes = 0;
     for (const file of files) {
       const src = readFileSync(path.join(dist, file), 'utf8');
-      const holdsProbe = src.includes('\n// src/core/serve-probe.ts\n');
-      const scanned = holdsProbe ? src.replace(PROBE_NET_IMPORT, '') : src;
+      const holdsProbe = PROBE in made(file).inputs;
       if (holdsProbe) {
         expect(file, 'the serve probe stays out of the MCP chunk').not.toBe(chunk);
-        expect(src, file).toMatch(PROBE_NET_IMPORT);
+        expect(src.match(PROBE_NET_IMPORT), file).toHaveLength(1);
         probes++;
       }
-      const specifiers = [
-        ...[...scanned.matchAll(/^(?:import|export)\b[^;]*?\bfrom\s*["']([^"']+)["']/gm)].map((m) => m[1]),
-        ...[...scanned.matchAll(/^import\s*["']([^"']+)["']/gm)].map((m) => m[1]),
-        ...[...scanned.matchAll(/\bimport\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
-        ...[...scanned.matchAll(/\brequire\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]),
-      ];
-      expect(specifiers.length, file).toBeGreaterThan(0);
-      for (const s of specifiers) expect(s, file).not.toMatch(NET);
+      // By esbuild's account, and by the text: an import of any form, or a require.
+      const listed = made(file).imports.filter((i) => i.external).map((i) => i.path);
+      const written = [...src.matchAll(/(?:\bfrom|\bimport|\b(?:__)?require\d*\(|\bimport\()\s*["']([^"'\n]+)["']/g)].map((m) => m[1]);
+      expect(made(file).imports.length + written.length, file).toBeGreaterThan(0);
+      const net = [...listed, ...written].filter((name) => NET.test(name));
+      expect([...new Set(net)], file).toEqual(holdsProbe ? ['net'] : []);
+      // The probe's own import, and no second one: each account has it once.
+      expect(net.length, file).toBe(holdsProbe ? 2 : 0);
     }
     expect(probes).toBe(1);
   });

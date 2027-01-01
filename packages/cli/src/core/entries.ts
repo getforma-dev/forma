@@ -52,6 +52,13 @@ export interface BuildConfig {
   catalogs?: { files: string[]; line: number; column: number } | 'unread';
   /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
+  /**
+   * The style sheets that the build makes, where build.ts writes all of it out
+   * (CHECK-104): of each its outfile, empty with codeSplitting, where no file of
+   * a page has such a name; then its inputs, with an empty one where Tailwind
+   * makes another sheet of them.
+   */
+  cssEntries?: string[][];
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
   /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
@@ -594,6 +601,9 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   else if (value.formaAlias !== undefined || dropped('formaAlias')) config.formaAliasUnknown = true;
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
+
+  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e) => (isObject(e) && !OPEN.has(e) ? [value.codeSplitting ? '' : e.outfile, e.input, e.tailwind ? '' : []].flat() : [null]));
+  if (known(value, 'cssEntries') && known(value, 'codeSplitting') && made.flat().every((v) => typeof v === 'string')) config.cssEntries = made as string[][];
 
   const routes = value.routes;
   if (isObject(routes)) {

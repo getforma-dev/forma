@@ -38,9 +38,9 @@ const notices: Plugin = {
 };
 
 /**
- * Shortens the names in the bundled packages, for the packed budget (tests/slow/pack-size.test.ts). Our own names stay,
- * and so does the line that names each module: a stack trace says where, and tests/mcp-nonet.test.ts reads which
- * modules are in. That is also why the output as a whole is shortened only in its syntax, below.
+ * Shortens the names in the bundled packages, for the packed budget (tests/slow/pack-size.test.ts). Our own names
+ * stay, since a stack trace says where by them. The spaces of both go, below, and the lines stay short: a person or an
+ * agent that searches dist/ gets a line of it, not a whole file (FORMA-398).
  */
 const shortenPackages: Plugin = {
   name: 'shorten-packages',
@@ -68,8 +68,12 @@ export default defineConfig({
   clean: true,
   sourcemap: false,
   splitting: true,
+  // dist/metafile-esm.json: which modules and imports each file has, for tests/mcp-nonet.test.ts. Not published ("files").
+  metafile: true,
   esbuildOptions(options) {
     options.minifySyntax = true;
+    options.minifyWhitespace = true;
+    options.lineLimit = 160;
   },
   esbuildPlugins: [notices, shortenPackages],
 });

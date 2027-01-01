@@ -9,7 +9,7 @@
 // quiet. The engine's own tests are in tests/bundle.test.ts.
 
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { pagesBundle } from '../../src/commands/check.js';
@@ -134,14 +134,18 @@ describe.each(DOORS)('FORMA-586, %s: what the build refuses is a finding', (_doo
     const root = lintApp(home, { files });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     const r = await check(root, door);
-    expect(r.data).toMatchObject({ ok: true, total: 0 });
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect(r.data).toMatchObject({ ok: true, total: home.includes('.css') ? 1 : 0 });
     expect(r.data.info.filter((line) => /not checked|did not check|outside the app root/.test(line))).toEqual([]);
   });
 });
 
+/** An admin/package.json that names these packages: since BB-301 check is silent about a package that is not installed only there. */
+const naming = (...names: string[]) => ({ 'package.json': JSON.stringify({ name: 'admin', dependencies: Object.fromEntries(names.map((name) => [name, '^1.0.0'])) }) });
+
 describe('FORMA-586: a package that is not installed is not the page\'s fault (D36)', () => {
   it('stays silent, with no line, and hides no other error', async () => {
-    const root = lintApp("import x from 'not-installed';\nimport '@none/such/deep';\nimport './gone';\nconsole.log(x);\n");
+    const root = lintApp("import x from 'not-installed';\nimport '@none/such/deep';\nimport './gone';\nconsole.log(x);\n", { files: naming('not-installed', '@none/such') });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "./gone"', 'Could not resolve "@none/such/deep"', 'Could not resolve "not-installed"'] });
     const r = await check(root);
     expect(r.found).toEqual([['CHECK-001', 'admin/src/home/app.tsx', 3, 8, 'Could not resolve "./gone"']]);
@@ -164,6 +168,28 @@ describe('FORMA-586: a package that is not installed is not the page\'s fault (D
     const r = await check(root);
     expect(r.found).toEqual([]);
     expect(r.unread).toEqual([expect.stringMatching(/did not check '@maybe\/alias'.*its aliases are not known/)]);
+  });
+});
+
+describe('FORMA-642: what a file writes is the value of its strings, not their text', () => {
+  /** Ways to import this name, with an escape in it or none. */
+  const ways = (name: string, escaped: string): Array<[string, string]> => [
+    ['an escape', `import '${escaped}';\n`],
+    ['an escape in an import()', `import(\`${escaped}\`);\n`],
+    ['two strings', `import('${name.slice(0, 4)}' + '${name.slice(4)}');\n`],
+    ['one of two', `import(location.hash ? '${name}' : 'https://example.com/x.js');\n`],
+    ['a string with a type', `import('${name}' as string);\n`],
+  ];
+
+  it.each(ways('left-pad', 'left\\u002dpad'))('a package that is not installed is no finding: %s', async (_what, home) => {
+    const root = lintApp(home, { files: naming('left-pad') });
+    expect(await build(root)).toEqual({ errors: ['Could not resolve "left-pad"'] });
+    expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+  });
+
+  it.each(ways('./gone', './g\\u006fne'))('control: a file that is not there is one: %s', async (_what, home) => {
+    const r = await check(lintApp(home));
+    expect(r.found.map(([code, file, line, , message]) => [code, file, line, message])).toEqual([['CHECK-001', 'admin/src/home/app.tsx', 1, 'Could not resolve "./gone"']]);
   });
 });
 
@@ -318,7 +344,7 @@ describe("FORMA-586, the review (B1): an error that check's own stand-in makes i
       const root = lintApp(`import styles, { button } from '${OUT}/ui.module.css';\nconsole.log(styles, button);\n`, { files: { [`${THERE}/ui.module.css`]: `.button { color: red }\n.${SECRET} { color: blue }\n` }, ssr });
       expect(await build(root)).toEqual({ files: expect.any(Array) });
       const r = await check(root, door);
-      expect(r.data).toMatchObject({ ok: true, total: 0 });
+      expect(r.data).toMatchObject({ ok: true, total: 1, diagnostics: [{ code: 'CHECK-104' }] });
       expect(r.unread).toEqual([expect.stringMatching(/^lint layer skipped "<outside-root>\/ui\.module\.css".*outside the app root/)]);
       expect(r.data.info.filter((line) => LEFT.test(line))).toEqual([]);
       expect(JSON.stringify(r.data)).not.toContain(SECRET);
@@ -329,7 +355,7 @@ describe("FORMA-586, the review (B1): an error that check's own stand-in makes i
     const root = lintApp("import { button } from './x.module.css';\nconsole.log(button);\n", { files: { 'src/home/x.module.css': `.button { composes: base from '${OUT}/base.module.css'; }\n`, [`${THERE}/base.module.css`]: '.base { color: red }\n' } });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     const r = await check(root);
-    expect(r.data).toMatchObject({ ok: true, total: 0 });
+    expect(r.data).toMatchObject({ ok: true, total: 1, diagnostics: [{ code: 'CHECK-104' }] });
     expect(r.data.info.filter((line) => LEFT.test(line))).toEqual([]);
   });
 
@@ -340,7 +366,7 @@ describe("FORMA-586, the review (B1): an error that check's own stand-in makes i
     });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     const r = await check(root);
-    expect(r).toMatchObject({ found: [], unread: [expect.stringMatching(/^package @acme\/ui was not checked/)] });
+    expect(r).toMatchObject({ found: [['CHECK-104', 'admin/src/home/app.tsx', 2, 19, expect.any(String)]], unread: [expect.stringMatching(/^package @acme\/ui was not checked/)] });
     expect(r.data.info.filter((line) => LEFT.test(line))).toEqual([]);
   });
 
@@ -379,7 +405,7 @@ describe('FORMA-586, the review (M2, m2): what is outside the app root is named 
       files: { 'src/home/page.css': `@import '${OUT}/theme.css';\n`, '../../shared/theme.css': `@import "./more.css";\n.t { background: url(./${SECRET}.png) }\n`, '../../shared/data.json': '{ "a": 1, }\n', '../../shared/note.txt': `${SECRET}\n` },
     });
     const r = await check(root);
-    expect(r.found).toEqual([]);
+    expect(r.found.map(([code, file, line]) => [code, file, line])).toEqual([['CHECK-104', 'admin/src/home/app.tsx', 1]]);
     expect(r.unread.map((line) => /"<outside-root>\/([^"]+)"/.exec(line)?.[1]).sort()).toEqual(['data.json', 'note.txt', 'theme.css']);
     expect(JSON.stringify(r.data)).not.toContain(SECRET);
   });
@@ -413,7 +439,7 @@ describe('FORMA-586, the review (m3, m4, H9): the words and the place', () => {
   });
 
   it('in a style sheet a bare name in url() is a path, so a missing one is a finding; a bare @import keeps the rule of a package that is not installed', async () => {
-    const root = lintApp("import './page.css';\n", { files: { 'src/home/page.css': "@import 'not-installed/sheet.css';\n.a { background: url(gone.png) }\n.b { background: url( 'lost.png' ) }\n" } });
+    const root = lintApp("import './page.css';\n", { files: { ...naming('not-installed'), 'src/home/page.css': "@import 'not-installed/sheet.css';\n.a { background: url(gone.png) }\n.b { background: url( 'lost.png' ) }\n" } });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "gone.png"', 'Could not resolve "lost.png"', 'Could not resolve "not-installed/sheet.css"'] });
     expect((await check(root)).found).toEqual([
       ['CHECK-001', 'admin/src/home/page.css', 2, 18, 'Could not resolve "gone.png"'],
@@ -446,6 +472,116 @@ describe('FORMA-586, the review: one line for one file that was not read', () =>
     expect(r.data.info.filter((line) => NOT_READ.test(line))).toEqual(['page home skipped: admin/src/home/tsconfig.json, which its build reads, is not a regular file']);
     // The other page is bundled, and this one is still read for CHECK-101.
     expect(r).toMatchObject({ found: [['CHECK-001', 'admin/src/about/app.tsx', 1, 8, 'Could not resolve "./gone-too"']], read: ['src/home/app.tsx'] });
+  });
+});
+
+describe('FORMA-642: one mistake is one finding, whatever the file with the mistake imports', () => {
+  /** [what, the files, what the repair changes, the finding]: home imports ./part.js or ./part.css, which has the mistake. */
+  const CASES: Array<[string, Record<string, string>, Record<string, string>, [string, number, string]]> = [
+    [
+      'a package by require(), which gives an import another file, one that needs Node.js',
+      {
+        'src/home/part.js': "const dual = require('dual');\nconst q = 1;\nq = 2;\nmodule.exports = dual;\n",
+        'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { import: './i.mjs', require: './r.cjs' } }),
+        'node_modules/dual/i.mjs': "import fs from 'node:fs';\nexport const where = fs;\n",
+        'node_modules/dual/r.cjs': "exports.where = 'r';\n",
+      },
+      { 'src/home/part.js': "const dual = require('dual');\nconst q = 1;\nmodule.exports = [dual, q];\n" },
+      ['part.js', 3, 'Cannot assign to "q" because it is a constant'],
+    ],
+    [
+      'JSON by require(), of which another file imports a name',
+      { 'src/home/part.js': "import './names';\nconst q = 1;\nq = 2;\nrequire('./data.json');\n", 'src/home/names.ts': "import { b } from './data.json';\nconsole.log(b);\n", 'src/home/data.json': '{ "a": 1 }\n' },
+      { 'src/home/part.js': "import './names';\nrequire('./data.json');\n" },
+      ['part.js', 3, 'Cannot assign to "q" because it is a constant'],
+    ],
+    [
+      'a style sheet, and after a rule an @import that the build passes over, of a sheet with a mistake of its own',
+      { 'src/home/part.css': ".a { background: url(./data.json) }\n@import './late.css';\n", 'src/home/late.css': '.l { background: url(./gone.png) }\n', 'src/home/data.json': '{}\n' },
+      { 'src/home/part.css': ".a { color: red }\n@import './late.css';\n" },
+      ['part.css', 1, 'Cannot use "src/home/data.json" as a URL'],
+    ],
+  ];
+
+  it.each(CASES)('%s', async (_what, files, repair, [file, line, message]) => {
+    const home = `import './${file}';\n`;
+    const root = lintApp(home, { files });
+    expect(await build(root)).toEqual({ errors: [message] });
+    for (const [, door] of DOORS) {
+      const r = await check(root, door);
+      expect(r.found.map(([code, at, row, , text]) => [code, at, row, text])).toEqual([['CHECK-001', `admin/src/home/${file}`, line, message.replace('"src/', '"admin/src/')]]);
+      expect(r.data.info.filter((text) => NOT_BUNDLED.test(text))).toEqual([]);
+    }
+    const repaired = lintApp(home, { files: { ...files, ...repair } });
+    expect(await build(repaired)).toEqual({ files: expect.any(Array) });
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect((await check(repaired)).data).toMatchObject({ ok: true, total: file.endsWith('.css') ? 1 : 0 });
+  });
+});
+
+describe('FORMA-642: an import by a pattern that matches nothing', () => {
+  const NONE = 'Could not resolve import("./none/**/*.json")';
+
+  it.each(DOORS)('%s: a wrong name of a package in the same file is found in the same run', async (_door, door) => {
+    const home = "import { wrong } from 'chart';\nconst name = location.hash;\nimport(`./none/${name}.json`);\nconsole.log(wrong);\n";
+    const files = { 'node_modules/chart/package.json': '{"name":"chart","version":"1.0.0","type":"module"}', 'node_modules/chart/index.js': 'export const chart = 1;\n' };
+    const root = lintApp(home, { files });
+    expect(await build(root)).toEqual({ errors: [NONE] });
+    // What the build says next, once the folder is there.
+    expect(await build(lintApp(home, { files: { ...files, 'src/home/none/a.json': '{}\n' } }))).toEqual({ errors: ['No matching export in "node_modules/chart/index.js" for import "wrong"'] });
+    const r = await check(root, door);
+    expect(r.found).toEqual([
+      ['CHECK-001', 'admin/src/home/app.tsx', 1, 10, 'No matching export in "admin/node_modules/chart/index.js" for import "wrong"'],
+      ['CHECK-001', 'admin/src/home/app.tsx', 3, 8, NONE],
+    ]);
+    expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
+  });
+
+  it('stays a finding on a line where the types layer says something else', async () => {
+    const root = lintApp('const load = (name) => import(`./none/${name}.json`);\nconsole.log(load);\n');
+    const project = findProject(root);
+    const config = readBuildConfig(project)!;
+    const ctx = { root, aliases: [root] };
+    const layer = lintLayer(project, config, ctx, { bundle: await pagesBundle(project, config, ctx, freshToolchain) });
+    onceOnly(layer, [], [{ layer: 'types', code: 'TS7006', strict: true, page: '', file: path.join(root, 'admin/src/home/app.tsx'), line: 1, column: 15, message: "Parameter 'name' implicitly has an 'any' type." }], ctx);
+    expect(layer.diagnostics.map((d) => [d.code, d.line, d.message])).toEqual([['CHECK-001', 1, NONE]]);
+  });
+});
+
+describe('FORMA-642: a file that the build does not load is left out in the next pass, and the rest of the app is checked', () => {
+  /** What is wrong in the same page besides. */
+  const REST = "import { wrong } from './plain.js';\nconsole.log(wrong);\n";
+  const PLAIN = { 'src/home/plain.js': 'export const plain = 1;\n' };
+  const SECOND = 'No matching export in "admin/src/home/plain.js" for import "wrong"';
+
+  it.each(DOORS)('%s: a picture outside the app root', async (_door, door) => {
+    const root = lintApp(`import logo from '../../../../shared/logo.svg';\n${REST}console.log(logo);\n`, { files: { ...PLAIN, '../../shared/logo.svg': `<svg>${SECRET}</svg>\n` } });
+    expect(await build(root)).toEqual({ errors: ['No loader is configured for ".svg" files: ../../shared/logo.svg'] });
+    const r = await check(root, door);
+    expect(r.found).toEqual([
+      ['CHECK-001', 'admin/src/home/app.tsx', 1, 18, 'No loader is configured for ".svg" files: "<outside-root>/logo.svg"'],
+      ['CHECK-001', 'admin/src/home/app.tsx', 2, 10, SECOND],
+    ]);
+    expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
+    expect(JSON.stringify(r.data)).not.toContain(SECRET);
+  });
+
+  // Windows has no such mode, and root reads any file.
+  it.skipIf(!POSIX || process.getuid?.() === 0)('a file of the app that cannot be read', async () => {
+    const root = lintApp(`import { locked } from './locked';\n${REST}console.log(locked);\n`, { files: { ...PLAIN, 'src/home/locked.ts': 'export const locked = 1;\n' } });
+    const locked = path.join(root, 'admin/src/home/locked.ts');
+    chmodSync(locked, 0o000);
+    try {
+      expect(await build(root)).toEqual({ errors: ['Cannot read file "src/home/locked.ts": permission denied'] });
+      const r = await check(root);
+      expect(r.found.map(([, file, line, , message]) => [file, line, message])).toEqual([
+        ['admin/src/home/app.tsx', 1, 'Cannot read file "admin/src/home/locked.ts": permission denied'],
+        ['admin/src/home/app.tsx', 2, SECOND],
+      ]);
+      expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
+    } finally {
+      chmodSync(locked, 0o644);
+    }
   });
 });
 

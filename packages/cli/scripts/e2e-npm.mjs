@@ -82,7 +82,8 @@ export function packCli(out) {
   const stage = mkdtempSync(path.join(tmpdir(), 'forma-cli-pack-'));
   try {
     const { files } = JSON.parse(readFileSync(path.join(CLI_DIR, 'package.json'), 'utf8'));
-    for (const name of ['package.json', ...files]) cpSync(path.join(CLI_DIR, name), path.join(stage, name), { recursive: true });
+    // What "files" leaves out (!name) npm leaves out of the copy.
+    for (const name of ['package.json', ...files.filter((name) => !name.startsWith('!'))]) cpSync(path.join(CLI_DIR, name), path.join(stage, name), { recursive: true });
     const lockFile = path.join(stage, 'npm-shrinkwrap.json');
     const lock = JSON.parse(readFileSync(lockFile, 'utf8'));
     for (const [key, entry] of Object.entries(lock.packages)) if (entry.dev) delete lock.packages[key];

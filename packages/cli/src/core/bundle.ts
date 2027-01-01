@@ -17,7 +17,8 @@
 // 3. gives a stand-in for a file that is neither the app's nor an installed
 //    package's: its real path is outside the app root and has no node_modules
 //    segment (D58.2). It is not read. A file that esbuild has no loader for is
-//    left to esbuild, which says so by the file's name alone (BB-257).
+//    left to esbuild in the first pass, which says so by the file's name alone
+//    (BB-257).
 //
 // Passes. esbuild does not link where a file failed, so one error hides
 // others. When a bundle fails, its errors are noted, what they refuse is left
@@ -25,8 +26,10 @@
 // clean or nothing new can be left out. The clean pass gives the import graph.
 //
 //   Could not resolve "S", placed in F     that import of F is marked external
+//   Could not resolve import("./p/*"), F   F is loaded without that pattern
 //   No loader is configured for ".x" ...   files that end in .x are loaded empty
 //   No matching export in "T" for ...      T is replaced by the stand-in
+//   Cannot read file "T": ...              T is replaced by the stand-in
 //   anything else placed in a loaded file  that file is replaced by the stand-in
 //   no place, or a file that was not       nothing (a package.json or a
 //   loaded                                 tsconfig.json, which esbuild reads itself)
@@ -34,14 +37,30 @@
 // The options are those of the build's first pass, and nothing else: its
 // `alias` for `formajs` too, where build.ts gives a `formaAlias`.
 //
+// What the build writes comes from its second step, which minifies: esbuild has
+// "production" for process.env.NODE_ENV there, and drops more branches. So where
+// the clean pass took a style sheet, or a file of the app has such a branch, that
+// bundle is made too, once and with the same things left out (BB-302): CHECK-104
+// is about what is written. What this one refuses is not noted.
+//
+// A pattern of files whose folder is not there is taken out of its file by one
+// character: esbuild takes only what starts with ./ or ../ for a pattern, and
+// leaves any other import of a computed name as it is. So no place in the file
+// moves, and what the pattern uses is still used: a TypeScript import of a name
+// that nothing uses is dropped, with all that lies below it.
+//
 // The stand-in re-exports everything from a name that is marked external, so
 // that every form of import of it links. Nothing else does: in a package with
 // "type": "module", an empty module and esbuild's loaders for data all give
 // false "No matching export" errors. For a style sheet it is an empty one.
 // The stand-in of a file of the app's own that an error replaced keeps the
 // file's imports (`export * as … from`, which esbuild never drops; a style
-// sheet's @import), so that what lies below it stays in the graph and is
-// judged.
+// sheet's head, as it is written), so that what lies below it stays in the
+// graph and is judged. A require() and an import() stay what they are: a
+// package may give a require() another file, and a file that a call loads is a
+// CommonJS module, in which no name is missing. An import that esbuild refuses
+// in the stand-in as it did in the file is kept in another form, or else left
+// out.
 //
 // An error that a stand-in makes is check's own, and is never noted: one that
 // is placed in a stand-in, or that says of a stand-in that it lacks a name or
@@ -62,7 +81,7 @@
 import path from 'node:path';
 import { esbuildColumn, placeOf, runBuild, type EsbuildMessage, type LoadedEsbuild } from './compiler.js';
 import { inNodeModules, realOrNull } from './linked-packages.js';
-import { readRegular } from './project.js';
+import { readRegular, readRegularBytes } from './project.js';
 import { isInsideRel } from './render.js';
 import { oddFile, SOURCE_FILE_CAP, type OddFile } from './source-guard.js';
 
@@ -73,6 +92,8 @@ export const MAX_PASSES = 8;
 /** The most of one file of an installed package that esbuild is let to read. */
 export const PACKAGE_FILE_CAP = 64 * 1024 * 1024;
 
+/** The folder that the bundle's outputs are named in. */
+const NEVER = 'forma-check-never-written';
 /** The name that the stand-in re-exports from: no package has it, and the bundle marks it external. */
 const LEFT_OUT = 'forma-left-out';
 const STAND_IN = `export * from '${LEFT_OUT}'; export { default } from '${LEFT_OUT}';`;
@@ -103,12 +124,18 @@ export interface BundleRequest {
   deadlineMs?: number;
 }
 
+/** An import that the build keeps of a file: as it is written, and the call that loads it, where it is no statement. */
+export interface KeptImport {
+  specifier: string;
+  call?: 'require' | 'import';
+}
+
 /** What the engine asks of the thread that it runs on. */
 export interface BundleHelp {
   /** EntryBounds' lateError. */
   lateError?: () => Promise<unknown>;
-  /** The imports that the build keeps of a file of the app's own, as they are written (lint.ts keptImports); null where the file was not read. Absent: none. */
-  importsOf?: (file: string) => string[] | null;
+  /** The imports that the build keeps of a file of the app's own (lint.ts keptImports); null where the file was not read. Absent: none. */
+  importsOf?: (file: string) => KeptImport[] | null;
 }
 
 /** One error of esbuild's, as plain data: its words and its place, and no line of the source. */
@@ -149,13 +176,20 @@ export interface PageBundle {
   errors: BundleError[];
   /** The files of the clean pass with their imports; null when no pass was clean. */
   inputs: BundleInput[] | null;
-  /** The files of the app's own that esbuild loaded in any pass, by real path. */
+  /**
+   * With `inputs`, and only where a style sheet may come of it: what the build's
+   * second step makes of the pages, which alone is written. It minifies, so
+   * process.env.NODE_ENV is "production" there. Its files, and for each entry the
+   * style sheets that go to one beside its script, one before those that it imports.
+   */
+  second?: { inputs: BundleInput[]; sheets: string[][] };
+  /** The files of the app's own that esbuild loaded in any pass or in the second step, by real path. */
   own: string[];
   /** The files outside the app root that were not read, by real path. */
   outside: string[];
   /** The files that esbuild was kept from (source-guard.ts). */
   unread: OddFile[];
-  /** The files that an error is placed in, or that lack a name that is imported, and that a later pass left out for it. */
+  /** The files that an error is placed in, that lack a name that is imported or that cannot be read, and that a later pass left out for it. */
   replaced: string[];
   passes: number;
   /** Set when a pass after the first was lost: what the passes before it found stands, and there is no graph. */
@@ -188,6 +222,8 @@ function unquoted(inner: string): string {
 
 const QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
 const NOT_RESOLVED = new RegExp(`^Could not resolve ${QUOTED}`);
+const NO_PATTERN = new RegExp(String.raw`^Could not resolve (?:import|require)\(${QUOTED}\)`);
+const NO_READ = new RegExp(`^Cannot read file ${QUOTED}: `);
 const NO_LOADER = new RegExp(`^No loader is configured for ${QUOTED} files: `);
 const NO_EXPORT = new RegExp(`^No matching export in ${QUOTED} for import ${QUOTED}`);
 const NO_CLASS = new RegExp(`^The name ${QUOTED} never appears in ${QUOTED}`);
@@ -233,18 +269,56 @@ function cssName(name: string): string {
 }
 
 const CSS_COMMENT = /\/\*[^]*?(?:\*\/|$)/g;
-const CSS_IMPORT = /@import\s+(?:url\(\s*)?(?:"([^"\\\n]*)"|'([^'\\\n]*)'|([^\s"'();]+))/g;
-
-/** What a style sheet of the app imports, as it is written; none where it is not read. */
-function cssImports(file: string): string[] {
+/**
+ * The statements at the head of a style sheet of the app, each on one line; none
+ * where it is not read. They are what stands before the first block, so all the
+ * @imports that the build takes are among them. It passes over others, by what
+ * stands before each; in the stand-in esbuild does so again.
+ */
+function cssHead(file: string): string[] {
   const read = readRegular(file, SOURCE_FILE_CAP);
-  return read.ok ? [...read.text.replace(CSS_COMMENT, ' ').matchAll(CSS_IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]) : [];
+  if (!read.ok) return [];
+  const [head] = `${read.text.replace(CSS_COMMENT, ' ').replace(/[\r\n]+/g, ' ')};`.split('{');
+  return head.slice(0, head.lastIndexOf(';') + 1).split(/(?<=;)\s*(?=@|$)/);
 }
 
-type Loaded = { contents: string; loader: string } | undefined;
+/**
+ * The lines by which the stand-in of a script may keep an import: one in the
+ * form that the file has it, and for a require() an import(), since esbuild
+ * refuses a require() of a module with a top-level await.
+ */
+function keepingLines({ specifier, call }: KeptImport, i: number): string[] {
+  const name = JSON.stringify(specifier);
+  if (call === undefined) return [`export * as forma_left_out_${i} from ${name};`];
+  return [...(call === 'require' ? [`require(${name});`] : []), `import(${name});`];
+}
+
+/** The end of a line, as esbuild ends one (U+2028 and U+2029 do too), in a text of which each character is a byte. */
+const LINE_END = /\r\n|[\r\n]|\xe2\x80[\xa8\xa9]/g;
+
+/**
+ * The bytes of a file without the pattern that esbuild places there (a line
+ * from 1, a byte of it from 0), which starts with another character then; null
+ * where the file holds none there. `bytes`: what is left of the file, where
+ * another pattern is gone already.
+ */
+function withoutPattern(file: string, line: number, byte: number, bytes?: Buffer): Buffer | null {
+  const read = bytes ? null : readRegularBytes(file, PACKAGE_FILE_CAP);
+  const left = read?.ok ? read.bytes : bytes;
+  if (!left) return null;
+  const text = left.toString('latin1');
+  LINE_END.lastIndex = 0;
+  for (let n = 1; n < line; n++) if (!LINE_END.test(text)) return null;
+  const at = LINE_END.lastIndex + byte + 1;
+  if (!/^["'`]\./.test(text.slice(at - 1, at + 1))) return null;
+  left[at] = '?'.charCodeAt(0);
+  return left;
+}
+
+type Loaded = { contents: string | Uint8Array; loader: string } | undefined;
 
 interface BuildApi {
-  onLoad(options: { filter: RegExp; namespace?: string }, fn: (args: { path: string }) => Loaded): void;
+  onLoad(options: { filter: RegExp; namespace?: string }, fn: (args: { path: string; with?: Record<string, string> }) => Loaded): void;
   onResolve(options: { filter: RegExp }, fn: (args: { path: string; importer: string }) => { path: string; external: true } | undefined): void;
 }
 
@@ -267,25 +341,37 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   const standIns = new Set<string>();
   const empty = new Set<string>();
   const external = new Map<string, Set<string>>();
+  /** The files inside the root that hold a refused pattern, without it. */
+  const edited = new Map<string, Buffer>();
   /** What a stand-in needs to be for what imports it: the names of a CSS module's, and a file that a style sheet uses as a URL. */
   const classes = new Map<string, Set<string>>();
   const asUrl = new Set<string>();
-  /** The files that this pass gave a stand-in for. */
-  let stood = new Set<string>();
+  /** The lines of a stand-in that esbuild refused: the next one does without them. */
+  const refused = new Map<string, Set<string>>();
+  /** The files that this pass gave a stand-in for, with the lines that keep their imports. */
+  let stood = new Map<string, string[]>();
+  /** Those that were edited before this pass: it loads them so. */
+  let editedBefore = new Set<string>();
+  let pass = 1;
 
+  /** The lines by which the stand-in of a file keeps its imports: for each the first that esbuild has not refused. */
+  const keeping = (file: string, sheet: boolean): string[] => {
+    const ways = sheet ? cssHead(file).map((statement) => [statement]) : (help.importsOf?.(file) ?? []).map(keepingLines);
+    return ways.flatMap((way) => way.find((line) => !refused.get(file)?.has(line)) ?? []);
+  };
   /** The stand-in of a file; with `kept`, one that keeps the file's imports. */
   const standIn = (file: string, kept = false): Loaded => {
-    stood.add(file);
+    const sheet = path.extname(file).toLowerCase() === '.css';
+    const lines = kept && !asUrl.has(file) ? keeping(file, sheet) : [];
+    stood.set(file, lines);
     if (asUrl.has(file)) return { contents: '', loader: 'empty' };
-    if (path.extname(file).toLowerCase() === '.css') {
-      const imports = kept ? cssImports(file).map((name) => `@import ${JSON.stringify(name)};`) : [];
+    if (sheet) {
       const names = [...(classes.get(file) ?? [])].map((name) => `.${cssName(name)}{}`);
-      return { contents: [...imports, ...names].join('\n'), loader: /\.module\.css$/i.test(file) ? 'local-css' : 'css' };
+      return { contents: [...lines, ...names].join('\n'), loader: /\.module\.css$/i.test(file) ? 'local-css' : 'css' };
     }
-    const imports = kept ? (help.importsOf?.(file) ?? []) : [];
-    return { contents: `${imports.map((name, i) => `export * as forma_left_out_${i} from ${JSON.stringify(name)};\n`).join('')}${STAND_IN}`, loader: 'js' };
+    return { contents: [...lines, STAND_IN].join('\n'), loader: 'js' };
   };
-  const load = (file: string): Loaded => {
+  const load = (file: string, attributes: object = {}): Loaded => {
     loaded.add(file);
     const rel = path.relative(root, file);
     const inside = isInsideRel(rel);
@@ -296,14 +382,15 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       return standIn(file);
     }
     if (inside && !installed) own.add(file);
-    else if (!inside && !installed) {
-      if (!hasLoader(file)) return undefined;
+    else if (!inside && !installed && hasLoader(file)) {
       outside.add(file);
       return standIn(file);
     }
     if (standIns.has(file)) return standIn(file, inside && !installed);
     for (const ext of empty) if (file.endsWith(ext)) return { contents: '', loader: 'empty' };
-    return undefined;
+    // Not for an import with attributes, which choose another loader: a file that is loaded as text holds no import.
+    const contents = Object.keys(attributes).length === 0 ? edited.get(file) : undefined;
+    return contents && { contents, loader: 'default' };
   };
 
   const errors: BundleError[] = [];
@@ -323,15 +410,22 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     const subject = about === null ? '' : fileOf(about.file);
     // An error that a stand-in makes is check's own: the build does not say it.
     const ours = stood.has(subject);
-    if (!ours && !stood.has(file)) {
-      const line = Number(m.location?.line) || 0;
-      const byte = m.location?.column === undefined ? undefined : Number(m.location.column) || 0;
-      const lineText = typeof m.location?.lineText === 'string' ? m.location.lineText : undefined;
+    const pattern = NO_PATTERN.test(text);
+    const inside = file !== '' && isInsideRel(path.relative(root, file));
+    const line = Number(m.location?.line) || 0;
+    const byte = m.location?.column === undefined ? undefined : Number(m.location.column) || 0;
+    const quoted = typeof m.location?.lineText === 'string' ? m.location.lineText : undefined;
+    // The build says one pattern once of a file: another import by the same one is refused when the first is gone.
+    if (!ours && !stood.has(file) && !(pattern && editedBefore.has(file))) {
+      // An edited file is not as esbuild quotes it, and no line of it has moved.
+      const lineText = editedBefore.has(file) ? undefined : quoted;
       // The file is compared with what esbuild quotes of it only where the CLI may read it.
-      const at = file === '' ? { line: 0, column: 0 } : isInsideRel(path.relative(root, file)) ? placeOf(file, line, byte, lineText) : { line, column: byte === undefined || lineText === undefined ? 0 : esbuildColumn(byte, lineText) };
+      const at = file === '' ? { line: 0, column: 0 } : inside ? placeOf(file, line, byte, lineText) : { line, column: byte === undefined || lineText === undefined ? 0 : esbuildColumn(byte, lineText) };
       const key = JSON.stringify([file, at.line, at.column, text]);
       if (add(seen, key)) errors.push({ text, file, ...at });
     }
+    const unreadable = fileOf(unquoted(NO_READ.exec(text)?.[1] ?? ''));
+    if (loaded.has(unreadable)) return add(standIns, unreadable);
     // A file that no hook saw is one that esbuild reads on its own account: nothing of it can be left out.
     if (file === '' || !loaded.has(file)) return false;
     if (ours && about !== null) {
@@ -350,13 +444,20 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     }
     const loader = noLoaderFor(text);
     if (loader !== null) return loader.ext !== '' && add(empty, loader.ext);
-    if (stood.has(file)) return false;
+    const lines = stood.get(file);
+    if (lines !== undefined) {
+      if (!refused.has(file)) refused.set(file, new Set());
+      return quoted !== undefined && lines.includes(quoted) && add(refused.get(file)!, quoted);
+    }
+    // In the later passes the whole file goes: where one pattern is in many places of it, each pass shows one of them.
+    const bytes = pattern && inside && pass <= MAX_PASSES / 2 ? withoutPattern(file, line, byte ?? 0, edited.get(file)) : null;
+    if (bytes !== null) return !!edited.set(file, bytes);
     // A name that a file lacks: that file, where it is one of the bundle's. Anything else: the file that the error is placed in.
     return add(standIns, about?.name !== undefined && NO_EXPORT.test(text) && loaded.has(subject) ? subject : file);
   };
 
-  for (let pass = 1; ; pass++) {
-    stood = new Set();
+  /** The bundle of the pages without what was left out so far, as the build's first step makes it, or its second. */
+  const bundle = (minify: boolean) => {
     const names = [...new Set([...external.values()].flatMap((set) => [...set]))];
     const plugin = {
       name: 'forma-check-bundle',
@@ -364,26 +465,26 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
         const api = build as BuildApi;
         if (request.formajs === null) api.onResolve({ filter: /^formajs(?:\/|$)/ }, (args) => ({ path: args.path, external: true }));
         if (names.length > 0) api.onResolve({ filter: namesFilter(names) }, (args) => (external.get(args.importer)?.has(args.path) ? { path: args.path, external: true } : undefined));
-        api.onLoad({ filter: /.*/, namespace: 'file' }, (args) => load(args.path));
+        api.onLoad({ filter: /.*/, namespace: 'file' }, (args) => load(args.path, args.with));
       },
     };
-    const end = await runBuild(
+    return runBuild(
       esbuild,
       {
-        // The options of the build's first pass, and nothing else.
+        // The build's own options, and nothing else.
         absWorkingDir: npmDir,
         entryPoints: request.entries.map((file, i) => ({ in: file, out: `entry-${i}` })),
         bundle: true,
         write: false,
         metafile: true,
         // write:false, so nothing lands here.
-        outdir: path.join(npmDir, 'forma-check-never-written'),
+        outdir: path.join(npmDir, NEVER),
         format: 'esm',
         target: 'es2022',
         jsx: 'transform',
         jsxFactory: 'h',
         jsxFragment: 'Fragment',
-        minify: false,
+        minify,
         sourcemap: false,
         logLevel: 'silent',
         ...(typeof request.formajs === 'string' ? { alias: { formajs: request.formajs } } : {}),
@@ -393,6 +494,17 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       Math.max(1, ends - Date.now()),
       help.lateError,
     );
+  };
+  /** Whether the second step may take a style sheet for a file: it is one, or it is the app's and has a branch by NODE_ENV, the one thing by which that step takes what the first does not. */
+  const sheetOf = (file: string): boolean => {
+    const read = own.has(file) && readRegular(file, SOURCE_FILE_CAP);
+    return /\.css$/i.test(file) || (read && read.ok && read.text.includes('NODE_ENV'));
+  };
+
+  for (; ; pass++) {
+    stood = new Map();
+    editedBefore = new Set(edited.keys());
+    const end = await bundle(false);
     const found = (inputs: BundleInput[] | null, lost?: Lost): PageBundle => ({ kind: 'bundle', errors, inputs, own: [...own], outside: [...outside], unread: [...unread.values()], replaced: [...standIns], passes: pass, ...(lost ? { lost } : {}) });
     if (end.kind === 'stalled' || end.kind === 'service' || end.kind === 'machine') {
       const lost: Lost = { why: end.kind, ...(end.kind !== 'stalled' && end.errno !== undefined ? { errno: end.errno } : {}), ...(end.kind === 'stalled' ? { ms: budget } : {}) };
@@ -401,7 +513,13 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     }
     if (end.kind === 'built') {
       const inputs = inputsOf(end.result, npmDir);
-      return inputs === null ? { kind: 'none', why: 'stand-in' } : found(inputs);
+      if (inputs === null) return { kind: 'none', why: 'stand-in' };
+      const second = [...loaded].some(sheetOf) ? await bundle(true) : null;
+      if (second?.kind !== 'built') return found(inputs);
+      const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
+      // esbuild names a style sheet after those that it imports.
+      const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)).reverse());
+      return { ...found(inputs), second: { inputs: inputsOf(second.result, npmDir)!, sheets } };
     }
     // Every error is noted, whatever the first of them leaves out.
     const fresh = end.messages.map(note).some(Boolean);

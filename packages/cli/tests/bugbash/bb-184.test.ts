@@ -67,7 +67,8 @@ describe('BB-184: an import that esbuild has no loader for is a browser page\'s 
     const root = app(home);
     expect(await build(root)).toEqual([]);
     const r = await check(root);
-    expect(r.found).toEqual([]);
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect(r.found.map(([code]) => code)).toEqual(home.includes('.css') ? ['CHECK-104'] : []);
     expect(r.exit).toBe(0);
   });
 });
