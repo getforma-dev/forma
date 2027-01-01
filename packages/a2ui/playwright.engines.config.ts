@@ -12,7 +12,7 @@ export const DIFFER = [
   // The takeover of what a server drew.
   'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern', 'drawn-again',
   // The focus and the keyboard.
-  'focus', 'repaint-focus', 'button', 'check-box', 'choice-picker', 'tabs', 'list-keys',
+  'focus', 'repaint-focus', 'second-tab', 'button', 'check-box', 'choice-picker', 'tabs', 'list-keys',
   // Dialogs, and the forms for an agent's questions and what runs a page's tools as files that come later.
   'modal', 'approval', 'ask-person', 'page-tools',
   // Dates and numbers.

@@ -75,6 +75,14 @@ name = "input"
 required-features = ["axum"]
 
 [[test]]
+name = "kept_cap"
+required-features = ["axum"]
+
+[[test]]
+name = "ledger"
+required-features = ["axum"]
+
+[[test]]
 name = "limits"
 required-features = ["axum"]
 

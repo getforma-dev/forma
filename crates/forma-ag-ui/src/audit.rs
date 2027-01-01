@@ -146,7 +146,7 @@ pub enum AuditEvent {
         #[serde(skip_serializing_if = "Option::is_none")]
         parent: Option<String>,
     },
-    /// The run is over, and its thread is saved, unless the code is `THREAD_NOT_SAVED`.
+    /// The run is over, and its thread is saved, unless the code is `THREAD_NOT_SAVED` or `KEPT_TOO_LARGE`.
     #[serde(rename = "run.ended")]
     RunEnded {
         /// How it ended.

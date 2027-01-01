@@ -39,6 +39,10 @@ use crate::{patch, patch::MAX_STATE, replay};
 const KEPT_MESSAGES: usize = 200;
 /// How many bytes of messages a thread keeps, as JSON: two of the largest requests.
 const KEPT_BYTES: usize = 4_194_304;
+/// How much a run keeps under one name ([`Run::keep`](crate::Run::keep)), counted as a state is: four times the
+/// values of the largest state, and as many bytes of JSON as a thread keeps of messages.
+#[cfg(feature = "axum")]
+const KEPT_VALUES: usize = 4 * MAX_STATE;
 /// How many run ids a thread remembers, so that none is used twice.
 const KEPT_RUN_IDS: usize = 1_000;
 /// The same for the ids of interrupts, so that no old answer fits a new question.
@@ -235,7 +239,8 @@ impl Thread {
 
     /// Keeps something of the application's with the thread under a name, as [`Run::keep`](crate::Run::keep)
     /// does in a run. `null` takes it away. For a handler that has the thread and no run, such as the one that
-    /// writes a page: it loads the thread, keeps, and saves it over the revision it read.
+    /// writes a page: it loads the thread, keeps, and saves it over the revision it read. The cap of `Run::keep`
+    /// is not held here: this handler saves the thread itself, and answers for its size.
     pub fn keep(&mut self, name: &str, value: Value) {
         if value.is_null() {
             self.kept.remove(name);
@@ -922,6 +927,15 @@ pub(crate) fn keeps(state: &mut Value) -> bool {
         *state = event.snapshot;
     }
     size.is_some()
+}
+
+/// Whether a run keeps this under one name: see [`KEPT_VALUES`]. One that is nested deeper than a state may be is
+/// not written, so it is not kept either.
+#[cfg(feature = "axum")]
+pub(crate) fn keeps_under_a_name(value: &Value) -> bool {
+    let mut count = Count(0);
+    let is_written = crate::sse::write_json(value, &mut count).is_ok();
+    is_written && count.0 <= KEPT_BYTES && patch::count_values(value) <= KEPT_VALUES
 }
 
 /// The id of a message. One of an unknown role has none.

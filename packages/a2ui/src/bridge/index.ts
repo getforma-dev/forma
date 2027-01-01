@@ -264,7 +264,11 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     if (messages.length > 0) paint(activity, messages, false);
   };
 
-  /** Brings the page to what the store holds after this event. */
+  /**
+   * Brings the page to what the store holds after this event. `SurfacePage` of `forma-a2ui`
+   * (crates/forma-a2ui/src/testing.rs) does the same for a test of an agent, and tests/fixtures/second-tab.json holds
+   * the two to one case.
+   */
   const follow = (event: AgUiEvent, store: RunStore): void => {
     const live = new Map(store.conversation().filter(isSurfaceActivity).map(({ id, content }) => [id, content]));
     const heirs: Heirs = event.type === 'MESSAGES_SNAPSHOT' ? heirsIn(live) : new Map();

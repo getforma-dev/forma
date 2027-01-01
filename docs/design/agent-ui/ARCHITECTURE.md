@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D73, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D83, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1218,7 +1218,7 @@ Cost if wrong: `Sequencer` also guards `Run`, so a mistake in it would let both 
 | `src/run.rs`, `src/sequence.rs` | `Run`, `RunIds`, `Sink`, `RunError`, `RUN_ABANDONED`, `MetaValue`; `Sequencer`, `SequenceError` | FORMA-466. FORMA-522 adds the order of reasoning and subagents to `sequence.rs`, which refuses both until then |
 | `src/patch.rs` | JSON Patch over the state and the activities the guard tracks, private. `count_values`: how many JSON values a page counts in one, as `countValues` in `packages/shared/json.ts` does | FORMA-466 |
 | `src/sse.rs`, `src/channel.rs` | `frame`, `KEEP_ALIVE`, `RESPONSE_HEADERS` (AS-23); `RunStream`, the SSE response of a run; `ChannelSink`, a bounded channel that is a `Sink`; `Canceller`; `ChannelError`. The channel is behind the `axum` feature | FORMA-466 |
-| `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked before a run starts (AS-14) | FORMA-467 |
+| `src/input.rs`, `src/limits.rs` | `parse_input`, `Rejection`; `Limits`: body size and time, messages read, rate, open runs; `RunBudget`, asked when a run is about to be opened (AS-14) | FORMA-467. FORMA-664 moves the asking from the reading of a request to `RunRequest::respond` (D80) |
 | `src/trust.rs`, `src/store.rs` | `TrustPolicy`, `DefaultTrustPolicy`, `Admitted`, `TrustedInput`, `Dropped`, `reads_as`, `result_reads_as`; `Thread`, `Entry`, `Origin`, `ThreadStore`, `Stored`, `StoreError`, `MemoryThreadStore` | FORMA-467; FORMA-520 adds the state, the activities and what a run keeps to `Thread`. FORMA-600 adds the typed state (`state_as`, `Unreadable`), `Thread::last_run`, and `NoThreadStore`, which keeps nothing (D55) |
 | `src/replay.rs` | A thread as snapshots, and the request that asks for them. Private, behind the `axum` feature | FORMA-520 |
 | `src/record.rs` | `ThreadSink`, the sink of a run on a stored thread: what goes to the page also goes into the thread. Behind the `axum` feature | FORMA-467. FORMA-600 adds `Run::save_state`, for a state that is the server's: a save in the middle of a run (D55) |
@@ -1257,7 +1257,7 @@ impl<S: Sink> Run<S> {
     pub fn continue_activity(&mut self, message_id: impl AsRef<str>, content: BTreeMap<String, Value>);   // the page has it from an earlier run
     pub fn set_usage(&mut self, usage: Vec<TokenUsage>) -> Result<(), SequenceError>;
     pub fn set_result(&mut self, result: Value);
-    pub fn keep(&mut self, name: &str, value: Value);                       // with the thread; never sent to the page; `null` forgets it
+    pub fn keep(&mut self, name: &str, value: Value);                       // with the thread; never sent to the page; `null` forgets it; a name holds 400,000 values and 4 MiB (D81)
 }
 pub struct MetaValue(/* private */);                                         // From<u64>, From<bool>, From<&'static str>, and nothing that text of an error fits
 impl Sequencer {
@@ -2587,6 +2587,56 @@ The whole rule, entry by entry of what a context can hold. Each row is tried by 
 - Cost if wrong: an application whose own catalog has its fields finds that a model is not told what a person typed into them, and says it to the model itself with a `Message::User`, as it says everything else that it wants a model to know. A model that puts a field of the Basic Catalog into the same member of the data as a component of the application's is not told that field either, also after the component went, until the surface is removed. An answer that sends more than some 300 components again one by one, on a surface where a component of the application's stands, has every binding named from then on. All of these are words that a model does not get, and none is a record that it does.
 - What a model does learn of a record is one yes or no for a press. A button with a rule in `@checks` that reads `/app`, such as `regex` on a cell, can be pressed only while the rule holds, so its press says that it does. An entry that is named says that its binding stood for something, because the page leaves out one that did not. To leave out the name of such a button does not close it: where it is the only button, the press says the same. An application that may not tell even that answers a press of such a button by its rules, and asks no model.
 - What remains the application's: a component that it writes by hand and that writes into a path which no setting is bound to, a component or a function of its own that it has put in place of one of the Basic Catalog, under that catalog's id, and a surface that its screen took away and makes again after the thread has had 64 others, whose record of what was placed is gone by then.
+
+### 9.17 Who pays for a request that is refused, what a run keeps, and a test page that keeps what a page keeps (FORMA-664, FORMA-666)
+
+**D80. The ledger is asked at the one moment when a run is about to be opened.** `RunBudget::allow` was asked while a request was read, "when everything else has passed". Whoever stands on the endpoint refuses after that: a `Conversation` a thread of somebody else, a thread that no server made, a state that cannot be read, a page without a catalog in common and a page of another release. Each such request took one from the ledger and started no run, and a tab that stayed open over a release paid with every press.
+
+| Question | Decided |
+|---|---|
+| Where is it asked? | In `RunRequest::respond`, which `respond_as` and the two of `ThreadRequest` end in, after every refusal and before anything is saved. The trait, the code `BUDGET_SPENT` and its status 429 are as they were |
+| What takes one? | The table in the documentation of `RunBudget` has every way a request can end, and `crates/forma-ag-ui/tests/ledger.rs` holds each row with a ledger that counts. Nothing is taken by a refusal, by a request for the thread and by open questions that are asked once more. A run takes one however it ends |
+| The thread cannot be saved after the yes | The request has taken one, and nothing gives it back. A way back would be a second call into the application at the moment when its store has just failed |
+| The page leaves before its run has begun | While the ledger is asked, its question is dropped, and a ledger that takes before it answers has taken one. After the yes, while the thread is saved, one is taken and the work is not called. Nothing gives it back |
+| What a handler does before `respond` | It is done before the ledger is asked, also for a person who has nothing left. So what costs something belongs into the work. A `Conversation` only reads the state and the request there |
+| Two requests at one moment with one run left | Both are asked. That one of them hears yes is the ledger's to hold, by taking and answering in one step |
+| A ledger that does not answer | It is asked in the future of the request, and not in the task that saves: when the connection goes, the question goes with it, and the thread is free |
+
+- Cost if wrong: an application that counted requests in `allow`, and not runs, counts fewer. One whose handler pays for something before `respond` pays for it also when the ledger then says no.
+
+**D81. A run keeps a bounded value under one name.** `Run::keep` had no cap, so one later field of what a conversation keeps could grow a thread without end, and a thread is read and saved with every request.
+
+| Question | Decided |
+|---|---|
+| How much? | 400,000 values, counted as a state counts them, and 4,194,304 bytes of JSON, nested no deeper than 64 levels: four states in values, and as many bytes as a thread keeps of messages. Each name has the cap for itself. The names are the application's own, so their number is |
+| What is kept today at the most? | Under `forma.a2ui`, the offers: 208,007 bytes and 14,010 values for an answer with 1,000 buttons of two entries each in 40 lists, 5 % and 4 % of the cap, and 626,008 bytes and 42,010 values for 3,000 buttons, which is more than a third of what one answer can hold. Under `forma.conversation.placed` 433,217 bytes and 32,065 values at its own bounds of 64 surfaces with 100 names of 64 bytes, 10 % and 8 %. The other two names are a few bytes. One offered action with two entries is 208 bytes, so a name holds some 20,000 of them |
+| What happens past it? | The run ends. Its sink takes nothing more (`ThreadSinkError::KeptTooLarge`, with the name), and the page hears `RUN_ERROR` with the code `KEPT_TOO_LARGE`. A conversation says `REPLY_FAILED` to `Conversation::failed`, with the name |
+| What does the thread have then? | Nothing of the run. It is as the run found it when it opened: with what the page brought and the answers that it took (D83), as a run that was cut, or as `Run::save_state` saved it last. So the next request of a page is sent the thread, and page and thread are one again |
+| Why not keep the rest of the run? | What a run keeps belongs together: the offers of a surface with the surface. A thread with the one and not the other would refuse a press on what its page shows |
+| `Thread::keep` | Has no cap. It is for a handler that has the thread and saves it itself |
+
+- Cost if wrong: a thread whose offers have reached the cap ends each run that would add to them, until a surface is removed. That takes some 20,000 buttons on the surfaces of one thread.
+
+**D82. The test page of the crate does with a thread that is said again what the page's bridge does.** `SurfacePage` emptied every surface when a `MESSAGES_SNAPSHOT` named activities. The bridge leaves a surface alone whose activity says what it said, with what a person typed into it ([BRIDGE.md](BRIDGE.md) 2.3 and 2.5). So a test of an agent with two tabs saw a field empty that a person still has.
+
+| Question | Decided |
+|---|---|
+| The rule | The bridge's, from `follow`, `draw`, `paint`, `heirsIn` and `inherit` of `packages/a2ui/src/bridge/index.ts`: an activity that is gone takes its surfaces with it, one that is new or says something else is drawn from its start, and one that says the same is left alone. A full paint that only says again what its activity said is decided for each surface: one that is there and is the activity's own stays, and the others are made anew. Of two activities that make one surface the later one of the conversation has it |
+| How are the two held together? | By one file of steps, `packages/a2ui/tests/fixtures/second-tab.json`: the test page in `crates/forma-a2ui/tests/testing.rs`, and the bridge with a client, the surfaces and a keyboard in `packages/a2ui/e2e/second-tab.spec.ts`, in three engines |
+| A page that is loaded again | `SurfacePage::reload` is a new page and has nothing that anybody typed, as before. A page that stays open sends the request for its thread with `run` |
+| What else differed, and is the bridge's now | A snapshot of the messages that carries an activity of any kind names them all. A full paint without messages, and one of another kind of activity, takes the surfaces of its activity away. A snapshot with `replace: false` changes nothing of an activity that is there. A surface belongs to the activity that drew it last, and a message of another activity for it fails the test. A change that creates a surface of another activity takes it over with a full paint |
+| What still differs: the surface that a request names | After a run that painted none the test page names the last one by its id, and the bridge the one that was painted last and is not in doubt. A server answers both with the same surfaces, in full paints or in changes |
+| What still differs: a surface that another activity drew since | A full paint that only says its activity again takes it back. The test page makes it anew. The bridge can keep the surface that is there, and then leaves the data of the other activity in it |
+| What still differs: an activity of another kind | The page's store keeps it, and the test page does not. So `replace: false` on its id draws a surface in the test page and nothing on a page. And one that turns into a surface keeps its place in the conversation on a page, and goes to the end in the test page, so another activity can have a surface that both make |
+| Who meets the last two? | Only an agent written by hand. This crate gives each surface an activity of its own, and its activities are of no other kind |
+
+- Cost if wrong: a test that relied on a field being empty after another tab's run finds what a person has there.
+
+**D83. An answer to a question is taken when its run begins, also when that run fails before anything was shown.** A newcomer found that a run which fails before `show` saved anything has taken the answer all the same. It stays so. The server cannot know whether the application had done its deed by then, and a yes that is taken twice may order twice. So the question is closed with the request, the page sends the answer again where it did not hear of the run, and `Turn::answers` gives it again, with the question as the server kept it and so with an id that is used once on a thread. That id is what an application keeps with its deed, to look at its own record first. To take the answer only when `show` has saved would leave a question open that an order has already gone out for.
+
+Only a page that still has the answer sends it again. A person who says yes and then closes or reloads the page before the run begins leaves a thread that has taken the answer, a deed that is not done and no open question, and nobody sends the answer again. So an agent that finds its deed undone asks anew, with a new id.
+
+- Cost if wrong: an application that does its deed on `turn.input.answers()` alone, and fails before `show`, never does it. `Turn::answers` is what the guides teach. And one that only waits for the answer to come again never does the deed of a person who reloaded the page in that moment.
 
 ## 10. Seams for tickets that own no module above
 

@@ -150,6 +150,7 @@ whatever `reply` returns as an error ends the run with `REPLY_FAILED`, and the r
 | `TOO_LARGE` | The state, or a surface with all of its data, is larger than a page reads. The server kept what it had before. | Show fewer rows, and keep what is large in your database and not in the state. It comes as `failed` when `reply` passed the error of `turn.show()` on, and as `refused` when it went on after it. The person reads `That is more than fits here. Nothing was changed.` |
 | `THREAD_NOT_SAVED` | The run ended, and the server did not keep it. | Look at your `ThreadStore`. The person may have seen an answer that the thread does not have |
 | `RUN_TOO_LARGE` | The run would have sent more than a page reads of one response, so the server ended it. The page and the thread have what came until then. | Send less in one run: fewer rows, or a surface in place of many messages |
+| `KEPT_TOO_LARGE` | The run kept more under one name than a thread keeps, so nothing of the run was saved. | Keep less with `Run::keep`: a name holds 400,000 values and 4,194,304 bytes of JSON. With a conversation the log has the name, under `REPLY_FAILED`. The page gets the thread as it is with its next request |
 | `RUN_ABANDONED` | The code of the agent ended without closing the run. | A bug in the agent, or a panic. By hand, end every run with `finish` or `fail` |
 
 ## What the page says of a request

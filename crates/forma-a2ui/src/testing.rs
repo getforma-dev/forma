@@ -3,8 +3,15 @@
 //! [`SurfacePage`] is the [`TestPage`] of `forma-ag-ui` with the page's half of the bridge: it draws nothing, but it
 //! holds the surfaces that arrive, types into them, presses what is on them, and says with each request what a page
 //! says. A message that a page would refuse fails the test and names the problem.
+//!
+//! What it does with a full paint and with a conversation that is said again is the rule of the page's bridge,
+//! `follow`, `draw`, `paint`, `heirsIn` and `inherit` in `packages/a2ui/src/bridge/index.ts` (`docs/design/agent-ui/BRIDGE.md`,
+//! 2.3 to 2.5): a surface whose activity says what it said before is left alone, with what a person typed into it, one
+//! whose activity says something else is made anew, and one whose activity is gone goes. The two are held to one case,
+//! `packages/a2ui/tests/fixtures/second-tab.json`: by `tests/testing.rs` here, and in a browser by
+//! `packages/a2ui/e2e/second-tab.spec.ts`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -43,10 +50,10 @@ pub struct SurfacePage {
     page: TestPage,
     catalogs: Vec<Arc<Catalog>>,
     shown: Validator,
-    /// The surfaces of each activity.
+    /// The surfaces that each activity drew last, and so has: a surface is its last activity's.
     owned: BTreeMap<String, Vec<String>>,
-    /// The messages of each activity, as far as they arrived.
-    drawn: BTreeMap<String, Vec<Value>>,
+    /// The surface activities as the conversation of the page holds them, in its order, each with its content.
+    held: Vec<(String, Content)>,
     /// The surface that was painted or used last, while the page knows that it is what the server has.
     sure: Option<String>,
     /// The code with which the last run said that something was not done.
@@ -54,6 +61,9 @@ pub struct SurfacePage {
     /// The code with which the last run ended in an error.
     failed: Option<String>,
 }
+
+/// The content of an activity.
+type Content = BTreeMap<String, Value>;
 
 /// The name of the custom event with which a conversation says that something was not done: `conversation::REFUSED`.
 const REFUSED: &str = "forma.conversation.refused";
@@ -75,7 +85,7 @@ impl SurfacePage {
             shown: empty(&catalogs),
             catalogs,
             owned: BTreeMap::new(),
-            drawn: BTreeMap::new(),
+            held: Vec::new(),
             sure: None,
             refused: None,
             failed: None,
@@ -146,6 +156,10 @@ impl SurfacePage {
     /// Loads the page again, as [`TestPage::reload`] does: the surfaces come back from the thread. The request names
     /// the catalogs of the page, as every request of a page does. [`open`](Self::open) asks for the screen too.
     ///
+    /// A page that is loaded is a new page, so nothing that a person typed is on it. A page that stays open and is
+    /// sent its thread, as a second tab is at the head of its next run, keeps what was typed into every surface that
+    /// the thread still has as the page has it: send `self.reloading()` with [`run`](Self::run) for that.
+    ///
     /// # Errors
     ///
     /// As [`run`](Self::run).
@@ -156,7 +170,7 @@ impl SurfacePage {
     pub async fn reload(&mut self) -> Result<Vec<Event>, Refused> {
         self.shown = empty(&self.catalogs);
         self.owned.clear();
-        self.drawn.clear();
+        self.held.clear();
         let input = self.page.reloading();
         self.run(input).await
     }
@@ -340,46 +354,51 @@ impl SurfacePage {
                 Event::RunError(event) => {
                     self.failed = Some(event.code.clone().unwrap_or_default())
                 }
-                Event::ActivitySnapshot(event) if event.activity_type == ACTIVITY => {
-                    let messages = event.content.get(OPERATIONS).and_then(Value::as_array);
-                    if let Some(messages) = messages {
-                        // What a person typed into a surface that nobody has touched stays (2.3).
-                        let has_it = self.drawn.get(&event.message_id) == Some(messages);
-                        if !(has_it && is_restated(event)) {
-                            self.paint(&event.message_id, &event.content);
-                        }
-                        painted = Some(event.message_id.clone());
+                Event::ActivitySnapshot(event) => {
+                    let id = &event.message_id;
+                    let before = self.content(id);
+                    // A snapshot that says not to replace changes nothing of an activity that is there.
+                    if before.is_some() && event.replace == Some(false) {
+                        continue;
                     }
+                    if event.activity_type != ACTIVITY {
+                        // An activity that is no surface any more takes its surfaces with it.
+                        if before.is_some() {
+                            self.drop_activity(id);
+                        }
+                        continue;
+                    }
+                    let messages = event.content.get(OPERATIONS);
+                    let says_the_same = messages.is_some()
+                        && before.and_then(|before| before.get(OPERATIONS)) == messages;
+                    let is_same = says_the_same && is_restated(event);
+                    self.hold(id, event.content.clone());
+                    // A content without messages, such as a status, takes the place of the surface too.
+                    self.draw(id, &event.content, &BTreeMap::new(), is_same);
+                    painted = Some(id.clone());
                 }
                 Event::ActivityDelta(event) if event.activity_type == ACTIVITY => {
                     for operation in &event.patch {
                         let JsonPatchOperation::Add(add) = operation else {
                             panic!("a page reads only messages that are added: {operation:?}");
                         };
-                        self.apply(&event.message_id, &add.value);
+                        self.append(&event.message_id, &add.value);
                     }
                     painted = Some(event.message_id.clone());
                 }
                 Event::MessagesSnapshot(event) => {
-                    let surfaces: Vec<&ActivityMessage> = event
-                        .messages
-                        .iter()
-                        .filter_map(|message| match message {
-                            Message::Activity(it) if it.activity_type == ACTIVITY => Some(it),
-                            _ => None,
-                        })
-                        .collect();
-                    // One that carries an activity names them all.
-                    if surfaces.is_empty() {
+                    let activities = event.messages.iter().filter_map(|message| match message {
+                        Message::Activity(it) => Some(it),
+                        _ => None,
+                    });
+                    let activities: Vec<&ActivityMessage> = activities.collect();
+                    // One that carries an activity names them all. One that carries none says nothing of them.
+                    if activities.is_empty() {
                         continue;
                     }
-                    self.shown = empty(&self.catalogs);
-                    self.owned.clear();
-                    self.drawn.clear();
-                    for activity in surfaces {
-                        self.paint(&activity.id, &activity.content);
-                        painted = Some(activity.id.clone());
-                    }
+                    let surfaces = activities.iter().filter(|it| it.activity_type == ACTIVITY);
+                    let said: Vec<&ActivityMessage> = surfaces.copied().collect();
+                    painted = self.follow(&said).or(painted);
                 }
                 _ => {}
             }
@@ -399,27 +418,111 @@ impl SurfacePage {
         self.sure = last.or_else(|| ids.last().cloned());
     }
 
-    /// A full paint takes the place of what the activity had.
-    fn paint(&mut self, activity: &str, content: &BTreeMap<String, Value>) {
-        let messages = content.get(OPERATIONS).and_then(Value::as_array);
-        let messages = messages.map_or(&[][..], Vec::as_slice);
-        let mut old = self.owned.remove(activity).unwrap_or_default();
-        self.drawn.remove(activity);
-        let created = messages
+    /// Brings the page to a conversation that was said again, as `follow` of the bridge does for a
+    /// `MESSAGES_SNAPSHOT`: an activity that is gone takes its surfaces with it, one that is new or says something
+    /// else is drawn from its start, and one that says what it said is left alone, with what a person typed. Gives
+    /// the last activity of the conversation.
+    fn follow(&mut self, said: &[&ActivityMessage]) -> Option<String> {
+        // The conversation of a page keeps the place of a message that it has, and a new one goes to the end.
+        let content_of = |id: &str| said.iter().find(|it| it.id == id).map(|it| &it.content);
+        let kept = self
+            .held
             .iter()
-            .filter_map(|message| surface_of(message, "createSurface"));
-        old.extend(created);
-        for id in old {
-            if self.shown.surface(&id).is_some() {
-                let gone = message("deleteSurface", &json!({"surfaceId": id}));
-                self.shown
-                    .check(&gone)
-                    .expect("a surface that is there can go");
+            .filter_map(|(id, _)| Some((id, content_of(id)?)));
+        let mut live: Vec<(String, Content)> = kept
+            .map(|(id, content)| (id.clone(), content.clone()))
+            .collect();
+        for activity in said {
+            if !live.iter().any(|(id, _)| *id == activity.id) {
+                live.push((activity.id.clone(), activity.content.clone()));
             }
         }
-        for message in messages {
-            self.apply(activity, message);
+        let heirs = self.heirs(&live);
+        // First what goes: in this order there is room for as many new surfaces as were dropped.
+        let gone = self.held.iter().map(|(id, _)| id.clone());
+        let gone: Vec<String> = gone.filter(|id| content_of(id).is_none()).collect();
+        for id in &gone {
+            self.drop_activity(id);
         }
+        for (id, content) in &live {
+            let before = self.content(id).cloned();
+            self.hold(id, content.clone());
+            match before {
+                Some(before) if before == *content => self.inherit(id, content, &heirs),
+                _ => self.draw(id, content, &heirs, false),
+            }
+        }
+        live.last().map(|(id, _)| id.clone())
+    }
+
+    /// 2.5: for each surface that a conversation draws otherwise than before, the last activity that makes it.
+    fn heirs(&self, live: &[(String, Content)]) -> BTreeMap<String, String> {
+        let was = |id: &str| self.content(id);
+        let is = |id: &str| live.iter().find(|(held, _)| held == id).map(|(_, it)| it);
+        let ids = self.held.iter().chain(live).map(|(id, _)| id.as_str());
+        let mut changed = BTreeSet::new();
+        for id in ids.filter(|id| was(id) != is(id)) {
+            for content in [was(id), is(id)].into_iter().flatten() {
+                changed.extend(created_by(messages_of(content)));
+            }
+        }
+        let mut heirs = BTreeMap::new();
+        for (id, content) in live {
+            let made = created_by(messages_of(content)).into_iter();
+            heirs.extend(
+                made.filter(|it| changed.contains(it))
+                    .map(|it| (it, id.clone())),
+            );
+        }
+        heirs
+    }
+
+    /// The content of a surface activity that the page holds.
+    fn content(&self, activity: &str) -> Option<&Content> {
+        let held = self.held.iter().find(|(id, _)| id == activity);
+        held.map(|(_, content)| content)
+    }
+
+    fn hold(&mut self, activity: &str, content: Content) {
+        match self.held.iter_mut().find(|(id, _)| id == activity) {
+            Some((_, held)) => *held = content,
+            None => self.held.push((activity.to_owned(), content)),
+        }
+    }
+
+    /// The activity that drew this surface last.
+    fn owner(&self, surface_id: &str) -> Option<&str> {
+        let has =
+            |(_, surfaces): &(&String, &Vec<String>)| surfaces.iter().any(|id| id == surface_id);
+        self.owned
+            .iter()
+            .find(has)
+            .map(|(activity, _)| activity.as_str())
+    }
+
+    /// Draws an activity from its start, but for the surfaces that a later activity of the conversation makes too.
+    ///
+    /// `is_same`: the page has drawn these very messages for this activity, and the agent has touched nothing since.
+    /// So each surface that is still there, and still the activity's, stays as it is, with what a person typed (2.3).
+    /// One that is gone, or that another activity drew since, is made anew beside them.
+    fn draw(
+        &mut self,
+        activity: &str,
+        content: &Content,
+        heirs: &BTreeMap<String, String>,
+        is_same: bool,
+    ) {
+        let messages = messages_of(content);
+        let created = created_by(messages);
+        let is_its = |message: &&Value| {
+            let surface = target_of(message).unwrap_or_default();
+            if is_same && self.owner(surface) == Some(activity) {
+                return false;
+            }
+            !created.contains(surface) || heirs.get(surface).is_none_or(|heir| heir == activity)
+        };
+        let messages: Vec<&Value> = messages.iter().filter(is_its).collect();
+        self.paint(activity, &messages, !is_same);
         if content.get(LEFT_BEHIND) == Some(&Value::Bool(true)) {
             for id in self.owned.get(activity).into_iter().flatten() {
                 // What is not reached now is no mistake. The end of the run still finds what did not come.
@@ -428,19 +531,100 @@ impl SurfacePage {
         }
     }
 
+    /// An activity that stayed as it was gets the surfaces that another one had until now.
+    fn inherit(&mut self, activity: &str, content: &Content, heirs: &BTreeMap<String, String>) {
+        let is_back = |message: &&Value| {
+            let surface = target_of(message).unwrap_or_default();
+            heirs.get(surface).is_some_and(|heir| heir == activity)
+                && self.owner(surface) != Some(activity)
+        };
+        let messages: Vec<&Value> = messages_of(content).iter().filter(is_back).collect();
+        if !messages.is_empty() {
+            self.paint(activity, &messages, false);
+        }
+    }
+
+    /// An activity that is gone takes its surfaces with it.
+    fn drop_activity(&mut self, activity: &str) {
+        self.held.retain(|(id, _)| id != activity);
+        self.paint(activity, &[], true);
+    }
+
+    /// A full paint: the surfaces that these messages make are made anew, and with `is_whole` what the activity drew
+    /// before, and does not any more, goes.
+    fn paint(&mut self, activity: &str, messages: &[&Value], is_whole: bool) {
+        let mut old = match is_whole {
+            true => self.owned.remove(activity).unwrap_or_default(),
+            false => Vec::new(),
+        };
+        old.extend(
+            messages
+                .iter()
+                .filter_map(|it| surface_of(it, "createSurface")),
+        );
+        for id in old {
+            if self.shown.surface(&id).is_some() {
+                let gone = message("deleteSurface", &json!({"surfaceId": id}));
+                self.shown
+                    .check(&gone)
+                    .expect("a surface that is there can go");
+            }
+            self.disown(&id);
+        }
+        for message in messages {
+            self.apply(activity, message);
+        }
+    }
+
+    /// 2.4: a message that came after the others of its activity.
+    fn append(&mut self, activity: &str, added: &Value) {
+        let mut content = self.content(activity).cloned().unwrap_or_default();
+        let messages = content.entry(OPERATIONS.to_owned()).or_insert(json!([]));
+        if let Some(messages) = messages.as_array_mut() {
+            messages.push(added.clone());
+        }
+        self.hold(activity, content.clone());
+        // It takes a surface over, and the page needs all of it for that.
+        let made = surface_of(added, "createSurface");
+        let is_anothers = |id: &String| self.owner(id).is_some_and(|owner| owner != activity);
+        if made.as_ref().is_some_and(is_anothers) {
+            self.draw(activity, &content, &BTreeMap::new(), false);
+        } else {
+            self.apply(activity, added);
+        }
+    }
+
+    fn disown(&mut self, surface_id: &str) {
+        for surfaces in self.owned.values_mut() {
+            surfaces.retain(|id| id != surface_id);
+        }
+    }
+
     fn apply(&mut self, activity: &str, message: &Value) {
+        // 2.5: a surface is its last activity's, and an older one draws nothing on it.
+        let made = surface_of(message, "createSurface");
+        let target = target_of(message).filter(|_| made.is_none());
+        if let Some((id, owner)) = target.and_then(|id| Some((id, self.owner(id)?))) {
+            assert!(
+                owner == activity,
+                "a page draws nothing of {activity:?} on the surface {id:?}, which {owner:?} drew last\n{message}"
+            );
+        }
         if let Err(problems) = self.shown.check(message) {
             panic!(
                 "a page refuses a message of {activity:?}{}\n{message}",
                 list(&problems)
             );
         }
-        let drawn = self.drawn.entry(activity.to_owned()).or_default();
-        drawn.push(message.clone());
-        let owned = self.owned.entry(activity.to_owned()).or_default();
-        owned.extend(surface_of(message, "createSurface"));
         if let Some(gone) = surface_of(message, "deleteSurface") {
-            owned.retain(|id| *id != gone);
+            self.disown(&gone);
+        }
+        if let Some(made) = made {
+            self.disown(&made);
+            self.owned
+                .entry(activity.to_owned())
+                .or_default()
+                .push(made);
         }
     }
 }
@@ -454,6 +638,31 @@ fn is_restated(event: &ActivitySnapshotEvent) -> bool {
     let forma = event.metadata.as_ref().and_then(|it| it.get(FORMA));
     let version = forma.and_then(|forma| forma.get(RESTATED)?.get("version")?.as_u64());
     version == Some(VERSION)
+}
+
+/// The A2UI messages of an activity. A content without them, such as a status, draws nothing.
+fn messages_of(content: &Content) -> &[Value] {
+    let messages = content.get(OPERATIONS).and_then(Value::as_array);
+    messages.map_or(&[][..], Vec::as_slice)
+}
+
+/// The surfaces that these messages create.
+fn created_by(messages: &[Value]) -> BTreeSet<String> {
+    let made = messages.iter();
+    made.filter_map(|message| surface_of(message, "createSurface"))
+        .collect()
+}
+
+/// The surface that a message is about.
+fn target_of(message: &Value) -> Option<&str> {
+    let kinds = [
+        "createSurface",
+        "updateComponents",
+        "updateDataModel",
+        "deleteSurface",
+    ];
+    let body = kinds.iter().find_map(|kind| message.get(kind)?.as_object());
+    body?.get("surfaceId")?.as_str()
 }
 
 fn message(kind: &str, body: &Value) -> Value {

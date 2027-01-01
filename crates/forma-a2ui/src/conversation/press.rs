@@ -431,6 +431,26 @@ mod tests {
         assert_eq!(placed.get("desk"), Some(&None));
     }
 
+    /// FORMA-664: a run keeps 4,194,304 bytes and 400,000 values under one name (`Run::keep`). The record at its own
+    /// bounds is about a tenth of either.
+    #[test]
+    fn a_record_at_its_bounds_is_a_tenth_of_what_a_thread_keeps_under_one_name() {
+        let name = |n: usize| format!("{n:0>MAX_NAME$}");
+        let model: serde_json::Map<String, Value> =
+            (0..MAX_NAMED).map(|n| (name(n), json!("x"))).collect();
+        let model = Value::Object(model);
+        let mut placed = Placed::new();
+        for n in 0..MAX_SURFACES {
+            note(&mut placed, &name(n), &model, None);
+        }
+        let named = |members: &Option<Vec<String>>| members.as_ref().map(Vec::len);
+        assert!(placed.values().all(|it| named(it) == Some(MAX_NAMED)));
+        let kept = json!(placed);
+        let sizes = (kept.to_string().len(), forma_ag_ui::count_values(&kept));
+        assert_eq!(sizes, (433_217, 32_065));
+        assert!(sizes.0 * 9 < 4_194_304 && sizes.1 * 9 < 400_000);
+    }
+
     #[test]
     fn a_record_of_what_was_placed_is_bounded_and_past_its_bounds_nothing_is_the_persons() {
         // More members than a record names, or one with a very long name: all of the surface is the application's,

@@ -527,6 +527,14 @@ impl<C: Conversation> Turn<'_, C> {
     /// those of an earlier run that the page sends again, because it did not hear of that run. Each comes with the
     /// question as this server kept it. Take what to do from there, and only the decision from the entry.
     ///
+    /// **An answer is taken when its run begins**, also when that run fails before it showed anything: the thread
+    /// asks the question no more, and the server cannot know what the run had done by then. So an answer that is to
+    /// do something once comes here a second time, and never to `turn.input.answers()` alone.
+    ///
+    /// **Only a page that still has the answer sends it again.** One that was closed or loaded again has it no more,
+    /// and the thread asks nothing, so nobody sends it. An agent that finds then that its deed is not done asks anew,
+    /// with a new id.
+    ///
     /// That earlier run may have done what its answers allow, or a part of it, or nothing: it is stopped when the
     /// page goes away. So look at your own state, which [`show`](Self::show) saved, and do what is missing. Where
     /// the state cannot say it, keep the id of the question with what was done: an id is used once on a thread.
@@ -1486,7 +1494,8 @@ impl<C: Conversation> Conversations<C> {
 
     /// What the route of the agent does with a request, for a handler of your own: refuses a thread that is not
     /// this person's and a state that cannot be read, reads what the page says of its surfaces, and starts the run
-    /// for [`Conversation::reply`].
+    /// for [`Conversation::reply`]. The `RunBudget` of the endpoint is asked after these refusals, when the run is
+    /// about to be opened: a request that is refused here takes nothing from it.
     ///
     /// # Errors
     ///

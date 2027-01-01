@@ -403,9 +403,13 @@ impl WebOrigin {
 /// 5. That the thread has no open run, and the owner not too many.
 /// 6. The thread from the store, and the [`TrustPolicy`].
 /// 7. The answers to what the thread's last run stopped to ask.
-/// 8. The [`RunBudget`].
 ///
 /// A request that fails one gets a [`Rejection`], and nothing of it is kept.
+///
+/// The [`RunBudget`] is asked after all of these and after whatever your handler refuses
+/// itself: by [`respond`](Self::respond), at the moment when the run is about to be opened.
+/// So a request that starts no run takes nothing from the ledger, and what your handler does
+/// before `respond` runs also for an owner whose ledger is empty.
 ///
 /// # A page that does not know what was asked
 ///
@@ -449,6 +453,9 @@ pub struct RunRequest<O> {
     /// For a response that asked no budget: it counts as a run until its last event is
     /// handed to the connection.
     slot: Option<Arc<Slot>>,
+    /// Who is asked when the run is about to be opened. `None` without a ledger, and for a
+    /// response that opens no run of the application's.
+    budget: Option<Arc<dyn RunBudget>>,
     key: String,
 }
 
@@ -620,6 +627,7 @@ impl<O: Owner> RunRequest<O> {
                 store: endpoint.store,
                 lease: None,
                 slot: Some(lease.slot()),
+                budget: None,
                 key,
             });
         }
@@ -652,12 +660,6 @@ impl<O: Owner> RunRequest<O> {
         } else {
             Vec::new()
         };
-        // To ask again costs nothing, and the page could not go on without it.
-        if let Some(budget) = endpoint.budget.as_ref().filter(|_| !asks_again) {
-            if !budget.allow(&key, &ids.thread_id).await {
-                return Err(Rejection::BudgetSpent.into());
-            }
-        }
         let dropped = dropped_value(&admitted.dropped);
         Ok(Self {
             owner,
@@ -681,6 +683,8 @@ impl<O: Owner> RunRequest<O> {
             store: endpoint.store,
             slot: asks_again.then(|| lease.slot()),
             lease: Some(lease),
+            // To ask again costs nothing, and the page could not go on without it.
+            budget: endpoint.budget.filter(|_| !asks_again),
             key,
         })
     }
@@ -769,7 +773,8 @@ impl<O> ThreadRequest<O> {
     ///
     /// # Errors
     ///
-    /// When the thread cannot be saved. No run has started then.
+    /// As [`RunRequest::respond`]: a ledger that says no, or a thread that cannot be saved. No
+    /// run has started then.
     pub async fn respond<W, F>(self, work: W) -> Result<RunStream, Rejection>
     where
         W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
@@ -782,7 +787,7 @@ impl<O> ThreadRequest<O> {
     ///
     /// # Errors
     ///
-    /// When the thread cannot be saved. No run has started then.
+    /// As [`respond`](Self::respond). No run has started then.
     pub async fn respond_as<W, F>(self, work: W) -> Result<RunStream, Rejection>
     where
         O: Send + 'static,
@@ -802,6 +807,7 @@ impl<O> ThreadRequest<O> {
             store,
             lease,
             slot,
+            budget,
             key,
         } = self.0;
         let request = RunRequest {
@@ -817,6 +823,7 @@ impl<O> ThreadRequest<O> {
             store,
             lease,
             slot,
+            budget,
             key,
         };
         let respond = request.respond(move |input, run| work(owner, input, run));
@@ -844,18 +851,33 @@ impl<O> RunRequest<O> {
     /// the save goes on for 10 seconds more. What it saved is on record, the run ends as
     /// cancelled, and `work` is not called.
     ///
+    /// The application's [`RunBudget`] is asked here, and nowhere before: when `work` is about
+    /// to be called and nothing is saved yet. A request that was refused until now has taken
+    /// nothing from the ledger. What your handler did before this call it did without the
+    /// ledger's yes, so what costs something belongs into `work`.
+    ///
     /// # Errors
     ///
-    /// When the thread cannot be saved. No run has started then.
-    pub async fn respond<W, F>(self, work: W) -> Result<RunStream, Rejection>
+    /// [`Rejection::BudgetSpent`] when the ledger says no, and when the thread cannot be saved.
+    /// No run has started then.
+    pub async fn respond<W, F>(mut self, work: W) -> Result<RunStream, Rejection>
     where
         W: FnOnce(TrustedInput, Run<ThreadSink>) -> F + Send + 'static,
         F: Future<Output = ()> + Send + 'static,
     {
+        let ledger = self.budget.take();
+        let asked = ledger.map(|it| (it, self.key.clone(), self.ids.thread_id.clone()));
         // A dropped request must not part what the store has from the log, nor from the end
         // of the run. So all of it is in a task of its own.
         let (waits, page) = oneshot::channel();
-        let begun = tokio::spawn(self.begin(work, page)).await;
+        let begin = self.begin(work, page);
+        // Not in that task: a ledger that hangs is dropped with the request, and the thread is free again.
+        if let Some((ledger, owner, thread_id)) = asked {
+            if !ledger.allow(&owner, &thread_id).await {
+                return Err(Rejection::BudgetSpent);
+            }
+        }
+        let begun = tokio::spawn(begin).await;
         drop(waits);
         // It ends without a result when the runtime stops, or a part of it panics.
         begun.unwrap_or(Err(Rejection::StoreFailed))

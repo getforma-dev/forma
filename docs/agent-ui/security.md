@@ -205,9 +205,10 @@ impl RunBudget for Ledger {
 ```
 
 `Ledger` is yours, over your own counts or prices. When it says no, no run starts, the page gets `BUDGET_SPENT`, and
-the person reads `No more can be asked for now.` A request that the conversation refuses after that was counted all
-the same: a thread of somebody else, a page of another release, a state that cannot be read. So count what a run costs
-where the run does the work. The limits and the ledger are set with the rest of the `Setup`:
+the person reads `No more can be asked for now.` It is asked at the moment when a run is about to start, so a request
+that is refused takes nothing: a thread of somebody else, a page of another release, a state that cannot be read. A run
+takes one however it ends. What it really cost is known where it does the work. The limits and the ledger are set with
+the rest of the `Setup`:
 
 ```rust
 /// What a server in the open sets beside the usual: its own origin, what one person may ask, who is asked before a
