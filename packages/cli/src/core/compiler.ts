@@ -99,12 +99,13 @@ export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
 export const SERVER_ROOT = "a path from the server's root";
 /**
  * What to write in place of a page's import of a style sheet: tried with
- * @getforma/build 3.2.0 and the templates' server. That build takes the first
- * input alone with `tailwind: true`, so each sheet has an entry of its own; it
- * copies a sheet as it is; and the server's policy allows data: for pictures
- * and not for fonts.
+ * @getforma/build 3.2.0, the templates' server and a browser (BB-303). That
+ * build takes the first input alone with `tailwind: true`, so each sheet has an
+ * entry of its own; it copies a sheet as it is, and the browser passes over an
+ * @import that stands after a rule, so the sheet that it names comes first; and
+ * the server's policy allows data: for pictures and not for fonts.
  */
-export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries of build.ts, and 'uplot' in the css list of its routes. It is copied as it is: write its pictures as data: URLs, and its fonts as url("/_assets/<file>.woff2"), with the files in fontDir.`;
+export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries of build.ts, and 'uplot' in the css list of its routes. It is copied as it is: write its pictures as data: URLs, and its fonts as url("/_assets/<file>.woff2"), with the files in fontDir. A sheet that it @imports is not followed: name that one too, before it, as input: ['a.css', 'b.css']. Only an entry with tailwind: true, of one file, follows an @import and knows @apply.`;
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
@@ -245,7 +246,7 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     // Tried with @getforma/build 3.2.0: a style sheet of cssEntries is not bundled, and keeps such a path.
     code: BUNDLE_FAILURE,
     message: SERVER_ROOT,
-    fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written.",
+    fix: 'Put the rule in a style sheet of cssEntries in build.ts: it is copied as it is.',
   },
   ...['/jsx-runtime"', '/jsx-dev-runtime"'].map((message) => ({
     code: BUNDLE_FAILURE,

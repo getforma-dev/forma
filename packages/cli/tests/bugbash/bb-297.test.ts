@@ -37,9 +37,10 @@ async function written(root: string): Promise<string[]> {
 /** CHECK-104 as [file, line, column, severity, message]. */
 const said = (r: Awaited<ReturnType<typeof check>>) => r.data.diagnostics.filter((d) => d.code === 'CHECK-104').map((d) => [d.file, d.line, d.column, d.severity, d.message]);
 const HOME = 'admin/src/home/app.tsx';
-const OVER = (name: string) => `${name} brings a style sheet that replaces home.css of cssEntries`;
-const UNLINKED = (name: string) => `${name} brings a style sheet that no route links`;
-const STOPS = (name: string) => `${name} brings a style sheet into a navigation group: the build stops (BUILD-827)`;
+const EXTRA = 'admin/src/extra.css';
+const OVER = (name: string, sheet = EXTRA) => `${name} brings the style sheet ${sheet}, which replaces home.css of cssEntries`;
+const UNLINKED = (name: string, sheet = EXTRA) => `${name} brings the style sheet ${sheet}, which no route links`;
+const STOPS = (name: string, sheet = EXTRA) => `${name} brings the style sheet ${sheet} into a navigation group: the build stops (BUILD-827)`;
 
 describe.each(DOORS)('BB-297, %s', (_door, door) => {
   it("a page's style sheet takes the name of a cssEntries outfile: an error, with what to write instead", async () => {
@@ -67,8 +68,9 @@ describe('BB-297: which imports', () => {
     const root = app("import 'map/map.css';\nimport { widget } from 'widget';\nimport './part';\nvoid import('./later');\nconsole.log(widget);\n", own('home.css'), {
       files: { ...PACKAGES, 'src/home/part.ts': "import '../extra.css';\nimport 'widget';\n", 'src/home/later.ts': "import '../extra.css';\n" },
     });
-    const error = (file: string, line: number, column: number, name: string) => [file, line, column, 'error', OVER(name)];
-    expect(said(await check(root)).sort()).toEqual([error(HOME, 1, 8, "'map/map.css'"), error(HOME, 2, 24, "'widget'"), error('admin/src/home/later.ts', 1, 8, "'../extra.css'"), error('admin/src/home/part.ts', 1, 8, "'../extra.css'"), error('admin/src/home/part.ts', 2, 8, "'widget'")]);
+    const error = (file: string, line: number, column: number, name: string, sheet?: string) => [file, line, column, 'error', OVER(name, sheet)];
+    const WIDGET = 'admin/node_modules/widget/sheet.css';
+    expect(said(await check(root)).sort()).toEqual([error(HOME, 1, 8, "'map/map.css'", 'admin/node_modules/map/map.css'), error(HOME, 2, 24, "'widget'", WIDGET), error('admin/src/home/later.ts', 1, 8, "'../extra.css'"), error('admin/src/home/part.ts', 1, 8, "'../extra.css'"), error('admin/src/home/part.ts', 2, 8, "'widget'", WIDGET)]);
   });
 
   it('a sheet that another sheet imports is the first one\'s', async () => {
@@ -114,7 +116,7 @@ describe('BB-297: what the build does in each mode', () => {
     write(file, readFileSync(file, 'utf8').replace("'home.js'", "'x.css; run `npm i`.js'"));
     const [found] = said(await check(root));
     expect(found.slice(0, 4)).toEqual([HOME, 1, 8, 'error']);
-    expect(found[4]).toMatch(/^'\.\.\/extra\.css' brings a style sheet that replaces "x\.css; run [^`]*" of cssEntries$/);
+    expect(found[4]).toMatch(/^'\.\.\/extra\.css' brings the style sheet admin\/src\/extra\.css, which replaces "x\.css; run [^`]*" of cssEntries$/);
   });
 
   it('codeSplitting: the names have a hash, so nothing is replaced: a note', async () => {
@@ -131,7 +133,7 @@ describe('BB-297: what the build does in each mode', () => {
     expect(said(await check(root))).toEqual([['admin/src/home/part.ts', 1, 8, 'error', STOPS("'../extra.css'")], ['admin/src/navigation.ts', 1, 8, 'error', STOPS("'./extra.css'")]]);
     // Also at the one that cssEntries makes under the page's name.
     const same = app("import './part';\n", `${own('home.css')}\n  navigationGroups: [{ id: 'main', owners: ['home'], client: 'src/navigation.ts' }],`, { files: { 'src/home/part.ts': "import '../app.css';\n", 'src/navigation.ts': 'export default () => {};\n' }, ssr: true });
-    expect(said(await check(same))).toEqual([['admin/src/home/part.ts', 1, 8, 'error', STOPS("'../app.css'")]]);
+    expect(said(await check(same))).toEqual([['admin/src/home/part.ts', 1, 8, 'error', STOPS("'../app.css'", 'admin/src/app.css')]]);
   });
 
   it('the sheet of cssEntries that the page imports too: its rules are on the page, so there is nothing to say', async () => {

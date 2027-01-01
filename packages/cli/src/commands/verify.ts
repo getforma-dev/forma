@@ -579,8 +579,8 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
 async function sheetsLevel(project: Project, config: BuildConfig | null, st: RunState): Promise<boolean> {
   if (!config?.cssEntries?.some(([outfile]) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
   const toolchain = runToolchain();
-  const lost = await pagesBundle(project, config, { root: project.root }, toolchain)
-    .then((bundle) => importedSheets(config, bundle).filter((d) => d.strict), () => [])
+  const lost = await pagesBundle(project, config, project, toolchain)
+    .then((bundle) => importedSheets(config, bundle, project).filter((d) => d.strict), () => [])
     .finally(() => toolchain.close());
   st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
   if (lost.length > 0) st.steps.dist = 'failed';

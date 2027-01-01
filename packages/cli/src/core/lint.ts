@@ -120,7 +120,7 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   },
   [IMPORTED_SHEET]: {
     title: 'A page imports a style sheet',
-    why: '@getforma/build 3.2 links only the style sheets of cssEntries. Those that a page imports go into <page>.css: no route links it, and it replaces the one that cssEntries makes with that name, as in the dashboard template. In a navigation group the build stops.',
+    why: '@getforma/build 3.2 links only the style sheets of cssEntries. Those that a page imports go into <page>.css: no route links it, and it replaces the one that cssEntries makes with that name. In a navigation group the build stops.',
     fix: `${SHEET_FIX} Write a CSS module's classes as plain ones. Where a package's script imports the sheet, give the app's own another outfile.`,
   },
 });
@@ -1511,7 +1511,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     // One line for one file: not one that the compiler layer has named.
     for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
 
-    for (const d of importedSheets(config, bundle)) add(d);
+    for (const d of importedSheets(config, bundle, ctx)) add(d);
 
     // The files of the app's own that the bundle took.
     for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
@@ -1611,7 +1611,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
  * page is in a navigation group, at which the build stops; else a note. Not for
  * a sheet that cssEntries makes too, and not while one of them has a CHECK-001.
  */
-export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle): RawDiagnostic[] {
+export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext): RawDiagnostic[] {
   const found = new Map<string, RawDiagnostic>();
   const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
   if (!made || bundled.kind !== 'bundle' || !bundled.second) return [];
@@ -1624,16 +1624,16 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     const lost = made.find(([outfile]) => outfile === `${page}.css`);
     // Where the page imports all that the lost one is made of, its rules are there.
     if (server || (!stops && lost?.slice(1).every((file) => written.includes(file))) || bundled.errors.some((e) => written.includes(e.file))) continue;
-    const error = stops ? 'into a navigation group: the build stops (BUILD-827)' : lost && `that replaces ${projectText(`${page}.css`)} of cssEntries`;
+    const error = stops ? ' into a navigation group: the build stops (BUILD-827)' : lost && `, which replaces ${projectText(`${page}.css`)} of cssEntries`;
     const reach = reaches(inputs, [realOrNull(entry) ?? entry], own);
     for (const { file, imports } of inputs) {
       if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
       for (const { file: to, original } of imports) {
-        // The sheet itself, or that of a package whose script imports one: each import of that package.
-        const sheet = written.find((name) => name === to || (!own.has(to) && reach.get(name!)?.from?.original === original));
+        // The sheet itself, or that of a package whose script imports one: each import of that package. For a note, one that cssEntries does not make.
+        const sheet = written.find((name) => (error || !made.flat().includes(name)) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
         const key = `${file}\0${original}`;
-        if (!sheet || (!error && (found.has(key) || made.flat().includes(sheet)))) continue;
-        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings a style sheet ${error ?? 'that no route links'}` });
+        if (!sheet || (!error && found.has(key))) continue;
+        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${error ?? ', which no route links'}` });
       }
     }
   }

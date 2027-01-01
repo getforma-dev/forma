@@ -180,7 +180,7 @@ export interface PageBundle {
    * With `inputs`, and only where a style sheet may come of it: what the build's
    * second step makes of the pages, which alone is written. It minifies, so
    * process.env.NODE_ENV is "production" there. Its files, and for each entry the
-   * style sheets that go to one beside its script.
+   * style sheets that go to one beside its script, one before those that it imports.
    */
   second?: { inputs: BundleInput[]; sheets: string[][] };
   /** The files of the app's own that esbuild loaded in any pass or in the second step, by real path. */
@@ -517,7 +517,8 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       const second = [...loaded].some(sheetOf) ? await bundle(true) : null;
       if (second?.kind !== 'built') return found(inputs);
       const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
-      const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)));
+      // esbuild names a style sheet after those that it imports.
+      const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)).reverse());
       return { ...found(inputs), second: { inputs: inputsOf(second.result, npmDir)!, sheets } };
     }
     // Every error is noted, whatever the first of them leaves out.
