@@ -86,14 +86,15 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
       // The page is the server's until the file is there: it can be typed in.
       await page.getByLabel('ZIP').pressSequentially('1234');
       await expect(page.locator('body')).toHaveAttribute('data-opened', 'done', { timeout: coming + 10_000 });
-      expect(await page.evaluate(() => [app.served(), app.kept(), app.told, app.errors])).toEqual([[null], true, [], []]);
+      // The page hears that it is ready: what a press was told while it waited for the file goes then.
+      expect(await page.evaluate(() => [app.served(), app.kept(), app.told, app.errors])).toEqual([[null], true, ['done'], []]);
       await expect(page.getByLabel('ZIP')).toBeFocused();
       await expect(page.getByLabel('ZIP')).toHaveValue('1234');
       expect(requests).toEqual([]);
 
       await page.keyboard.type('5');
       await page.getByRole('button', { name: 'Send' }).click();
-      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['sent', 'done']);
+      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['done', 'sent', 'done']);
       expect(requests).toHaveLength(1);
       expect(JSON.parse(requests[0]!)).toMatchObject({ threadId: 'form.1f' });
       expect(requests[0]).toContain('"zip":"12345"');

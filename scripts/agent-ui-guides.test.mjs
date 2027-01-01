@@ -219,14 +219,17 @@ test('the TypeScript of each guide compiles as an application has it, against th
   assert(compiled >= 2, `${compiled} files were compiled`);
 });
 
-test('the sentence that the guide gives for each outcome, and whether a button stands with it, is what tellPerson writes', async () => {
+test('the sentence that the guide gives for each outcome, and whether a button stands with it, is what tellPerson writes', async t => {
   const { tellPerson } = await import('@getforma/a2ui/conversation');
   // An element as far as `tellPerson` uses one.
   const element = { written: [], replaceChildren(...nodes) { this.written = nodes; }, scrollIntoView() {}, get firstChild() { return null; }, childNodes: [] };
-  const before = ['document', 'navigator'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  const before = ['document', 'navigator', 'addEventListener'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
   const browser = { onLine: true };
   Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({}) } });
   Object.defineProperty(globalThis, 'navigator', { configurable: true, value: browser });
+  // Two sentences go by themselves: with the network, which a window hears of, and with the time, which does not pass here.
+  Object.defineProperty(globalThis, 'addEventListener', { configurable: true, value() {} });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   try {
     /** The sentence, and whether the button is there that loads the page again. */
     const reads = (outcome, words) => { element.written = []; tellPerson(element, words)(outcome); return [element.written[0] ?? '', element.written.length > 1]; };
@@ -644,7 +647,7 @@ test('the sentences that the guides on models, on questions and on security quot
   const [a2ui, agUi] = [built('packages/a2ui/dist'), built('packages/ag-ui/dist')];
   const questions = flat('questions.md');
   const quoted = words => { assert(questions.includes(`\`${words}\``) || questions.includes(`**${words}**`), `questions.md quotes: ${words}`); return words; };
-  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send', 'Your answer is being sent.', 'Your answer was sent.', 'This did not work. You can send your answer again.']) {
+  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send', 'Your answer is being sent.', 'Your answer was sent.', 'Your answer was not taken.', 'It is not certain that your answer arrived. Look at the page before you send it again.']) {
     assert(a2ui.includes(`"${quoted(words)}"`), `the package writes: ${words}`);
   }
   // Some have a place for a number or a name in them.

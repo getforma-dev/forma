@@ -3,7 +3,7 @@
 // are a file of their own, and each test decides how it comes: at once, after three seconds, or not at all. And a page
 // that is never asked, which asks for no file.
 import { resolve } from 'node:path';
-import type { Page } from '@playwright/test';
+import type { BrowserContext, Page, Route } from '@playwright/test';
 import { build } from 'esbuild';
 import { assertBuilt, expect, HERE, test } from './support/page.js';
 import { SERVER_POLICY } from './support/served.js';
@@ -264,6 +264,139 @@ test.describe('a page that is never asked', () => {
     expect(await form.textContent()).toBe('');
     expect(await form.evaluate(element => element.getBoundingClientRect().height)).toBe(0);
     expect(await page.evaluate(() => [app.said, app.shown])).toEqual([[], 0]);
+    expect(problems).toEqual([]);
+  });
+});
+
+test.describe('an answer that did not come to its end', () => {
+  test.beforeAll(assertBuilt);
+  test.describe.configure({ timeout: 60_000 });
+
+  const YES = { id: 'q1', reason: 'approval', message: 'Cancel the table?' };
+  const UNTAKEN = 'Your answer was not taken.';
+  const UNSURE = 'It is not certain that your answer arrived. Look at the page before you send it again.';
+  const refuse = (status: number, code: string, headers: Record<string, string> = {}) => (route: Route): Promise<void> =>
+    route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify({ error: 'no', code }) });
+  /** What a browser says of an answer that is an error, and of a request that failed. It is no fault of the page. */
+  const ofTheBrowser = /Failed to load resource|status of \d+|net::|NetworkError|Load failed|internet connection|could not connect|due to access control checks/i;
+
+  /**
+   * Goes to a page whose thread waits for a yes or a no, under the label that its server gave the surfaces. `answer`
+   * is what the agent's route does with each answer. Gives how often the document was asked for.
+   */
+  async function asked(page: Page, answer: (route: Route) => Promise<void>, open: object = YES): Promise<() => number> {
+    const own = await built();
+    let loads = 0;
+    await page.route(`${HERE}/agent`, route => {
+      const { threadId, runId, resume } = JSON.parse(route.request().postData() ?? '{}') as { threadId: string; runId: string; resume?: unknown };
+      if (resume) return answer(route);
+      const events = [{ type: 'RUN_STARTED', threadId, runId }, { type: 'RUN_FINISHED', threadId, runId, outcome: { type: 'interrupt', interrupts: [open] } }];
+      return route.fulfill({ contentType: 'text/event-stream', body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') });
+    });
+    await page.route(`${HERE}/app/**`, route => {
+      const name = new URL(route.request().url()).pathname.replace('/app/', '');
+      if (name !== '') return route.fulfill({ contentType: 'text/javascript', body: own.get(name) ?? '' });
+      loads += 1;
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': `${SERVER_POLICY}; connect-src 'self'` }, body: DOCUMENT.replace('data-label="Assistant"', 'data-label="Front desk"') });
+    });
+    await page.goto(`${HERE}/app/`);
+    await expect(page.locator('body')).toHaveAttribute('data-opened', 'done');
+    await expect(question(page).getByRole('button', { name: 'Approve' })).toBeVisible();
+    // No form takes a press for half a second after it came.
+    await page.waitForTimeout(600);
+    return () => loads;
+  }
+  const notice = (page: Page) => page.locator('#notice');
+  const above = (page: Page) => question(page).locator('.a2ui-questions-text');
+
+  test('the form stands under the label that the server gave the surfaces, and its line is one that a screen reader reads out', async ({ page, problems }) => {
+    await asked(page, route => route.abort());
+    await expect(question(page).getByRole('region', { name: 'Front desk', exact: true })).toContainText('Cancel the table?');
+    await expect(above(page)).toHaveText('Front desk is waiting for your answer.');
+    await expect(above(page)).toHaveAttribute('role', 'status');
+    expect(problems).toEqual([]);
+  });
+
+  test('a server that says how long to wait took nothing of the answer, and the time goes from the page when it is over', async ({ page, problems }) => {
+    await asked(page, refuse(429, 'TOO_MANY_REQUESTS', { 'Retry-After': '2' }));
+    const began = Date.now();
+    await question(page).getByRole('button', { name: 'Approve' }).click();
+    await expect(notice(page)).toHaveText('Not right now. Try again in 2 seconds.');
+    await expect(above(page)).toHaveText(UNTAKEN);
+    // The sentence goes by itself. The form stays as it is, with what it said.
+    await expect(notice(page)).toHaveText('', { timeout: 5_000 });
+    expect(Date.now() - began).toBeGreaterThanOrEqual(1_900);
+    await expect(above(page)).toHaveText(UNTAKEN);
+    await expect(question(page).getByRole('button', { name: 'Approve' })).toBeVisible();
+    expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
+  });
+
+  test('a server that is down, and a response that is lost: nobody is told that the agent did not get it, or to try again', async ({ page, problems }) => {
+    const ends: ((route: Route) => Promise<void>)[] = [route => route.fulfill({ status: 502, body: 'Bad gateway' }), route => route.abort('connectionreset')];
+    await asked(page, route => ends.shift()!(route));
+    for (let turn = 0; turn < 2; turn += 1) {
+      await question(page).getByRole('button', { name: 'Approve' }).click();
+      await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.Load the page again');
+      await expect(above(page)).toHaveText(UNSURE);
+      expect(await page.evaluate(() => app.told.at(-1))).toBe('cut');
+      await page.waitForTimeout(600);
+    }
+    expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
+  });
+
+  /** Takes the network away, or gives it back. Not every engine of the test runner tells its page: there the page is told by hand. */
+  async function reach(page: Page, context: BrowserContext, browserName: string, isThere: boolean): Promise<void> {
+    await context.setOffline(!isThere);
+    const isTold = await page.evaluate(() => navigator.onLine) === isThere;
+    expect(isTold || browserName === 'webkit').toBe(true);
+    if (!isTold) await page.evaluate(isThere => { Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => isThere }); dispatchEvent(new Event(isThere ? 'online' : 'offline')); }, isThere);
+  }
+
+  test('without a network an answer is not certain either, and nothing offers to load the page', async ({ page, context, browserName, problems }) => {
+    const network = (isThere: boolean): Promise<void> => reach(page, context, browserName, isThere);
+    // An answer: nobody knows whether it left, so it is not certain, and nothing says to try again.
+    await asked(page, route => route.abort('internetdisconnected'));
+    await network(false);
+    await question(page).getByRole('button', { name: 'Approve' }).click();
+    await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.');
+    await expect(above(page)).toHaveText(UNSURE);
+    await network(true);
+    await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.');
+    await expect(above(page)).toHaveText(UNSURE);
+    expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
+  });
+
+  test('a sentence that did not leave the page for want of a network is told until the network is back', async ({ page, context, browserName, problems }) => {
+    const network = (isThere: boolean): Promise<void> => reach(page, context, browserName, isThere);
+    // A page that is asked nothing. The sentence is still the person's, and the page says why.
+    await visit(page, 0, false);
+    await page.route(`${HERE}/agent`, route => route.abort('internetdisconnected'));
+    await network(false);
+    expect(await page.evaluate(() => app.say('a table for four'))).toBe('failed');
+    await expect(notice(page)).toHaveText('There is no network connection. What you typed is still here.');
+    await page.waitForTimeout(1_000);
+    await expect(notice(page)).toHaveText('There is no network connection. What you typed is still here.');
+    await network(true);
+    await expect(notice(page)).toHaveText('');
+    expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
+  });
+
+  test('a question that another tab answered is closed, with the button that loads the page', async ({ page, problems }) => {
+    const loads = await asked(page, refuse(409, 'INTERRUPT_ANSWERED'));
+    await question(page).getByRole('button', { name: 'Approve' }).click();
+    await expect(notice(page)).toHaveText('This question is not open any more.Load the page again');
+    await expect(above(page)).toHaveText('This was answered already.');
+    await expect(question(page).locator('.a2ui-surface')).toHaveCount(0);
+    await notice(page).getByRole('button', { name: 'Load the page again' }).click();
+    await expect.poll(loads).toBe(2);
+    expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
+  });
+
+  test('when the time of a question ends, the line that is read out says so, and no longer that somebody is waited for', async ({ page, problems }) => {
+    await asked(page, route => route.abort(), { ...YES, expiresAt: new Date(Date.now() + 4_000).toISOString() });
+    await expect(above(page)).toHaveText('Front desk is waiting for your answer.');
+    await expect(above(page)).toHaveText('The time to answer this is over.', { timeout: 5_000 });
+    await expect(question(page).getByRole('button')).toHaveText(['Continue without an answer']);
     expect(problems).toEqual([]);
   });
 });

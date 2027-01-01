@@ -217,6 +217,38 @@ describe('the cases that one call has to carry', () => {
     talk.dispose();
   });
 
+  it('an agent that needs longer than five minutes says so once, and the page ends a request that takes longer with `cut`', async () => {
+    const slow = (): Answer => [{ type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' }, hang] as ScriptStep[];
+    const { place, told } = page(marked(), slow(), slow());
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, limits: { responseTimeoutMs: 80 }, tell: outcome => told.push(outcome) });
+    await talk.opened;
+    const began = performance.now();
+    const outcome = await talk.say('Milk');
+    expect([outcome.kind, outcome.result?.status, outcome.result?.failure?.limit]).toEqual(['cut', 'truncated', 'responseTimeoutMs']);
+    expect(performance.now() - began).toBeLessThan(2_000);
+    talk.dispose();
+    // Without it the client's own five minutes hold: the same agent is still heard after that time.
+    const unhurried = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+    const late = unhurried.say('Milk');
+    expect(await Promise.race([late, new Promise(resolve => setTimeout(resolve, 300, 'still open'))])).toBe('still open');
+    unhurried.dispose();
+    expect((await late).kind).toBe('cut');
+    // A number that would remove the cap is the developer's mistake, and is said where the client says it.
+    expect(() => conversation({ url: '/agent', catalogs: [basicCatalog], place, limits: { responseTimeoutMs: 0 }, tell: () => undefined })).toThrow(RangeError);
+  });
+
+  it('gives the label that its surfaces have: the one of the page, or else the one that the server wrote into the place', () => {
+    const labelled = (markup: string, label?: string) => {
+      const { place } = page(markup);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, ...(label !== undefined && { label }), tell: () => undefined });
+      talk.dispose();
+      return talk.label;
+    };
+    expect(labelled(marked().replace('data-label="Assistant"', 'data-label="Front desk"'))).toBe('Front desk');
+    expect(labelled(marked().replace('data-label="Assistant"', 'data-label="Front desk"'), 'Shelf')).toBe('Shelf');
+    expect(labelled(marked().replace(' data-label="Assistant"', ''))).toBeUndefined();
+  });
+
   it('8. an application that has outgrown it takes the parts in hand, and they are the ones that the conversation uses', async () => {
     const { agent, asked, place } = page(marked(), steps(LIST), steps(snapshot([surface('Nothing', 'shopping')], 'a2ui-surface-shopping')), EMPTY);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
@@ -337,6 +369,8 @@ describe('what must not happen to a person', () => {
       expect(agent.requests).toEqual([]);
       comes();
       expect((await talk.opened).kind).toBe('done');
+      // Told, so that the sentence for that press goes: whichever way the page opened, the last thing it heard is `done`.
+      expect(kinds()).toEqual(['busy', 'done']);
       expect(talk.surfaces.view('order')?.element.isConnected).toBe(true);
       expect(talk.surfaces.served).toHaveLength(1);
       expect(asked()).toEqual(before);
@@ -344,9 +378,31 @@ describe('what must not happen to a person', () => {
       expect((await talk.say('Eggs')).kind).toBe('done');
       // The bridge knows what the server painted, so the same screen from the first run leaves the nodes.
       expect(place!.querySelector('input')).toBe(input);
-      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'sent', 'done']);
+      expect(kinds()).toEqual(['busy', 'done', 'sent', 'done']);
       talk.dispose();
     }
+    // What a person reads of it: that the assistant is still answering, until the page is ready, and not a moment longer.
+    const reads = page(drawn().replace('</main>', '<p id="notice" role="status"></p></main>'));
+    const file = waits();
+    const ready = conversation({ url: '/agent', catalogs: [basicCatalog], place: reads.place, hydrate: file.hydrate, tell: tellPerson(reads.notice) });
+    await ready.say('hello');
+    expect(reads.notice.textContent).toBe('The assistant is still answering. Try again in a moment.');
+    file.comes();
+    await ready.opened;
+    expect(reads.notice.textContent).toBe('');
+    ready.dispose();
+    // A file that did not come is told while the page takes over, and that sentence stays: it is still so.
+    const lacks = page(drawn().replace('</main>', '<p id="notice" role="status"></p></main>'));
+    const hydrate = async (...of: Parameters<typeof hydrateSurfaces>) => {
+      // As `hydrateWhenReady`, which has asked for the file and waited for it in vain.
+      await Promise.resolve();
+      of[0].report({ code: 'EXPRESSION_ERROR', level: 'error', origin: 'message', surfaceId: 'order', message: 'Function "regex" could not be loaded.', isFileMissing: true });
+      return hydrateSurfaces(...of);
+    };
+    const without = conversation({ url: '/agent', catalogs: [basicCatalog], place: lacks.place, hydrate, tell: tellPerson(lacks.notice) });
+    expect((await without.opened).kind).toBe('missing');
+    expect(lacks.notice.textContent).toBe('This cannot be used right now.Load the page again');
+    without.dispose();
     // The page went away meanwhile: nothing is sent, and what is drawn after all goes too.
     const gone = page(drawn(MORE), EMPTY, EMPTY);
     const late = waits();
@@ -853,6 +909,72 @@ describe('what the person is told', () => {
     expect(said({ kind: 'failed', status: 200 })).toBe('The assistant did not get that. Try again.Load the page again');
   });
 
+  it('takes two sentences away when they are not true any more, each only while it is the one that stands there', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const online = vi.spyOn(navigator, 'onLine', 'get');
+    try {
+      document.body.innerHTML = '<p role="status"></p>';
+      const status = document.querySelector('p')!;
+      const tell = tellPerson(status);
+      const OFFLINE = 'There is no network connection. What you typed is still here.';
+      const waits = (seconds: number): Outcome => ({ kind: 'busy', status: 429, code: 'TOO_MANY_REQUESTS', result: { status: 'rejected', failure: { kind: 'http', message: '', status: 429, code: 'TOO_MANY_REQUESTS', retryAfter: seconds } } });
+      // No network: the sentence stands for as long as the browser says so, and goes when it says that the network is back.
+      online.mockReturnValue(false);
+      tell({ kind: 'failed' });
+      expect(status.textContent).toBe(OFFLINE);
+      vi.advanceTimersByTime(600_000);
+      expect(status.textContent).toBe(OFFLINE);
+      online.mockReturnValue(true);
+      dispatchEvent(new Event('online'));
+      expect(status.childNodes).toHaveLength(0);
+      // Another sentence that came meanwhile is not the network's to take.
+      online.mockReturnValue(false);
+      tell({ kind: 'failed' });
+      tell({ kind: 'asked' });
+      online.mockReturnValue(true);
+      dispatchEvent(new Event('online'));
+      expect(status.textContent).toBe('The assistant has a question. Answer it first.');
+
+      // How long to wait: gone when that time is over, and not before.
+      tell(waits(2));
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(1_900);
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(200);
+      expect(status.childNodes).toHaveLength(0);
+      // The time of an earlier sentence ends nothing that was said since: another sentence, or the same one anew.
+      tell(waits(2));
+      tell({ kind: 'cut' });
+      vi.advanceTimersByTime(5_000);
+      expect(status.textContent).toBe('The connection was lost. Look at the page before you try again.Load the page again');
+      tell(waits(2));
+      vi.advanceTimersByTime(1_500);
+      tell(waits(2));
+      vi.advanceTimersByTime(1_500);
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(600);
+      expect(status.childNodes).toHaveLength(0);
+      // A sentence of the application for the code says no time, so it has none that could end.
+      const own = tellPerson(status, { codes: { TOO_MANY_REQUESTS: 'Slow down.' } });
+      own(waits(2));
+      vi.advanceTimersByTime(60_000);
+      expect(status.textContent).toBe('Slow down.');
+    } finally {
+      online.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers to load the page after an answer to a question that is not open any more: the screen may be the one from before that answer', () => {
+    document.body.innerHTML = '<p role="status"></p>';
+    const status = document.querySelector('p')!;
+    const tell = tellPerson(status);
+    for (const code of ['INTERRUPT_ANSWERED', 'INTERRUPT_NOT_PENDING', 'INTERRUPT_EXPIRED']) {
+      tell({ kind: 'failed', status: 409, code });
+      expect([status.firstChild?.nodeValue, status.querySelector('button')?.textContent], code).toEqual(['This question is not open any more.', 'Load the page again']);
+    }
+  });
+
   it('brings what became of a press into view, also the same sentence again, and leaves a page that opens and waits where it is', () => {
     document.body.innerHTML = '<p role="status"></p>';
     const status = document.querySelector('p')!;
@@ -882,6 +1004,26 @@ describe('a yes or a no', () => {
     return { ...its, question, shown, talk, stop, press };
   }
   const answersOf = (requests: readonly { resume?: unknown }[]) => requests.flatMap(({ resume }) => (resume === undefined ? [] : [resume]));
+
+  it('names an element that the page gave no name with the label of the conversation, and leaves a name of the page alone', async () => {
+    const named = async (markup: string, words?: Parameters<typeof askYesOrNo>[2]) => {
+      const { place } = page(markup, EMPTY);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+      const question = document.querySelector('#question')!;
+      const stop = askYesOrNo(talk, question, words);
+      await talk.opened;
+      stop();
+      talk.dispose();
+      return question.getAttribute('aria-label');
+    };
+    const desk = marked(MORE).replace('data-label="Assistant"', 'data-label="Front desk"');
+    expect(await named(desk)).toBe('Front desk');
+    expect(await named(desk, { label: 'A question of the desk' })).toBe('A question of the desk');
+    expect(await named(desk.replace('role="group"', 'role="group" aria-label="The assistant asks"'))).toBe('The assistant asks');
+    // Beside `aria-labelledby` it says nothing: a browser takes the name from there.
+    expect(await named(desk.replace('role="group"', 'role="group" aria-labelledby="notice"'))).toBe('Front desk');
+    expect(await named(marked(MORE).replace(' data-label="Assistant"', ''))).toBeNull();
+  });
 
   it('takes no press for half a second after a question came, so a double click never answers the next one', async () => {
     const { agent, question, press, talk } = await open(asks('q1', 'Sort the list?'), asks('q2', 'Delete every list?'), EMPTY);
@@ -925,7 +1067,7 @@ describe('a yes or a no', () => {
       // An application that answers by itself hears why, and the person no "try again".
       const outcome = await talk.answer([{ interruptId: 'q1', status: 'resolved' }]);
       expect([outcome.kind, outcome.code]).toEqual(['failed', 'INTERRUPT_EXPIRED']);
-      expect(document.querySelector('#notice')!.textContent).toBe('This question is not open any more.');
+      expect(document.querySelector('#notice')!.textContent).toBe('This question is not open any more.Load the page again');
     } finally {
       now.mockRestore();
       talk.dispose();
