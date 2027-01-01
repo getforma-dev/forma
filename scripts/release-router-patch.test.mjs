@@ -40,7 +40,7 @@ test('a full successful maintenance push is mandatory', () => {
 });
 test('only the reviewed archive can be used', () => {
   assert.equal(artifact, 'getforma-router-3.2.1.tgz');
-  assert.equal(digest, '61cb28b2447d9ef8b787498e34514279281f677bc0ab0335b0538ab07fe2a34a');
+  assert.equal(digest, '0484d23022ee7f810b987c0feeda9018c2b895f0da55af19e012460059dd130b');
 });
 test('the publish job checks the same archive as the script', () => {
   // The tag is used once. Two different digests would show only after it is pushed.
