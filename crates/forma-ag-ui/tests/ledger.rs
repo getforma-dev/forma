@@ -5,7 +5,6 @@ mod support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
-use std::time::Duration;
 
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
@@ -20,7 +19,7 @@ use forma_ag_ui::{
 use serde::Deserialize;
 use serde_json::{json, Value};
 use support::http::{ask, events, refused, replay, request, with, Server, User};
-use tokio::sync::Semaphore;
+use tokio::sync::{Notify, Semaphore};
 use tower::ServiceExt;
 
 /// A ledger that counts how often it is asked, and says yes while it has runs left.
@@ -354,12 +353,12 @@ async fn of_two_requests_at_the_same_moment_with_one_run_left_one_runs() {
     assert_eq!((ledger.asked(), ledger.left(), server.runs()), (2, 0, 1));
 }
 
-/// A ledger that never answers.
-struct Silent(Arc<AtomicUsize>);
+/// A ledger that never answers, and says when it was asked.
+struct Silent(Arc<Notify>);
 
 impl RunBudget for Silent {
     fn allow<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
-        self.0.fetch_add(1, Ordering::SeqCst);
+        self.0.notify_one();
         Box::pin(std::future::pending())
     }
 }
@@ -367,21 +366,19 @@ impl RunBudget for Silent {
 #[tokio::test]
 async fn a_ledger_that_hangs_goes_with_its_request_and_the_thread_is_free_again() {
     let store = Arc::new(MemoryThreadStore::new());
-    let asked = Arc::new(AtomicUsize::new(0));
+    let asked = Arc::new(Notify::new());
     let silent = RunEndpoint::new(Arc::clone(&store)).budget(Silent(Arc::clone(&asked)));
     let server = Server::answering(silent);
-    let input = ask("t", "hi");
-    let waits = tokio::time::timeout(Duration::from_millis(50), server.post("ada", &input));
-    assert!(waits.await.is_err(), "the ledger answered");
-    assert_eq!((asked.load(Ordering::SeqCst), server.runs()), (1, 0));
-    assert!(store.load("ada", "t").await.unwrap().is_none());
-    // The connection is gone, and with it the question. Another endpoint over the same threads would differ, so
-    // the same one is asked: the thread has no open run.
-    let again = ask("t", "hi");
-    let waits = tokio::time::timeout(Duration::from_millis(50), server.post("ada", &again));
-    assert!(
-        waits.await.is_err(),
-        "the thread was still held, or the ledger answered"
-    );
-    assert_eq!(asked.load(Ordering::SeqCst), 2);
+    // The connection goes while the ledger is asked: the request is dropped there. Twice, so the second one finds
+    // the thread free. A thread that was still held would answer at once, with `THREAD_BUSY`.
+    for nth in 1..=2 {
+        let input = ask("t", "hi");
+        tokio::select! {
+            biased;
+            response = server.post("ada", &input) => panic!("request {nth} was answered: {}", response.status()),
+            () = asked.notified() => {}
+        }
+        assert_eq!(server.runs(), 0);
+        assert!(store.load("ada", "t").await.unwrap().is_none());
+    }
 }
