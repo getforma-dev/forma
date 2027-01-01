@@ -297,6 +297,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |
 | `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
 | `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
+| `packages/a2ui/e2e/second-tab.spec.ts` | yes | A page that is sent its thread again, and a person who is typing in it. The test page of `forma-a2ui` is held to the same steps |  |
 | `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
 | `packages/a2ui/e2e/signed-out.spec.ts` | yes | What a person reads when the sign-in has ended: a 401, and a redirect that the browser follows to a page |  |
 | `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
