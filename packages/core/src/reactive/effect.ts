@@ -7,10 +7,9 @@
  * TC39 Signals equivalent: Signal.subtle.Watcher (effect is a userland concept)
  */
 
-import { effect as rawEffect } from 'alien-signals';
+import { effect as rawEffect, getActiveSub } from 'alien-signals';
 import { startEffectNode, stopEffectNode, type EffectNode } from './effect-node.js';
 import {
-  hasActiveRoot,
   registerDisposer,
   getOwner,
   type Owner,
@@ -58,10 +57,17 @@ const enum EffectLimit { ReentrantRuns = 100 }
 // writes to signals the effect does not depend on, writes from a nested computed,
 // and a nested effect's self-write never set THIS node's Pending, so they cause
 // no spurious re-run. It also works through batch() (Pending is set at flush).
+//
+// Before each further turn both Pending and Dirty are cleared. A read of the
+// written signal inside the same run adds Dirty to Pending, and the engine
+// marks a running subscriber only while it carries neither: with Dirty left,
+// a write in the second turn went unseen and the effect stopped one turn
+// early, on a value it had not read.
+// Verified by: src/__tests__/flush-ownership.test.ts > "createEffect: a reader that writes what it reads and reads it back runs until it rests (reads back: %s)"
 // ---------------------------------------------------------------------------
 
-// alien-signals ReactiveFlags.Pending (not exported from the package root).
-const enum ReactiveFlag { Pending = 32 }
+// alien-signals ReactiveFlags.Pending and Dirty | Pending (not exported from the package root).
+const enum ReactiveFlag { Pending = 32, Stale = 16 | 32 }
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -122,11 +128,69 @@ export function internalEffect(fn: () => void): () => void {
       reportError(e, 'binding');
     }
   });
-  if (hasActiveRoot()) {
-    registerDisposer(dispose);
-  }
+  registerDisposer(dispose);
   return dispose;
 }
+
+/**
+ * @internal The effect of a control-flow helper: createList, createShow and
+ * createSwitch. `fn` draws by calling the caller's factories, and `sweep`
+ * disposes what they made. Three things hold here that a plain binding does
+ * not need:
+ *
+ * - What a helper draws lives in roots that the helper alone holds
+ *   (createUnownedRoot), never in the owner that is current while it draws.
+ *   That owner is whoever wrote the signal: an effect, a root, another row's
+ *   factory. It would take the row with it on its next run (FORMA-336). A
+ *   `batch()` in an effect is such a writer even when it writes nothing the
+ *   helper reads, because its end runs every effect that waits (FORMA-659).
+ *   The owner the helper was made under is captured here, once: it disposes
+ *   the helper, and the helper disposes its rows. A row registered with that
+ *   owner directly would stay reachable from it until it is disposed.
+ * - A write runs the effects that wait inside the writer, and a list writes an
+ *   index signal for each row it moves. So another effect can run inside
+ *   `fn` and write what this helper reads. The engine marks a running
+ *   subscriber Pending and never runs it again (see self-write detection
+ *   above), so this draws again until nothing arrived, as createEffect does.
+ * - The same way, the helper's owner can be disposed while it draws, and the
+ *   page around it taken away. What it draws after that is swept when `fn`
+ *   returns or throws.
+ *
+ * Verified by: src/__tests__/flush-ownership.test.ts > "what the write draws goes on updating after the writer ran again or ended, step after step"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper that is written to while it draws draws again"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper whose owner is disposed while it draws leaves nothing alive"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "what a redraw made before it threw is swept, when its owner ended while it drew"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "rows that a throwing first draw leaves are disposed with the owner"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper that never comes to rest stops after 100 draws and reports it"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper in an adopted effect that never comes to rest stops after 100 draws too"
+ * Verified by: src/__tests__/ownership-oracle.test.ts > "programs by chance keep the page equal to a fresh render, and leave nothing behind (%s)"
+ */
+export function controlEffect(fn: () => void, sweep: () => void): () => void {
+  let stop: (() => void) | undefined, disposed = false;
+  const dispose = () => { disposed = true; stop?.(); sweep(); };
+  // Before the first draw: rows that a throwing first draw leaves are swept too.
+  registerDisposer(dispose);
+  stop = internalEffect(() => {
+    const node = getActiveSub()!;
+    try {
+      for (let reentrantRuns = 0; fn(), !disposed && node.flags & ReactiveFlag.Pending; node.flags &= ~ReactiveFlag.Stale) {
+        if (++reentrantRuns >= EffectLimit.ReentrantRuns) {
+          // An adopted effect has a loop of its own, and would begin again.
+          node.flags &= ~ReactiveFlag.Pending;
+          return reportError(cycle(), 'binding');
+        }
+      }
+    } finally {
+      if (disposed) sweep();
+    }
+  });
+  // Disposed by its own first draw: there was nothing to stop yet.
+  if (disposed) stop();
+  return dispose;
+}
+
+const cycle = () => new Error(`createEffect exceeded ${EffectLimit.ReentrantRuns} self-triggered re-runs (cycle?)`);
 
 /**
  * Create a reactive effect that auto-tracks signal dependencies.
@@ -238,7 +302,7 @@ class EffectState implements Owner, EffectNode {
   run(reentrantRuns = 0): void {
     const node = this;
     do {
-      node.flags &= ~ReactiveFlag.Pending;
+      node.flags &= ~ReactiveFlag.Stale;
       const initialThrow = this.initialThrow;
       if (initialThrow) this.initialThrow = false;
       this.clean();
@@ -280,9 +344,8 @@ class EffectState implements Owner, EffectNode {
       if (failed || this.disposed || !(node.flags & ReactiveFlag.Pending)) break;
       if (++reentrantRuns >= EffectLimit.ReentrantRuns) {
         node.flags &= ~ReactiveFlag.Pending;
-        const error = new Error(`createEffect exceeded ${EffectLimit.ReentrantRuns} self-triggered re-runs (cycle?)`);
-        if (this.failure) this.failure(error);
-        else reportError(error, 'effect');
+        if (this.failure) this.failure(cycle());
+        else reportError(cycle(), 'effect');
         break;
       }
     } while (true);

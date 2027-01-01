@@ -14,7 +14,7 @@ export {
   type SignalSetter,
   type SignalOptions,
 } from './signal.js';
-export { createEffect, internalEffect } from './effect.js';
+export { createEffect, internalEffect, controlEffect } from './effect.js';
 export { createComputed } from './computed.js';
 export { createMemo } from './memo.js';
 export { batch } from './batch.js';

@@ -192,6 +192,32 @@ Static item fields (`src: item.art`) bake into the element when the row renders
 — the row is re-created when its key changes. Function props
 (`src: () => coverUrl()`) are reactive and update the attribute in place.
 
+### A row belongs to its list
+
+A list row, a `createShow` branch and a `createSwitch` case belong to the
+list, show or switch that drew them. It does not matter where the signal was
+written: in an effect, in a `batch()`, in a root that is disposed later, or in
+another row's render function. What was drawn goes on updating until it leaves
+the page or the owner that made the list, show or switch is disposed. So an
+effect may fill a list:
+
+```ts
+const rows = createKeyedRows<Run>([], run => run.id);
+createEffect(() => { rows.replace(runs() ?? []); });
+```
+
+A render function may also write the signal that its own list, show or switch
+reads: the page is drawn again until it shows what the signal holds. A render
+function that changes that signal on every draw never comes to rest; after 100
+draws it stops and the error is reported to `onError`.
+
+It may also leave its own page, as a guard does that sends the visitor to the
+login page. What it was drawing is then cleaned up with that page.
+
+Verified by `src/__tests__/flush-ownership.test.ts` > "what the write draws goes on updating after the writer ran again or ended, step after step",
+and > "a helper that is written to while it draws draws again",
+and > "a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported".
+
 ### Indexed item replacement
 
 `createKeyedRows(initial, keyFn)` stores plain items by their canonical keys.
@@ -226,7 +252,9 @@ row factory, node identity and index are unchanged by `set`.
 `replace(nextItems)` changes membership or order. It validates the complete
 dense array and all keys before publishing any retained values, then batches
 the change. Retained keys keep their getters and row nodes; removed rows dispose
-their views. Several lists may share one handle and dispose independently.
+their views. A key that is removed and given again is a new item, and its row
+is drawn again, also when both replacements happen in one batch. Several lists
+may share one handle and dispose independently.
 Directly mutating an input object does not notify readers.
 
 Keys follow the keyed-adoption domain: well-formed strings or safe integers.

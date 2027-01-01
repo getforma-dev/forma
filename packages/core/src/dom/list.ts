@@ -14,7 +14,7 @@
  * Total module budget: <2KB minified.
  */
 
-import { createSignal, internalEffect, untrack, createRoot, registerDisposer, __DEV__ } from '../reactive';
+import { createSignal, controlEffect, untrack, createUnownedRoot, registerDisposer, __DEV__ } from '../reactive';
 import { describingAdoption } from './adoption-description.js';
 import { deactivateIslandsIn } from './island-disposal.js';
 import { getNamespace, insertNs, withNamespace } from './namespace.js';
@@ -153,16 +153,29 @@ const SMALL_LIST_THRESHOLD = 32;
  * With onBeforeRemove the island teardown is deferred into done() so an island
  * inside an animating row keeps working until the row actually leaves.
  */
-function removeRow(parent: Node, node: Node, hooks?: ListTransitionHooks): void {
-  if (hooks?.onBeforeRemove) {
-    hooks.onBeforeRemove(node, () => {
-      deactivateIslandsIn?.(node);
-      if (node.parentNode) node.parentNode.removeChild(node);
-    });
-    return;
-  }
+function removeRow(node: Node, hooks?: ListTransitionHooks): void {
+  if (hooks?.onBeforeRemove) hooks.onBeforeRemove(node, () => takeRowOut(node));
+  else takeRowOut(node);
+}
+
+/** An island that ends may write a signal that takes the whole list off its page, this row included. */
+function takeRowOut(node: Node): void {
   deactivateIslandsIn?.(node);
-  parent.removeChild(node);
+  node.parentNode?.removeChild(node);
+}
+
+/**
+ * Put a row before `next`, or at the end of `parent` when there is none.
+ *
+ * The code that draws a row may write a signal that takes the whole list off
+ * its page, or puts it away with the cached case of a switch. So the row goes
+ * to where its neighbour is now, and nowhere if that has left.
+ *
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper in a case that is put away while it draws is whole when the case comes back"
+ */
+function placeRow(parent: Node, node: Node, next: Node | null): void {
+  (next ? next.parentNode : parent)?.insertBefore(node, next);
 }
 
 /**
@@ -176,7 +189,6 @@ const REPLACES_ROW = Symbol('forma.replacesRow');
 
 /** A tagged update may return a replacement; anything else keeps the keyed node. */
 function updateRowNode<T>(
-  parent: Node,
   node: Node,
   item: T,
   updateFn: (node: Node, item: T) => unknown,
@@ -184,138 +196,17 @@ function updateRowNode<T>(
   const next = updateFn(node, item);
   if ((updateFn as { [REPLACES_ROW]?: boolean })[REPLACES_ROW] && next instanceof Node && next !== node) {
     deactivateIslandsIn?.(node);
-    parent.replaceChild(next, node);
+    node.parentNode?.replaceChild(next, node);
     return next;
   }
   return node;
 }
 
 /**
- * Small-list reconciler: uses flat arrays + indexOf instead of Map/Set.
- * For < 32 items, linear scan is faster than hash computation overhead.
- */
-function reconcileSmall<T>(
-  parent: Node,
-  oldItems: T[],
-  newItems: T[],
-  oldNodes: Node[],
-  keyFn: (item: T) => string | number,
-  createFn: (item: T) => Node,
-  updateFn: (node: Node, item: T) => unknown,
-  beforeNode?: Node | null,
-  hooks?: ListTransitionHooks,
-): ReconcileResult<T> {
-  const oldLen = oldItems.length;
-  const newLen = newItems.length;
-
-  // Build flat arrays for old keys/nodes — better cache locality than Map
-  const oldKeys: (string | number)[] = new Array(oldLen);
-  for (let i = 0; i < oldLen; i++) {
-    oldKeys[i] = keyFn(oldItems[i]!);
-  }
-
-  // Classify each new item: find matching old index via linear scan
-  const oldIndices = new Array<number>(newLen);
-  const oldUsed = new Uint8Array(oldLen); // 0 = unused, 1 = used
-
-  for (let i = 0; i < newLen; i++) {
-    const key = keyFn(newItems[i]!);
-    let found = -1;
-    for (let j = 0; j < oldLen; j++) {
-      // SameValueZero, as in the large-path Map: NaN matches itself and
-      // signed zeroes identify the same key.
-      if (!oldUsed[j] && (oldKeys[j] === key || (key !== key && oldKeys[j] !== oldKeys[j]))) {
-        found = j;
-        oldUsed[j] = 1;
-        break;
-      }
-    }
-    oldIndices[i] = found;
-  }
-
-  // Remove old items not reused
-  for (let i = 0; i < oldLen; i++) {
-    if (!oldUsed[i]) {
-      removeRow(parent, oldNodes[i]!, hooks);
-    }
-  }
-
-  // Fast path: same keys, same order -> just update, 0 DOM moves
-  if (oldLen === newLen) {
-    let allSameOrder = true;
-    for (let i = 0; i < newLen; i++) {
-      if (oldIndices[i] !== i) {
-        allSameOrder = false;
-        break;
-      }
-    }
-    if (allSameOrder) {
-      const nodes = new Array<Node>(newLen);
-      for (let i = 0; i < newLen; i++) {
-        nodes[i] = updateRowNode(parent, oldNodes[i]!, newItems[i]!, updateFn);
-      }
-      return { nodes, items: newItems };
-    }
-  }
-
-  // LIS for minimum moves (still needed even for small lists)
-  const reusedIndices: number[] = [];
-  const reusedPositions: number[] = [];
-  for (let i = 0; i < newLen; i++) {
-    if (oldIndices[i] !== -1) {
-      reusedIndices.push(oldIndices[i]!);
-      reusedPositions.push(i);
-    }
-  }
-
-  const lisOfReused = longestIncreasingSubsequence(reusedIndices);
-  // Use Uint8Array as a bitmap instead of Set for small lists
-  const lisFlags = new Uint8Array(newLen);
-  for (const li of lisOfReused) {
-    lisFlags[reusedPositions[li]!] = 1;
-  }
-
-  // Build result: walk right-to-left for stable insertBefore targets
-  const newNodes = new Array<Node>(newLen);
-  let nextSibling: Node | null = beforeNode ?? null;
-
-  for (let i = newLen - 1; i >= 0; i--) {
-    let node: Node;
-    let isNew = false;
-
-    if (oldIndices[i] === -1) {
-      node = createFn(newItems[i]!);
-      isNew = true;
-    } else {
-      node = updateRowNode(parent, oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
-
-      if (lisFlags[i]) {
-        newNodes[i] = node;
-        nextSibling = node;
-        continue;
-      }
-    }
-
-    if (nextSibling) {
-      parent.insertBefore(node, nextSibling);
-    } else {
-      parent.appendChild(node);
-    }
-
-    if (isNew) hooks?.onInsert?.(node);
-
-    newNodes[i] = node;
-    nextSibling = node;
-  }
-
-  return { nodes: newNodes, items: newItems };
-}
-
-/**
  * Reconcile a DOM parent's children to match a new array of items.
  * Uses keyed reconciliation with LIS for minimum DOM operations.
  *
- * For small lists (< 32 items), uses a flat array scan path that avoids
+ * Small lists (< 32 items) are matched by a flat array scan, which avoids
  * Map/Set hash overhead and provides better cache locality.
  *
  * @param parent     - The container DOM element
@@ -346,10 +237,11 @@ export function reconcileList<T>(
   const newLen = newItems.length;
 
   // --- Trivial: new is empty -> remove all ---
+  // By the nodes, not by `oldItems`: that is the caller's own array, which may
+  // have been changed in place since.
+  // Verified by: src/dom/__tests__/list-rerender.test.ts > "leaves no row when the last array was changed in place and the new value is %s"
   if (newLen === 0) {
-    for (let i = 0; i < oldLen; i++) {
-      removeRow(parent, oldNodes[i]!, hooks);
-    }
+    for (const node of oldNodes) removeRow(node, hooks);
     return { nodes: [], items: [] };
   }
 
@@ -358,55 +250,67 @@ export function reconcileList<T>(
     const nodes = new Array<Node>(newLen);
     for (let i = 0; i < newLen; i++) {
       const node = createFn(newItems[i]!);
-      if (beforeNode) {
-        parent.insertBefore(node, beforeNode);
-      } else {
-        parent.appendChild(node);
-      }
+      placeRow(parent, node, beforeNode ?? null);
       hooks?.onInsert?.(node);
       nodes[i] = node;
     }
     return { nodes, items: newItems };
   }
 
-  // --- Small list path: flat array scan, no Map/Set overhead ---
-  if (oldLen < SMALL_LIST_THRESHOLD) {
-    return reconcileSmall(parent, oldItems, newItems, oldNodes, keyFn, createFn, updateFn, beforeNode, hooks);
-  }
-
-  // --- Large list path: Map-based approach ---
-  // Bucket occurrences per key so DUPLICATE keys are consumed one-per-match
-  // (matching the small-list path). A single index per key collapsed duplicates
-  // to one node, dropping duplicate-keyed rows once a list crossed the threshold.
-  const oldKeyMap = new Map<string | number, number[]>();
-  for (let i = 0; i < oldLen; i++) {
-    const k = keyFn(oldItems[i]!);
-    const bucket = oldKeyMap.get(k);
-    if (bucket) bucket.push(i);
-    else oldKeyMap.set(k, [i]);
-  }
-
   // --- Classify each new item: reuse or create ---
   // Use Uint8Array bitmap instead of Set for O(1) lookup without hash overhead
   const oldIndices = new Array<number>(newLen); // -1 means new item
   const oldUsed = new Uint8Array(oldLen);
-
-  for (let i = 0; i < newLen; i++) {
-    const key = keyFn(newItems[i]!);
-    const bucket = oldKeyMap.get(key);
-    if (bucket && bucket.length > 0) {
-      const oldIdx = bucket.shift()!; // consume next unused occurrence (left-to-right)
-      oldIndices[i] = oldIdx;
-      oldUsed[oldIdx] = 1;
-    } else {
-      oldIndices[i] = -1;
+  if (oldLen < SMALL_LIST_THRESHOLD) {
+    // Small lists: flat arrays and a linear scan. Below 32 items that is
+    // faster than hash computation, with better cache locality than a Map.
+    const oldKeys: (string | number)[] = new Array(oldLen);
+    for (let i = 0; i < oldLen; i++) {
+      oldKeys[i] = keyFn(oldItems[i]!);
+    }
+    for (let i = 0; i < newLen; i++) {
+      const key = keyFn(newItems[i]!);
+      let found = -1;
+      for (let j = 0; j < oldLen; j++) {
+        // SameValueZero, as in the Map below: NaN matches itself and signed
+        // zeroes identify the same key.
+        if (!oldUsed[j] && (oldKeys[j] === key || (key !== key && oldKeys[j] !== oldKeys[j]))) {
+          found = j;
+          oldUsed[j] = 1;
+          break;
+        }
+      }
+      oldIndices[i] = found;
+    }
+  } else {
+    // Large lists: bucket occurrences per key so DUPLICATE keys are consumed
+    // one-per-match, as the scan above does. A single index per key collapsed
+    // duplicates to one node, dropping duplicate-keyed rows once a list
+    // crossed the threshold.
+    const oldKeyMap = new Map<string | number, number[]>();
+    for (let i = 0; i < oldLen; i++) {
+      const k = keyFn(oldItems[i]!);
+      const bucket = oldKeyMap.get(k);
+      if (bucket) bucket.push(i);
+      else oldKeyMap.set(k, [i]);
+    }
+    for (let i = 0; i < newLen; i++) {
+      const key = keyFn(newItems[i]!);
+      const bucket = oldKeyMap.get(key);
+      if (bucket && bucket.length > 0) {
+        const oldIdx = bucket.shift()!; // consume next unused occurrence (left-to-right)
+        oldIndices[i] = oldIdx;
+        oldUsed[oldIdx] = 1;
+      } else {
+        oldIndices[i] = -1;
+      }
     }
   }
 
   // --- Remove old items not in new array ---
   for (let i = 0; i < oldLen; i++) {
     if (!oldUsed[i]) {
-      removeRow(parent, oldNodes[i]!, hooks);
+      removeRow(oldNodes[i]!, hooks);
     }
   }
 
@@ -422,7 +326,7 @@ export function reconcileList<T>(
     if (allSameOrder) {
       const nodes = new Array<Node>(newLen);
       for (let i = 0; i < newLen; i++) {
-        nodes[i] = updateRowNode(parent, oldNodes[i]!, newItems[i]!, updateFn);
+        nodes[i] = updateRowNode(oldNodes[i]!, newItems[i]!, updateFn);
       }
       return { nodes, items: newItems };
     }
@@ -459,7 +363,7 @@ export function reconcileList<T>(
       isNew = true;
     } else {
       // REUSE: update content
-      node = updateRowNode(parent, oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
+      node = updateRowNode(oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
 
       if (lisFlags[i]) {
         // LIS item: already in correct relative position, don't move
@@ -470,11 +374,7 @@ export function reconcileList<T>(
     }
 
     // Insert/move into position
-    if (nextSibling) {
-      parent.insertBefore(node, nextSibling);
-    } else {
-      parent.appendChild(node);
-    }
+    placeRow(parent, node, nextSibling);
 
     if (isNew) hooks?.onInsert?.(node);
 
@@ -542,6 +442,11 @@ export function createList<T>(
   if (indexed) {
     if (arguments.length !== 2) throw new TypeError('createList: indexed rows need one callback');
     const render = keyFn as (item: () => T, index: () => number) => HTMLElement;
+    // 'rerender': a key that left and came back before this list drew again is
+    // a new item with a new getter. Its old row would read the item that was
+    // dropped, for ever, so it is drawn again. An item that stayed is the same
+    // object, and keeps its row.
+    // Verified by: src/dom/__tests__/keyed-rows.test.ts > "a keyed row that leaves and comes back in one batch follows its new item"
     return createArrayList(indexed, entry => entry.key, (entry, index) => {
       const node = render(entry.get, index);
       if (!describingAdoption) registerDisposer(() => {
@@ -549,7 +454,7 @@ export function createList<T>(
         for (const child of node.querySelectorAll('*')) cleanup(child);
       });
       return node;
-    });
+    }, { updateOnItemChange: 'rerender' });
   }
   return createArrayList(items as () => T[], keyFn as (item: T) => string | number, renderFn!, options);
 }
@@ -586,31 +491,23 @@ function createArrayList<T>(
   // Every generation owns all its effects, even when its root looks static.
   // Patching only children cannot transfer refs/imperative root bindings and
   // left both discarded candidates and replaced descendants subscribed.
+  // The root of a row is held by this list alone: the row belongs to the
+  // list, whoever wrote the signal that drew it (controlEffect in
+  // reactive/effect.ts).
   const renderOwned = (item: T, getIndex: () => number) => {
+    // A factory that throws: the root tears down what it had made, its graph
+    // and its cleanups, before the error leaves it (createRootImpl in
+    // reactive/root.ts).
     let dispose!: () => void;
-    let failure: unknown;
-    let failed = false;
-    const element = createRoot((stop) => {
+    const element = createUnownedRoot((stop) => {
       dispose = stop;
-      try {
-        return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));
-      } catch (error) {
-        // Finish root setup before disposal so even a partially built row's
-        // graph and user cleanups can be torn down.
-        failed = true;
-        failure = error;
-        return undefined;
-      }
+      return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));
     });
-    if (failed) {
-      dispose();
-      throw failure;
-    }
     return { element: branchNode(element) as HTMLElement, dispose };
   };
 
-  internalEffect(() => {
-    const newItems = items();
+  controlEffect(() => {
+    let newItems = items();
 
     // The parent is discovered lazily: once the fragment has been inserted
     // into the live DOM the markers have a parentNode.
@@ -629,18 +526,7 @@ function createArrayList<T>(
       if ((typeof __FORMA_DEV_BUILD__ === 'boolean' && __FORMA_DEV_BUILD__) || (typeof __FORMA_DEV_BUILD__ !== 'boolean' && __DEV__)) {
         console.warn('[forma] createList: value is not an array, treating as empty');
       }
-      // Remove all nodes between the markers
-      for (const node of currentNodes) {
-        if (node.parentNode === parent) {
-          deactivateIslandsIn?.(node);
-          parent.removeChild(node);
-        }
-      }
-      for (const cached of cache.values()) cached.dispose();
-      cache = new Map();
-      currentNodes = [];
-      currentItems = [];
-      return;
+      newItems = [];
     }
 
     // Filter nullish items — avoid array allocation when no nulls found (common case)
@@ -693,7 +579,7 @@ function createArrayList<T>(
       currentNodes,
       keyFn,
       // createFn: create element + cache entry.
-      // Each item is rendered inside createRoot + untrack so that inner
+      // Each item is rendered inside createUnownedRoot + untrack so that inner
       // effects are owned by the item's root (not the parent), and are
       // disposed when the item is removed from the list.
       (item) => {
@@ -730,18 +616,15 @@ function createArrayList<T>(
 
     currentNodes = result.nodes;
     currentItems = result.items;
-  });
-
-  // Defense-in-depth: when the parent root is disposed, explicitly dispose
-  // all cached item roots and clear references. Item roots are already
-  // auto-registered with the parent (Solid-style ownership), but the cache
-  // Map still holds stale references that prevent GC.
-  registerDisposer(() => {
+  }, () => {
+    // The list ends with the owner it was made under: dispose every row and
+    // drop the references. The map is cleared and kept, so a row that is being
+    // drawn while this runs is found and swept when the draw returns.
     for (const cached of cache.values()) {
       deactivateIslandsIn?.(cached.element);
       cached.dispose();
     }
-    cache = new Map();
+    cache.clear();
     currentNodes = [];
     currentItems = [];
   });

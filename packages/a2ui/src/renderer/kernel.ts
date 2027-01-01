@@ -330,23 +330,16 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   });
 
   const [rows, setRows] = createSignal(drawable(view, placed));
-  // The list has an owner of its own. Core gives each row that it makes at first to the owner of the list too, and an owner
-  // holds on to a row that has left for as long as it lives. The list ends its rows by itself.
-  const owner: { disposers: (() => void)[] } = { disposers: [] };
-  let isFirst = true;
-  createEffect(() => () => { for (const end of owner.disposers.splice(0)) end(); });
-  const node = runWithOwner(owner, () => createList(
+  const node = createList(
     rows as () => Held[],
     ({ key, round }) => (round === 0 ? key : `${round}~${key}`),
     instance => {
-      if (isFirst) owner.disposers.pop();
       const drawn = draw(view, instance, () => view.commit(retry));
       if (over) instance.end?.();
       // Core's type asks for an element, which a server needs to write the key on. A row made here may be any one node.
       return drawn as HTMLElement;
     },
-  ));
-  isFirst = false;
+  );
   const write = (): void => {
     setRows(drawable(view, placed));
     endGone();

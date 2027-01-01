@@ -619,8 +619,8 @@
   "id": "list/dup-key-bucket-collapse",
   "file": "src/dom/list.ts",
   "tags": [],
-  "find": "    const bucket = oldKeyMap.get(k);\n    if (bucket) bucket.push(i);\n    else oldKeyMap.set(k, [i]);",
-  "replace": "    oldKeyMap.set(k, [i]);",
+  "find": "      const bucket = oldKeyMap.get(k);\n      if (bucket) bucket.push(i);\n      else oldKeyMap.set(k, [i]);",
+  "replace": "      oldKeyMap.set(k, [i]);",
   "note": "duplicate keys collapse in the LARGE-list path (the documented regression)"
  },
  {
@@ -687,7 +687,7 @@
   "tags": [
    "correctness"
   ],
-  "find": "  for (let i = 0; i < oldLen; i++) {\n    if (!oldUsed[i]) {\n      removeRow(parent, oldNodes[i]!, hooks);\n    }\n  }",
+  "find": "  for (let i = 0; i < oldLen; i++) {\n    if (!oldUsed[i]) {\n      removeRow(oldNodes[i]!, hooks);\n    }\n  }",
   "replace": "",
   "note": "rows dropped from the model stay in the DOM",
   "all": true
@@ -698,8 +698,8 @@
   "tags": [
    "correctness"
   ],
-  "find": "        return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));",
-  "replace": "        return untrack(() => renderFn(item, getIndex));",
+  "find": "      return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));",
+  "replace": "      return untrack(() => renderFn(item, getIndex));",
   "note": "list rows added inside an svg are HTML. Verified by: src/dom/__tests__/namespace-resolution.test.ts > \"list rows inside an svg are SVG when first rendered, when added and when moved, 40 and more\""
  },
  {
@@ -856,8 +856,8 @@
   "id": "reconcile/remove-all-skips-hook",
   "file": "src/dom/list.ts",
   "tags": [],
-  "find": "  if (hooks?.onBeforeRemove) {",
-  "replace": "  if (false && hooks?.onBeforeRemove) {",
+  "find": "  if (hooks?.onBeforeRemove) hooks",
+  "replace": "  if (false && hooks?.onBeforeRemove) hooks",
   "note": "onBeforeRemove exit transition skipped when clearing a list"
  },
  {
@@ -1102,7 +1102,7 @@
   "id": "show/no-fragment-sweep",
   "file": "src/dom/show.ts",
   "tags": [],
-  "find": "        while (startMarker.nextSibling && startMarker.nextSibling !== endMarker) {\n          parent.removeChild(startMarker.nextSibling);\n        }",
+  "find": "        while (startMarker.nextSibling && startMarker.nextSibling !== endMarker) {\n          startMarker.parentNode!.removeChild(startMarker.nextSibling);\n        }",
   "replace": "",
   "note": "fragment branch content not cleared between markers (duplicate content)"
  },

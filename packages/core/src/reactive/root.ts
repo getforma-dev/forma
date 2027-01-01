@@ -17,13 +17,6 @@
 import { effectScope as rawEffectScope, setActiveSub } from 'alien-signals';
 import { executionContext } from './cleanup.js';
 
-// ---------------------------------------------------------------------------
-// Root scope tracking
-// ---------------------------------------------------------------------------
-
-let currentRoot: RootScope | null = null;
-const rootStack: (RootScope | null)[] = [];
-
 /**
  * The minimal ownership unit: something that holds disposers. A {@link RootScope}
  * is an Owner with an extra alien-signals scope dispose. Effects use lightweight
@@ -65,21 +58,12 @@ export function runWithOwner<T>(owner: Owner | null, fn: () => T): T {
 }
 
 /**
- * @internal Run `fn` with no current root and no current owner: the state an
- * effect re-run normally has, so roots and disposers created by effects that
- * `fn` flushes belong to no caller (closeBatchWithoutRoot in batch.ts).
+ * @internal Run `fn` with no current owner: the state an effect re-run has
+ * outside any root, so what the effects that `fn` flushes create belongs to
+ * no caller (closeBatchWithoutRoot in batch.ts).
  */
 export function runWithoutRoot<T>(fn: () => T): T {
-  const prevRoot = currentRoot;
-  const prevOwner = executionContext.owner;
-  currentRoot = null;
-  executionContext.owner = null;
-  try {
-    return fn();
-  } finally {
-    currentRoot = prevRoot;
-    executionContext.owner = prevOwner;
-  }
+  return runWithOwner(null, fn);
 }
 
 /** @internal — register a disposer directly with a specific owner. */
@@ -109,8 +93,6 @@ function createRootImpl<T>(fn: (dispose: () => void) => T, owned: boolean): T {
   const scope: RootScope = { disposers: [], scopeDispose: null };
   const parentOwner = owned ? executionContext.owner : null;
 
-  rootStack.push(currentRoot);
-  currentRoot = scope;
   const prevOwner = executionContext.owner;
   executionContext.owner = scope;
 
@@ -196,7 +178,6 @@ function createRootImpl<T>(fn: (dispose: () => void) => T, owned: boolean): T {
     }
     if (failed) throw failure;
   } finally {
-    currentRoot = rootStack.pop() ?? null;
     executionContext.owner = prevOwner;
   }
 
