@@ -20,7 +20,8 @@ describe('BB-295: a package that is installed, and that the importing file does 
     expect(await build(root)).toEqual({ errors: ['Could not resolve "marked"'] });
     const r = await check(root, door);
     expect(r.found).toEqual([['CHECK-001', 'shared/clock.ts', 1, 23, 'Could not resolve "marked": it is installed in admin/node_modules, which an import from shared/ does not reach']]);
-    expect(r.data.diagnostics[0].fix).toContain('tsconfig.json');
+    // Not to map the package in a tsconfig.json beside the file: the build takes that, and TypeScript does not.
+    expect(r.data.diagnostics[0].fix).toBe('Move the file into admin/.');
   });
 
   it('a path in a package, and one with a scope', async () => {
@@ -29,6 +30,12 @@ describe('BB-295: a package that is installed, and that the importing file does 
   });
 
   it('control: what the fix line says builds, and is no finding', async () => {
+    const root = app('', { 'src/shared/clock.ts': "import { parse } from 'marked';\nexport const now = parse;\n", 'tsconfig.json': tsconfig({ paths: { '@shared/*': ['./src/shared/*'] } }) });
+    expect(await build(root)).toEqual({ files: expect.any(Array) });
+    expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+  });
+
+  it('control: a package that a tsconfig.json beside the file maps is no finding', async () => {
     const root = app("import { parse } from 'marked';\nexport const now = parse;\n", { '../shared/tsconfig.json': tsconfig({ paths: { marked: ['../admin/node_modules/marked'] } }) });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });

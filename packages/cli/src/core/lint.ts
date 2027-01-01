@@ -1460,7 +1460,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             const shown = (name: string) => projectPath(path.join(project.npmDir, name), ctx);
             if (packages.folder(project.npmDir, pkg) !== null) {
               // BB-295: the app has it, in a folder that an import from there does not reach.
-              refuse({ ...words(`it is installed in ${shown('node_modules')}, which an import from ${projectPath(dir, ctx)}/ does not reach`), fix: 'Move the file into admin/, or map the package under "paths" in a tsconfig.json beside the file' }, e);
+              refuse({ ...words(`it is installed in ${shown('node_modules')}, which an import from ${projectPath(dir, ctx)}/ does not reach`), fix: 'Move the file into admin/.' }, e);
             } else if (![path.join(project.npmDir, 'package.json'), above(dir, 'package.json')].some((file) => file && declaresPackage(file, (name) => name === pkg) !== false)) {
               // BB-301: neither the app's package.json nor the nearest one above the file names it, and both were read.
               // BB-304: no command that installs it. A name that somebody made up can be anybody's package.
