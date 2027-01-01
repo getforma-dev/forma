@@ -136,7 +136,6 @@ test('the assistant: with scripts off the first response shows the subscriptions
   assert.equal(await question.isVisible(), false);
   assert.deepEqual(await tab.said(), ['Films stays.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
-  await tab.over();
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.press('Yes, cancel it');
   await tab.heard(2);
@@ -353,6 +352,8 @@ test('the assistant: while the agent takes long the page that asked says that it
   const tab = await other.open();
   await tab.say('check the prices');
   await tab.says('#working', 'The assistant is working on it.');
+  // That is said before the request has left the page, and the sentence stands there when the server has it.
+  await tab.page.waitForFunction(() => document.querySelectorAll('#said li').length === 1);
   await tab.reload();
   await tab.heard(1);
   assert.deepEqual([await tab.said(), await tab.working(), await tab.notice()], [['check the prices'], '', '']);
