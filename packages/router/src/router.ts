@@ -31,6 +31,8 @@ export function createRouter(input: RouterOptions): Router {
   const root = options.root, doc = root.ownerDocument, win = doc.defaultView!;
   if (!win || !root.isConnected || documents.has(doc)) throw new NavigationError('ROUTER_ROOT');
   const history = win.history, started = win.performance.now();
+  // What the tab has been to its reader: 0 in view since the router started, 1 not seen yet, 2 seen and left.
+  let view: number | boolean = doc.visibilityState === 'hidden';
   const routes = defineRoutes(options.routes);
   const base = options.base ?? '/';
   if (!base.startsWith('/') || !base.endsWith('/') || base.includes('//') || /[?#%\\]/.test(base)) throw new NavigationError('ROUTER_BASE');
@@ -41,7 +43,7 @@ export function createRouter(input: RouterOptions): Router {
   const [pendingValue, setPending] = createSignal<string | undefined>(undefined);
   const [mutation, setMutation] = createSignal<'idle' | 'submitting' | 'revalidating' | 'uncertain'>('idle');
   const location = () => snapshot(value());
-  let closed = false, invalid = false, initialized = false, committing = false, acted = false, stopped = false, generation = 0, mutationGeneration = 0;
+  let closed = false, invalid = false, initialized = false, committing = false, acted = false, generation = 0, mutationGeneration = 0;
   const open = () => !closed && !invalid;
   let active: AbortController | undefined, action: AbortController | undefined, transmitted = false;
   let intended: Intent | undefined;
@@ -123,31 +125,33 @@ export function createRouter(input: RouterOptions): Router {
     doc.querySelectorAll('script[data-island-state],script[data-forma-navigation]').forEach(n => n.remove());
     announce('Session changed. Refresh this page');
   }
-  function recover(url: URL, reason: string, replace = false): NavigationResult {
+  function recover(url: URL, reason: string, replace = false, traversal?: unknown): NavigationResult {
     if (closed) return { kind: 'cancelled', reason: 'disposed' };
-    // One bounded journal of opaque reason/route hashes. No private search/form data is stored.
-    // It is there against loops. What the reader did in this Document is none: it starts the
-    // journal anew and needs no storage. What a page does by itself is counted.
-    const hash = (text: string) => { let n = 2166136261; for (let i = 0; i < text.length; i++) n = Math.imul(n ^ text.charCodeAt(i), 16777619); return (n >>> 0).toString(36); };
+    // One bounded journal of opaque reason/route hashes, against loops. No private search/form data is stored.
+    // It knows three kinds of causes. The reader's act in this Document (a trusted click, a return to the
+    // tab) starts it anew and needs no storage. Back and Forward (`traversal`) go however often their
+    // address was there before, but each takes a place, so that 32 without an act of the reader stop.
+    // Everything else goes once for each address and reason. Where storage fails or holds no journal,
+    // only the reader's act goes.
+    const hash = (text: string) => { let n = 2166136261; for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
     const identity = hash(url.pathname) + ':' + hash(reason);
     try {
       const key = 'forma-router:recovery';
       let journal: unknown[] = [];
       const raw = acted ? '' : win.sessionStorage.getItem(key);
       if (raw) {
-        // Anything but a journal of this shape, up to 4096 characters, refuses like a full one.
         const stored = raw.length > 4096 || JSON.parse(raw);
         if (typeof stored?.build !== 'string' || !Array.isArray(stored.entries)) throw 0;
         if (stored.build === recoveryKey) journal = stored.entries;
       }
-      if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || journal.includes(identity)) throw 0;
+      if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || !traversal && journal.includes(identity)) throw 0;
       win.sessionStorage.setItem(key, JSON.stringify({ build: recoveryKey, entries: [...journal, identity] }));
-    } catch { if (!acted) { stopped = true; announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
+    } catch { if (!acted) { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
     // A recovery loads a document by GET. The document's own address with a fragment would be a
     // move inside it, and reload() repeats a POST: the address steps aside first (the same
     // path, one more "?"), and the GET takes its place in the same history entry.
     const [here] = win.location.href.split('#');
-    if (url.href.startsWith(here + '#')) try { history.replaceState(history.state, '', here + '?'); replace = true; } catch { /* The GET is still asked for. */ }
+    if (url.href.startsWith(here + '#')) try { putHistory(new URL(here + '?'), true, current); replace = true; } catch { /* The GET is still asked for. */ }
     replace ? win.location.replace(url.href) : win.location.assign(url.href);
     return { kind: 'document-navigation', reason };
   }
@@ -201,7 +205,7 @@ export function createRouter(input: RouterOptions): Router {
       if (repairing) await abortable(repairing, controller.signal);
       if (opts.revalidate) await restoreCursor(controller.signal);
       if (!isCurrent()) return { kind: 'cancelled', reason: 'superseded' };
-      if (opts.pop && (!selected || !scroll.has(selected.key))) return recover(url, 'ROUTER_HISTORY_FOREIGN', true);
+      if (opts.pop && (!selected || !scroll.has(selected.key))) return recover(url, 'ROUTER_HISTORY_FOREIGN', true, selected);
       if (!opts.revalidate && url.href === value().url.href && !opts.pop) return { kind: 'cancelled', reason: 'unchanged' };
       for (const guard of guards) {
         const allowed = await abortable(Promise.resolve(guard(new URL(url), controller.signal)), controller.signal);
@@ -411,6 +415,7 @@ export function createRouter(input: RouterOptions): Router {
     }
   }
   function click(event: MouseEvent) {
+    if (event.isTrusted) acted = true;
     if (!initialized || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = event.composedPath().find(n => n instanceof win.HTMLAnchorElement) as HTMLAnchorElement | undefined;
     if (!anchor || !root.contains(anchor) || anchor.hasAttribute('download') || anchor.hasAttribute('data-no-router') || (anchor.target && anchor.target !== '_self')) return;
@@ -425,25 +430,24 @@ export function createRouter(input: RouterOptions): Router {
   function pop() {
     const entry = entryOf(history.state);
     if (repair) { const pending = repair; repair = undefined; entry?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
-    // Back or Forward lands on an entry that a router wrote. A move inside the page by a
-    // script (location.hash) fires popstate too, on a new entry without state: that is counted.
-    if (entry) acted = true;
-    void run(win.location.href, { pop: true });
+    // A move inside the page (a link to a fragment outside the root, location.hash by a script) fires
+    // popstate too, on an entry without a router's state at the router's address apart from the
+    // fragment: nothing is done.
+    if (entry || win.location.href.split('#')[0] !== value().url.href.split('#')[0]) void run(win.location.href, { pop: true });
   }
   function foreground() {
-    if (closed || doc.visibilityState === 'hidden') return;
-    // In the router's first second the document has just come from the server, and some embedded
-    // browsers report visible at each load: a return then is not the reader's, and without
-    // checkContext it does nothing. After that second a return is the reader's. It takes a fresh
-    // document, also for a page that was emptied and whose counted reload was refused (stopped).
-    // An emptied page whose reload is under way is left alone.
-    const settled = win.performance.now() - started >= 1000;
-    if (settled) acted = true;
-    if (invalid || !options.checkContext) {
-      if (!settled) return;
-      invalid ? stopped && recover(value().url, 'ROUTER_CONTEXT_CHECK', true) : activeAdapter.kind === 'native' && contextChanged('ROUTER_CONTEXT_CHECK');
-      return;
-    }
+    if (closed) return;
+    if (doc.visibilityState === 'hidden') { view ||= 2; return; }
+    // Time does not tell a return: some browsers report visible by themselves. A return is visible in
+    // a document that was seen and then left, after the router's first second (then the document has
+    // just come from the server). It is the reader's act. The first view of a document that started
+    // hidden is none, and is counted. Both take a fresh document where there is no checkContext. A
+    // document that was in view all along is left alone, and so is a page that was emptied: where
+    // its reload was refused, it waits for a refresh.
+    const was = win.performance.now() - started >= 1000 && view;
+    view = 0;
+    if ((was as number) > 1) acted = true;
+    if (invalid || !options.checkContext) { if (was && activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK'); return; }
     const controller = new AbortController(), previous = contextCheck; contextCheck = controller;
     const epoch = cancel(); previous?.abort();
     if (!open() || contextCheck !== controller) return;
@@ -456,13 +460,11 @@ export function createRouter(input: RouterOptions): Router {
     }).catch(() => { if (contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK'); }).finally(() => { win.clearTimeout(timer); if (contextCheck === controller) contextCheck = undefined; if (contextBarrier === check) contextBarrier = undefined; });
     contextBarrier = check;
   }
-  function pageShow(event: PageTransitionEvent) { if (event.persisted) { acted = true; contextChanged('ROUTER_BFCACHE'); } }
-  function act(event: Event) { if (event.isTrusted) acted = true; }
+  function pageShow(event: PageTransitionEvent) { if (event.persisted && open()) { revoke(); recover(value().url, 'ROUTER_BFCACHE', true, true); } }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
-  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', act, true], [doc, 'pointerdown', act, true], [doc, 'keydown', act, true],
-    [doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
-  for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
+  const listeners: [EventTarget, string, (event: any) => void][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
+  for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
   scroll.set(current.key, [win.scrollX, win.scrollY]);
   return {
     location, pending: () => pendingValue() === undefined ? undefined : new URL(pendingValue()!), mutation, ready,
@@ -486,7 +488,7 @@ export function createRouter(input: RouterOptions): Router {
       queued?.resolve({ kind: 'cancelled', reason: 'disposed' }); queued = undefined;
       for (const item of sessions.values()) try { item.dispose(); } catch (error) { report(error); }
       sessions.clear(); guards.clear(); scroll.clear(); channel?.close();
-      for (const [target, type, listener, capture] of listeners) target.removeEventListener(type, listener, capture);
+      for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
       history.scrollRestoration = oldRestoration; if (ownStatus) status.remove(); documents.delete(doc);
     },
   };

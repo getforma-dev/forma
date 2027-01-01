@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createRouter, type Router, type RouteAdapter, type RouterOptions } from '../src/index';
+import { createBrowserAdapter, createRouter, type Router, type RouteAdapter, type RouterOptions } from '../src/index';
 
-// FORMA-658. The recovery journal is there against loops. What the reader did in a
-// Document (a trusted click, pointerdown or keydown, a return to the tab, Back or
-// Forward) is never a loop, so it is not counted; what a page does by itself is.
+// FORMA-658. The recovery journal is there against loops. It knows three kinds of causes.
+// The reader's act, a trusted click or a return to the tab, starts it anew. Back and Forward
+// go however often their address was there before, but each takes a place, and at 32 without
+// an act of the reader they stop. Everything else is counted as in 3.2.0: once for each
+// address and reason. Where storage fails, only the reader's act goes.
 // Happy DOM keeps one Document, so `reload()` stands for the fresh one a recovery
 // loads: the same tab storage and history, a new root and a new coordinator.
 // `load` and `reload` leave the router `age` milliseconds old, five seconds unless
@@ -35,11 +37,11 @@ const status = () => document.querySelector('[data-forma-router-status]')?.textC
 const journal = () => JSON.parse(sessionStorage.getItem(JOURNAL) ?? '{"entries":[]}').entries as string[];
 const hrefs = (spy: ReturnType<typeof vi.spyOn>) => spy.mock.calls.map(([url]) => String(url).replace(location.origin, ''));
 function trusted<T extends Event>(event: T): T { Object.defineProperty(event, 'isTrusted', { value: true }); return event; }
-function tabReturn() {
-  const visibility = vi.spyOn(document, 'visibilityState', 'get');
-  visibility.mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'));
-  visibility.mockReturnValue('visible'); document.dispatchEvent(new Event('visibilitychange'));
-}
+// The browser's word about the tab. A return is "visible" after "hidden"; `see` alone is what a
+// browser says that reports visible by itself, or the first view of a document that started hidden.
+function visibility(state: 'hidden' | 'visible') { vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state); }
+function see(state: 'hidden' | 'visible' = 'visible') { visibility(state); document.dispatchEvent(new Event('visibilitychange')); }
+function tabReturn() { see('hidden'); see(); }
 function outsideLink(href = '/sw.js') {
   const anchor = document.createElement('a'); anchor.href = href; anchor.innerHTML = '<span>Out of the group</span>'; root.append(anchor); return anchor;
 }
@@ -51,7 +53,7 @@ function click(anchor: HTMLAnchorElement, real = true) {
   document.dispatchEvent(real ? trusted(event) : event);
   return event;
 }
-// Back or Forward to an entry that an earlier Document of this tab wrote.
+// Back or Forward to an entry that an earlier Document of this tab wrote; with null, to an entry no router wrote.
 function traverse(path: string, key: string | null = 'earlier-document') {
   const state = key === null ? null : { __formaRouter: { key, index: 0 } };
   history.replaceState(state, '', path); window.dispatchEvent(new PopStateEvent('popstate', { state }));
@@ -66,7 +68,10 @@ beforeEach(() => {
 });
 afterEach(() => { router?.dispose(); router = undefined; vi.restoreAllMocks(); document.body.replaceChildren(); });
 
-describe('what the reader did is never a loop', () => {
+const FULL = JSON.stringify({ build: 'default', entries: Array.from({ length: 32 }, (_, i) => `full:${i}`) });
+const untouched = () => { expect(root.textContent).toBe('Page'); expect(status()).toBe('Page ready'); };
+
+describe('the reader\'s act starts the journal anew: a trusted click, and a return to the tab', () => {
   it('takes a fresh document at every return to the tab, not only at the first', async () => {
     await load('/');
     for (let turn = 1; turn <= 3; turn++) {
@@ -75,15 +80,6 @@ describe('what the reader did is never a loop', () => {
       expect(root.childNodes).toHaveLength(0); expect(status()).not.toContain(STOPPED);
       await reload(); expect(root.textContent).toBe('Page');
     }
-  });
-
-  it('loads the document of the address at every Back and Forward after a reload', async () => {
-    // Click to /about, reload, then Back, Forward, Back: each lands on an entry of the Document before.
-    await load('/about');
-    traverse('/', 'home-entry'); await flush(); expect(hrefs(replace)).toEqual(['/']);
-    await reload(); traverse('/about', 'about-entry'); await flush(); expect(hrefs(replace)).toEqual(['/', '/about']);
-    await reload(); traverse('/', 'home-entry'); await flush();
-    expect(hrefs(replace)).toEqual(['/', '/about', '/']); expect(status()).not.toContain(STOPPED);
   });
 
   it('follows a link out of the group at every click in a tab', async () => {
@@ -102,26 +98,17 @@ describe('what the reader did is never a loop', () => {
     expect(hrefs(assign)).toEqual(['/report.csv', '/report.csv']); expect(status()).not.toContain(STOPPED);
   });
 
-  it.each(['pointerdown', 'keydown'])('takes a trusted %s anywhere in the Document for the reader', async type => {
-    for (let turn = 1; turn <= 2; turn++) {
-      await load('/', { adapter: adapter('browser') });
-      document.body.dispatchEvent(trusted(new Event(type, { bubbles: true })));
-      expect((await router!.navigate('/sw.js')).kind).toBe('document-navigation'); expect(hrefs(assign)).toHaveLength(turn);
-    }
-  });
-
-  it('takes a page restored from the back/forward cache for the reader each time', async () => {
-    await load('/about');
-    for (let turn = 1; turn <= 2; turn++) {
-      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
-      expect(hrefs(replace)).toHaveLength(turn); await reload();
-    }
-  });
-
-  it('starts the journal anew with the one entry of the reader\'s act', async () => {
-    sessionStorage.setItem(JOURNAL, JSON.stringify({ build: 'default', entries: Array.from({ length: 32 }, (_, i) => `full:${i}`) }));
+  it('starts a full journal anew at a return, with the one entry of the act', async () => {
+    sessionStorage.setItem(JOURNAL, FULL);
     await load('/'); tabReturn();
     expect(hrefs(replace)).toEqual(['/']); expect(journal()).toHaveLength(1); expect(journal()[0]).toMatch(/^[a-z0-9]+:[a-z0-9]+$/);
+  });
+
+  it('starts a full journal anew at a trusted click anywhere that reaches the document', async () => {
+    sessionStorage.setItem(JOURNAL, FULL);
+    await load('/'); document.dispatchEvent(trusted(new MouseEvent('click', { bubbles: true })));
+    router!.invalidateContext();
+    expect(hrefs(replace)).toEqual(['/']); expect(journal()).toHaveLength(1);
   });
 
   it('goes without storage where the reader acted, and refuses where the reader did not', async () => {
@@ -132,28 +119,9 @@ describe('what the reader did is never a loop', () => {
     await load('/'); tabReturn();
     expect(hrefs(replace)).toEqual(['/']); expect(status()).not.toContain(STOPPED);
   });
-});
-
-describe('what a page does by itself is counted as before', () => {
-  it('stops the same address and reason at the second time', async () => {
-    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
-    await reload(); router!.invalidateContext();
-    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
-  });
-
-  it('stops a Document that reloads by itself right after a reader\'s act', async () => {
-    const checkContext = async () => false;
-    await load('/', { checkContext }); tabReturn(); await flush(); expect(hrefs(replace)).toEqual(['/']); expect(journal()).toHaveLength(1);
-    // The same address and reason as the act, in the router's first second (a browser that reports visible at each load): stopped at once.
-    await reload({ checkContext }, 300); tabReturn(); await flush();
-    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
-    // Another reason: once, and stopped at the second time.
-    await reload(); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/', '/']); expect(journal()).toHaveLength(2);
-    await reload(); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/', '/']); expect(status()).toContain(STOPPED);
-  });
 
   it('does not carry an act from one Document to the next', async () => {
-    await load('/'); document.body.dispatchEvent(trusted(new Event('keydown', { bubbles: true }))); router!.invalidateContext();
+    await load('/'); document.dispatchEvent(trusted(new MouseEvent('click', { bubbles: true }))); router!.invalidateContext();
     expect(hrefs(replace)).toEqual(['/']);
     await reload(); router!.invalidateContext();
     expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
@@ -165,11 +133,95 @@ describe('what a page does by itself is counted as before', () => {
     expect(hrefs(assign)).toEqual(['/sw.js']); expect(status()).toContain(STOPPED);
   });
 
-  it('does not take a move inside the page, which lands on an entry no router wrote, for Back or Forward', async () => {
-    // location.hash = 'x' by a script fires popstate too, on a new entry without state.
-    await load('/about'); traverse('/about#x', null); await flush(); expect(hrefs(replace)).toEqual(['/about#x']);
-    await load('/about#x'); traverse('/about#y', null); await flush();
-    expect(hrefs(replace)).toEqual(['/about#x']); expect(status()).toContain(STOPPED);
+  it.each(['pointerdown', 'keydown'])('does not take a trusted %s alone for an act: the click that follows it is', async type => {
+    await load('/', { adapter: adapter('browser') }); document.body.dispatchEvent(trusted(new Event(type, { bubbles: true })));
+    expect((await router!.navigate('/sw.js')).kind).toBe('document-navigation');
+    await load('/', { adapter: adapter('browser') }); document.body.dispatchEvent(trusted(new Event(type, { bubbles: true })));
+    expect(await router!.navigate('/sw.js')).toEqual({ kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }); expect(hrefs(assign)).toEqual(['/sw.js']);
+  });
+});
+
+describe('Back and Forward always go, and each takes a place in the journal', () => {
+  const restored = () => window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+
+  it('loads the document of the address at every Back and Forward after a reload', async () => {
+    // Click to /about, reload, then Back, Forward, Back: each lands on an entry of the Document before.
+    await load('/about');
+    traverse('/', 'home-entry'); await flush(); expect(hrefs(replace)).toEqual(['/']);
+    await reload(); traverse('/about', 'about-entry'); await flush(); expect(hrefs(replace)).toEqual(['/', '/about']);
+    await reload(); traverse('/', 'home-entry'); await flush();
+    expect(hrefs(replace)).toEqual(['/', '/about', '/']); expect(status()).not.toContain(STOPPED);
+    // They do not start anew: three places are taken, two of them by the same address and reason.
+    expect(journal()).toHaveLength(3); expect(journal()[2]).toBe(journal()[0]);
+  });
+
+  it('stops two pages that send each other Back and Forward, at the 32nd place', async () => {
+    // The review\'s loop: /about calls history.back() at load, / calls history.forward().
+    await load('/about');
+    for (let turn = 0; turn < 40; turn++) { traverse(turn % 2 ? '/about' : '/', `entry-${turn % 2}`); await flush(); if (turn === 39) break; await reload(); }
+    expect(hrefs(replace)).toHaveLength(32); expect(journal()).toHaveLength(32); expect(status()).toContain(STOPPED);
+    // The reader\'s click starts anew.
+    await load('/'); document.dispatchEvent(trusted(new MouseEvent('click', { bubbles: true }))); traverse('/about', 'entry-1'); await flush();
+    expect(hrefs(replace)).toHaveLength(33); expect(journal()).toHaveLength(1);
+  });
+
+  it('is refused where storage fails, as in 3.2.0, unless the reader acted', async () => {
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue({ getItem() { throw new DOMException('blocked', 'SecurityError'); }, setItem() { throw new DOMException('blocked', 'SecurityError'); } } as unknown as Storage);
+    await load('/about'); traverse('/', 'home-entry'); await flush(); expect(hrefs(replace)).toEqual([]); expect(status()).toContain(STOPPED);
+    await load('/about'); restored(); expect(hrefs(replace)).toEqual([]); expect(status()).toContain(STOPPED);
+    await load('/about'); document.dispatchEvent(trusted(new MouseEvent('click', { bubbles: true }))); traverse('/', 'home-entry'); await flush();
+    expect(hrefs(replace)).toEqual(['/']);
+  });
+
+  it('is refused where the journal cannot be written, as in 3.2.0', async () => {
+    const storage = sessionStorage;
+    vi.spyOn(window, 'sessionStorage', 'get').mockReturnValue({ getItem: storage.getItem.bind(storage), setItem() { throw new DOMException('full', 'QuotaExceededError'); } } as unknown as Storage);
+    await load('/about'); traverse('/', 'home-entry'); await flush(); expect(hrefs(replace)).toEqual([]); expect(status()).toContain(STOPPED);
+  });
+
+  it('takes a page restored from the back/forward cache the same way: each time, a place each, and no further than 32', async () => {
+    await load('/about');
+    for (let turn = 1; turn <= 2; turn++) { restored(); expect(hrefs(replace)).toHaveLength(turn); expect(root.childNodes).toHaveLength(0); await reload(); }
+    expect(journal()).toHaveLength(2);
+    sessionStorage.setItem(JOURNAL, FULL); restored();
+    expect(hrefs(replace)).toHaveLength(2); expect(status()).toContain(STOPPED);
+  });
+
+  it('counts a pop onto an entry that no router wrote, at another address, as before', async () => {
+    await load('/about'); traverse('/', null); await flush(); expect(hrefs(replace)).toEqual(['/']);
+    await load('/about'); traverse('/', null); await flush();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
+    await load('/about'); traverse('/about?tab=2#x', null); await flush(); expect(hrefs(replace)).toEqual(['/', '/about?tab=2#x']);
+  });
+
+  it('leaves a move inside the page alone: a pop onto an entry without state that differs only in the fragment', async () => {
+    // The review\'s case: a skip link outside the root, or location.hash = "s1" by a script, each time anew.
+    await load('/about');
+    for (const address of ['/about#s1', '/about#s2', '/about', '/about#s1']) {
+      traverse(address, null); await flush();
+      expect(hrefs(replace)).toEqual([]); untouched(); expect(sessionStorage.getItem(JOURNAL)).toBeNull();
+      expect(router!.location().url.pathname + router!.location().url.hash).toBe('/about');
+    }
+    await load('/about?tab=1'); traverse('/about?tab=1#s', null); await flush(); expect(hrefs(replace)).toEqual([]); untouched();
+  });
+});
+
+describe('everything else is counted as in 3.2.0: once for each address and reason', () => {
+  it('stops the same address and reason at the second time', async () => {
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
+    await reload(); router!.invalidateContext();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
+  });
+
+  it('stops a Document that reloads by itself right after a reader\'s act', async () => {
+    const checkContext = async () => false;
+    await load('/', { checkContext }); tabReturn(); await flush(); expect(hrefs(replace)).toEqual(['/']); expect(journal()).toHaveLength(1);
+    // The same address and reason as the act, by itself: stopped at once.
+    await reload({ checkContext }); see(); await flush();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
+    // Another reason: once, and stopped at the second time.
+    await reload(); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/', '/']); expect(journal()).toHaveLength(2);
+    await reload(); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/', '/']); expect(status()).toContain(STOPPED);
   });
 
   it('keeps 32 in all', async () => {
@@ -212,12 +264,9 @@ describe('what a page does by itself is counted as before', () => {
   });
 });
 
-describe('the first second after the router starts', () => {
-  // The document has just come from the server, which is what a fresh document is for. A return to
-  // the tab then does nothing without checkContext, and is never the reader's act.
-  const untouched = () => { expect(root.textContent).toBe('Page'); expect(status()).toBe('Page ready'); };
-
-  it('leaves two returns 300 ms apart with one fresh document, and gives the next after a second', async () => {
+describe('at the tab', () => {
+  // A return is "visible" in a document that was seen and then left. Time does not tell a return.
+  it('leaves two returns 300 ms apart with one fresh document, and gives the next after the router\'s first second', async () => {
     await load('/'); tabReturn(); expect(hrefs(replace)).toEqual(['/']);
     await reload({}, 300); tabReturn();
     expect(hrefs(replace)).toEqual(['/']); untouched(); expect(journal()).toHaveLength(1);
@@ -225,7 +274,7 @@ describe('the first second after the router starts', () => {
     now += 1; tabReturn(); expect(hrefs(replace)).toEqual(['/', '/']); expect(root.childNodes).toHaveLength(0);
   });
 
-  it('counts from the router\'s start and not from the navigation\'s: a slow answer and visible at once, four documents in a row', async () => {
+  it('counts that second from the router\'s start and not from the navigation\'s: a slow answer, four documents in a row', async () => {
     for (let turn = 1; turn <= 4; turn++) {
       now = 3000 * turn; await load('/', {}, {}, 50); tabReturn();
       expect(hrefs(replace)).toEqual([]); untouched(); expect(journal()).toEqual([]);
@@ -233,10 +282,43 @@ describe('the first second after the router starts', () => {
     now += 950; tabReturn(); expect(hrefs(replace)).toEqual(['/']);
   });
 
-  it('asks checkContext as before, and does not take the return for the reader', async () => {
+  it('does nothing where the document was in view since the router started: visible by itself, however late', async () => {
+    // The review\'s loop: a browser that reports visible 1.5 s after each load. 3.2.0 reloaded once and stopped with an empty page.
+    for (let turn = 1; turn <= 4; turn++) {
+      await load('/', {}, {}, 1500); see(); see();
+      expect(hrefs(replace)).toEqual([]); untouched(); expect(sessionStorage.getItem(JOURNAL)).toBeNull();
+    }
+    // It is seen and then left: now the next visible is a return.
+    tabReturn(); expect(hrefs(replace)).toEqual(['/']);
+  });
+
+  it('gives the first view of a document that started hidden its fresh document, counted like what a page does by itself', async () => {
+    visibility('hidden'); await load('/'); see('hidden'); expect(hrefs(replace)).toEqual([]);
+    see(); expect(hrefs(replace)).toEqual(['/']); expect(root.childNodes).toHaveLength(0);
+    // Nobody has returned: the same again in the next document is stopped.
+    visibility('hidden'); await reload(); see();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
+  });
+
+  it('leaves the first view alone in the router\'s first second, and the document is in view from then on', async () => {
+    visibility('hidden'); await load('/', {}, {}, 300); see();
+    expect(hrefs(replace)).toEqual([]); untouched();
+    now += 5000; see(); expect(hrefs(replace)).toEqual([]); untouched();
+  });
+
+  it('asks checkContext at every visible as before, and takes only a return after the first second for the reader', async () => {
     const checkContext = vi.fn(async () => false);
     await load('/', { checkContext }); tabReturn(); await flush(); expect(checkContext).toHaveBeenCalledTimes(1); expect(hrefs(replace)).toEqual(['/']);
+    // A return in the first second: asked, and counted.
     await reload({ checkContext }, 300); tabReturn(); await flush();
+    expect(checkContext).toHaveBeenCalledTimes(2); expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
+  });
+
+  it('stops a refused check where the browser reports visible by itself after each load', async () => {
+    // The review\'s case with checkContext: 3.2.0 stops at the second document, and so does this.
+    const checkContext = vi.fn(async () => false);
+    await load('/', { checkContext }, {}, 1500); see(); await flush(); expect(hrefs(replace)).toEqual(['/']);
+    await reload({ checkContext }, 1500); see(); await flush();
     expect(checkContext).toHaveBeenCalledTimes(2); expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
   });
 
@@ -247,26 +329,23 @@ describe('the first second after the router starts', () => {
   });
 });
 
-describe('a page that was stopped gets its reader back', () => {
-  // A counted reload was refused after the page was emptied, with nobody in the tab. The reader's
-  // return, after the router's first second, asks once more.
+describe('a page that was stopped waits for a refresh, as in 3.2.0', () => {
+  // A counted reload was refused after the page was emptied, with nobody in the tab.
   async function stopped(options: Partial<RouterOptions> = {}) {
     await load('/', options); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
-    await reload(options, 300); router!.invalidateContext();
+    await reload(options); router!.invalidateContext();
     expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
   }
 
-  it('takes its fresh document at the return, and starts the journal anew', async () => {
-    await stopped();
-    tabReturn(); expect(hrefs(replace)).toEqual(['/']);
-    now += 700; tabReturn(); expect(hrefs(replace)).toEqual(['/', '/']); expect(journal()).toHaveLength(1);
+  it('stays empty with its message at a return to the tab and at a click', async () => {
+    await stopped(); tabReturn(); document.dispatchEvent(trusted(new MouseEvent('click', { bubbles: true }))); await flush();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
   });
 
-  it('does so with a browser adapter and without asking checkContext', async () => {
+  it('is not asked for its check', async () => {
     const checkContext = vi.fn(async () => true);
-    await stopped({ adapter: adapter('browser'), checkContext });
-    now += 700; tabReturn(); await flush();
-    expect(hrefs(replace)).toEqual(['/', '/']); expect(checkContext).not.toHaveBeenCalled();
+    await stopped({ adapter: adapter('browser'), checkContext }); tabReturn(); await flush();
+    expect(hrefs(replace)).toEqual(['/']); expect(checkContext).not.toHaveBeenCalled();
   });
 
   it('leaves a page alone whose reload is under way', async () => {
@@ -274,18 +353,6 @@ describe('a page that was stopped gets its reader back', () => {
     await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']); expect(root.childNodes).toHaveLength(0);
     tabReturn(); tabReturn();
     expect(hrefs(replace)).toEqual(['/']); expect(status()).not.toContain(STOPPED);
-  });
-
-  it('does not while the tab is hidden', async () => {
-    await stopped(); now += 700;
-    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'));
-    expect(hrefs(replace)).toEqual(['/']);
-  });
-
-  it('does not where the router is disposed', async () => {
-    await stopped(); now += 700; const disposed = router!; disposed.dispose(); router = undefined;
-    tabReturn(); await flush();
-    expect(hrefs(replace)).toEqual(['/']);
   });
 });
 
@@ -346,6 +413,33 @@ describe('a recovery always loads a document, fragment included', () => {
   });
 });
 
+describe('with the browser adapter, as in the dashboard starter', () => {
+  // The published dashboard starter has the router with createBrowserAdapter, and showed two of the faults.
+  const routes = [{ id: 'home', path: '/', render: () => Object.assign(document.createElement('h1'), { textContent: 'Home' }) }, { id: 'reports', path: 'reports', render: () => Object.assign(document.createElement('h1'), { textContent: 'Reports' }) }];
+  const dashboard = (path: string, state: unknown = {}) => load(path, { adapter: createBrowserAdapter(), routes }, state);
+
+  it('follows a link out of the routes at the second click in a tab, and at the third', async () => {
+    for (let turn = 1; turn <= 3; turn++) {
+      await dashboard('/'); expect(root.textContent).toBe('Home');
+      const event = click(outsideLink('/help/guide.html')); await flush();
+      expect(event.defaultPrevented).toBe(true); expect(hrefs(assign)).toHaveLength(turn); expect(status()).not.toContain(STOPPED);
+    }
+  });
+
+  it('loads an address with a fragment: at Back onto it, and where the app changes the account on it', async () => {
+    await dashboard('/'); let at = ''; replace.mockImplementation(() => { at = location.href.replace(location.origin, ''); });
+    traverse('/reports#totals', 'reports-entry'); await flush();
+    expect(hrefs(replace)).toEqual(['/reports#totals']); expect(at).toBe('/reports?');
+    await dashboard('/reports#totals'); expect(root.textContent).toBe('Reports'); router!.invalidateContext();
+    expect(hrefs(replace)).toEqual(['/reports#totals', '/reports#totals']); expect(at).toBe('/reports?'); expect(root.childNodes).toHaveLength(0);
+  });
+
+  it('takes no fresh document at a return to the tab, which is the native adapter\'s', async () => {
+    await dashboard('/reports'); tabReturn();
+    expect(hrefs(replace)).toEqual([]); expect(root.textContent).toBe('Reports');
+  });
+});
+
 describe('what stays as it was', () => {
   it('asks beforeLeave before a link leaves the group', async () => {
     await load('/', { adapter: adapter('browser') }); const asked: string[] = [];
@@ -366,6 +460,7 @@ describe('what stays as it was', () => {
     await load('/'); router!.dispose(); router = undefined;
     const names = (spy: typeof added) => spy.mock.calls.map(([type, , capture]) => `${type}:${capture === true}`).sort();
     expect(names(removed as typeof added)).toEqual(names(added));
-    expect(names(added)).toEqual(expect.arrayContaining(['click:true', 'keydown:true', 'pointerdown:true']));
+    // One listener for click, and none that waits for a key or a pointer.
+    expect(names(added)).toEqual(['click:false', 'submit:false', 'visibilitychange:false']);
   });
 });
