@@ -7,7 +7,10 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
 mod conversation;
+mod first_response;
 mod kit;
+mod screens;
+mod tables;
 
 /// A guide with its module, both as text.
 macro_rules! guide {
@@ -17,7 +20,12 @@ macro_rules! guide {
 }
 
 /// Every guide that shows Rust. `scripts/agent-ui-guides.test.mjs` holds that none is missing here.
-const GUIDES: &[(&str, &str, &str)] = &[guide!("conversation.md", "conversation.rs")];
+const GUIDES: &[(&str, &str, &str)] = &[
+    guide!("conversation.md", "conversation.rs"),
+    guide!("first-response.md", "first_response.rs"),
+    guide!("screens.md", "screens.rs"),
+    guide!("tables.md", "tables.rs"),
+];
 
 /// The code of a text, line by line, without its indentation and its empty lines.
 fn lines(text: &str) -> Vec<&str> {
