@@ -82,10 +82,11 @@ export function namesLater(element?: Element, moves?: boolean): void {
 /**
  * Takes the radio buttons out of an element that is about to leave the document for good. WebKit looks at every node
  * around each that has a name when they leave in one piece. Not their names: once it has shown its own message about a
- * field, a button that gives its name up costs far more there than one that leaves.
+ * field, a button that gives its name up costs far more there than one that leaves. The one that has the focus leaves with
+ * the rest: Chromium tells of it while it is being removed, and a listener of the page may then take it away first.
  */
 export function takeRadiosOut(element?: Element): void {
-  for (const radio of element?.querySelectorAll<HTMLInputElement>('[type=radio][name]') ?? []) radio.remove();
+  for (const radio of element?.querySelectorAll<HTMLInputElement>('[type=radio][name]:not(:focus)') ?? []) radio.remove();
 }
 
 /**
