@@ -90,7 +90,7 @@ end
 # A separate review is required for any change to these one-time jobs.
 ROUTER_JOBS = {
   'router-qualify' => 'd6d113d5fd5d1d75464a9373609be67500d7b604e7cf158947c2ef647a3ca970',
-  'router-publish' => 'cbb477fcd7aae083d4e696f80a678cb506751aceb00adfc601eeeb44c4278d8b'
+  'router-publish' => '782fab34870b8f592ff15e0240c5f9e9c0ef9136ad9f4fb094386d02e7f39183'
 }.freeze
 RUNTIME_IF = "startsWith(github.ref, 'refs/tags/v')".freeze
 

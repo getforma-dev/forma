@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [3.2.1]
 
 - A page no longer goes blank when its reader comes back to the tab a second
   time, and a link to an address outside the routes works at every click

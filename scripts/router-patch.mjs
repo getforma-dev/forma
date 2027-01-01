@@ -26,7 +26,7 @@ const branch = 'maintenance/router-3.2';
 const workflow = '.github/workflows/router-patch.yml';
 const tag = 'router-v3.2.1';
 export const artifact = 'getforma-router-3.2.1.tgz';
-export const digest = '0000000000000000000000000000000000000000000000000000000000000000';
+export const digest = '61cb28b2447d9ef8b787498e34514279281f677bc0ab0335b0538ab07fe2a34a';
 
 export function checkTag(env, maintenanceTip) {
   assert.equal(env.GITHUB_REPOSITORY, repo);
