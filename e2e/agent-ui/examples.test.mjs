@@ -185,7 +185,7 @@ test('the assistant: a question that is open is there after a reload, after Back
   assert.equal(await first.question(), QUESTION);
   // Another answer from the first tab is refused, and the person is told. Nothing is done for it.
   await first.press('No, keep it');
-  await first.says('#notice', 'This question is not open any more.');
+  await first.says('#notice', 'This question is not open any more.Load the page again');
   assert.equal(await first.question(), '');
   await first.reload();
   await first.heard(2);
@@ -210,6 +210,47 @@ test('the assistant: a question that is open is there after a reload, after Back
   assert.deepEqual(again.problems, []);
   await again.context.close();
   assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('the assistant: an answer whose response was lost is not certain, and the same answer again does nothing twice', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant);
+  const person = await visitor(server);
+  const tab = await person.open();
+  await tab.say('cancel the gym');
+  await tab.asks(QUESTION);
+  // The server takes the yes and does what it allows. Its response is lost on the way to the page.
+  let lost = 0;
+  await tab.page.route(`${server.origin}/agent`, async route => {
+    if (lost > 0 || !route.request().postData()?.includes('"resume"')) return route.continue();
+    lost += 1;
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await tab.press('Yes, cancel it');
+  // Nobody is told that the assistant did not get it, or to try again: the gym is cancelled already.
+  await tab.says('#notice', 'The connection was lost. Look at the page before you try again.Load the page again');
+  const above = tab.page.locator('#question .a2ui-questions-text');
+  assert.equal(await above.textContent(), 'It is not certain that your answer arrived. Look at the page before you send it again.');
+  assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month', 'the page has not heard of it');
+  assert.equal(lost, 1);
+
+  // The person sends the same answer again. The thread has it already, and what was done is not done a second time:
+  // the page is shown the screen as it is, and what was said of it once.
+  await tab.press('Yes, cancel it');
+  await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-id="sum"]').textContent === '4 subscriptions, 35.97 a month');
+  await tab.asks('');
+  await tab.heard(2);
+  assert.deepEqual(await tab.said(), ['cancel the gym', 'Gym is cancelled. You pay 35.97 a month now.']);
+  assert.deepEqual([await tab.notice(), await above.textContent()], ['', '']);
+  // The sum is the line that an answer changes, so it is one that is read out.
+  assert.equal(await tab.page.locator('[data-a2ui-id="sum"]').getAttribute('aria-live'), 'polite');
+  await tab.reload();
+  await tab.heard(2);
+  assert.equal((await tab.lines('plans'))[0], '4 subscriptions, 35.97 a month');
+  // The browser says of the lost response what it says of every request that failed.
+  assert.deepEqual(person.problems.filter(problem => !/Failed to load resource|ERR_CONNECTION_RESET/.test(problem)), []);
   await person.context.close();
   await server.stop();
 });
@@ -437,7 +478,7 @@ test('the assistant: a form that is half filled in comes back empty after a relo
   // The first tab still shows the question before that. Its answer does not count, and the new question comes with what
   // the person does next there.
   await first.press('Pause it');
-  await first.says('#notice', 'This question is not open any more.');
+  await first.says('#notice', 'This question is not open any more.Load the page again');
   await first.asks('');
   await first.say('hello');
   await first.asks(ONCE_MORE);

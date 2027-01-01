@@ -214,6 +214,7 @@ it('the page waits for an agent that thinks, and not for one that is gone', asyn
 |---|---|
 | `[]`, `...message('m1', 'The drill ', 'is yours.')` | A run with nothing in it: its start and its end are added. And a whole message of the agent, in two pieces |
 | `painted(...)`, which is `paint(messages)` of `@getforma/a2ui/testing` | The event that carries a screen, as the server sends it |
+| `refused('ALREADY_OUT')` of `@getforma/a2ui/testing` | The event that `turn.refuse("ALREADY_OUT")` of your agent sends, in a run that comes to its end. The outcome is `refused` with that code, and the person reads the sentence that you gave the code in `codes` |
 | `pause(20_000)` | Nothing for twenty seconds. It waits with `setTimeout`, so the clock of the test moves it |
 | `cut` | The end of the connection, in the middle of the run |
 | `hang` | Nothing any more, on a connection that stays open. After 30 seconds of silence the page gives it up, and the outcome is `cut` |
@@ -347,7 +348,15 @@ async fn a_second_tab_cannot_borrow_what_the_first_one_has() {
 | `page.saying(words)`, `page.run(request)` | The request of a sentence. And what sends a request: it gives the events of the answer, or the refusal with its status and code |
 | `page.open()` | What the script of a page does when it opens: it asks for its thread, and then for the screen |
 | `page.surface(id)`, `page.last_words()` | The components and the data of a surface, and what the agent said last |
+| `page.answering(&ResumeEntryStatus::Resolved, Some(&json!({ "day": "2027-02-03" })))` | The request that answers every open question in the same way: a yes with what a form would send, a yes to the message alone with `None`, and a no with `&ResumeEntryStatus::Cancelled` and `None`. `page.questions()` has what is open |
 | `page.refused()` | The code with which the last run said that something was not done: `PRESS_REFUSED`, or a code of your agent. `None` when it refused nothing |
+| `page.failed()` | The code with which the last run ended in an error, such as `REPLY_FAILED` when `reply` gave one. `None` when the run came to its end |
+
+**A run that ended in an error does not fail the test by itself.** `page.run(..)` gives its events all the same: the
+run began, and the page has what it sent until then. So where a test finds less on the page than it expected, look at
+`page.failed()` first. The code says that the agent failed, and not why. The reason is what `failed` of your
+conversation is told. Print it there, as [the first agent](conversation.md#on-the-server) does with
+`eprintln!("{failure}")`, and the output of the failing test has the sentence.
 
 **A breach of the protocol fails the test**, whatever the test is about. That is an event that the standard does not
 allow at its place, a surface that is not whole when its run has ended, or a message that a page would refuse. A press

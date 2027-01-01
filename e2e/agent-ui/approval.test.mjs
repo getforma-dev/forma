@@ -201,7 +201,7 @@ test('an answer whose response was lost can be sent again, and is carried out on
   await tab.pick('Yes');
   ada.losing.count = 1;
   await tab.press('Send');
-  await tab.stands('This did not work. You can send your answer again.');
+  await tab.stands('It is not certain that your answer arrived. Look at the page before you send it again.');
   assert.equal(await tab.page.getByRole('radio', { name: 'Yes', exact: true }).isChecked(), true);
   // Another answer now is refused, because the server has the first.
   await tab.press('Send');

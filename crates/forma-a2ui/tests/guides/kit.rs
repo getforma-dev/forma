@@ -3,6 +3,7 @@
 
 use std::cell::RefCell;
 use std::convert::Infallible;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -14,7 +15,7 @@ use forma_a2ui::conversation::{Conversation, Conversations, Options, Setup, Thre
 use forma_a2ui::testing::SurfacePage;
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::Event;
-use forma_ag_ui::{Limits, MemoryThreadStore, Owner, RunEndpoint};
+use forma_ag_ui::{BoxFuture, Limits, MemoryThreadStore, Owner, RunEndpoint, StoreError, Stored, Thread, ThreadStore};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle};
 use rust_embed::Embed;
@@ -76,8 +77,62 @@ pub(crate) fn page() -> PageHandle<Home> {
     page
 }
 
+/// Threads in memory, in a store that is away for one save when a test says so, as a database is for a moment.
+#[derive(Default)]
+pub(crate) struct Hiccup {
+    threads: MemoryThreadStore,
+    /// How many saves from now the one is that fails. Zero: none.
+    fails_in: AtomicUsize,
+}
+
+impl Hiccup {
+    /// The save that is the `nth` from now fails, and no other. In a run that shows its state once, the first save
+    /// keeps what the request brought, and the second is the one of `show`.
+    pub(crate) fn fail_save(&self, nth: usize) {
+        self.fails_in.store(nth, Ordering::Relaxed);
+    }
+}
+
+impl ThreadStore for Hiccup {
+    fn load<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.threads.load(owner, id)
+    }
+
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let left = self.fails_in.load(Ordering::Relaxed);
+        self.fails_in.store(left.saturating_sub(1), Ordering::Relaxed);
+        if left == 1 {
+            return Box::pin(async { Err(StoreError::Failed("the database is away".into())) });
+        }
+        self.threads.save(owner, id, over, thread)
+    }
+
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete(owner, id)
+    }
+
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete_owner(owner)
+    }
+}
+
 /// Hands `start` the setup of an application whose page is the fixture, with its threads in memory.
 pub(crate) fn with_setup<T>(page: &PageHandle<Home>, start: impl FnOnce(Setup<'_>) -> T) -> T {
+    with_setup_on(page, MemoryThreadStore::new(), start)
+}
+
+/// The same, with the threads in a store of the test's own.
+pub(crate) fn with_setup_on<T>(
+    page: &PageHandle<Home>,
+    store: impl ThreadStore + 'static,
+    start: impl FnOnce(Setup<'_>) -> T,
+) -> T {
     let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
     start(Setup {
         catalogs: &[forma_a2ui::basic::CATALOG],
@@ -90,8 +145,7 @@ pub(crate) fn with_setup<T>(page: &PageHandle<Home>, start: impl FnOnce(Setup<'_
         label: "Assistant",
         locale: "en",
         // More requests in a minute than a person makes: a test makes them in a moment.
-        endpoint: RunEndpoint::new(MemoryThreadStore::new())
-            .limits(Limits { requests_per_minute: 10_000, ..Limits::default() }),
+        endpoint: RunEndpoint::new(store).limits(Limits { requests_per_minute: 10_000, ..Limits::default() }),
         options: Options::default(),
     })
 }
@@ -106,6 +160,11 @@ pub(crate) struct Server<C: Conversation<Owner = You>> {
 impl<C: Conversation<Owner = You>> Server<C> {
     pub(crate) fn start(app: C) -> Self {
         Self::of(with_setup(&page(), |setup| Conversations::new(app, setup)).expect("it starts"))
+    }
+
+    /// The same, with its threads in a store that a test can disturb.
+    pub(crate) fn start_on(app: C, store: Arc<Hiccup>) -> Self {
+        Self::of(with_setup_on(&page(), store, |setup| Conversations::new(app, setup)).expect("it starts"))
     }
 
     /// A server around a conversation that a guide set up itself, as with a second catalog or with labels.

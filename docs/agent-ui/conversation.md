@@ -330,6 +330,7 @@ changed, and any other page gets all of it.
 | `turn.say(..).await?` | Words of the agent |
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
+| `turn.answers()` | The answers to what was asked, with each question as the server kept it. Also those that a page sends a second time |
 | `turn.write(..)`, `turn.written(..)`, `turn.remove(..)` | A second screen, written while the run is open |
 | `turn.owner`, `turn.thread()` | Who asks, and the name of the thread |
 
@@ -344,11 +345,14 @@ What cannot be undone is asked first. `turn.ask` ends the run with the question,
 answer. Both stand above all the rest of `reply`:
 
 ```rust
-// The answer to the question below. Only a yes empties the list.
-if let Some(answer) = turn.input.answers().first() {
-    if answer.entry.status == ResumeEntryStatus::Resolved {
+// The answer to the question below. Only a yes empties the list, and only once: a page that did not hear of
+// the run which took its answer sends it again, and `answered` says whether that run did its work.
+if let Some(answer) = turn.answers().into_iter().next().cloned() {
+    let is_new = turn.state.answered != answer.interrupt.id;
+    if is_new && answer.entry.status == ResumeEntryStatus::Resolved {
         turn.state.things.clear();
     }
+    turn.state.answered = answer.interrupt.id;
     return turn.show().await;
 }
 if turn.pressed("empty").is_some() {
@@ -363,8 +367,23 @@ if turn.pressed("empty").is_some() {
 }
 ```
 
-`Interrupt` and `ResumeEntryStatus` are in `forma_ag_ui::types`. On the page, one line draws the question with two
-buttons and sends the answer:
+`Interrupt` and `ResumeEntryStatus` are in `forma_ag_ui::types`. An answer can come twice. The run that took it may
+have failed, or its response was lost, and the person sends it again after a look at the page. So `turn.answers()` has
+the answers that the thread waited for, and those of such an earlier run. That run may have done its work, or a part,
+or nothing, and only your state knows which. So `Packing`, above the agent, keeps the question that was answered last:
+
+```rust
+/// What a thread remembers.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Packing {
+    things: Vec<String>,
+    /// The question that was answered last. Its answer can come a second time, and is then not acted on again.
+    answered: String,
+}
+```
+
+On the page, one line draws the question with two buttons and sends the answer:
 
 ```ts
 // assistant.ts
@@ -376,7 +395,9 @@ askYesOrNo(talk, main.querySelector('#question')!, { yes: 'Yes, empty it', no: '
 The question is the agent's and the two buttons are the page's, so an agent cannot name what a person presses.
 While a question is open the thread takes nothing else: a sentence or another press is not sent, and the person reads
 that the assistant has a question. An agent that asks for more than a yes, such as a date or a choice, needs
-`askPerson` in place of `askYesOrNo`. It takes the same two arguments and draws every question as a form.
+`askPerson` in place of `askYesOrNo`. It takes the same two arguments and draws every question as a form, in a frame
+with the label of the conversation. That is the label of your `Setup`, which the server wrote into the place, so
+nobody says it a second time.
 
 ## A second screen, written piece by piece
 
@@ -458,13 +479,13 @@ one sentence for each, and after some of them a button that loads the page again
 | `asked` | Not done: the agent waits for an answer to its question, which another tab may have brought up | The assistant has a question. Answer it first. | No |
 | `refused` | The agent got it and did not do it. `outcome.code` says why | That was not done. | No |
 | `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
-| `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. | Yes |
+| `cut` | The answer broke off, or the page ended the request after [five minutes](#a-lost-connection). The agent may have done it all the same. The same for the answer to a question whose request failed without a refusal of the server, as with a network that failed or a server that is down: nobody knows whether the agent has it | The connection was lost. Look at the page before you try again. | Yes |
 | `failed` | The agent did not get it, or had begun: then the person reads another sentence, which stands below. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
 | `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
 | `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone. And not 401, which reads as signed out | That cannot be done from this page right now. | Yes |
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
 | `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
-| `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent to a page, as the page of a sign-in | You are signed out. Sign in to go on. | No |
+| `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent on to another address, and what came back is no run and has a status below 404, as the page of a sign-in has, and its 401 or 403 | You are signed out. Sign in to go on. | No |
 | `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
 | `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
 | `missing` | Something of the page is not there, such as its place. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again | This cannot be used right now. | Yes |
@@ -472,7 +493,10 @@ one sentence for each, and after some of them a button that loads the page again
 A code comes before a status, and a few more codes of the server have a sentence of their own. Only the status 401
 comes before a code, unless you gave that code a sentence in `codes`. After `BUDGET_SPENT`
 the person reads `No more can be asked for now.`, without the button. After a `failed` whose answer says how long to
-wait, in `Retry-After`, the person reads that time instead, also without the button.
+wait, in `Retry-After`, the person reads that time instead, also without the button. That sentence goes when its time
+is over. After an answer to a question that is not open any more, because another tab answered it or its time is over,
+the person reads `This question is not open any more.`, with the button: the page may still show what stood there
+before.
 
 An agent that began and then stopped with an error is `failed` too, and the person reads
 `The assistant could not finish. Look at the page before you try again.`, with the button. They read the same after an
@@ -554,11 +578,16 @@ A question that was open is there again after the reload, with its buttons.
 
 The person reads that the connection was lost, and the outcome is `cut`. The agent may have done it all the same,
 which is why the sentence says to look at the page first. The page does not have the end of that run, so with its
-next request it is sent everything. Nothing bounds how long an agent may take: put a timeout of your own around a
-call that can hang.
+next request it is sent everything.
+
+The server does not bound how long an agent may take. The page does: it ends a request after five minutes, whatever
+came until then, and the outcome is `cut`. So put a shorter time limit of your own around a call that can hang. An
+agent that needs longer says so on the page, with `limits: { responseTimeoutMs: 900_000 }` in the call of
+`conversation`.
 
 A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
-`There is no network connection. What you typed is still here.` They press again when the network is back.
+`There is no network connection. What you typed is still here.` The sentence goes when the browser says that the
+network is back, and they press again.
 
 ## The rest of `conversation`
 
@@ -590,10 +619,11 @@ export function openPacking(panel: Element, threadId: string, token: string) {
 |---|---|
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's: `open(&owner, "name").await` of your `Conversations` names the thread and gives its id, and the agent's route takes no other |
 | `fetch` | A `fetch` of your own, as for the header above. Every request of the conversation goes through it |
+| `limits` | The caps of the page's client, each in place of its default, as `createAgUiClient` of `@getforma/ag-ui` takes them. `responseTimeoutMs` is how long one request may take: five minutes, and then [the outcome is `cut`](#a-lost-connection) |
 | `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `busy`. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
 | `talk.dispose()` | Lets go of everything that `conversation` made: an open run, a wait, the surfaces, the listeners. Nothing is sent after it. A question is not among these: `askPerson` and `askYesOrNo` each return the function that takes theirs away |
 | `talk.send(asks, more)` | One request through the same door as `talk.say`, with the same outcomes. `talk.send({ paint: true })` asks for the screen as it is, without a run of the agent. `asks` is what [the bridge](by-hand-page.md#the-bridge-and-its-requests) takes, and `more` are members of the request itself |
-| `talk.threadId`, `talk.messages` | The id that every request names, empty when the page has none. And the words that the conversation was given as `messages`, which `askPerson` draws its forms with |
+| `talk.threadId`, `talk.label`, `talk.messages` | The id that every request names, empty when the page has none. The label of the surfaces, yours or the one that the server wrote into the place, with which `askPerson` names its forms and `askYesOrNo` an element that has no name. And the words that the conversation was given as `messages`, which `askPerson` draws its forms with |
 
 ## What the page never sends, and never gets
 

@@ -166,8 +166,12 @@ test('a person changes a field and presses the button, then says a sentence, all
   }
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Split it');
+  // What the press changes is read out: the line was live before it changed, and it is the same node after.
+  const each = await person.each().elementHandle();
+  assert.equal(await person.each().getAttribute('aria-live'), 'polite');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '34.50 each');
+  assert.equal(await each.evaluate(node => node.isConnected && node.getAttribute('aria-live')), 'polite');
   assert.deepEqual(await person.said(), [], 'a press is no sentence');
 
   await person.say('dinner was 94 for 3 with 20% tip');

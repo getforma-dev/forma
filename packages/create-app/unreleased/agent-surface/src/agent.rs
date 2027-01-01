@@ -7,7 +7,7 @@ use forma_a2ui::basic::{
     Button, ButtonVariant, Column, Divider, Slider, Text, TextField, TextFieldVariant, TextVariant,
 };
 use forma_a2ui::conversation::{Failed, Turn};
-use forma_a2ui::typed::{path, Event};
+use forma_a2ui::typed::{path, Accessibility, Event, Live};
 use forma_a2ui::{Catalog, Problem, Surface};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -63,10 +63,12 @@ pub fn screen(bill: &Bill, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Pro
     // `steps` is how many steps there are from one end to the other: here each is one percent, and one person.
     let tip = Slider::new().label("Tip, in percent").min(0).max(MOST_TIP).steps(MOST_TIP);
     let people = Slider::new().label("People").min(1).max(MOST_PEOPLE).steps(MOST_PEOPLE - 1);
+    // The line that answers the press. Whoever does not see the page hears each new one.
+    let each = Text::new().text(format!("{} each", money(bill.each())));
     let mut surface = Surface::new("bill", catalogs)?;
     surface
         .add("root", Column::new().children(["each", "sum", "line", "amount", "tip", "people", "split"]))?
-        .add("each", Text::new().text(format!("{} each", money(bill.each()))))?
+        .add("each", each.accessibility(Accessibility::new().live(Live::Polite)))?
         .add("sum", Text::new().text(sum).variant(TextVariant::Caption))?
         .add("line", Divider::new())?
         .add("amount", TextField::new().label("The bill").value(path("/amount")).variant(TextFieldVariant::Number))?

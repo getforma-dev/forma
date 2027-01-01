@@ -8,7 +8,7 @@ use tower::ServiceExt;
 use forma_a2ui::conversation::ThreadId;
 use forma_ag_ui::testing::TestPage;
 
-use crate::kit::{kinds, refused, Home, Server, You};
+use crate::kit::{kinds, refused, Hiccup, Home, Server, You};
 
 /// The first block of the guide: the smallest conversation that works.
 mod smallest {
@@ -87,6 +87,8 @@ const USUAL: [&str; 3] = ["Passport", "Charger", "Toothbrush"];
 #[serde(default, deny_unknown_fields)]
 struct Packing {
     things: Vec<String>,
+    /// The question that was answered last. Its answer can come a second time, and is then not acted on again.
+    answered: String,
 }
 
 struct Packer;
@@ -131,11 +133,14 @@ impl Conversation for Packer {
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
-        // The answer to the question below. Only a yes empties the list.
-        if let Some(answer) = turn.input.answers().first() {
-            if answer.entry.status == ResumeEntryStatus::Resolved {
+        // The answer to the question below. Only a yes empties the list, and only once: a page that did not hear of
+        // the run which took its answer sends it again, and `answered` says whether that run did its work.
+        if let Some(answer) = turn.answers().into_iter().next().cloned() {
+            let is_new = turn.state.answered != answer.interrupt.id;
+            if is_new && answer.entry.status == ResumeEntryStatus::Resolved {
                 turn.state.things.clear();
             }
+            turn.state.answered = answer.interrupt.id;
             return turn.show().await;
         }
         if turn.pressed("empty").is_some() {
@@ -369,7 +374,7 @@ async fn the_button_of_a_row_takes_its_own_thing_off_and_a_row_that_is_gone_take
     let events = first.run(off(&first, "/things/1")).await.unwrap();
     assert!(refused(&events).is_empty());
     assert_eq!(shown(&first).0, ["Socks", "Hat"]);
-    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Hat"] }));
+    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Hat"], "answered": "" }));
 }
 
 /// What `reply` is told of a press that the conversation refused, on a screen that has lost its button by then.
@@ -461,7 +466,7 @@ async fn a_state_that_a_page_sends_is_not_read() {
     let mut forged = tab.saying("Map");
     forged.state = Some(json!({ "things": ["Gold"] }));
     tab.run(forged).await.unwrap();
-    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map"] }));
+    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map"], "answered": "" }));
 }
 
 #[tokio::test]
@@ -482,6 +487,42 @@ async fn the_agent_asks_before_it_empties_the_list_and_only_a_yes_does_it() {
         assert_eq!(shown(&tab).0.len(), left);
         assert!(tab.questions().is_empty());
     }
+}
+
+#[tokio::test]
+async fn an_answer_that_comes_again_does_its_work_after_a_run_that_failed_and_nothing_when_it_was_done() {
+    let store = Arc::new(Hiccup::default());
+    let server = Server::start_on(Packer, Arc::clone(&store));
+    let mut tab = server.tab("packing").await;
+    tab.run(tab.saying("Socks")).await.unwrap();
+    tab.run(tab.pressing("packing", "empty")).await.unwrap();
+    let yes = tab.answering(&Status::Resolved, None);
+    let again = |tab: &forma_a2ui::testing::SurfacePage| {
+        let mut request = tab.request();
+        request.resume.clone_from(&yes.resume);
+        request
+    };
+
+    // The run that takes the yes fails where `show` saves: the store is away for a moment. Nothing was emptied, and the
+    // thread has the answer all the same.
+    store.fail_save(2);
+    let events = tab.run(yes.clone()).await.unwrap();
+    assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_ERROR"));
+    assert_eq!(tab.failed(), Some("THREAD_NOT_SAVED"));
+    assert_eq!(server.state("packing").await["things"], json!(["Socks"]));
+
+    // The person sends the same answer again. It is none that the thread waits for, and it does its work now.
+    crate::kit::open(&mut tab).await;
+    let events = tab.run(again(&tab)).await.unwrap();
+    assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_FINISHED"));
+    assert_eq!((tab.failed(), shown(&tab).0.len()), (None, 0));
+    assert!(tab.questions().is_empty());
+
+    // A tab that never heard of that run sends it once more, after something was added. Nothing is done a second time.
+    tab.run(tab.saying("Map")).await.unwrap();
+    tab.run(again(&tab)).await.unwrap();
+    assert_eq!(shown(&tab).0, ["Map"]);
+    assert_eq!(server.state("packing").await["things"], json!(["Map"]));
 }
 
 #[tokio::test]
@@ -519,12 +560,12 @@ async fn a_second_tab_acts_on_the_list_as_it_is_and_a_button_that_is_gone_is_ref
     first.write("packing", "/draft", "Hat");
     first.run(first.pressing("packing", "add")).await.unwrap();
     assert_eq!(shown(&first).0, ["Socks", "Map", "Hat"]);
-    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map", "Hat"] }));
+    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map", "Hat"], "answered": "" }));
 
     // The second tab takes the second screen away. The first one still shows its button.
     second.run(second.pressing("forgotten", "done")).await.unwrap();
     let events = first.run(first.pressing("forgotten", "done")).await.unwrap();
     assert_eq!(refused(&events), ["PRESS_REFUSED"]);
     assert_eq!(first.surface_ids().collect::<Vec<_>>(), ["packing"], "the page is as the thread is");
-    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map", "Hat"] }));
+    assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map", "Hat"], "answered": "" }));
 }
