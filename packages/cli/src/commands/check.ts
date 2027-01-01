@@ -38,12 +38,10 @@ import {
   MAX_STALLED_ENTRIES,
   missingEntry,
   NOT_INSTALLED,
-  transformVerdict,
   withMessageFix,
   type LoadedCompiler,
   type OnUnread,
   type RunBounds,
-  type TransformVerdict,
 } from '../core/compiler.js';
 import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
@@ -52,7 +50,7 @@ import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { bundleEntries, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type LintLayer, type PagesBundle } from '../core/lint.js';
+import { bundleEntries, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -77,7 +75,6 @@ import {
   stalledPageInfo,
   machinePageInfo,
   unbuiltPageInfo,
-  uncheckedFileInfo,
   unreadFileInfo,
   type CatalogueLookup,
   type CheckData,
@@ -320,63 +317,12 @@ export async function pagesBundle(
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };
-  if (toolchain.worker?.bundle) return { entries, info, bundled: await toolchain.worker.bundle(request, at) };
+  if (toolchain.worker) return { entries, info, bundled: await toolchain.worker.bundle(request, at) };
   const esbuild = await toolchain.esbuild(project.npmDir, at);
   try {
     return { entries, info, bundled: await bundlePages(esbuild, request) };
   } finally {
     await esbuild.stop?.();
-  }
-}
-
-/** How many unparsed files of one run esbuild is asked about; the ones past it get the 'not checked' line unasked. */
-const MAX_TRANSFORM_ASKS = 20;
-
-/** The installed esbuild's verdict on one file: through the toolchain's worker, else on this thread. */
-async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string, deadlineMs?: number): Promise<TransformVerdict> {
-  if (toolchain.worker?.transform) return toolchain.worker.transform(npmDir, file);
-  let esbuild;
-  try {
-    esbuild = await toolchain.esbuild(npmDir);
-  } catch (err) {
-    // No esbuild to ask: the file's line says it was not checked.
-    if (err instanceof CliRefusal) return { verdict: 'unknown' };
-    throw err;
-  }
-  try {
-    return await transformVerdict(esbuild, file, deadlineMs);
-  } finally {
-    await esbuild.stop?.();
-  }
-}
-
-/**
- * Nothing calls this any more (FORMA-586): onceOnly gives these files their lines.
- * The files of browser pages that forma's parser could not read (BB-073,
- * D68c), each answered: CHECK-001 at the file when the installed esbuild's
- * own transform rejects it too (the app's build fails the same way, D62b),
- * else an info line that says it was not checked. A file another layer
- * already reports (`reported`) gets neither.
- *
- * Each file asked has its own deadline. A service that did not answer by it,
- * or is dead (`lost`), is not asked again in this run: it would not answer
- * the next file either, so a broken service costs one deadline, not one for
- * each file, and the files after it get the 'not checked' line unasked.
- * `deadlineMs` is the deadline of an ask on this thread (the tests' own); the
- * worker keeps its own.
- */
-export async function unparsedFiles(lint: LintLayer, reported: ReadonlySet<string>, npmDir: string, ctx: PathContext, toolchain: Toolchain, deadlineMs?: number): Promise<void> {
-  let asked = 0;
-  let lost = false;
-  for (const u of lint.unparsed) {
-    if (reported.has(u.file)) continue;
-    const answer: TransformVerdict = !lost && asked++ < MAX_TRANSFORM_ASKS ? await askEsbuild(toolchain, npmDir, u.file, deadlineMs) : { verdict: 'unknown' };
-    if (answer.verdict === 'unknown' && answer.lost) lost = true;
-    if (answer.verdict === 'rejected') {
-      lint.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: u.page, file: u.file, line: answer.line, column: answer.column, message: answer.text });
-    } else {
-      lint.info.push(uncheckedFileInfo(u.file, u.line, u.column, ctx));
-    }
   }
 }
 

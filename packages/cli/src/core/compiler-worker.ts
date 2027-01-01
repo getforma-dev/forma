@@ -23,7 +23,7 @@
 import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
 import { bundlePages } from './bundle.js';
-import { checkEntry, errnoOf, noHandleLeft, transformVerdict, type LoadedCompiler } from './compiler.js';
+import { checkEntry, errnoOf, noHandleLeft, type LoadedCompiler } from './compiler.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
 import type { RunsIn } from './project.js';
 import type { OddWhy } from './source-guard.js';
@@ -117,21 +117,11 @@ async function bundle(req: Extract<WorkerRequest, { kind: 'bundle' }>): Promise<
   }
 }
 
-async function transform(req: Extract<WorkerRequest, { kind: 'transform' }>): Promise<WorkerReply> {
-  const esbuild = await load(toolchain.esbuild(req.npmDir));
-  try {
-    return { id: req.id, kind: 'transform', answer: await transformVerdict(esbuild, req.file, req.deadlineMs) };
-  } finally {
-    await esbuild.stop?.();
-  }
-}
-
 async function answer(req: WorkerRequest): Promise<WorkerReply> {
   try {
     if (req.kind === 'compiler') return await compilerFacts(req);
     if (req.kind === 'entry') return await entry(req);
     if (req.kind === 'bundle') return await bundle(req);
-    if (req.kind === 'transform') return await transform(req);
     await toolchain.close?.();
     return { id: req.id, kind: 'closed' };
   } catch (thrown) {

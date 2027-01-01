@@ -56,7 +56,6 @@ export interface EsbuildMessage {
 // app's packages, which are not dependencies of the CLI.
 export type SsrPluginFactory = (options: Record<string, unknown>) => unknown;
 export type EsbuildBuild = (options: Record<string, unknown>) => Promise<unknown>;
-export type EsbuildTransform = (source: string, options: Record<string, unknown>) => Promise<unknown>;
 
 export interface LoadedCompiler {
   version: string;
@@ -79,8 +78,6 @@ export interface LoadedEsbuild {
   version: string;
   file: string;
   build: EsbuildBuild;
-  /** esbuild's own transform of one source text, for transformVerdict (BB-073). */
-  transform?: EsbuildTransform;
   stop?: () => unknown;
   /**
    * Says a build this handle started will never settle (its deadline passed,
@@ -335,8 +332,7 @@ export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEs
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
   if (typeof build !== 'function') throw reinstall(npmDir, at, 'the installed esbuild has no build()');
-  const transform = (mod.transform ?? mod.default?.transform) as EsbuildTransform | undefined;
-  return { version: found.version, file: found.file, build, ...(typeof transform === 'function' ? { transform } : {}), ...(typeof stop === 'function' ? { stop } : {}) };
+  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop } : {}) };
 }
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
@@ -854,74 +850,6 @@ function declarationPlace(declaration: unknown, entryFile: string): { file: stri
   if (!m || !read?.ok || Number(m[2]) > read.text.length) return { file: entryFile, line: 0, column: 0 };
   const before = read.text.slice(0, Number(m[2])).split(/\r\n|[\r\n\u2028\u2029]/);
   return { file: m[1], line: before.length, column: before[before.length - 1].length + 1 };
-}
-
-/**
- * What the installed esbuild says of one source file (BB-073, D68c): it
- * rejects the file, at a place and in its words; it accepts it; or it could
- * not be asked (no transform, a file the bounded read refuses, a service that
- * failed or did not answer by the deadline). `lost` marks the last of these:
- * the service gave no answer or is dead, which says nothing of the file, and
- * the next file asked would wait for its own deadline the same way.
- */
-export type TransformVerdict = { verdict: 'rejected'; line: number; column: number; text: string } | { verdict: 'accepted' } | { verdict: 'unknown'; lost?: true };
-
-/** The most of one source file esbuild's transform is given: the lint pass's own cap. */
-const TRANSFORM_FILE_CAP = 4 * 1024 * 1024;
-
-/** The loader that the app's build gives a file by its extension, as esbuild does: only .jsx and .tsx hold JSX, and JSON is strict. */
-const TRANSFORM_LOADERS: Readonly<Record<string, string>> = { '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.json': 'json' };
-
-function transformLoader(file: string): string | null {
-  let real = file;
-  try {
-    // The build loads a link as the file that it leads to.
-    real = realpathSync.native(file);
-  } catch { /* It is not there: the read says so. */ }
-  return TRANSFORM_LOADERS[path.extname(real).toLowerCase()] ?? null;
-}
-
-/**
- * Asks the installed esbuild's own transform about one source file: the
- * parser the app's build uses. No target is set, so nothing is rejected for
- * being too new to lower; nothing is written, and no other file is read.
- */
-export async function transformVerdict(esbuild: LoadedEsbuild, file: string, deadlineMs: number = ENTRY_DEADLINE_MS): Promise<TransformVerdict> {
-  const transform = esbuild.transform;
-  const loader = transformLoader(file);
-  if (!transform || loader === null) return { verdict: 'unknown' };
-  const read = readRegular(file, TRANSFORM_FILE_CAP);
-  if (!read.ok) return { verdict: 'unknown' };
-  let thrown: unknown = null;
-  let stalled = false;
-  await quietly(async () => {
-    const done = (async () => {
-      try {
-        await transform(read.text, { loader, sourcefile: file, logLevel: 'silent' });
-      } catch (err) {
-        thrown = err ?? new Error('esbuild rejected the file');
-      }
-      return 'done' as const;
-    })();
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<'stalled'>((resolve) => {
-      timer = setTimeout(() => resolve('stalled'), deadlineMs);
-    });
-    try {
-      stalled = (await Promise.race([done, deadline])) === 'stalled';
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-  if (stalled || (thrown !== null && serviceFailure(thrown))) {
-    // Not an answer about the file: the service is given up, as for a build.
-    await (esbuild.abandon ?? esbuild.stop)?.();
-    return { verdict: 'unknown', lost: true };
-  }
-  if (thrown === null) return { verdict: 'accepted' };
-  const first = thrownMessages(thrown)[0];
-  const loc = first?.location ?? null;
-  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? esbuildColumn(Number(loc.column) || 0, esbuildSourceLine(file, Number(loc.line) || 0, loc.lineText)) : 0, text: String(first?.text ?? '') };
 }
 
 /** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */
