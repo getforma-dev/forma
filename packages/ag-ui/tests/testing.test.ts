@@ -61,6 +61,16 @@ describe('scriptAgent', () => {
     expect([said(), agent.open, await running]).toEqual([['One.', 'Two.'], 0, { status: 'finished' }]);
   });
 
+  it('a pause of 30 seconds is waited for by a page that sets no limit, and a longer one is not', async () => {
+    for (const [time, status] of [[30_000, 'finished'], [30_001, 'truncated']] as const) {
+      vi.useFakeTimers();
+      const running = page([[pause(time), ...message('a', 'Here.')]]).run();
+      await vi.advanceTimersByTimeAsync(time + 100);
+      expect((await running).status, `${time}`).toBe(status);
+      vi.useRealTimers();
+    }
+  });
+
   it('a silence is one, however many pauses it is written as', async () => {
     vi.useFakeTimers();
     const { run } = page([[pause(600), pause(600)]], { limits: { idleTimeoutMs: 1_000 } });

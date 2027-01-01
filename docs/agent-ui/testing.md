@@ -215,7 +215,7 @@ it('the page waits for an agent that thinks, and not for one that is gone', asyn
 | `[]`, `...message('m1', 'The drill ', 'is yours.')` | A run with nothing in it: its start and its end are added. And a whole message of the agent, in two pieces |
 | `painted(...)`, which is `paint(messages)` of `@getforma/a2ui/testing` | The event that carries a screen, as the server sends it |
 | `refused('ALREADY_OUT')` of `@getforma/a2ui/testing` | The event that `turn.refuse("ALREADY_OUT")` of your agent sends, in a run that comes to its end. The outcome is `refused` with that code, and the person reads the sentence that you gave the code in `codes` |
-| `pause(20_000)` | Nothing for twenty seconds. It waits with `setTimeout`, so the clock of the test moves it. One of 30 seconds and more ends in `cut`, as any silence does. A real server sends a sign of life, so put a small message between two pauses |
+| `pause(20_000)` | Nothing for twenty seconds. It waits with `setTimeout`, so the clock of the test moves it. One of more than 30 seconds ends in `cut`, as any silence does. A real server sends a sign of life, so put a small message between two pauses |
 | `cut` | The end of the connection, in the middle of the run |
 | `hang` | Nothing any more, on a connection that stays open. After 30 seconds of silence the page gives it up, and the outcome is `cut` |
 | `refuse(409, 'THREAD_BUSY')` or `request => [...]`, in place of a list | A refusal, as the server writes it. Or an answer that is made of the request |

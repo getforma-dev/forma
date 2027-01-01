@@ -583,13 +583,18 @@ test("the component of 'components.md', built up as the guide builds it: each st
   writeFileSync(join(folder, club, 'Goal.tsx'), view.replace('<div class="goal">', `<div class="goal" ${computed}>`));
   await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), /BUILD-610/);
 
-  // And so is a list in every form but that of the guide, which is the one of the example.
-  const [, noFunction, plain] = /Every other form stops the build with `BUILD-610`: a list that is no function, as in `createList\((props\.gifts), \.\.\.\)`, a `createList` without the field that tells two rows apart, and `(props\.gifts\.map)\(\.\.\.\)`\./.exec(flat(text));
+  // And so is a list in the forms that the guide names, each with its code. The form that builds is the one of the example.
+  const [, noFunction, plain, twoFields] = /These stop the build with `BUILD-610`: a list that is no function, as in `createList\((props\.gifts), \.\.\.\)`, a `createList` without the field that tells two rows apart, and `(props\.gifts\.map)\(\.\.\.\)`\. A key that is no field of the row, as in `([^`]+)`, stops it with `BUILD-612`, and a row that is not one element with `BUILD-613`\./.exec(flat(text));
   const [list, ofRow] = /createList\(\(\) => props\.gifts, gift => gift\.id, (gift => \([^]*? as HTMLElement\s+\))\)/.exec(view);
-  for (const other of [list.replace(`() => ${noFunction}`, noFunction), list.replace('gift => gift.id, ', ''), `${plain}(${ofRow})`]) {
+  for (const [code, other] of [
+    ['BUILD-610', list.replace(`() => ${noFunction}`, noFunction)], ['BUILD-610', list.replace('gift => gift.id, ', '')], ['BUILD-610', `${plain}(${ofRow})`],
+    ['BUILD-612', list.replace('gift => gift.id', twoFields)], ['BUILD-612', list.replace('gift => gift.id', '(gift, index) => index')],
+    ['BUILD-613', list.replace(/<li>[^]*<\/li> as HTMLElement/, '<><li>{() => gift.name}</li><li>{() => gift.amount}</li></> as unknown as HTMLElement')],
+    ['BUILD-613', list.replace(ofRow, 'gift => (() => gift.name) as unknown as HTMLElement')],
+  ]) {
     assert.notEqual(other, list);
     writeFileSync(join(folder, club, 'Goal.tsx'), view.replace(list, other));
-    await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), /BUILD-610/, other);
+    await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), ({ message }) => message.includes(code), `${code}: ${other}`);
   }
 
   // A text that may be missing, in the words of the guide: the yes or no that `derive` works out builds, and the text
@@ -755,6 +760,99 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   assert(words.includes('Your log has `A2UI_CATALOG_MISMATCH`, with the version that the page has and the id that the server draws with.'));
   // The browser says of an answer that is an error that it is one.
   assert.deepEqual(person.problems.filter(problem => !/422/.test(problem)), []);
+  await person.context.close();
+  await server.stop();
+
+  // Rows that differ and that a person presses, by the lines that the guide gives for each.
+  const quoted = pattern => { const found = pattern.exec(words); assert(found, `components.md has ${pattern}`); return found[1]; };
+  const edited = (file, ...edits) => {
+    let code = readFileSync(join(app, file), 'utf8');
+    for (const [from, to] of edits) { assert.equal(code.split(from).length, 2, from); code = code.replace(from, () => to); }
+    writeFileSync(join(app, file), code);
+  };
+  const begins = quoted(/and begins with `(if \(key\) \{[^`]+\})`/);
+  edited('admin/src/catalogs/club/catalog.ts',
+    ['{ action, bound,', '{ action, boolean, bound,'], [' string, when }', ' string, time, when }'],
+    ["      amount: [number, 'How much it was.'],\n", `      amount: [number, 'How much it was.'],\n      ${quoted(/such as `(late: \[boolean, '[^`]+'\])`/)},\n      at: [time, 'When it came.'],\n`],
+    ["    }))), 'The last gifts, the newest first.'],\n", `    }))), 'The last gifts, the newest first.'],\n    ${quoted(/- `(picked: \[[^`]+\])`/)},\n    ${quoted(/- `(pick: \[[^`]+\])`/)},\n`],
+    ['filled: inPage(0) }', `filled: inPage(0), ${quoted(/`('gifts\.mark': when\([^`]+\))` under `derive`/)} }`]);
+  edited('admin/src/catalogs/club/Goal.tsx',
+    ['<li>{() => gift.name}: {() => gift.amount} {() => props.unit}</li>', `<li ${quoted(/`<li (data-late=\{[^`]+\})>`/)}><span>{() => gift.name}, {() => gift.at}, {() => gift.mark}</span>{${quoted(/`(createShow\(\(\) => gift\.late), \.\.\.\)` inside the row/)}, () => <em>Call them</em> as HTMLElement)}<button type="button" ${quoted(/The button of a row has `(data-key=\{[^`]+\})`/)}>Thank</button></li>`],
+    ['click({ event, raise }) {', `${quoted(/`(click\(\{ event, key, set, raise \}\))`/)} { ${begins}`]);
+  assert(words.includes('and `reply` reads the id with `press.text("gift")` of `turn.pressed("pick")`'));
+  edited('src/agent.rs',
+    ['"name": "Ben", "amount": 20 }', '"name": "Ben", "amount": 20, "late": true, "at": "14:00" }'], ['"name": "Ada", "amount": 50 }', '"name": "Ada", "amount": 50, "late": false, "at": "09:30:00" }'],
+    ['"gifts": { "@path": "/gifts" },', '"gifts": { "@path": "/gifts" },\n            "picked": { "@path": "/picked" },\n            "pick": { "event": { "name": "pick", "context": { "gift": { "@path": "/picked" } } } },'],
+    ['    let said = turn.said().map(str::to_lowercase);\n', '    if let Some(press) = turn.pressed("pick") {\n        let thanks = format!("Thanks for {}.", press.text("gift"));\n        return turn.say(thanks).await;\n    }\n    let said = turn.said().map(str::to_lowercase);\n']);
+  shell('npm run build', admin);
+  shell('npm run check', admin);
+  // `raise` takes no value, so the key goes by the setting.
+  assert(words.includes('because `raise` takes no value'));
+  edited('admin/src/catalogs/club/Goal.tsx', ["raise('pick');", "raise('pick', key);"]);
+  assert.match(shell('npm run check', admin, { fails: true }), /Goal\.tsx\(\d+,\d+\): error TS2345/);
+  edited('admin/src/catalogs/club/Goal.tsx', ["raise('pick', key);", "raise('pick');"]);
+
+  server = await start(run, app);
+  // As the server draws them, and as the page does: the attribute for a yes alone, what the rule gives, the part for some
+  // rows, and a time with the seconds that were sent and no others.
+  const drawn = place => place.locator('[data-a2ui-id="roof"] li').evaluateAll(rows => rows.map(row => [row.getAttribute('data-late'), row.querySelector('span').textContent, row.querySelector('em')?.textContent ?? null]));
+  const wanted = [['true', 'Ben, 14:00, late', 'Call them'], [null, 'Ada, 09:30:00, in time', null]];
+  assert(words.includes('for a no the attribute is not there') && words.includes('send `14:00` where nobody should read seconds'));
+  const without = await browser.newContext({ javaScriptEnabled: false });
+  const html = await without.newPage();
+  await html.goto(server.origin);
+  assert.deepEqual(await drawn(html), wanted);
+  await without.close();
+  person = await visit(server.origin);
+  assert.deepEqual(await drawn(person.page), wanted);
+
+  // What goes over the line, as screens.md says it: the first press after a load brings the whole screen, and the next
+  // one what changed. A page whose HTML did not bring everything, here the words, asks for it when it opens.
+  const ofScreens = flat(guide('screens.md'));
+  assert(ofScreens.includes('The first press after a load may bring the whole screen, and every one after it brings what changed.'));
+  assert(ofScreens.includes('So is a page that was just loaded, once: with its first request, or when it opens and asks for what the HTML did not bring'));
+  let came = [];
+  await person.page.route('**/agent', async route => {
+    const response = await route.fetch();
+    const body = await response.text();
+    came.push(body);
+    await route.fulfill({ response, body });
+  });
+  /** What carried the screen in the answers since the last time this was asked. */
+  const carried = () => { const text = came.join(''); came = []; return [...new Set(text.match(/ACTIVITY_(?:SNAPSHOT|DELTA)/g))]; };
+  const idle = () => person.page.waitForFunction(() => !document.querySelector('[data-forma-working]'));
+  /** Another bill and the button under it, and what its answer carried. */
+  const split = async (amount, each) => {
+    await person.page.locator('[data-a2ui-id="amount"] input').fill(amount);
+    await person.page.getByRole('button', { name: 'Split it' }).click();
+    await person.shows('each', each);
+    await idle();
+    return carried();
+  };
+  assert.deepEqual(carried(), [], 'the HTML brought all of it, so the page has asked for nothing');
+  assert.deepEqual(await split('120', '34.50 each'), ['ACTIVITY_SNAPSHOT']);
+  assert.deepEqual(await split('200', '57.50 each'), ['ACTIVITY_DELTA']);
+  await person.page.reload();
+  await person.page.waitForSelector('.talk button:enabled');
+  assert.deepEqual(carried(), []);
+  assert.deepEqual(await split('120', '34.50 each'), ['ACTIVITY_SNAPSHOT']);
+
+  // A press on a row brings its key, in the event of the row and not in that of the other button.
+  const pressed = person.page.waitForRequest(request => request.method() === 'POST' && request.url().endsWith('/agent'));
+  await goal().locator('li').nth(1).getByRole('button', { name: 'Thank' }).click();
+  const { name, context } = JSON.parse((await pressed).postData()).forwardedProps.a2uiAction.userAction;
+  assert.deepEqual([name, context], ['pick', { gift: 'g1' }]);
+  await person.page.waitForFunction(() => document.querySelector('#said').textContent.includes('Thanks for g1.'));
+  await idle();
+  carried();
+  await person.page.reload();
+  await person.page.waitForSelector('.talk button:enabled');
+  await person.page.waitForFunction(() => document.querySelector('#said').textContent.includes('Thanks for g1.'));
+  // The words came with the request for the thread, and the screen with the one after it.
+  await expect.poll(() => carried().includes('ACTIVITY_SNAPSHOT')).toBe(true);
+  await idle();
+  assert.deepEqual(await split('200', '57.50 each'), ['ACTIVITY_DELTA']);
+  assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();
 });

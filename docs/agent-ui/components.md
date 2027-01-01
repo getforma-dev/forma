@@ -124,7 +124,7 @@ words for a setting, all of `@getforma/a2ui/define`:
 
 | In `props` | An agent writes | The view gets |
 |---|---|---|
-| `string`, `number`, `integer`, `boolean`, and `date`, `time`, `dateTime` | A value of that type. A date and a time are texts in the form of ISO 8601 | The value |
+| `string`, `number`, `integer`, `boolean`, and `date`, `time`, `dateTime` | A value of that type. A date and a time are texts in the form of ISO 8601 | The value. A date and a time come as they were sent, so send `14:00` where nobody should read seconds |
 | `choice('euros', 'hours')` | One of these words | The word |
 | `listOf(string)`, `object({ ... })` | A list of values, or an object with these fields and no other | The same |
 | `rows('id', { ... })` | A list of objects. The first argument names the field that tells two rows apart | The rows, for `createList`: [a list in a view](#a-list-in-a-view) |
@@ -313,11 +313,34 @@ Under the line a person sees `Ben: 20 euros`, and then `Ada: 50 euros`. The serv
 the first HTML. When an agent leaves `gifts` out, the list is empty.
 
 Read the fields of a row in functions too, as in `{() => gift.amount}`. They then follow the data when the agent
-changes it, and the row itself stays. A row that a person presses has `data-key={() => gift.id}` on its button, and the
-handler gets that as `key`.
+changes it, and the row itself stays.
 
-Every other form stops the build with `BUILD-610`: a list that is no function, as in `createList(props.gifts, ...)`, a
-`createList` without the field that tells two rows apart, and `props.gifts.map(...)`.
+These stop the build with `BUILD-610`: a list that is no function, as in `createList(props.gifts, ...)`, a `createList`
+without the field that tells two rows apart, and `props.gifts.map(...)`. A key that is no field of the row, as in
+`gift => gift.id + gift.name`, stops it with `BUILD-612`, and a row that is not one element with `BUILD-613`.
+
+### A row that looks different
+
+A row that looks different from the others has a yes or no of its own among the fields of `gifts`, such as
+`late: [boolean, 'Whether it came late.']`. Write it into an attribute, `<li data-late={() => gift.late}>`, and style
+`[data-late="true"]`: for a no the attribute is not there. To draw a part only for some rows, put
+`createShow(() => gift.late, ...)` inside the row.
+
+What a rule works out for each row has the list in its name on both sides, as in
+`'gifts.mark': when('gifts.late', { true: 'late', false: 'in time' })` under `derive`. The row reads `gift.mark`.
+
+### A row that a person presses
+
+The button of a row has `data-key={() => gift.id}`, and the handler gets that as `key`. To tell the agent which row it
+was, give the component a bound setting for it, and an action that brings it:
+
+- `picked: [optional(bound(string)), 'The id of the gift that was pressed. Bind it.']`
+- `pick: [optional(action('pick', { gift: 'picked' })), 'Raised when a person presses a gift.']`
+
+The handler writes first and raises then, because `raise` takes no value. In `Goal.tsx` a press on a row is a press on a
+button too, so `click` takes `key` and `set` as well, `click({ event, key, set, raise })`, and begins with
+`if (key) { set('picked', key); raise('pick'); return; }`. The agent binds `picked` to a path, such as `/picked`, and
+`reply` reads the id with `press.text("gift")` of `turn.pressed("pick")`.
 
 ## A component inside another
 

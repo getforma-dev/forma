@@ -498,6 +498,32 @@ fn the_table_of_the_components_has_every_one_of_the_catalog_with_settings_that_b
     assert!(rows.iter().any(|cells| cells[2] == "`Card`, `Divider`" && cells[3] == "`child`; nothing"));
 }
 
+#[test]
+fn one_may_be_chosen_unless_the_builder_says_several() {
+    use forma_a2ui::basic::{ChoicePicker, ChoicePickerOptions, ChoicePickerVariant};
+    assert!(GUIDE.contains(
+        "One may be chosen, and several with `variant(ChoicePickerVariant::MultipleSelection)`. Its `options`"
+    ));
+    let catalog = Catalog::from_json(&serde_json::from_str(forma_a2ui::basic::CATALOG).unwrap()).unwrap();
+    let mut surface = Surface::new("way", &[Arc::new(catalog)]).unwrap();
+    let option = ChoicePickerOptions::new().label("One").value("one");
+    let picker = ChoicePicker::new().label("Way").options([option]).value(path("/way"));
+    surface.add("root", picker.variant(ChoicePickerVariant::MultipleSelection)).unwrap();
+    surface.data("/way", json!([])).unwrap();
+    let painted = surface.paint().unwrap();
+    assert!(json!(painted).to_string().contains(r#""variant":"multipleSelection""#), "{painted:?}");
+    // And nothing set is one, by the catalog itself.
+    let document: Value = serde_json::from_str(forma_a2ui::basic::CATALOG).unwrap();
+    let choices: Vec<&Value> = document["components"]["ChoicePicker"]["allOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|part| part["properties"].get("variant"))
+        .collect();
+    assert_eq!(choices.len(), 1);
+    assert_eq!(choices[0]["default"], "mutuallyExclusive");
+}
+
 /// The details of a person, as they type them.
 fn fill(tab: &mut SurfacePage, name: &str, mail: &str, people: u64) {
     tab.write("details", "/name", name);
