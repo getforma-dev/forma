@@ -196,7 +196,9 @@ even during pending Back/Forward. An imperative destination outside the base
 returns `failed/ROUTER_URL`; an ordinary out-of-base anchor stays native. `location()` and `pending()` return defensive
 URL snapshots. PUSH/REPLACE reserve fallible history work before disposal. POP
 never pushes; blocked known entries are repaired with their actual traversal
-delta. Foreign/evicted entries use document recovery. Same-URL navigation is
+delta. Foreign/evicted entries use document recovery; a pop onto an entry
+without router state that differs from the committed address only in the
+fragment is a move inside the page and is left to the browser. Same-URL navigation is
 `cancelled/unchanged`; `revalidate()` performs a GET without creating a visit.
 Hash-only navigation preserves owners. Switching native/generated adapters takes
 a document boundary, preventing a browser mount over native owners.
@@ -255,7 +257,11 @@ private owners. It revokes immediately and starts one bounded document GET.
 `contextChannel` optionally broadcasts that invalidation across same-origin tabs.
 `checkContext(signal)` performs a fresh no-store foreground check. While held,
 enhanced requests/transmission wait; false/timeout revokes. Without it, native
-foregrounding takes a fresh document boundary. Persisted pageshow always revokes.
+foregrounding takes a fresh document boundary: at a return to the tab, which is
+a document that was seen, left and shown again, and at the first view of a
+document that started hidden. A document that stayed in view takes none, whatever
+the browser reports, and in the router's first second none is taken: then the
+document has just come from the server. Persisted pageshow always revokes.
 No router can instantly observe an arbitrary server-side revocation.
 
 `prefetch(url)` is off unless `canPrefetch(url)` explicitly attests a safe GET.
@@ -269,9 +275,19 @@ scroll records, 32 automatic recovery keys per public build identity and 60
 history writes per 10s. Error codes contain no private query/form values. Storage
 failure or an exhausted recovery journal stops automatic recovery visibly.
 
+The journal knows three kinds of causes. The reader's act in a document starts
+the count anew and needs no storage: a trusted click or key press, and a return
+to the tab after the router's first second. Back and Forward (a pop onto an
+entry that a router wrote, and persisted pageshow) and the first view of a
+document that started hidden get their document however often an address was
+there before, but each takes one of the 32 places. Everything else gets one
+automatic document GET for each address and reason. A page whose reload was
+refused stays empty with its message until it is refreshed.
+
 Document GET boundaries include unsupported routes/profile/adapter switches,
 unknown history positions, build/policy/assets/context mismatch, 401/403, invalid
 native responses, failed adoption after history commit and BFCache restoration.
-They can lose in-memory page/layout state. A fallback is never counted as a
+Each is a GET of the address with its fragment, also where that is the
+document's own address. They can lose in-memory page/layout state. A fallback is never counted as a
 passing smooth native transition. Public exports and source tests are described
 in [implementation and evidence](../../docs/design/router/README.md).
