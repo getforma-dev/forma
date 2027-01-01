@@ -94,7 +94,26 @@ test('a long text that a person wrote into a field prints whole, and a sound pri
   expect(paper.all).toBeLessThanOrEqual(paper.seen + 1);
   expect(await page.evaluate(onPaper)).toEqual([]);
 
+  // So it does when they moved the handle of the field first, which a browser writes on the element as a height.
   await page.emulateMedia({ media: 'screen' });
+  await field.scrollIntoViewIfNeeded();
+  const box = (await field.boundingBox())!;
+  const handle = { x: box.x + box.width - 5, y: box.y + box.height - 5 };
+  await page.mouse.move(handle.x, handle.y);
+  await page.mouse.down();
+  await page.mouse.move(handle.x, handle.y - 60, { steps: 5 });
+  await page.mouse.up();
+  const moved = await size();
+  expect(moved.seen, 'the handle was moved').toBeLessThan(screen.seen - 30);
+  await page.emulateMedia({ media: 'print' });
+  const paperThen = await size();
+  expect(paperThen.seen).toBeGreaterThanOrEqual(screen.all - 1);
+  expect(paperThen.all).toBeLessThanOrEqual(paperThen.seen + 1);
+  expect(await page.evaluate(onPaper)).toEqual([]);
+  // The paper has changed nothing: the field on the screen is as they left it.
+  await page.emulateMedia({ media: 'screen' });
+  expect((await size()).seen).toBe(moved.seen);
+
   await page.goto('about:blank');
   await openGallery(page, 'audio-player', 'view=sheet&theme=light');
   await arrived(page);

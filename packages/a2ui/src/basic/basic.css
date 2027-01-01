@@ -693,6 +693,10 @@
       gap: var(--_a2ui-s);
 
       .a2ui-row & { grid-template-columns: minmax(auto, 1fr); }
+      /* For the height of a long text on paper: see the field. */
+      @media print {
+        &:has(> textarea) { display: flex; flex-direction: column; }
+      }
     }
     /* The name of a field. */
     :is(.a2ui-text-field, .a2ui-date-time-input) .a2ui-label, .a2ui-slider > label > span, .a2ui-choice > legend {
@@ -733,8 +737,15 @@
         resize: vertical;
         field-sizing: content;
 
-        /* On paper nobody can scroll to the rest. Here, because a rule of the block for print is weaker than this one. */
-        @media print { max-block-size: none; }
+        /*
+         * On paper nobody can scroll to the rest. Here, because a rule of the block for print is weaker than this one.
+         * A person who moved the handle left a height on the element, which is stronger than any rule of a sheet. In a
+         * column of a flex box the basis counts and the height does not, so the field is as high as its text.
+         */
+        @media print {
+          flex: 0 0 content;
+          max-block-size: none;
+        }
       }
       /*
        * The field over a list of choices narrows it down. A magnifying glass says so without a word: a ring and a

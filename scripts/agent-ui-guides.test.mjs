@@ -649,7 +649,7 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   // The sheet has several blocks for paper, each where its rules win: all of them, each up to the brace that ends it.
   const paper = [...sheet.matchAll(/^( *)@media print \{(.*\}$|[^]*?^\1\}$)/gm)].map(([, , rules]) => rules);
   assert(paper.length >= 3, `${paper.length} blocks for paper`);
-  for (const rule of ['--_a2ui-bg: #fff;', '--_a2ui-fg: #000;', '.a2ui-tab:not([aria-selected="true"])', '.a2ui-audio-player > audio', 'max-block-size: none;']) assert(paper.some(rules => rules.includes(rule)), rule);
+  for (const rule of ['--_a2ui-bg: #fff;', '--_a2ui-fg: #000;', '.a2ui-tab:not([aria-selected="true"])', '.a2ui-audio-player > audio', 'max-block-size: none;', 'flex: 0 0 content;']) assert(paper.some(rules => rules.includes(rule)), rule);
   assert(/\.a2ui-button,[^{}]*\{ display: none; \}/.test(paper.join('')), 'no button is on paper');
   says('the player of a sound, whose description stays');
   says('A film prints with the controls of the browser');
