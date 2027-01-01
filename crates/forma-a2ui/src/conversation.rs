@@ -61,6 +61,8 @@
 mod draw;
 #[cfg(feature = "agent")]
 mod press;
+#[cfg(feature = "agent")]
+pub(crate) mod reads;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -664,7 +666,7 @@ impl<C: Conversation> Turn<'_, C> {
             let returned = returned.and_then(|data| data.surfaces.get(surface.id()));
             press::note_screen(&mut placed, surface, returned);
         }
-        press::bound(&mut placed, made);
+        press::bound(&mut placed, made, self.surfaces.offers());
         placed
     }
 
@@ -874,7 +876,8 @@ impl<C: Conversation> Turn<'_, C> {
     /// by this record (AS-29).
     #[cfg(feature = "agent")]
     async fn note_written(&mut self, surface_id: &str) -> Result<(), Failed> {
-        let is_new = press::note_model(&mut self.placed, surface_id, &self.screen);
+        let offers = self.surfaces.offers();
+        let is_new = press::note_model(&mut self.placed, surface_id, &self.screen, offers);
         self.run.keep(press::PLACED, json!(self.placed));
         if !is_new {
             return Ok(());
@@ -1522,7 +1525,7 @@ impl<C: Conversation> Conversations<C> {
             let mut unwritten = surfaces.unwritten();
             unwritten.extend(page.unknown().map(str::to_owned));
             #[cfg(feature = "agent")]
-            let placed = press::placed_of(input.kept(press::PLACED));
+            let placed = press::placed_of(input.kept(press::PLACED), &screen);
             // Now, and not when a model is asked: by then `show` may have put another screen on the surface.
             #[cfg(feature = "agent")]
             let press = match &page.asks {
@@ -1712,6 +1715,9 @@ impl<C: Conversation> Conversations<C> {
                 id.is_some_and(|id| !made(id) && surfaces.issued().sends_data_model(id).is_some())
             });
             let mut shown = screen_of(thread.kept(SCREEN));
+            // Before this screen is noted: a surface that the thread showed without a record of it has none.
+            #[cfg(feature = "agent")]
+            let mut placed = press::placed_of(thread.kept(press::PLACED), &shown);
             for (_, surface) in &screen.0 {
                 if !shown.iter().any(|id| id == surface.id()) {
                     shown.push(surface.id().to_owned());
@@ -1719,13 +1725,9 @@ impl<C: Conversation> Conversations<C> {
             }
             // A document brings its fields as the screen wrote them: what is empty there, a person fills.
             #[cfg(feature = "agent")]
-            let placed = {
-                let mut placed = press::placed_of(thread.kept(press::PLACED));
-                for (_, surface) in &screen.0 {
-                    press::note_screen(&mut placed, surface, None);
-                }
-                placed
-            };
+            for (_, surface) in &screen.0 {
+                press::note_screen(&mut placed, surface, None);
+            }
             let Some((written, html)) = self.write(surfaces, screen, &say).await else {
                 break;
             };

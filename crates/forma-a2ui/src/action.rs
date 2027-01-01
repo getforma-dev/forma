@@ -1,6 +1,6 @@
 //! What a person did on a surface, taken only when this server offered it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -9,7 +9,10 @@ use serde_json::{json, Map, Value};
 
 use crate::catalog::Catalog;
 use crate::check::{actions, holds_binding, judge_answer, Problem, Scope};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::conversation::reads::Writes;
 use crate::surface::{message, typed, Surface};
+#[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::topology::Ways;
 use crate::types::{ActionMessage, RendererToAgentMessage};
 use crate::validate::SurfaceState;
@@ -46,6 +49,22 @@ pub(crate) struct IssuedSurface {
     offered: u64,
     send_data_model: bool,
     actions: Vec<IssuedAction>,
+    /// Absent in what an older release kept, and in what a build without a conversation and a model kit offers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    wrote: Option<Wrote>,
+}
+
+/// What the components and the functions of the application's own catalogs may have written into the data of a surface
+/// since the page has it. What they wrote stays in the page's data when the next answer of a model takes them away, so
+/// it is kept until the surface is removed, which takes the data with it (AS-29, `conversation::reads`).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub(crate) struct Wrote {
+    /// The members of the data that a setting of such a component was bound to.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) members: BTreeSet<String>,
+    /// Any member may have been written.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) anywhere: bool,
 }
 
 /// An action as a component offers it.
@@ -62,11 +81,12 @@ struct IssuedAction {
     user_message: Option<Value>,
     /// As it was sent, with its bindings and calls.
     context: Map<String, Value>,
-    /// The lists in whose rows the component stands, each as a JSON Pointer, and `""` where it stands in none: a path
-    /// of the context without a first slash goes on from a row of one of them. `None` where nobody can say, and in
-    /// what an older release kept.
+    /// One letter for each entry of the context, in the order of their names: what the entry reads, as it was
+    /// decided from the surface when the action was offered (AS-29, `conversation::reads`). Nothing else of the
+    /// surface is kept. Absent for a context without entries, in what an older release kept, and in what a build
+    /// without a conversation and a model kit offers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    rows: Option<Vec<String>>,
+    marks: Option<String>,
 }
 
 /// An offer that a press fits, as the server wrote it: for whoever has to know where an entry of the context came from,
@@ -76,8 +96,8 @@ struct IssuedAction {
 pub(crate) struct Offered {
     /// The context with its bindings and calls.
     pub(crate) context: Map<String, Value>,
-    /// See `IssuedAction::rows`.
-    pub(crate) rows: Option<Vec<String>>,
+    /// See `IssuedAction::marks`.
+    pub(crate) marks: Option<String>,
 }
 
 /// One press of one button. A retry of it has the same time, and a new press another.
@@ -109,7 +129,10 @@ impl IssuedActions {
 
     fn offer(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {
         let mut offered = Vec::new();
+        #[cfg(all(feature = "conversation", feature = "agent"))]
         let mut ways = Ways::new();
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        let writes = Writes::of(state, &mut ways).after(self.wrote(surface_id));
         for (component_id, component, catalog) in state.drawn() {
             let scope = Scope::new(std::slice::from_ref(catalog), Some(catalog.id()));
             for path in actions(component, &scope) {
@@ -119,6 +142,12 @@ impl IssuedActions {
                     continue;
                 };
                 let context = event.and_then(|event| event.get("context")?.as_object());
+                let context = context.cloned().unwrap_or_default();
+                #[cfg(all(feature = "conversation", feature = "agent"))]
+                let marks =
+                    writes.marks(&context, state.rows_of(&component_id, &mut ways).as_ref());
+                #[cfg(not(all(feature = "conversation", feature = "agent")))]
+                let marks = None;
                 offered.push(IssuedAction {
                     component_id: component_id.clone(),
                     component: component["component"]
@@ -129,14 +158,32 @@ impl IssuedActions {
                     path,
                     name: name.clone(),
                     user_message: event.and_then(|event| event.get("userMessage").cloned()),
-                    context: context.cloned().unwrap_or_default(),
-                    rows: state.rows_of(&component_id, &mut ways),
+                    context,
+                    marks,
                 });
             }
         }
         self.put(surface_id, send_data_model, offered);
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        self.note(surface_id, writes.wrote());
     }
 
+    /// What is known of what the application's own components wrote on a surface. `None` for a surface that is not
+    /// among these, and for one that was kept without it.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn wrote(&self, surface_id: &str) -> Option<&Wrote> {
+        self.surfaces.get(surface_id)?.wrote.as_ref()
+    }
+
+    /// Adds to what is known of it, for a surface that is among these.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn note(&mut self, surface_id: &str, wrote: Wrote) {
+        if let Some(surface) = self.surfaces.get_mut(surface_id) {
+            surface.wrote.get_or_insert_default().add(wrote);
+        }
+    }
+
+    /// Puts what a surface offers in place of what it offered. What was written on it stays known.
     fn put(&mut self, surface_id: &str, send_data_model: bool, actions: Vec<IssuedAction>) {
         let newer = |than: u64| {
             let all = self.surfaces.values();
@@ -149,10 +196,13 @@ impl IssuedActions {
             let last = self.surfaces.values().map(|it| it.offered).max();
             last.unwrap_or_default() + 1
         });
+        let old = self.surfaces.get_mut(surface_id);
+        let wrote = old.and_then(|old| old.wrote.take());
         let issued = IssuedSurface {
             offered,
             send_data_model,
             actions,
+            wrote,
         };
         self.surfaces.insert(surface_id.to_owned(), issued);
         if self.surfaces.len() > MAX_OFFERED {
@@ -176,7 +226,10 @@ impl IssuedActions {
     }
 
     #[cfg(feature = "conversation")]
-    pub(crate) fn put_back(&mut self, surface_id: &str, offers: IssuedSurface) {
+    pub(crate) fn put_back(&mut self, surface_id: &str, mut offers: IssuedSurface) {
+        // What was found since `offers` was taken is more than it has.
+        let now = self.surfaces.get_mut(surface_id);
+        offers.wrote = now.and_then(|now| now.wrote.take()).or(offers.wrote);
         self.surfaces.insert(surface_id.to_owned(), offers);
     }
 
@@ -187,7 +240,7 @@ impl IssuedActions {
         actions.flat_map(|action| action.context.values())
     }
 
-    /// Forgets a surface that was deleted: nothing on it can be used any more.
+    /// Forgets a surface that was deleted: nothing on it can be used any more, and its data has gone with it.
     pub fn withdraw(&mut self, surface_id: &str) {
         self.surfaces.remove(surface_id);
     }
@@ -361,7 +414,7 @@ pub(crate) fn decode_offered(
     let (action, offers) = decode(action, issued, catalogs)?;
     let offered = offers.into_iter().map(|offer| Offered {
         context: offer.context.clone(),
-        rows: offer.rows.clone(),
+        marks: offer.marks.clone(),
     });
     Ok((action, offered.collect()))
 }

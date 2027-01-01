@@ -171,9 +171,12 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
     }
 
     let said = turn.said().map(str::to_lowercase).unwrap_or_default();
+    // A press counts from the surface that has its button. With a model the second screen is a model's, which may
+    // raise any name behind any label.
+    let pressed = |what: &str, on: &str| turn.pressed(what).filter(|press| press.surface_id == on);
     // By the name that the thread has, and never by what a page sent: a press can name anything.
     let about = |what: &str| {
-        let pressed = turn.pressed(what).map(|press| press.text("name").to_lowercase());
+        let pressed = pressed(what, "plans").map(|press| press.text("name").to_lowercase());
         let words = pressed.or_else(|| said.contains(what).then(|| said.clone()))?;
         Some(turn.state.plans.iter().find(|plan| words.contains(&plan.name.to_lowercase()))?.name.clone())
     };
@@ -182,7 +185,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
         turn.ask([question(turn.input.run_id(), "approval", &name, message)]);
     } else if let Some(name) = about("pause") {
         turn.ask([until_when(turn.input.run_id(), &name, now, ("", None))]);
-    } else if turn.pressed("year_done").is_some() {
+    } else if pressed("year_done", "year").is_some() {
         turn.remove("year").await?;
     } else if said.contains("year") {
         year(turn, assistant).await?;

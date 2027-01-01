@@ -14,6 +14,8 @@ use std::time::Duration;
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::Router;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
 use forma_a2ui::agent::{
     Attempt, Drawing, Message, ModelKit, ModelRequest, Piece, Provider, Recorded, RecordedParts,
     Reply, ReplyParts, StreamingProvider, ToolCall, Usage,
@@ -32,6 +34,7 @@ use forma_ag_ui::{
 };
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle, RenderCtx};
+use ring::digest::{digest, SHA384};
 use rust_embed::Embed;
 use serde_json::{json, Value};
 use tokio::sync::Notify;
@@ -44,6 +47,13 @@ const CATALOG: &str =
     include_str!("../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json");
 const INSTRUCTIONS: &str =
     include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
+/// The catalog of an application: a workshop for bicycles, whose table of jobs writes the id of the job that a
+/// person opens.
+const WORKSHOP: &str =
+    include_str!("../../../packages/a2ui/tests/fixtures/workshop/generated/catalog.json");
+const WORKSHOP_TOLD: &str =
+    include_str!("../../../packages/a2ui/tests/fixtures/workshop/generated/instructions.md");
+const WORKSHOP_ID: &str = "https://example.com/catalogs/workshop/v1/catalog.json";
 
 #[derive(PageProps)]
 struct Orders {}
@@ -154,6 +164,8 @@ struct Desk {
     log: Mutex<Vec<String>>,
     /// What `reply` saw of the tools.
     seen: Mutex<Vec<String>>,
+    /// What the application places for a drawing.
+    records: Value,
 }
 
 impl Desk {
@@ -173,7 +185,23 @@ impl Desk {
             attempts: Mutex::default(),
             log: Mutex::default(),
             seen: Mutex::default(),
+            records: records(),
         }
+    }
+
+    /// The model may write the components of the workshop beside those of the Basic Catalog, and the application
+    /// places the jobs.
+    fn with_workshop(mut self) -> Self {
+        let basic = serde_json::from_str(CATALOG).unwrap();
+        let workshop = serde_json::from_str(WORKSHOP).unwrap();
+        let kit = ModelKit::new(&basic, INSTRUCTIONS).unwrap();
+        let kit = kit.with_catalog(&workshop, WORKSHOP_TOLD).unwrap();
+        self.kit = kit.streaming();
+        self.records = json!({ "jobs": [
+            { "id": "J-104 Secret", "bike": "Raleigh Secret", "owner": "Dana Secret", "status": "in_work" },
+            { "id": "J-105 Secret", "bike": "Trek Secret", "owner": "Luis Secret", "status": "waiting" },
+        ] });
+        self
     }
 
     fn with_desk(mut self) -> Self {
@@ -328,7 +356,7 @@ impl Conversation for Desk {
             return turn.say("Booked.").await;
         }
         let said = turn.said().map(str::to_owned);
-        let placed = |id: &str| Drawing::new(id, asked.clone()).with_data(records());
+        let placed = |id: &str| Drawing::new(id, asked.clone()).with_data(self.records.clone());
         match said.as_deref() {
             Some("draw") => turn.draw(&self.kit, &self.model, &placed("answer")).await,
             Some("draw the desk") => turn.draw(&self.kit, &self.model, &placed("desk")).await,
@@ -365,6 +393,20 @@ impl Conversation for Desk {
                 turn.call("book", &json!({ "seats": 2 })).await?;
                 Ok(())
             }
+            Some("write half of it") => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                write_answer(turn, &mut page, "createSurface", half_of_it()).await
+            }
+            // By hand, and without `show` first, which would take the half away.
+            Some("write the rest") => {
+                let mut page = turn.shown();
+                for components in [json!([label()]), json!([of_the_workshop(thanks())])] {
+                    let body = json!({ "components": components });
+                    write_answer(turn, &mut page, "updateComponents", body).await?;
+                }
+                turn.written("answer", &page).await
+            }
             Some(words) => turn.say(format!("You said {words}.")).await,
             None => Ok(()),
         }
@@ -389,6 +431,30 @@ fn orders() -> PageHandle<Orders> {
     let orders = pages.bind::<Orders>("orders").expect("the page");
     pages.finalize().expect("every page is bound");
     orders
+}
+
+/// The compiled views of the workshop, which the evaluation of the model kit draws with, beside the served page's.
+fn workshop_file(name: &str) -> Option<Vec<u8>> {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../evals/agent-ui/views/");
+    file(name).or_else(|| std::fs::read(format!("{folder}{name}")).ok())
+}
+
+/// The manifest of the served page with the workshop's catalog in it: each of its views with its digest.
+fn workshop_manifest() -> String {
+    let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+    let mut manifest: Value = serde_json::from_str(&manifest).unwrap();
+    let views = include_str!("../../../evals/agent-ui/views/manifest.json");
+    let views: Value = serde_json::from_str(views).unwrap();
+    let catalog = &views["catalogs"][WORKSHOP_ID];
+    for view in catalog["views"].as_object().unwrap().values() {
+        let name = view.as_str().unwrap();
+        let bytes = workshop_file(name).expect("a view of the workshop");
+        let digest = BASE64.encode(digest(&SHA384, &bytes));
+        manifest["assets"][name] =
+            json!({ "immutable": true, "integrity": format!("sha384-{digest}") });
+    }
+    manifest["catalogs"][WORKSHOP_ID] = catalog.clone();
+    manifest.to_string()
 }
 
 /// A store that takes so many saves more, and then fails.
@@ -463,16 +529,37 @@ impl Server {
     }
 
     fn start_on(app: Desk, store: Arc<dyn ThreadStore>) -> Self {
-        let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+        Self::start_with(app, store, &[CATALOG], &manifest, &file)
+    }
+
+    /// A server that draws with the workshop's catalog too.
+    fn start_workshop(app: Desk) -> Self {
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        Self::start_workshop_on(app, &store)
+    }
+
+    fn start_workshop_on(app: Desk, store: &Arc<dyn ThreadStore>) -> Self {
+        let (store, manifest) = (Arc::clone(store), workshop_manifest());
+        Self::start_with(app, store, &[CATALOG, WORKSHOP], &manifest, &workshop_file)
+    }
+
+    fn start_with(
+        app: Desk,
+        store: Arc<dyn ThreadStore>,
+        catalogs: &[&str],
+        manifest: &str,
+        file: &dyn Fn(&str) -> Option<Vec<u8>>,
+    ) -> Self {
+        let page = orders();
         let policy = DefaultTrustPolicy::new()
             .allow_page_tool(tool("book"), |_| true)
             .allow_page_tool(tool("pay"), |_| true)
             .allow_page_tool(tool("fly"), |_| true);
         let setup = Setup {
-            catalogs: &[CATALOG],
-            manifest: &manifest,
-            file: &file,
+            catalogs,
+            manifest,
+            file,
             page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
             places: &["orders"],
             origin: "https://app.example",
@@ -569,6 +656,11 @@ fn ways() -> Vec<(&'static str, Value, Option<Value>)> {
             Some(json!("a note")),
         ),
         (
+            "own_in_a_list_in_an_object",
+            json!({ "deep": [1, { "@path": "/how" }], "more": { "@path": "/mine/note" } }),
+            Some(json!({ "deep": [1, "by hand"], "more": "a note" })),
+        ),
+        (
             "own_from_the_top",
             json!({ "@path": "mine/note" }),
             Some(json!("a note")),
@@ -586,6 +678,11 @@ fn ways() -> Vec<(&'static str, Value, Option<Value>)> {
         // Each way into `/app`: named, and never told.
         ("cell", json!({ "@path": "/app/plants/0/name" }), None),
         ("from_the_top", json!({ "@path": "app/owner" }), None),
+        (
+            "in_a_list_in_an_object",
+            json!({ "deep": [1, { "@path": "/app/owner" }], "own": { "@path": "/how" } }),
+            None,
+        ),
         ("all_of_it", json!({ "@path": "/app" }), None),
         ("everything", json!({ "@path": "/" }), None),
         (
@@ -921,8 +1018,10 @@ async fn went(server: &Server, tab: &mut SurfacePage, surface_id: &str) -> Strin
     server.app().last_asked().1
 }
 
-const BOTH_NAMED: &str = r#"user: The person pressed "go". It also brought "lit", "x", from the application's data, which you are not shown."#;
 const X_NAMED: &str = r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "x", from the application's data, which you are not shown."#;
+const BOTH_NAMED: &str = r#"user: The person pressed "go". It also brought "lit", "x", from the application's data, which you are not shown."#;
+/// What a page brought that does not have the thread's last run, where the thread's own button reads no record.
+const X_STALE: &str = r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "x" from a page that may show an older screen, so you are not told it. Ask the person to send it again."#;
 
 #[tokio::test]
 async fn a_page_with_an_older_screen_of_a_model_tells_what_the_model_wrote_out_and_names_the_rest()
@@ -935,7 +1034,7 @@ async fn a_page_with_an_older_screen_of_a_model_tells_what_the_model_wrote_out_a
     // In another tab the model binds the same button to its own data. The first one still shows the record there.
     let mut new = server.tab(&[]).await;
     new.run(new.saying("draw")).await.unwrap();
-    assert_eq!(went(&server, &mut old, "answer").await, X_NAMED);
+    assert_eq!(went(&server, &mut old, "answer").await, X_STALE);
     // The press brought the page the thread's last run, and from there on it is told.
     let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by hand"}."#;
     assert_eq!(went(&server, &mut old, "answer").await, told);
@@ -954,9 +1053,9 @@ async fn a_page_that_shows_the_applications_screen_where_a_model_drew_since_tell
     server.app().make(None);
     let mut new = server.tab(&[]).await;
     new.run(new.saying("draw the desk")).await.unwrap();
-    assert_eq!(went(&server, &mut old, "desk").await, X_NAMED);
+    assert_eq!(went(&server, &mut old, "desk").await, X_STALE);
     let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by the model"}."#;
-    assert_eq!(went(&server, &mut new, "desk").await, X_NAMED);
+    assert_eq!(went(&server, &mut new, "desk").await, X_STALE);
     assert_eq!(went(&server, &mut new, "desk").await, told);
 }
 
@@ -1440,4 +1539,745 @@ async fn the_person_leaves_while_the_model_writes_and_the_log_has_the_attempt_wi
     // The page that is loaded next has the thread to itself, so the run of the first one is over.
     server.tab(&[]).await;
     assert_eq!(server.app().attempts(), ["unfinished, ? tokens in, ? out"]);
+}
+
+/// What a model writes for the workshop: the table of the jobs under a page, and `more` components, of which those
+/// named in `children` stand beside the table. A row of the table writes the id of its job into the path that
+/// `selected` is bound to, and raises `open`.
+fn jobs_screen(selected: &str, children: &[&str], more: &[Value], data: Value) -> String {
+    let open =
+        json!({ "event": { "name": "open_job", "context": { "job": { "@path": selected } } } });
+    let children = [&["jobs"], children].concat();
+    let mut components = vec![
+        json!({ "id": "root", "component": "Page", "title": "Today's jobs", "children": children }),
+        json!({ "id": "jobs", "component": "JobTable", "jobs": { "@path": "/app/jobs" },
+            "selected": { "@path": selected }, "open": open }),
+    ];
+    components.extend(more.iter().cloned());
+    json!({ "components": components, "dataModel": data }).to_string()
+}
+
+/// A server with the workshop, and a tab of it after the model drew this answer on the surface `answer`.
+async fn drawn(answer: &str) -> (Server, SurfacePage) {
+    let server = Server::start_workshop(Desk::new([answer]).with_workshop());
+    let mut tab = server.tab(&[]).await;
+    let events = tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED"),
+        "{:?} {:?}",
+        server.app().log(),
+        server.app().attempts()
+    );
+    (server, tab)
+}
+
+fn field(id: &str, path: &str) -> Value {
+    json!({ "id": id, "component": "TextField", "label": id, "value": { "@path": path } })
+}
+
+fn button(name: &str, context: Value) -> Value {
+    json!({ "id": name, "component": "Button", "child": "label",
+        "action": { "event": { "name": name, "context": context } } })
+}
+
+fn label() -> Value {
+    json!({ "id": "label", "component": "Text", "text": "Go" })
+}
+
+#[tokio::test]
+async fn a_component_of_the_applications_catalog_that_writes_the_key_of_a_row_hands_a_model_no_record(
+) {
+    let answer = jobs_screen("/selected", &[], &[], json!({ "selected": "" }));
+    let (server, mut tab) = drawn(&answer).await;
+    // The model drew the table without a word of a job.
+    let words = |message: &Message| match message {
+        Message::User(words) | Message::Assistant(words) => words.clone(),
+        _ => String::new(),
+    };
+    let requests = server.app().model.recorded.asked();
+    let told: String = requests[0].messages.iter().map(words).collect();
+    assert!(told.contains("/app") && !told.contains("Secret"), "{told}");
+    assert_eq!(
+        tab.surface("answer").data()["app"]["jobs"][0]["id"],
+        "J-104 Secret"
+    );
+    // What the view does when a person presses the first row: it writes the key of the row where the model bound
+    // `selected`, and raises `open`. The press brings the key.
+    tab.write("answer", "/selected", "J-104 Secret");
+    let press = tab.raising("answer", "jobs", "open", "/");
+    let brought = json!(press.forwarded_props).to_string();
+    assert!(brought.contains("J-104 Secret"), "{brought}");
+    tab.run(press).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "open_job". It also brought "job", from the application's data, which you are not shown."#
+    );
+}
+
+#[tokio::test]
+async fn beside_a_component_of_the_applications_catalog_a_model_is_told_what_was_typed_into_its_own_fields_and_nothing_that_the_component_may_write(
+) {
+    let context = json!({
+        "lit": "yes",
+        "typed": { "@path": "/form/name" },
+        "form": { "@path": "/form" },
+        "job": { "@path": "/selected" },
+        "job_in_a_text": { "@call": "formatString", "args": { "value": "Job ${/selected}" } },
+        "own_field": { "@path": "/note" },
+        "beside": { "@path": "/ui/name" },
+        "above": { "@path": "/ui" },
+    });
+    let own = |id: &str, path: &str| json!({ "id": id, "component": "Field", "label": id, "value": { "@path": path } });
+    let more = [
+        field("name", "/form/name"),
+        // A field of the Basic Catalog on the path that the table writes: nobody can say which of the two wrote.
+        field("same", "/selected"),
+        // And one in the same member of the data as a field of the application's catalog.
+        field("beside", "/ui/name"),
+        own("note", "/note"),
+        own("phone", "/ui/phone"),
+        button("go", context),
+        label(),
+    ];
+    let children = ["name", "same", "beside", "note", "phone", "go"];
+    let data = json!({ "selected": "", "form": { "name": "" }, "note": "", "ui": { "name": "", "phone": "" } });
+    let (server, mut tab) = drawn(&jobs_screen("/selected", &children, &more, data)).await;
+    tab.write("answer", "/form/name", "Ada");
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/note", "Call Dana Secret");
+    tab.write("answer", "/ui/name", "Grace Secret");
+    tab.write("answer", "/ui/phone", "555 Secret");
+    let press = tab.pressing("answer", "go");
+    let brought = json!(press.forwarded_props).to_string();
+    for record in ["J-104 Secret", "Call Dana Secret", "555 Secret"] {
+        assert!(brought.contains(record), "{brought}");
+    }
+    tab.run(press).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "go" with {"form":{"name":"Ada"},"lit":"yes","typed":"Ada"}. It also brought "above", "beside", "job", "job_in_a_text", "own_field", from the application's data, which you are not shown."#
+    );
+}
+
+#[tokio::test]
+async fn on_the_applications_own_screen_what_a_component_of_its_own_catalog_writes_is_named_and_what_a_field_of_the_basic_catalog_holds_is_told(
+) {
+    let own = json!({ "@catalogId": WORKSHOP_ID, "label": "Note", "value": { "@path": "/draft" } });
+    let basic = json!({ "label": "Note", "value": { "@path": "/draft" } });
+    let told = r#"user: The person pressed "go" with {"x":"Tea"}. It also brought "lit", from the application's data, which you are not shown."#;
+    for (field, expected) in [(("Field", own), BOTH_NAMED), (("TextField", basic), told)] {
+        let server = Server::start_workshop(Desk::new([]).with_workshop());
+        server.app().make(Form {
+            field,
+            ..Form::typed_at("/draft", "/draft", &[("/draft", json!(""))])
+        });
+        let mut tab = server.tab(&[]).await;
+        tab.write("desk", "/draft", "Tea");
+        assert_eq!(went(&server, &mut tab, "desk").await, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_form_of_a_models_own_is_told_as_a_person_filled_it_in_with_and_without_a_component_of_the_application_beside_it(
+) {
+    let options = json!([{ "label": "Small", "value": "s" }, { "label": "Large", "value": "l" }]);
+    let context = json!({
+        "name": { "@path": "/form/name" },
+        "mail": { "@path": "/form/mail" },
+        "size": { "@path": "/form/size" },
+        "day": { "@path": "/form/day" },
+    });
+    let form = [
+        field("name", "/form/name"),
+        field("mail", "/form/mail"),
+        json!({ "id": "size", "component": "ChoicePicker", "label": "Size", "value": { "@path": "/form/size" }, "options": options }),
+        json!({ "id": "day", "component": "DateTimeInput", "label": "Day", "enableDate": true, "value": { "@path": "/form/day" } }),
+        button("send", context),
+        label(),
+    ];
+    let children = ["name", "mail", "size", "day", "send"];
+    let data = json!({ "form": { "name": "", "mail": "", "size": [], "day": "" }, "selected": "" });
+    let mut alone = form.to_vec();
+    alone.push(json!({ "id": "root", "component": "Column", "children": children }));
+    let alone = json!({ "components": alone, "dataModel": data }).to_string();
+    let beside = jobs_screen("/selected", &children, &form, data.clone());
+    for (answer, has_table) in [(alone, false), (beside, true)] {
+        let (server, mut tab) = drawn(&answer).await;
+        tab.write("answer", "/form/name", "Ada Lovelace");
+        tab.write("answer", "/form/mail", "ada@example.com");
+        tab.write("answer", "/form/size", json!(["l"]));
+        tab.write("answer", "/form/day", "2027-01-02");
+        tab.run(tab.pressing("answer", "send")).await.unwrap();
+        assert_eq!(
+            server.app().last_asked().1,
+            r#"user: The person pressed "send" with {"day":"2027-01-02","mail":"ada@example.com","name":"Ada Lovelace","size":["l"]}."#,
+            "with the table: {has_table}"
+        );
+        assert_eq!(server.app().log(), Vec::<String>::new());
+    }
+}
+
+/// An answer with `lists` lists, each in the rows of the one before and each with a path of `length` bytes, and so
+/// many buttons in the rows of the innermost.
+fn nested_lists(lists: usize, length: usize, buttons: usize, context: &Value) -> String {
+    let mut components = Vec::new();
+    for at in 0..lists {
+        let id = match at {
+            0 => "root".to_owned(),
+            at => format!("l{at}"),
+        };
+        let next = match at + 1 == lists {
+            true => "col".to_owned(),
+            false => format!("l{}", at + 1),
+        };
+        let name = "a".repeat(length);
+        let path = match at {
+            0 => format!("/{name}"),
+            _ => name,
+        };
+        components.push(json!({ "id": id, "component": "List", "children": { "componentId": next, "path": path } }));
+    }
+    let ids: Vec<String> = (0..buttons).map(|at| format!("b{at}")).collect();
+    components.push(json!({ "id": "col", "component": "Column", "children": ids }));
+    for id in &ids {
+        components.push(json!({ "id": id, "component": "Button", "child": "t",
+            "action": { "event": { "name": "x", "context": context } } }));
+    }
+    components.push(json!({ "id": "t", "component": "Text", "text": "x" }));
+    json!({ "components": components }).to_string()
+}
+
+#[tokio::test]
+async fn a_thread_keeps_of_an_answer_with_long_lists_and_many_buttons_what_it_kept_before_and_one_letter_for_an_entry(
+) {
+    // The second context has an entry that goes on from a row of the innermost list.
+    for context in [json!({}), json!({ "x": { "@path": "name" }, "lit": "yes" })] {
+        let answer = nested_lists(40, 1_000, 1_000, &context);
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        let server = Server::start_on(Desk::new([answer.as_str()]), Arc::clone(&store));
+        let mut tab = server.tab(&[]).await;
+        let events = tab.run(tab.saying("draw")).await.unwrap();
+        assert_eq!(
+            kinds(&events).last().map(String::as_str),
+            Some("RUN_FINISHED")
+        );
+        assert_eq!(server.app().attempts(), ["valid, 100 tokens in, 10 out"]);
+        let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+        let stored = store.load("you", id.as_str()).await.unwrap().unwrap();
+        let offers = stored.thread.kept("forma.a2ui").expect("the offers");
+        let kept = offers.to_string();
+
+        // Nothing of a list is kept, and for each entry of a context one letter: nobody can name the row here.
+        assert!(!kept.contains("aaaa"), "a path of a list is kept");
+        let at = "/issued/surfaces/answer/actions";
+        let actions = offers.pointer(at).and_then(Value::as_array).unwrap();
+        assert_eq!(actions.len(), 1_000);
+        let letters = if context == json!({}) {
+            Value::Null
+        } else {
+            json!(".u")
+        };
+        let mut names: Vec<&str> = actions[0]
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        names.retain(|name| *name != "marks");
+        assert_eq!(
+            names,
+            [
+                "catalogId",
+                "component",
+                "componentId",
+                "context",
+                "name",
+                "path"
+            ]
+        );
+        assert!(actions.iter().all(|action| action["marks"] == letters));
+        // That is what a thread kept of it before a press was told to a model, and for an action with a context 11
+        // bytes more and one for each entry.
+        let mut without = offers.clone();
+        let actions = without.pointer_mut(at).and_then(Value::as_array_mut);
+        for action in actions.unwrap() {
+            action.as_object_mut().unwrap().remove("marks");
+        }
+        let marks = kept.len() - without.to_string().len();
+        assert_eq!(
+            marks,
+            if letters.is_null() {
+                0
+            } else {
+                (11 + 2) * 1_000
+            }
+        );
+        assert!(
+            kept.len() < 2 * answer.len(),
+            "{} bytes are kept of an answer of {}",
+            kept.len(),
+            answer.len()
+        );
+    }
+}
+
+/// Makes a stored thread what a release before this one kept: no letter of what an entry reads with an offer, nothing of
+/// what a component of the application wrote, and no record of what the screen placed.
+async fn as_an_older_release_kept_it(store: &Arc<dyn ThreadStore>) {
+    let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+    let stored = store.load("you", id.as_str()).await.unwrap().unwrap();
+    let mut thread = stored.thread;
+    let mut offers = thread.kept("forma.a2ui").expect("the offers").clone();
+    let mut letters = 0;
+    for surface in offers["issued"]["surfaces"]
+        .as_object_mut()
+        .unwrap()
+        .values_mut()
+    {
+        let wrote = surface.as_object_mut().unwrap().remove("wrote");
+        assert!(wrote.is_some());
+        for action in surface["actions"].as_array_mut().unwrap() {
+            letters += usize::from(action.as_object_mut().unwrap().remove("marks").is_some());
+        }
+    }
+    assert!(letters > 0 && thread.kept("forma.conversation.placed").is_some());
+    thread.keep("forma.a2ui", offers);
+    thread.keep("forma.conversation.placed", Value::Null);
+    let saved = store.save("you", id.as_str(), Some(stored.revision), &thread);
+    saved.await.unwrap();
+}
+
+#[tokio::test]
+async fn a_thread_that_an_older_release_stored_is_read_drawn_on_pressed_and_saved_and_tells_nothing_that_it_cannot_judge(
+) {
+    let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+    let answer = go("/how", Some(json!({ "how": "" })));
+    let before = Server::start_on(Desk::new([answer.as_str()]).with_desk(), Arc::clone(&store));
+    let mut tab = before.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    drop((tab, before));
+    as_an_older_release_kept_it(&store).await;
+
+    // The server of this release starts on that store, and a page opens the thread.
+    let again = go("/how", None);
+    let after = Server::start_on(Desk::new([again.as_str()]).with_desk(), Arc::clone(&store));
+    let mut tab = after.tab(&[]).await;
+    assert_eq!(after.app().log(), Vec::<String>::new());
+    // A press on the surface that a model wrote then: what is written out is told, and nobody can say what the
+    // binding reads.
+    tab.write("answer", "/how", "typed");
+    assert_eq!(went(&after, &mut tab, "answer").await, X_NAMED);
+    // The desk was on the screen before the thread kept what is placed there: nothing of it is the person's.
+    tab.write("desk", "/question", "How late is it?");
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    assert_eq!(
+        after.app().last_asked().1,
+        r#"user: The person pressed "ask". It also brought "both", "customer", "name", "question", "topic", from the application's data, which you are not shown."#
+    );
+    // The model draws again, and from then on its own form is told.
+    tab.run(tab.saying("draw")).await.unwrap();
+    tab.write("answer", "/how", "typed");
+    let told = r#"user: The person pressed "go" with {"lit":"yes","x":"typed"}."#;
+    assert_eq!(went(&after, &mut tab, "answer").await, told);
+    // What was saved has the letters, and says of both surfaces that nothing on them is a field of the screen.
+    let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+    let thread = store
+        .load("you", id.as_str())
+        .await
+        .unwrap()
+        .unwrap()
+        .thread;
+    let offers = thread.kept("forma.a2ui").unwrap();
+    for (surface, letters) in [("answer", ".."), ("desk", ".....")] {
+        let marks = &offers["issued"]["surfaces"][surface]["actions"][0]["marks"];
+        assert_eq!(marks, letters, "{surface}");
+    }
+    assert_eq!(
+        thread.kept("forma.conversation.placed"),
+        Some(&json!({ "answer": null, "desk": null }))
+    );
+}
+
+/// The screen had a record in a field and emptied it, a page that was open before still shows the record, and
+/// presses.
+#[tokio::test]
+async fn a_thread_without_a_record_of_what_was_placed_tells_no_field_of_a_surface_that_it_showed_before(
+) {
+    for is_older in [false, true] {
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        let server = Server::start_on(Desk::new([]).with_desk(), Arc::clone(&store));
+        server.app().places.store(true, Ordering::Relaxed);
+        let mut old = server.tab(&[]).await;
+        assert_eq!(old.surface("desk").data()["question"], "Record Secret");
+        let mut new = server.tab(&[]).await;
+        server.app().places.store(false, Ordering::Relaxed);
+        new.write("desk", "/question", "");
+        new.run(new.saying("thanks")).await.unwrap();
+        assert_eq!(new.surface("desk").data()["question"], "");
+        if is_older {
+            as_an_older_release_kept_it(&store).await;
+        }
+        // The first run of this release, and then the press of the page that still has the record.
+        new.run(new.saying("again")).await.unwrap();
+        let press = old.pressing("desk", "ask");
+        let brought = json!(press.forwarded_props).to_string();
+        assert!(brought.contains("Record Secret"), "{brought}");
+        old.run(press).await.unwrap();
+        assert_eq!(
+            server.app().last_asked().1,
+            r#"user: The person pressed "ask". It also brought "both", "customer", "name", "question", "topic", from the application's data, which you are not shown."#,
+            "a thread of an older release: {is_older}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn what_was_typed_into_a_models_form_on_a_page_that_missed_a_run_is_named_as_such_and_told_when_it_is_sent_again(
+) {
+    let context = json!({ "lit": "yes", "x": { "@path": "/how" }, "y": { "@path": "/app/owner" } });
+    let components = json!([
+        { "id": "root", "component": "Column", "children": ["how", "go"] },
+        field("how", "/how"),
+        button("go", context),
+        label(),
+    ]);
+    let answer = json!({ "components": components, "dataModel": { "how": "" } }).to_string();
+    let server = Server::start(Desk::new([answer.as_str()]));
+    let mut first = server.tab(&[]).await;
+    first.run(first.saying("draw")).await.unwrap();
+    first.write("answer", "/how", "typed by the person");
+    // Another tab of theirs has a run in between.
+    let mut other = server.tab(&[]).await;
+    other.run(other.saying("hello")).await.unwrap();
+    assert_eq!(
+        went(&server, &mut first, "answer").await,
+        r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "y", from the application's data, which you are not shown. It also brought "x" from a page that may show an older screen, so you are not told it. Ask the person to send it again."#
+    );
+    // The press brought the page the thread's last run, so the same form is told when it is sent again.
+    first.write("answer", "/how", "typed again");
+    assert_eq!(
+        went(&server, &mut first, "answer").await,
+        r#"user: The person pressed "go" with {"lit":"yes","x":"typed again"}. It also brought "y", from the application's data, which you are not shown."#
+    );
+}
+
+#[tokio::test]
+async fn a_surface_that_the_screen_takes_away_and_makes_again_keeps_what_it_once_placed() {
+    let server = Server::start(Desk::new([]));
+    let record = ("/name", json!("Ann Secret"));
+    server
+        .app()
+        .make(Form::typed_at("/name", "/name", &[record]));
+    let mut old = server.tab(&[]).await;
+    // The screen has no desk any more, and then one with an empty field where the record was.
+    server.app().make(None);
+    let mut new = server.tab(&[]).await;
+    assert_eq!(new.surface_ids().count(), 0);
+    let empty = ("/name", json!(""));
+    server
+        .app()
+        .make(Form::typed_at("/name", "/name", &[empty]));
+    new.run(new.saying("hello")).await.unwrap();
+    assert_eq!(new.surface("desk").data()["name"], "");
+    // The page that was open all the while still shows the record, and brings it.
+    let brought = json!(old.pressing("desk", "go").forwarded_props).to_string();
+    assert!(brought.contains("Ann Secret"), "{brought}");
+    assert_eq!(went(&server, &mut old, "desk").await, BOTH_NAMED);
+    new.write("desk", "/name", "Typed");
+    assert_eq!(went(&server, &mut new, "desk").await, BOTH_NAMED);
+}
+
+#[tokio::test]
+async fn the_sentence_of_a_press_has_nothing_of_its_user_message_whatever_that_reads() {
+    let says = json!({ "@call": "formatString", "args": { "value": "Water the plants of ${/app/owner}" } });
+    let event = json!({ "name": "go", "context": { "lit": "yes", "x": { "@path": "/how" } }, "userMessage": says });
+    let components = json!([
+        { "id": "root", "component": "Column", "children": ["go"] },
+        { "id": "go", "component": "Button", "child": "label", "action": { "event": event } },
+        label(),
+    ]);
+    let answer = json!({ "components": components, "dataModel": { "how": "by hand" } }).to_string();
+    let server = Server::start(Desk::new([answer.as_str()]));
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    let brought = json!(tab.pressing("answer", "go").forwarded_props).to_string();
+    assert!(
+        brought.contains("Water the plants of Ann Secret"),
+        "{brought}"
+    );
+    let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by hand"}."#;
+    assert_eq!(went(&server, &mut tab, "answer").await, told);
+}
+
+/// The model's answer on a screen that is up: its components, and nothing of its data.
+fn then(components: Value) -> String {
+    json!({ "components": components }).to_string()
+}
+
+/// The table of the jobs, bound to this path.
+fn jobs_at(path: &str) -> Value {
+    json!({ "id": "jobs", "component": "JobTable", "jobs": { "@path": "/app/jobs" }, "selected": { "@path": path },
+        "open": { "event": { "name": "open_job", "context": { "job": { "@path": path } } } } })
+}
+
+fn thanks() -> Value {
+    json!({ "id": "jobs", "component": "Note", "text": "Thank you" })
+}
+
+/// A table with a button and a field of the model's own beside it, which the person fills in. The button brings `job`,
+/// where the table writes, and `typed`.
+fn jobs_with_a_form() -> String {
+    let context = json!({ "job": { "@path": "/selected" }, "typed": { "@path": "/form/name" } });
+    jobs_screen(
+        "/selected",
+        &["name", "go"],
+        &[field("name", "/form/name"), button("go", context), label()],
+        json!({ "selected": "", "form": { "name": "" } }),
+    )
+}
+
+const JOB_NAMED: &str = r#"user: The person pressed "go" with {"typed":"Ada"}. It also brought "job", from the application's data, which you are not shown."#;
+
+#[tokio::test]
+async fn what_a_component_of_the_application_wrote_is_named_after_the_model_took_the_component_away_or_bound_it_anew(
+) {
+    let first = jobs_with_a_form();
+    for (what, second) in [
+        ("another component in its place", then(json!([thanks()]))),
+        ("bound anew", then(json!([jobs_at("/other")]))),
+        // Nothing draws it any more, and nothing was sent in its place.
+        (
+            "left behind",
+            then(
+                json!([{ "id": "root", "component": "Page", "title": "Done", "children": ["name", "go"] }]),
+            ),
+        ),
+    ] {
+        let third = then(json!([{ "id": "label", "component": "Text", "text": "Go on" }]));
+        let answers = [first.as_str(), second.as_str(), third.as_str()];
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        let server = Server::start_workshop_on(Desk::new(answers).with_workshop(), &store);
+        let mut tab = server.tab(&[]).await;
+        tab.run(tab.saying("draw")).await.unwrap();
+        // The view of the table writes the key of the row that the person presses.
+        tab.write("answer", "/selected", "J-104 Secret");
+        tab.write("answer", "/form/name", "Ada");
+        assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED, "{what}");
+        // It stays in the page's data, however often the model draws on the surface.
+        for _ in 0..2 {
+            tab.run(tab.saying("draw")).await.unwrap();
+            assert_eq!(
+                server.app().attempts().last().map(String::as_str),
+                Some("valid, 100 tokens in, 10 out"),
+                "{what}"
+            );
+            let data = tab.surface("answer").data();
+            assert_eq!(data["selected"], "J-104 Secret", "{what}");
+            assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED, "{what}");
+        }
+        // And after a restart.
+        drop((tab, server));
+        let server = Server::start_workshop_on(Desk::new([]).with_workshop(), &store);
+        let mut tab = server.tab(&[]).await;
+        tab.write("answer", "/selected", "J-104 Secret");
+        tab.write("answer", "/form/name", "Ada");
+        assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED, "{what}");
+    }
+}
+
+/// The first answer of a drawing puts the table on the page and is refused, and the repair has something else in its
+/// place. Between the two the person can press a row, which is written here once the drawing is over.
+#[tokio::test]
+async fn what_a_component_of_the_application_wrote_while_an_answer_was_written_is_named_when_the_repair_has_none(
+) {
+    let mut refused: Value = serde_json::from_str(&jobs_with_a_form()).unwrap();
+    let parts = refused["components"].as_array_mut().unwrap();
+    parts.push(json!({ "id": "wrong", "component": "No such component" }));
+    let mut repair: Value = serde_json::from_str(&jobs_with_a_form()).unwrap();
+    for component in repair["components"].as_array_mut().unwrap() {
+        if component["id"] == "jobs" {
+            *component = thanks();
+        }
+    }
+    let (refused, repair) = (refused.to_string(), repair.to_string());
+    let server =
+        Server::start_workshop(Desk::new([refused.as_str(), repair.as_str()]).with_workshop());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(server.app().attempts().len(), 2);
+    assert_eq!(
+        tab.surface("answer").component("jobs").unwrap()["component"],
+        "Note"
+    );
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/form/name", "Ada");
+    assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED);
+}
+
+/// Writes one message of the surface `answer`, as an agent does that has no kit.
+async fn write_answer(
+    turn: &mut Turn<'_, Desk>,
+    page: &mut forma_a2ui::Validator,
+    kind: &str,
+    mut body: Value,
+) -> Result<(), Failed> {
+    body["surfaceId"] = json!("answer");
+    let message = json!({ "version": "1.0", kind: body });
+    page.check(&message)?;
+    turn.write("answer", page, &[message]).await
+}
+
+/// A component with the catalog that it is of, as a kit writes it.
+fn of_the_workshop(mut component: Value) -> Value {
+    component["@catalogId"] = json!(WORKSHOP_ID);
+    component
+}
+
+/// The table with the form beside it, as the message that creates the surface.
+fn half_of_it() -> Value {
+    let mut body: Value = serde_json::from_str(&jobs_with_a_form()).unwrap();
+    for component in body["components"].as_array_mut().unwrap() {
+        if component["id"] == "root" || component["id"] == "jobs" {
+            *component = of_the_workshop(component.take());
+        }
+    }
+    body["catalogId"] = json!("https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json");
+    body
+}
+
+/// A reply ended in order and never said that the surface is written. The person can press a row of the table on it.
+#[tokio::test]
+async fn what_a_component_of_the_application_wrote_on_a_surface_that_was_left_half_written_is_named_when_it_goes(
+) {
+    let server = Server::start_workshop(Desk::new([]).with_workshop());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("write half of it")).await.unwrap();
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/form/name", "Ada");
+    tab.run(tab.saying("write the rest")).await.unwrap();
+    let answer = tab.surface("answer");
+    assert_eq!(answer.component("jobs").unwrap()["component"], "Note");
+    assert_eq!(answer.data()["selected"], "J-104 Secret");
+    assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED);
+}
+
+#[tokio::test]
+async fn on_a_surface_of_an_older_release_nobody_can_say_what_a_component_wrote_that_has_gone_since(
+) {
+    let first = jobs_with_a_form();
+    let second = then(json!([thanks()]));
+    let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+    let desk = Desk::new([first.as_str(), second.as_str()]).with_workshop();
+    let server = Server::start_workshop_on(desk, &store);
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/form/name", "Ada");
+    as_an_older_release_kept_it(&store).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(
+        went(&server, &mut tab, "answer").await,
+        r#"user: The person pressed "go". It also brought "job", "typed", from the application's data, which you are not shown."#
+    );
+}
+
+/// The screen had a field of the application's own catalog, then none, and then one of the Basic Catalog on the same
+/// member of the data.
+#[tokio::test]
+async fn on_the_applications_own_screen_what_a_component_of_its_own_wrote_is_named_when_a_field_stands_there_later(
+) {
+    for goes_in_between in [false, true] {
+        let server = Server::start_workshop(Desk::new([]).with_workshop());
+        let empty = || Form::typed_at("/draft", "/draft", &[("/draft", json!(""))]);
+        let own =
+            json!({ "@catalogId": WORKSHOP_ID, "label": "Note", "value": { "@path": "/draft" } });
+        server.app().make(Form {
+            field: ("Field", own),
+            ..empty()
+        });
+        let mut old = server.tab(&[]).await;
+        old.write("desk", "/draft", "J-104 Secret");
+        let mut new = server.tab(&[]).await;
+        if goes_in_between {
+            server.app().make(None);
+            new.run(new.saying("hello")).await.unwrap();
+            assert_eq!(new.surface_ids().count(), 0);
+        }
+        server.app().make(empty());
+        new.run(new.saying("hello")).await.unwrap();
+        // The page that was open all the while still has what the component wrote.
+        let brought = json!(old.pressing("desk", "go").forwarded_props).to_string();
+        assert!(brought.contains("J-104 Secret"), "{brought}");
+        assert_eq!(
+            went(&server, &mut old, "desk").await,
+            BOTH_NAMED,
+            "the surface was away: {goes_in_between}"
+        );
+    }
+}
+
+/// The first thing that this release does with an older thread is to write the document of a page.
+#[tokio::test]
+async fn a_document_that_is_written_first_keeps_that_nobody_knows_what_an_older_release_placed() {
+    let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+    let server = Server::start_on(Desk::new([]).with_desk(), Arc::clone(&store));
+    server.app().places.store(true, Ordering::Relaxed);
+    let mut old = server.tab(&[]).await;
+    server.app().places.store(false, Ordering::Relaxed);
+    let mut new = server.tab(&[]).await;
+    new.write("desk", "/question", "");
+    new.run(new.saying("thanks")).await.unwrap();
+    as_an_older_release_kept_it(&store).await;
+    let ctx = server.talk.serve(&You, "desk", RenderCtx::new()).await;
+    let page = server.page.render(&Orders {}, &ctx).expect("a page");
+    let html = page.into_parts_unchecked().html;
+    assert!(html.contains("data-a2ui-surface"), "the desk is drawn");
+    let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+    let stored = store.load("you", id.as_str()).await.unwrap().unwrap();
+    assert_eq!(
+        stored.thread.kept("forma.conversation.placed"),
+        Some(&json!({ "desk": null }))
+    );
+    // The page that was open all the while still has the record in the field.
+    let press = old.pressing("desk", "ask");
+    let brought = json!(press.forwarded_props).to_string();
+    assert!(brought.contains("Record Secret"), "{brought}");
+    old.run(press).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "ask". It also brought "both", "customer", "name", "question", "topic", from the application's data, which you are not shown."#
+    );
+}
+
+/// What remains, and is said in AS-29: that a button could be pressed is one yes or no of what its rule reads.
+#[tokio::test]
+async fn a_rule_of_a_button_that_reads_a_record_says_whether_it_holds_by_the_press_and_nothing_more(
+) {
+    let with = |name: &str, pattern: &str| {
+        let value = json!({ "@path": "/app/owner" });
+        let rule =
+            json!({ "@call": "regex", "args": { "value": value.clone(), "pattern": pattern } });
+        let mut button = button(name, json!({ "owner": value, "rule": rule.clone() }));
+        button["@checks"] = json!([{ "condition": rule, "message": "no" }]);
+        button
+    };
+    let components = json!([
+        { "id": "root", "component": "Column", "children": ["with_a", "with_b"] },
+        with("with_a", "^A"),
+        with("with_b", "^B"),
+        label(),
+    ]);
+    let answer = then(components);
+    let server = Server::start(Desk::new([answer.as_str()]));
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    tab.run(tab.pressing("answer", "with_a")).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "with_a". It also brought "owner", "rule", from the application's data, which you are not shown."#
+    );
+    // The rule of the other does not hold, so nobody can press it.
+    let press = std::panic::AssertUnwindSafe(|| tab.pressing("answer", "with_b"));
+    assert!(std::panic::catch_unwind(press).is_err());
 }

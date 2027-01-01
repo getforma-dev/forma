@@ -187,13 +187,19 @@ The model has to know what was said before. `turn.asked()` makes the messages of
 sentence of the person and of the agent, and a press as one more sentence.
 
 **A press tells the model what the model wrote and what the person typed, and names the rest.** An entry of the
-context that the model wrote out, or bound to its own data or to a field, is told with its value. One that reads your
-records under `/app`, in any way, is named and not told: `The person pressed "watered". It also brought "name", from
-the application's data, which you are not shown.` So a record that you placed for the page does not reach your
-provider by a press. On a page that missed a run only what the model wrote out is told, because the page may show an
-older screen. On a surface of your own screen only a text is told that a person typed into a field which you always
-wrote as `""`. A choice is named, because its options are your words. What `reply` wants the model to know beyond that,
-it says in a `Message::User` of its own.
+context that the model wrote out, or bound to its own data or to a field of the Basic Catalog, is told with its value.
+One that reads your records under `/app`, in any way, is named and not told: `The person pressed "watered". It also
+brought "name", from the application's data, which you are not shown.` So a record that you placed for the page does
+not reach your provider by a press. A component of your own catalog is held to the same: it writes what you have it
+write, such as the key of a row, into a path that the model chose, so an entry that reads the part of the data where
+such a component is bound is named too, and with it what a person typed into a field of your own catalog. It stays so
+when the model takes the component away, because what it wrote is still in the page. On a page that missed a run only
+what the model wrote out is told, because the page may show an older screen. The model reads that the press `also
+brought "name" from a page that may show an older screen`, and that it is to ask the person to send it again, and the
+second press is told. On a surface of your own screen only a text is told that a person typed into a field which you
+always wrote as `""`. A choice is named, because its options are your words. One yes or no a press does tell: a model
+may give a button a rule in `@checks` that reads a record, and that the person could press it says that the rule held.
+What `reply` wants the model to know beyond that, it says in a `Message::User` of its own.
 
 **A button that a model wrote can raise any name, with any context, behind any label.** The checks hold the screen to
 the catalog, and not to the truth. So `reply` decides by the name and the context of a press, never by what the button
