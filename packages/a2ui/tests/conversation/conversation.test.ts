@@ -382,6 +382,28 @@ describe('what must not happen to a person', () => {
     talk.dispose();
   });
 
+  it('a page of another release reads that it is out of date, and what was typed stays in its field', async () => {
+    const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
+    const screen = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft: '' }, sendDataModel: true })], 'a2ui-surface-shopping');
+    // The server has been released since, with another version of a catalog: it refuses a press, a sentence and an answer.
+    const stale = (): Response => refuse(422, 'A2UI_CATALOG_MISMATCH');
+    const { agent, place, notice } = page(marked(), steps(screen), stale, stale);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    await talk.say('Milk');
+    const input = place!.querySelector('input')!;
+    input.value = 'Eggs';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const ask of [() => talk.send({ action: PRESS }), () => talk.say('And tea')]) {
+      expect(await ask()).toMatchObject({ kind: 'failed', code: 'A2UI_CATALOG_MISMATCH', status: 422 });
+      expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['This page is out of date.', 'Load the page again']);
+      expect([place!.querySelector('input'), input.value, talk.processor.surface('shopping')?.dataModel.get('/draft')]).toEqual([input, 'Eggs', 'Eggs']);
+    }
+    // The sentence that was refused is not in the conversation: it is the person's still.
+    expect(selectMessages(talk.client.store).map(({ content }) => content)).not.toContain('And tea');
+    expect(agent.requests).toHaveLength(3);
+    talk.dispose();
+  });
+
   it('a press that the server refused is told, and what the person typed is still there', async () => {
     const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
     const screen = (draft: string) => snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft }, sendDataModel: true })], 'a2ui-surface-shopping');

@@ -501,7 +501,7 @@ await run(); // the first paint
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
 | What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
-| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
+| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. A server that holds a conversation says the same to a page that has another version of one of its catalogs. Ask the person to load the page again |
 | `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. `renderStatuses` shows them, or you do |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |

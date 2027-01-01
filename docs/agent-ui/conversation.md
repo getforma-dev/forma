@@ -533,9 +533,9 @@ that is loaded does. So a press or a sentence on the old page is refused with an
 no screen comes: the old one stays. The person reads `This page is out of date.`, with the button that loads it
 again, and the new page begins with an empty thread. A store that outlives the server spares them that.
 
-They read the same, with the same button, on a page that has no catalog of components in common with the server. Where
-the two share one, and only your own is of another release, the run ends with an error:
-[An older page and a newer server](components.md#an-older-page-and-a-newer-server) has what happens then.
+They read the same, with the same button, on a page of another release than the server: one that has no catalog of
+components in common with it, or another version of a catalog of your own. `reply` is not called for such a page.
+[An older page and a newer server](components.md#an-older-page-and-a-newer-server) has more.
 
 ### A reload in the middle of an answer
 

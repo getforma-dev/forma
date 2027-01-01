@@ -623,10 +623,28 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         places: &[&'static str],
         origin: &str,
     ) -> Result<Self, StartError> {
+        Self::start_with(app, store, places, origin, &[CATALOG])
+    }
+
+    /// The same, for an application that draws with these catalogs.
+    fn start_with(
+        app: C,
+        store: Arc<dyn ThreadStore>,
+        places: &[&'static str],
+        origin: &str,
+        catalogs: &[&str],
+    ) -> Result<Self, StartError> {
         let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+        // A catalog beside the one of the fixture has no component here, and so no view: the build lists it with none.
+        let mut listed: Value = serde_json::from_str(&manifest).expect("JSON");
+        for document in catalogs.iter().skip(1) {
+            let id = serde_json::from_str::<Value>(document).expect("JSON")["catalogId"].clone();
+            listed["catalogs"][id.as_str().expect("an id")] = json!({ "views": {} });
+        }
+        let manifest = listed.to_string();
         let setup = Setup {
-            catalogs: &[CATALOG],
+            catalogs,
             manifest: &manifest,
             file: &file,
             page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
@@ -664,13 +682,16 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
 
     /// A tab of this person on the thread `name`, which the server has named and no document drew.
     async fn tab(&self, who: &str, name: &str) -> SurfacePage {
+        self.tab_of(who, name, vec![Arc::clone(&self.catalog)])
+            .await
+    }
+
+    /// The same, of a page that was built with these catalogs.
+    async fn tab_of(&self, who: &str, name: &str, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
         let router = Router::new().route("/agent", self.talk.agent());
         let id = self.talk.open(&visitor(who), name).await;
         let page = TestPage::new(router, "/agent").header("x-visitor", who);
-        SurfacePage::new(
-            page.on_thread(id.as_str()).naming_runs(),
-            vec![Arc::clone(&self.catalog)],
-        )
+        SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), catalogs)
     }
 
     async fn stored(&self, who: &str, name: &str) -> Option<Thread> {
@@ -1037,6 +1058,148 @@ async fn the_log_says_which_catalogs_both_sides_have_when_a_surface_names_anothe
     }
     say(&mut page, "fail").await;
     assert!(!server.talk.app().log().join("").contains("both name"));
+}
+
+/// A catalog of the application's own, in one version. It has no component: what is held is which pages a server takes.
+fn club(version: &str) -> String {
+    let id = format!("https://example.com/catalogs/club/{version}/catalog.json");
+    json!({ "protocolVersion": "1.0", "catalogId": id, "components": {} }).to_string()
+}
+
+fn catalog(document: &str) -> Arc<Catalog> {
+    Arc::new(Catalog::from_json(&serde_json::from_str(document).unwrap()).unwrap())
+}
+
+#[tokio::test]
+async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_each_way_that_a_page_asks(
+) {
+    let store = || Arc::new(MemoryThreadStore::new());
+    let start = |catalogs: &[&str]| {
+        Server::start_with(Shop::default(), store(), &["orders"], ORIGIN, catalogs)
+            .expect("it starts")
+    };
+    let (v1, v2) = (club("v1"), club("v2"));
+    let server = start(&[CATALOG, &v2]);
+    let standard = || Arc::clone(&server.catalog);
+    // A page of this release, with a row on its list and a question of the agent that is open.
+    let mut current = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v2)])
+        .await;
+    paint(&mut current).await;
+    add(&mut current, "Milk").await;
+    say(&mut current, "clear the list").await;
+    assert_eq!(current.questions().len(), 1);
+    let kept = json!(server.stored("ann", "week").await);
+    let seen = server.talk.app().seen.lock().unwrap().len();
+    server.talk.app().log();
+
+    // A tab of the release before, on the same thread: it has the first version of the club's catalog.
+    let mut old = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v1)])
+        .await;
+    let sentence = old.saying("hello");
+    let press = current.pressing("orders", "add");
+    let mut answer = old.request();
+    answer.resume = current.answering(&ResumeEntryStatus::Resolved, None).resume;
+    let mut replay = old.request();
+    replay.forwarded_props = Some(json!({ "forma": { "replay": { "version": 1 } } }));
+    let mut screen = old.request();
+    screen.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
+    for (way, request) in [
+        ("a sentence", sentence),
+        ("a press", press),
+        ("an answer", answer),
+        ("a replay", replay),
+        ("the screen", screen),
+    ] {
+        let refused = old.run(request).await.expect_err(way);
+        assert_eq!(
+            (refused.status, refused.code.as_str()),
+            (422, "A2UI_CATALOG_MISMATCH"),
+            "{way}"
+        );
+        // `reply` was not called, and the thread is what it was: its list, its question, its runs.
+        assert_eq!(server.talk.app().seen.lock().unwrap().len(), seen, "{way}");
+        assert_eq!(json!(server.stored("ann", "week").await), kept, "{way}");
+        // The log says which catalog, which version the page has and which the server has.
+        let log = server.talk.app().log();
+        let [line] = &log[..] else {
+            panic!("{way}: one line, and not {log:?}")
+        };
+        assert!(
+            line.starts_with("A2UI_CATALOG_MISMATCH in the thread week."),
+            "{line}"
+        );
+        for words in [
+            "the version \"v1\"",
+            "draws with \"https://example.com/catalogs/club/v2/catalog.json\"",
+            "another release",
+        ] {
+            assert!(line.contains(words), "{way}: {words} in {line}");
+        }
+    }
+    assert_eq!(old.surface_ids().count(), 0);
+    // Nothing of it was answered for the person: the page of this release still has the question, and its yes counts.
+    let yes = current.answering(&ResumeEntryStatus::Resolved, None);
+    current.run(yes).await.expect("the answer");
+    assert_eq!(rows(&current), Vec::<String>::new());
+
+    // A page that does not name the club's catalog at all goes on as before: it may have been built without it.
+    let mut without = server.tab("ann", "week").await;
+    assert_eq!(
+        kinds(&say(&mut without, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    // So does one that names a catalog which this server has in no version, beside one that both have.
+    let other = catalog(&club("v1").replace("/club/", "/choir/"));
+    let mut stranger = server.tab_of("ann", "week", vec![standard(), other]).await;
+    assert_eq!(
+        kinds(&say(&mut stranger, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    // And a page that has both versions is of this release.
+    let mut both = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v1), catalog(&v2)])
+        .await;
+    assert_eq!(
+        kinds(&say(&mut both, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(server.talk.app().log(), Vec::<String>::new());
+
+    // A server that has both versions serves the older page with its own.
+    let patient = start(&[CATALOG, &v2, &v1]);
+    let mut old = patient
+        .tab_of(
+            "ann",
+            "week",
+            vec![Arc::clone(&patient.catalog), catalog(&v1)],
+        )
+        .await;
+    assert_eq!(
+        kinds(&say(&mut old, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(patient.talk.app().seen.lock().unwrap().len(), 1);
+    // With no catalog in common a page is refused as before, and nothing more is in the log.
+    let mut alone = server.tab_of("ann", "week", vec![catalog(&v1)]).await;
+    let refused = alone
+        .run(alone.saying("hello"))
+        .await
+        .expect_err("nothing in common");
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (422, "A2UI_CATALOG_MISMATCH")
+    );
+    assert_eq!(server.talk.app().log(), Vec::<String>::new());
 }
 
 #[tokio::test]

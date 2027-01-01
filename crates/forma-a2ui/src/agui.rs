@@ -106,6 +106,9 @@ pub struct PageRequest {
     /// The surface of a refused press, and whether this thread has a record of it.
     #[cfg(feature = "conversation")]
     refused_on: Option<(String, bool)>,
+    /// Why the page is of another release than the server: [`ServedCatalogs::other_release`].
+    #[cfg(feature = "conversation")]
+    other_release: Option<CapabilitiesError>,
     /// The offers that the press of [`Asks::Action`] fits.
     #[cfg(all(feature = "conversation", feature = "agent"))]
     offered: Vec<Offered>,
@@ -167,10 +170,11 @@ impl PageRequest {
 
         // In this order (3.3): the action is judged against what the person saw.
         let declared = a2ui.and_then(|a2ui| a2ui.get(RENDERER_CAPABILITIES));
-        let catalogs = match declared {
-            Some(declared) => served.agree(Some(declared), now)?,
-            None => served.agree(described(input).as_ref(), now)?,
-        };
+        let described = declared.is_none().then(|| described(input)).flatten();
+        let declared = declared.or(described.as_ref());
+        let catalogs = served.agree(declared, now)?;
+        #[cfg(feature = "conversation")]
+        let other_release = served.other_release(declared, now);
         let data = a2ui.and_then(|a2ui| a2ui.get("a2uiRendererDataModel"));
         let data = data.and_then(|data| {
             let mut ignore = |problems: &[Problem]| {
@@ -255,9 +259,18 @@ impl PageRequest {
             is_whole,
             #[cfg(feature = "conversation")]
             refused_on,
+            #[cfg(feature = "conversation")]
+            other_release,
             #[cfg(all(feature = "conversation", feature = "agent"))]
             offered,
         })
+    }
+
+    /// Why the page is of another release than the server, when it is: it has a catalog of the server's in another
+    /// version, and in none that the server draws with.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn other_release(&self) -> Option<&CapabilitiesError> {
+        self.other_release.as_ref()
     }
 
     /// The surface of a refused press that this thread has no record of: it was sent in a run whose end was not

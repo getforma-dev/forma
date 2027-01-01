@@ -120,6 +120,40 @@ impl ServedCatalogs {
         }
     }
 
+    /// A catalog of this server that the page has in another version, and in none that is served now: the page is of
+    /// another release than the server, and cannot draw what the server draws with that catalog. A page that does not
+    /// name the catalog in any version is none: it may have been built without it.
+    ///
+    /// The error names the catalog as the page has it and as this server does, both of which the server knows: its own
+    /// ids, and of the page's only the version.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn other_release(
+        &self,
+        capabilities: Option<&Value>,
+        now: SystemTime,
+    ) -> Option<CapabilitiesError> {
+        let named = supported(capabilities?).ok()?;
+        let open = self.older.iter().filter(|(_, until)| now < *until);
+        let served = self.current.iter().chain(open.map(|(catalog, _)| catalog));
+        let served: Vec<&str> = served.map(|catalog| catalog.id()).collect();
+        named.iter().find_map(|id| {
+            let (name, version) = name_of(id)?;
+            let same = |other: &&&str| name_of(other).is_some_and(|(its, _)| its == name);
+            let own: Vec<&str> = served.iter().filter(same).copied().collect();
+            if own.is_empty() || named.iter().any(|id| own.contains(id)) {
+                return None;
+            }
+            Some(CapabilitiesError {
+                code: ErrorCode::CatalogNotFound,
+                path: format!("/{PROTOCOL_VERSION}/supportedCatalogIds"),
+                message: format!(
+                    "the page has the version {version:?} of a catalog, and this server draws with {}. The page is of another release, and was told to load again",
+                    quoted(&own)
+                ),
+            })
+        })
+    }
+
     /// Names only ids that the server knows: what else the page wrote stays out of the logs.
     fn nothing_in_common(&self, named: &[&str]) -> CapabilitiesError {
         let ended = self.older.iter().map(|(catalog, _)| catalog.id());
@@ -140,6 +174,30 @@ impl ServedCatalogs {
             message: format!("{page}. {server}"),
         }
     }
+}
+
+/// The name of a catalog and its version, as its id has them: the version is the last part of the address that reads
+/// `v1`, or `v1_0` as upstream writes it, and the name is the id around it. An id without such a part has no version,
+/// and no other version of it is known. The build reads an id in the same way when it keeps a released catalog
+/// (`versionOf` in `build/published.ts` of `@getforma/a2ui`).
+#[cfg(feature = "conversation")]
+fn name_of(id: &str) -> Option<((&str, &str), &str)> {
+    let is_number =
+        |number: &str| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit());
+    let is_version = |part: &str| {
+        part.strip_prefix('v')
+            .is_some_and(|rest| rest.split('_').all(is_number))
+    };
+    let mut end = id.len();
+    // Not the first part: a version stands behind a slash.
+    while let Some(slash) = id[..end].rfind('/') {
+        let part = &id[slash + 1..end];
+        if is_version(part) {
+            return Some(((&id[..slash], &id[end..]), part));
+        }
+        end = slash;
+    }
+    None
 }
 
 fn quoted(ids: &[&str]) -> String {
@@ -250,3 +308,52 @@ impl fmt::Display for CapabilitiesError {
 }
 
 impl std::error::Error for CapabilitiesError {}
+
+#[cfg(all(test, feature = "conversation"))]
+mod tests {
+    use super::name_of;
+
+    /// What the build takes as the version of an id, and no more: `packages/a2ui/tests/build/published.test.ts`.
+    #[test]
+    fn the_name_of_a_catalog_is_its_id_without_the_last_part_that_is_a_version() {
+        let club = "https://example.com/catalogs/club/v1/catalog.json";
+        assert_eq!(
+            name_of(club),
+            Some((("https://example.com/catalogs/club", "/catalog.json"), "v1"))
+        );
+        assert_eq!(
+            name_of(&club.replace("v1", "v12")).map(|(name, _)| name),
+            name_of(club).map(|(name, _)| name)
+        );
+        // As upstream writes it, and at the end of an address.
+        let basic = "https://a2ui.org/specification/v1_0/basic_catalog.json";
+        assert_eq!(name_of(basic).map(|(_, version)| version), Some("v1_0"));
+        assert_eq!(
+            name_of("https://example.com/club/v3"),
+            Some((("https://example.com/club", ""), "v3"))
+        );
+        // The last such part is the version, and the one before it belongs to the name.
+        assert_eq!(
+            name_of("https://example.com/v1/club/v2/c.json").map(|(_, version)| version),
+            Some("v2")
+        );
+        assert_ne!(
+            name_of("https://example.com/v1/club/v2/c.json").map(|(name, _)| name),
+            name_of("https://example.com/v2/club/v2/c.json").map(|(name, _)| name)
+        );
+        // No version: a word that only begins like one, a part without a number, a number without the letter, and no slash before it.
+        for id in [
+            "https://example.com/club/version1/c.json",
+            "https://example.com/club/v/c.json",
+            "https://example.com/club/1/c.json",
+            "https://example.com/club/v1_/c.json",
+            "https://example.com/club/v_1/c.json",
+            "https://example.com/club/V1/c.json",
+            "v1",
+            "club-v1.json",
+            "",
+        ] {
+            assert_eq!(name_of(id), None, "{id}");
+        }
+    }
+}

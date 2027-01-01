@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D67, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D68, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -2459,6 +2459,19 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 | The list of media origins | Stays a comparison. It says where a page may load from, so each side says it |
 
 - Cost if wrong: a warning that a developer did not ask for, in development alone. For the time zone: a page that relied on showing dates as written while its server named a zone now shows them in that zone.
+
+### 9.9 A page of another release (FORMA-651)
+
+**D68. A conversation refuses a page that has one of its catalogs in another version, before `reply` is called.** A tab stays open over a release. Its page named the Basic Catalog, which both sides have, and the application's own catalog in the version before. So the request was taken, `reply` ran and may have written to a database, and only its `show` found that the page could not draw the screen. The person read to try again, and the database had it twice.
+
+| Question | Decided |
+|---|---|
+| Who refuses? | `Conversations::run`, after `PageRequest::read` and before anything of the thread is touched: HTTP 422 with `A2UI_CATALOG_MISMATCH`, which the page reads as "This page is out of date.". `Conversation::failed` hears the same code, with the version that the page has and the ids that the server draws with, and no other word of the page. It holds for every way a page asks, the replay and the screen of a page that opens included |
+| What is the name of a catalog? | Its id without its version: the last part of the address that reads `v1`, or `v1_0` as upstream writes it. `name_of` in `capabilities.rs` reads it, as `versionOf` in `build/published.ts` does for the build, which gives a changed catalog its next id by the same part. An id without such a part has no other version |
+| Which page is refused? | One that names a catalog with the name of one that the server draws with, and no id of that name that the server has. A page that does not name the catalog at all is taken, because it may have been built without it. A server that has both versions serves each page with its own |
+| Why not in `ServedCatalogs::agree`? | That is the negotiation of the standard, whose line upstream's suites draw: a page and a server with one catalog in common go on. A handler that reads `PageRequest` by hand decides itself what it draws for such a page. The conversation calls `reply` for the application, so it is the one that has to know before |
+
+- Cost if wrong: a page that named an older version of a catalog beside the current one of another, and whose screens never used the first, is asked to load again where it worked before.
 
 ## 10. Seams for tickets that own no module above
 

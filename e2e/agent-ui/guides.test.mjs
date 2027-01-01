@@ -637,6 +637,33 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   assert.match((await sent).postData(), /"context":\{"amount":20\}/);
   assert(words.includes('the agent gets the event `give` with `{ "amount": 20 }`'));
   assert.deepEqual(person.problems, []);
+
+  // An older page and a newer server: this page, whose requests name the version before of the club's catalog.
+  await person.page.waitForFunction(() => !document.querySelector('[data-forma-working]'));
+  const asked = [];
+  await person.page.route('**/agent', route => {
+    asked.push(route.request().postData());
+    return route.continue({ postData: route.request().postData().replaceAll('/club/v1/', '/club/v0/') });
+  });
+  await goal().getByRole('spinbutton').fill('30');
+  await goal().getByRole('button', { name: 'Give' }).click();
+  const [, outOfDate] = /The person reads\s+`([^`]+)`, with the button that loads the page again, and what they typed is still in its field/.exec(text);
+  await person.page.waitForFunction(words => document.querySelector('#notice').firstChild?.nodeValue === words, outOfDate);
+  assert.equal(await person.page.locator('#notice button').textContent(), 'Load the page again');
+  assert.equal(await goal().getByRole('spinbutton').inputValue(), '30');
+  // The same for a sentence, which stays in its field.
+  await person.page.locator('#words').fill('Thanks');
+  await person.page.keyboard.press('Enter');
+  await person.page.waitForFunction(() => document.querySelector('#working').textContent === '' && document.querySelector('#notice').firstChild?.nodeValue === 'This page is out of date.');
+  assert.equal(await person.page.locator('#words').inputValue(), 'Thanks');
+  assert.equal(asked.length, 2);
+  // The log has it twice, with the version of the page and the id of the server, and `reply` has logged nothing.
+  const refusals = server.output().split('\n').filter(line => line.includes('A2UI_CATALOG_MISMATCH'));
+  assert.equal(refusals.length, 2, server.output());
+  for (const line of refusals) assert(line.includes('"v0"') && line.includes('/club/v1/catalog.json'), line);
+  assert(words.includes('Your log has `A2UI_CATALOG_MISMATCH`, with the version that the page has and the id that the server draws with.'));
+  // The browser says of an answer that is an error that it is one.
+  assert.deepEqual(person.problems.filter(problem => !/422/.test(problem)), []);
   await person.context.close();
   await server.stop();
 });

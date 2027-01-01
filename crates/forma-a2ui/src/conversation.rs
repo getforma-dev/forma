@@ -203,8 +203,8 @@ pub struct Showing<'a, C: Conversation> {
 #[non_exhaustive]
 pub struct Failure<'a> {
     /// What it was, in a word that does not change: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`,
-    /// `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED` or
-    /// `REPLY_FAILED`.
+    /// `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`,
+    /// `REPLY_FAILED` or `A2UI_CATALOG_MISMATCH`.
     pub code: &'static str,
     /// The thread. `?` for a store that failed when a page named a thread that no server of yours did.
     pub thread_id: &'a str,
@@ -1480,6 +1480,16 @@ impl<C: Conversation> Conversations<C> {
         let surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
         let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
+        // The same for a page of another release, which has one of them in another version: before `reply`, which
+        // may write to a database, and whose `show` would only then find that the page cannot draw the screen.
+        if let Some(error) = page.other_release() {
+            self.app.failed(&Failure {
+                code: "A2UI_CATALOG_MISMATCH",
+                thread_id: input.thread_id(),
+                detail: error,
+            });
+            return Err(error.clone().into());
+        }
         // In the order of `Setup::catalogs`, as `serve` draws: the first is the catalog of a surface, and a page that
         // names its own in another order was drawn with that one all the same.
         page.catalogs
