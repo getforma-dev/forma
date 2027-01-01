@@ -14,44 +14,39 @@
 //   // pageerror: text                  a page-level onEnd error with no location
 //   // esbuild: LINE COL message       an uncoded esbuild error at that place
 
-import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { makeStack, write } from './fixtures.js';
 
 const OWN_ESBUILD = path.dirname(createRequire(import.meta.url).resolve('esbuild/package.json'));
 
-/** `from` at `to`, each file a hard link to its own (a copy where the file system gives none): the tests change neither. */
-function linkTree(from: string, to: string): void {
-  if (!statSync(from).isDirectory()) {
-    try {
-      linkSync(from, to);
-    } catch {
-      copyFileSync(from, to);
-    }
-    return;
-  }
-  mkdirSync(to, { recursive: true });
-  for (const name of readdirSync(from)) linkTree(path.join(from, name), path.join(to, name));
-}
-
 /**
  * Puts the REAL esbuild under `npmDir/node_modules`, in place of a stand-in:
- * this package's own install, its scripts copied and its program (10 MB, in
- * the platform package beside it) hard-linked, so that an app costs no disk.
+ * this package's own install, its scripts copied and the platform package
+ * beside it, which holds its program (10 MB), linked, so that an app costs no
+ * disk. Never a hard link to the program: macOS now and then kills a program
+ * that is started through a new one while another process links the same file.
+ * `copy` is for a test that looks for the running program by its path in the
+ * app, or that changes it.
  *
  * The real esbuild bundles what a page imports (FORMA-586), and the fixtures
  * install a Forma package as its package.json alone. Each of them gets an
  * entry file here, a CommonJS module, from which every name can be imported:
  * the app then builds as one with the real packages does.
  */
-export function installRealEsbuild(npmDir: string): void {
+export function installRealEsbuild(npmDir: string, { copy = false }: { copy?: boolean } = {}): void {
   const nm = path.join(npmDir, 'node_modules');
   rmSync(path.join(nm, 'esbuild'), { recursive: true, force: true });
   cpSync(OWN_ESBUILD, path.join(nm, 'esbuild'), { recursive: true });
   const platforms = path.join(path.dirname(OWN_ESBUILD), '@esbuild');
   rmSync(path.join(nm, '@esbuild'), { recursive: true, force: true });
-  if (existsSync(platforms)) linkTree(platforms, path.join(nm, '@esbuild'));
+  for (const name of existsSync(platforms) ? readdirSync(platforms) : []) {
+    const to = path.join(nm, '@esbuild', name);
+    mkdirSync(path.dirname(to), { recursive: true });
+    if (copy) cpSync(path.join(platforms, name), to, { recursive: true });
+    else symlinkSync(path.join(platforms, name), to, 'junction');
+  }
   const forma = path.join(nm, '@getforma');
   for (const name of existsSync(forma) ? readdirSync(forma) : []) {
     const entry = path.join(forma, name, 'index.js');
