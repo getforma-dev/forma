@@ -341,10 +341,20 @@ function viewsOf(sources: readonly Source[], lastGood: Map<Source, ServerCatalog
     // A component without a file is pending: the generator refuses any other.
     const views = Object.keys(components).filter(component => server[component]?.browserOnly !== true)
       .flatMap(component => [`${component}.tsx`, `${component}.ts`].find(file => beside.includes(file)) ?? []);
-    const { modules, diagnostics } = withoutPageAdvice(() => compileViews(compiler, views.map(file => join(folder, file)), near));
+    const modules = new Map<string, Uint8Array>();
+    const diagnostics: CompilerDiagnostic[] = [];
+    // One by one: what is refused can stand in a file that a view imports, and the advice is for the view.
+    for (const view of views.map(file => join(folder, file))) {
+      const compiled = withoutPageAdvice(() => compileViews(compiler, [view], near));
+      for (const [component, module] of compiled.modules) modules.set(component, module);
+      for (const each of compiled.diagnostics) {
+        const said = each.strict ? forView(each, name, view) : each;
+        diagnostics.push(each.strict ? { ...said, fix: fixOf(said, name) } : said);
+      }
+    }
     own.add(id);
     if (!diagnostics.some(({ strict }) => strict)) lastGood.set(source, { id, server, modules });
-    reports.push({ catalog: name, diagnostics: diagnostics.map(each => (each.strict ? { ...forView(each, name), fix: fixOf(forView(each, name), name) } : each)), isServed: lastGood.has(source) });
+    reports.push({ catalog: name, diagnostics, isServed: lastGood.has(source) });
   }
   // An application's own catalog goes before a package's of the same id, as it does before the standard one.
   const served = [...sources.flatMap(source => lastGood.get(source) ?? []), ...packaged.filter(({ id }) => !own.has(id))];
