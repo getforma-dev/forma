@@ -78,8 +78,9 @@ afterEach(() => {
   restore.clear();
 });
 
+// Windows holds a program that has just ended for a moment longer.
 afterAll(() => {
-  if (!keep) rmSync(work, { recursive: true, force: true });
+  if (!keep) rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
 describe('recipe-code: add-island (BB-084)', () => {
