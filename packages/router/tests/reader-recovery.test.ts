@@ -120,6 +120,41 @@ describe('the reader\'s act starts the journal anew: a trusted click, and a retu
     expect(hrefs(replace)).toEqual(['/']); expect(status()).not.toContain(STOPPED);
   });
 
+  // The click is marked before its own handlers run: they are what asks for the reload.
+  const button = (onClick: (event: Event) => void) => { const element = document.createElement('button'); element.addEventListener('click', onClick); root.append(element); return element; };
+  const press = (element: Element, real = true) => { const event = new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }); element.dispatchEvent(real ? trusted(event) : event); };
+
+  it('takes a "Log out" button whose handler changes the account at once, as the first click in a document that a reload made', async () => {
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
+    for (let turn = 2; turn <= 4; turn++) {
+      await reload(); press(button(() => router!.invalidateContext()));
+      expect(hrefs(replace)).toHaveLength(turn); expect(status()).not.toContain(STOPPED); expect(journal()).toHaveLength(1);
+    }
+  });
+
+  it('takes a click whose propagation a menu stops, where the account changes a moment later', async () => {
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
+    await reload(); press(button(event => event.stopPropagation())); router!.invalidateContext();
+    expect(hrefs(replace)).toEqual(['/', '/']); expect(status()).not.toContain(STOPPED);
+  });
+
+  it('takes a button that calls navigate() to an address in no route, at every click in a tab', async () => {
+    // A browser runs the microtasks that a listener queued before it calls the next listener. So navigate()
+    // from the button's own handler reaches recover() before the click has bubbled to the document.
+    for (let turn = 1; turn <= 3; turn++) {
+      await load('/', { adapter: adapter('browser') }); let result: Promise<unknown> | undefined;
+      const event = () => trusted(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+      window.dispatchEvent(event()); result = router!.navigate('/sw.js'); await flush(); document.dispatchEvent(event());
+      expect(await result).toMatchObject({ kind: 'document-navigation' }); expect(hrefs(assign)).toHaveLength(turn);
+    }
+  });
+
+  it('does not take such a click from a script', async () => {
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
+    await reload(); press(button(() => router!.invalidateContext()), false);
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
+  });
+
   it('does not carry an act from one Document to the next', async () => {
     await load('/'); document.dispatchEvent(trusted(new MouseEvent('click', { bubbles: true }))); router!.invalidateContext();
     expect(hrefs(replace)).toEqual(['/']);
@@ -489,11 +524,12 @@ describe('what stays as it was', () => {
   });
 
   it('removes on dispose every listener that it added', async () => {
-    const added = vi.spyOn(document, 'addEventListener'), removed = vi.spyOn(document, 'removeEventListener');
+    const spies = [document, window].map(target => [vi.spyOn(target, 'addEventListener'), vi.spyOn(target, 'removeEventListener')] as const);
     await load('/'); router!.dispose(); router = undefined;
-    const names = (spy: typeof added) => spy.mock.calls.map(([type, , capture]) => `${type}:${capture === true}`).sort();
-    expect(names(removed as typeof added)).toEqual(names(added));
-    // One listener for click, and none that waits for a key or a pointer.
-    expect(names(added)).toEqual(['click:false', 'submit:false', 'visibilitychange:false']);
+    const names = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(([type, , capture]) => `${type}:${capture === true}`).sort();
+    for (const [added, removed] of spies) expect(names(removed)).toEqual(names(added));
+    // One listener marks the reader's click, in the capture phase at the window; none waits for a key or a pointer.
+    expect(names(spies[0][0])).toEqual(['click:false', 'submit:false', 'visibilitychange:false']);
+    expect(names(spies[1][0])).toEqual(['click:true', 'pageshow:false', 'popstate:false']);
   });
 });
