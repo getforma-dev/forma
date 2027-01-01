@@ -224,8 +224,12 @@ async fn a_request_for_the_thread_and_a_question_that_is_asked_once_more_take_no
 ) {
     let store = Arc::new(MemoryThreadStore::new());
     let ledger = Ledger::with(100);
-    let server = Server::new(endpoint(&store, &ledger), |_, run| async move {
-        run.interrupt(vec![question()]).await.unwrap();
+    let server = Server::new(endpoint(&store, &ledger), |input, run| async move {
+        if input.answers().is_empty() {
+            run.interrupt(vec![question()]).await.unwrap();
+        } else {
+            run.complete().await.unwrap();
+        }
     });
     let asked = server.run("ada", &ask("t", "send the report")).await;
     assert_eq!(asked.last().unwrap()["outcome"]["type"], "interrupt");
@@ -249,7 +253,8 @@ async fn a_request_for_the_thread_and_a_question_that_is_asked_once_more_take_no
     // The answer starts a run, which is asked for.
     let answer = json!([{"interruptId": "send-it", "status": "cancelled"}]);
     let answer = with(ask("t", ""), json!({"messages": [], "resume": answer}));
-    server.run("ada", &answer).await;
+    let done = server.run("ada", &answer).await;
+    assert_eq!(done.last().unwrap()["type"], "RUN_FINISHED");
     assert_eq!((ledger.asked(), ledger.left(), server.runs()), (2, 98, 2));
 }
 
@@ -381,4 +386,95 @@ async fn a_ledger_that_hangs_goes_with_its_request_and_the_thread_is_free_again(
         assert_eq!(server.runs(), 0);
         assert!(store.load("ada", "t").await.unwrap().is_none());
     }
+}
+
+/// A ledger that takes one, and whose yes is still on its way then.
+struct Late(Ledger, Arc<Notify>);
+
+impl RunBudget for Late {
+    fn allow<'a>(&'a self, owner: &'a str, thread_id: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async move {
+            let _taken = self.0.allow(owner, thread_id).await;
+            self.1.notify_one();
+            std::future::pending().await
+        })
+    }
+}
+
+/// A store that waits before its first save, and says when each save begins and ends.
+struct Slow {
+    store: Arc<MemoryThreadStore>,
+    begins: Arc<Notify>,
+    may_save: Arc<Semaphore>,
+    saved: Arc<Semaphore>,
+}
+
+impl ThreadStore for Slow {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.store.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        revision: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            self.begins.notify_one();
+            let _may = self.may_save.acquire().await.unwrap();
+            let result = self.store.save(owner, id, revision, thread).await;
+            self.saved.add_permits(1);
+            result
+        })
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.store.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.store.delete_owner(owner)
+    }
+}
+
+#[tokio::test]
+async fn a_page_that_leaves_before_its_run_has_begun_may_have_taken_one_and_nothing_gives_it_back()
+{
+    let input = ask("t", "hi");
+    // While the ledger is asked: this one has taken one by then.
+    let ledger = Ledger::with(100);
+    let taken = Arc::new(Notify::new());
+    let store = Arc::new(MemoryThreadStore::new());
+    let late = Late(ledger.clone(), Arc::clone(&taken));
+    let server = Server::answering(RunEndpoint::new(Arc::clone(&store)).budget(late));
+    tokio::select! {
+        response = server.post("ada", &input) => panic!("it was answered: {}", response.status()),
+        () = taken.notified() => {}
+    }
+    assert_eq!((ledger.asked(), ledger.left(), server.runs()), (1, 99, 0));
+    assert!(store.load("ada", "t").await.unwrap().is_none());
+
+    // After the yes, while the thread is saved.
+    let ledger = Ledger::with(100);
+    let begins = Arc::new(Notify::new());
+    let (may_save, saved) = (Arc::new(Semaphore::new(0)), Arc::new(Semaphore::new(0)));
+    let slow = Slow {
+        store: Arc::clone(&store),
+        begins: Arc::clone(&begins),
+        may_save: Arc::clone(&may_save),
+        saved: Arc::clone(&saved),
+    };
+    let server = Server::answering(RunEndpoint::new(slow).budget(ledger.clone()));
+    tokio::select! {
+        response = server.post("ada", &input) => panic!("it was answered: {}", response.status()),
+        () = begins.notified() => {}
+    }
+    may_save.add_permits(1);
+    // What the page brought, and then the end of a run that nobody waits for.
+    let _both = saved.acquire_many(2).await.unwrap();
+    assert!(store.load("ada", "t").await.unwrap().is_some());
+    assert_eq!((ledger.asked(), ledger.left(), server.runs()), (1, 99, 0));
 }
