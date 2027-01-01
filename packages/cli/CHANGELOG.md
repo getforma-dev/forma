@@ -4,7 +4,10 @@
 or [try the repairs page tutorial](https://getforma.dev/docs/3.2/agents/).
 The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
-## [Unreleased]
+## [3.2.7]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.7) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.7/packages/cli)
 
 - `forma check` finds what the app's build refuses when it bundles a page, on a
   browser page and on a server-rendered one. It now makes the first step of the
