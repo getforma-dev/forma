@@ -667,9 +667,11 @@
       /* It can still be found and read. A broken edge says that it does nothing, without a colour. */
       &[aria-disabled="true"] {
         border: var(--_a2ui-stroke) dashed var(--_a2ui-edge);
-        background: none;
         color: var(--_a2ui-muted);
         cursor: not-allowed;
+
+        /* Under the pointer too: the colour of a button that works would take the reason out of sight. */
+        &, &:hover { background: none; }
       }
       /*
        * A press belongs to the button and not to its words, so an update that replaces them between the press and the

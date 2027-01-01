@@ -32,6 +32,11 @@ Goal {
   amount?: DynamicNumber  // What the person is about to give. Bind it: typing writes it.
   give?: Action  // Raised when a person presses the button.
   note?: Child  // One component under the bar, such as a Text that thanks the last giver.
+  gifts?: {
+    id: string  // What tells two gifts apart, such as "g17". No two rows share it.
+    name: string  // Who gave it.
+    amount: number  // How much it was.
+  }[] | DataBinding | FunctionCall  // The last gifts, the newest first.
 }
 // Write "give" as {"event": {"name": "give", "context": {"amount": {"@path": <the path "amount" is bound to>}}}}.
 

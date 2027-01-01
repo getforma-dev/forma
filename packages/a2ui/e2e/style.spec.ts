@@ -445,6 +445,19 @@ test('a note without words takes no room, and a failed rule has a sign beside it
   await openGallery(page, 'button');
   expect(await style(page, '#button-disabled .a2ui-button', 'border-top-style', 'cursor')).toEqual(['dashed', 'not-allowed']);
   expect(await style(page, '#button-default .a2ui-button', 'border-top-style', 'cursor')).toEqual(['solid', 'pointer']);
+  // And it keeps its look under the pointer, whatever its variant: the reason in it is read there.
+  for (const variant of [null, 'primary', 'borderless']) {
+    const look = await page.locator('#button-disabled .a2ui-button').first().evaluate((button, variant) => {
+      if (variant === null) button.removeAttribute('data-variant');
+      else button.setAttribute('data-variant', variant);
+      button.style.transition = 'none';
+      return [getComputedStyle(button).backgroundColor, getComputedStyle(button).color];
+    }, variant);
+    await page.locator('#button-disabled .a2ui-button').first().hover();
+    expect(look[0], `${variant}`).toBe('rgba(0, 0, 0, 0)');
+    expect(await style(page, '#button-disabled .a2ui-button:hover', 'background-color', 'color'), `${variant}`).toEqual(look);
+    await page.mouse.move(0, 0);
+  }
   // An option that the filter hides is hidden, though the sheet lays the others out.
   await openGallery(page, 'choice-picker');
   await page.locator('#choice-picker-filterable input[type=search]').fill('an');

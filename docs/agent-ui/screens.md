@@ -268,8 +268,8 @@ Each field is bound to a place in the data, and writes there what the person ent
 | `TextField` | A text. With `variant(TextFieldVariant::Number)` still a text, with a decimal point | Parse it, and hold it to a range. `LongText` is several lines, and `Obscured` hides what is typed |
 | `CheckBox` | `true` or `false` | |
 | `Slider` | A number between `min` and `max` | `steps` is how many steps there are from one end to the other |
-| `ChoicePicker` | A list of the values that are chosen, also when only one may be | Its `options` are `ChoicePickerOptions`, each with a `label` and a `value` |
-| `DateTimeInput` | A text: a day as `2027-02-03`, with a time when `enable_time` is set | Begin with `""`, and set `enable_date` |
+| `ChoicePicker` | A list of the values that are chosen, also when only one may be | One may be chosen, and several with `variant(ChoicePickerVariant::MultipleSelection)`. Its `options` are `ChoicePickerOptions`, each with a `label` and a `value` |
+| `DateTimeInput` | A text. With `enable_date` a day, `2027-02-03`, with `enable_time` a time, `17:30:00`, and with both `2027-02-03T17:30:00` | Begin with `""`, and set one of the two or both |
 
 Give every place that a field is bound to a first value, as the four lines of `data` do. Then a change to the screen
 cannot take away what was typed.
@@ -285,8 +285,13 @@ A `Check` is a condition and the sentence for when it fails. The condition is a 
 
 | On | What a person sees |
 |---|---|
-| A field | The sentence under it, from the start, as a hint. The field is marked as wrong when the person has left it so, and not before they were in it or while a word is half typed |
+| A `TextField` or a `DateTimeInput` | The sentence under it, from the start, as a hint. The field is marked as wrong when the person has changed it and leaves it so, or when a wrong value came from the agent. Who only passes through an empty field sees the hint and no mark, and so does who leaves a time half typed |
+| A `ChoicePicker`, a `CheckBox` or a `Slider` | The sentence under it, and the field marked as wrong, both from the start |
 | A `Button` | It takes no press while one of its rules fails, and says which. The Tab key still finds it, so a screen reader reads the reason there |
+
+A field that a person has used and that the agent then empties, with `turn.entered.set`, is marked as if they had left
+it so. In a form that you empty, or with a `ChoicePicker`, a `CheckBox` or a `Slider` that is not filled in yet, put the
+rule on the button alone.
 
 The rules are held by the page, for the person. A request can be written by anybody, so `reply` holds them again,
 and adds what no page can know:
@@ -391,8 +396,11 @@ over the server's when its script runs.
 ## What goes over the line
 
 `turn.show()` saves the state and then sends the screen. A page that has the last screen is sent what changed, as
-messages of A2UI. Ada has saved her details, for two people, and presses **Take a place** in the 42nd of the hundred
-rows. For the list, this goes over the line:
+messages of A2UI. The first press after a load may bring the whole screen, and every one after it brings what
+changed.
+
+Ada has saved her details, for two people, and presses **Take a place** in the 42nd of the hundred rows. For the list,
+this goes over the line:
 
 ```text
 {"updateDataModel":{"path":"/classes/41/left","surfaceId":"classes","value":10},"version":"1.0"}
@@ -411,7 +419,7 @@ stands beside it small.
 |---|---|
 | Rows of a list | A number in one row is one message. A row more at the end is one, and in the middle the rows after it too |
 | What a person typed | Is not written over by a change that did not touch its place in the data |
-| A page that does not have the last screen | Another tab, or one that lost its connection: it is sent everything |
+| A page that does not have the last screen | Another tab, or one that lost its connection: it is sent everything. So is a page that was just loaded, once: with its first request, or when it opens and asks for what the HTML did not bring |
 | A surface that `screen` does not make any more | Leaves the page |
 | A long life | After 256 messages of changes a surface is sent whole once, so what a thread keeps of it has a bound |
 | The most | A surface with all of its data has to fit into 1,048,576 bytes. A larger one is refused, and nothing is sent: show fewer rows |

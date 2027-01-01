@@ -49,6 +49,11 @@ mod builders {
             Self(self.0.with("amount", value.into()), self.1)
         }
 
+        /// The last gifts, the newest first.
+        pub fn gifts(self, value: impl Into<a2ui::Dynamic<a2ui::List<GoalGifts>>>) -> Self {
+            Self(self.0.with("gifts", value.into()), self.1)
+        }
+
         /// Raised when a person presses the button.
         pub fn give(self, value: impl Into<GoalGive>) -> Self {
             Self(self.0.with("give", value.into()), self.1)
@@ -77,6 +82,46 @@ mod builders {
         const NAME: &'static str = "Goal";
         fn settings(self) -> a2ui::Settings {
             self.0.carry("give", "amount", "amount", None)
+        }
+    }
+
+    /// What stands at `/components/Goal/properties/gifts/oneOf/0/items` in the catalog.
+    #[derive(Debug, Clone)]
+    pub struct GoalGifts<R1 = a2ui::Set, R2 = a2ui::Set, R3 = a2ui::Set>(a2ui::Settings, a2ui::PhantomData<(R1, R2, R3)>);
+
+    impl GoalGifts<missing::Amount, missing::Id, missing::Name> {
+        /// With its required settings still to be given.
+        pub fn new() -> Self {
+            Self(a2ui::Settings::new(), a2ui::PhantomData)
+        }
+    }
+
+    impl<R1, R2, R3> GoalGifts<R1, R2, R3> {
+        /// How much it was.
+        ///
+        /// Required.
+        pub fn amount(self, value: impl Into<a2ui::Number>) -> GoalGifts<a2ui::Set, R2, R3> {
+            GoalGifts(self.0.with("amount", value.into()), a2ui::PhantomData)
+        }
+
+        /// What tells two gifts apart, such as "g17". No two rows share it.
+        ///
+        /// Required.
+        pub fn id(self, value: impl Into<String>) -> GoalGifts<R1, a2ui::Set, R3> {
+            GoalGifts(self.0.with("id", value.into()), a2ui::PhantomData)
+        }
+
+        /// Who gave it.
+        ///
+        /// Required.
+        pub fn name(self, value: impl Into<String>) -> GoalGifts<R1, R2, a2ui::Set> {
+            GoalGifts(self.0.with("name", value.into()), a2ui::PhantomData)
+        }
+    }
+
+    impl From<GoalGifts> for a2ui::Value {
+        fn from(value: GoalGifts) -> Self {
+            value.0.into()
         }
     }
 
@@ -124,9 +169,21 @@ mod builders {
 
     /// Each stands in the type of a builder while a required setting of that name is missing.
     pub mod missing {
+        /// `amount`.
+        #[derive(Debug, Clone)]
+        pub enum Amount {}
+
+        /// `id`.
+        #[derive(Debug, Clone)]
+        pub enum Id {}
+
         /// `label`.
         #[derive(Debug, Clone)]
         pub enum Label {}
+
+        /// `name`.
+        #[derive(Debug, Clone)]
+        pub enum Name {}
 
         /// `raised`.
         #[derive(Debug, Clone)]

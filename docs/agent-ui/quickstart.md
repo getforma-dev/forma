@@ -37,9 +37,9 @@ node forma/e2e/agent-ui/take-starter.mjs tip-calculator
 cd tip-calculator
 ```
 
-That makes two folders. `tip-calculator` is your application. `archives` beside it holds the packages and crates of
-the clone, packed as a registry will have them. Your application names them by their path, so leave `archives` where
-it is.
+That makes two folders. `tip-calculator` is your application. The name is yours to choose, and it goes into its
+`Cargo.toml`, `admin/build.ts` and README. `archives` beside it holds the packages and crates of the clone, packed as
+a registry will have them. Your application names them by their path, so leave `archives` where it is.
 
 An application of your own installs the same files, and commits them. It does not need the starter: these lines pack
 them from the clone. Begin in the folder that holds `forma`, and write the name of your application for `my-app`:
@@ -163,9 +163,9 @@ In `src/agent.rs` again, name a new component in the list of `root`, and add its
 ```
 
 `Rounded up to a cent.` now stands under `24.15 each`. The list of `root` says what is on the screen and in which
-order. A component that no list names is a mistake, and the server then draws nothing of the screen. The 18
-components of the standard's Basic Catalog are in `forma_a2ui::basic`. A setting that one does not have does not
-compile: `Text::new().colour("red")` stops the build, because there is no method named `colour`.
+order. A component that no list names is a mistake, and the server then draws nothing of the screen. Its log names the
+component. The 18 components of the standard's Basic Catalog are in `forma_a2ui::basic`. A setting that one does not
+have does not compile: `Text::new().colour("red")` stops the build, because there is no method named `colour`.
 
 ### 4. A colour
 

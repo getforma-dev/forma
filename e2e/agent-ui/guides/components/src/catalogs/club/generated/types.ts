@@ -1,7 +1,7 @@
 // Generated from catalog.ts by @getforma/a2ui/build. Do not edit.
 
 import type { Handlers, PageLocale } from '@getforma/a2ui';
-import type { AccessibilityAttributes, Action, Child, ComponentId, DynamicNumber, DynamicString, Metadata } from '@getforma/a2ui';
+import type { AccessibilityAttributes, Action, Child, ComponentId, DataBinding, DynamicNumber, DynamicString, FunctionCall, Metadata } from '@getforma/a2ui';
 
 /** How far a collection is: what came in, of what is needed. */
 export type GoalComponent = {
@@ -26,6 +26,8 @@ export type GoalComponent = {
   give?: Action;
   /** One component under the bar, such as a Text that thanks the last giver. */
   note?: Child;
+  /** The last gifts, the newest first. */
+  gifts?: { id: string; name: string; amount: number }[] | DataBinding | FunctionCall;
 };
 
 /** How far a collection is: what came in, of what is needed. */
@@ -44,13 +46,15 @@ export interface GoalProps {
   give: boolean;
   /** One component under the bar, such as a Text that thanks the last giver. */
   note: string;
+  /** The last gifts, the newest first. */
+  gifts: { id: string; name?: string; amount?: number }[];
   /** Worked out from the others. */
   step: number;
   /** Worked out from the others. */
   filled: number;
   domId: string;
 }
-export type GoalHandlers = Handlers<GoalProps, { label: string; raised: number; amount: number }, 'give'>;
+export type GoalHandlers = Handlers<GoalProps, { label: string; raised: number; amount: number; gifts: { id: string; name?: string; amount?: number }[] }, 'give'>;
 export interface GoalDerive {
   filled: (props: GoalProps, row: undefined, page: PageLocale) => number;
 }

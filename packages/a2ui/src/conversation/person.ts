@@ -69,7 +69,7 @@ const BY_CODE: Readonly<Record<string, Word>> = {
 };
 /** What is still true once a tool of the page has run. Every other sentence speaks of the request with the results alone: that nothing was done, or to ask again. */
 const AFTER_TOOL: readonly Word[] = ['cut', 'asked', 'signedOut', 'stale', 'spent', 'unreadable'];
-/** After these a person can do nothing here but load the page again, or may want to. Not while the agent answers: that would end the answer. */
+/** After these a person can do nothing here but load the page again, or may want to. Not while the agent answers: that would end the answer. And not after a `failed` that no server answered. */
 const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'behind', 'missing', 'stale', 'closed'];
 
 /**
@@ -104,7 +104,9 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = own === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
-    const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word) && !isCutOff();
+    // No server answered, so most likely there is none to load the page from: what was typed would be gone.
+    const isUnanswered = word === 'failed' && !status;
+    const hasButton = own === undefined && word !== undefined && !seconds && !isUnanswered && WITH_BUTTON.includes(word) && !isCutOff();
     clearTimeout(over);
     if (sentence === undefined) return element.replaceChildren();
     if (element.firstChild?.nodeValue !== sentence || (element.childNodes.length > 1) !== hasButton) {

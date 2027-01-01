@@ -137,12 +137,24 @@ test('a missing date is asked for, and held against them once they left it empty
   await draw(page, { when: '' }, when({ '@checks': [{ condition: { '@call': 'required', args: { value: at('/when') } }, message: 'Pick a day.' }] }));
   expect(await lines(page)).toEqual([null, '', '', 'Pick a day.']);
   await expect(page.getByLabel('When')).toHaveAccessibleDescription('Pick a day.');
+  // Passing through is no answer.
+  await page.getByLabel('When').click();
+  await leave(page);
+  expect(await lines(page)).toEqual([null, '', '', 'Pick a day.']);
   await page.getByLabel('When').fill('2025-06-15');
   expect(await lines(page)).toEqual([null, '', '', '']);
   await page.getByLabel('When').fill('');
   expect(await lines(page)).toEqual([null, '', '', 'Pick a day.']);
   await leave(page);
   expect(await lines(page)).toEqual(['true', 'Pick a day.', '', '']);
+});
+
+test('a time that is left half typed is not held against them', async ({ page }) => {
+  await draw(page, { when: '' }, when({ enableDate: false, enableTime: true, '@checks': [{ condition: { '@call': 'required', args: { value: at('/when') } }, message: 'Pick a time.' }] }));
+  await enter(page);
+  await page.keyboard.type('5');
+  await leave(page);
+  expect([await shown(page), await lines(page)]).toEqual(['', [null, '', '', 'Pick a time.']]);
 });
 
 test('the control may change what it lets a person pick, and keeps the value', async ({ page, problems }) => {

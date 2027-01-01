@@ -120,7 +120,8 @@ Ok(Screen::from(list).at("seats", seats(showing.state, showing.catalogs)?))
 ```
 
 The `Setup` then has `places: &["guests", "seats"]`, and the script tells the page where that surface stands, with
-`placeOf` above. Both are drawn into the first HTML, each in its place.
+`placeOf` above. Both are drawn into the first HTML, each in its place. A surface that a model draws needs `placeOf`
+alone, with any element of your page, and no entry in `places`.
 
 ## What both sides have to say the same
 

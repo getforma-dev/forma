@@ -195,9 +195,9 @@ called, and the question still waits for its no. A question without `expires_at`
 ### An answer from another tab
 
 A second tab on the thread gets the question when it opens, and with whatever it sends next. The first answer counts.
-The other tab is refused with `INTERRUPT_ANSWERED`: its form goes, and the person reads
-`This question is not open any more.`, with the button that loads the page again. That tab still shows the screen
-from before the answer.
+The other tab is refused with `INTERRUPT_ANSWERED` when it sends another answer: its form goes, and where it stood the
+person reads `This was answered already.` The notice of the page says `This question is not open any more.`, with the
+button that loads the page again. That tab still shows the screen from before the answer.
 
 ### Two questions at once
 

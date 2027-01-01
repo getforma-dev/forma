@@ -244,26 +244,27 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const reads = (outcome, words) => { element.written = []; tellPerson(element, words)(outcome); return [element.written[0] ?? '', element.written.length > 1]; };
     const text = guide('conversation.md');
     const table = text.split('## What became of it')[1].split('\n## ')[0];
-    const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, (without a network)|, with a status from (\d+) to (\d+))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
+    const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, without a (network|status)|, with a status from (\d+) to (\d+))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
     assert.equal(rows.length, table.match(/^\| `\w+`/gm).length, 'every row is read');
     // The refusals of the crate, each with its status, and those of which the package makes `busy`.
     const statuses = new Map([...read('crates/forma-ag-ui/src/input.rs').matchAll(/=> \((\d{3}), "([A-Z_0-9]+)", "/g)].map(([, status, code]) => [code, Number(status)]));
     const later = /const LATER = \[(.+)\];/.exec(read('packages/a2ui/src/conversation/index.ts'))[1].match(/\w+/g);
-    for (const [, kind, code, isOffline, from, , sentence, button] of rows) {
-      const status = statuses.get(code) ?? (from && Number(from));
+    for (const [, kind, code, lacks, from, , sentence, button] of rows) {
+      // The plain row of `failed` is that of a server which answered with an error.
+      const status = statuses.get(code) ?? (from ? Number(from) : kind === 'failed' && !code && !lacks ? 503 : undefined);
       const seconds = /Try again in (\d+) seconds/.exec(sentence)?.[1];
       const outcome = { kind, ...(code && { code }), ...(status && { status }), ...(seconds && { result: { status: 'failed', failure: { retryAfter: Number(seconds) } } }) };
       if (statuses.has(code)) assert.equal(kind, later.includes(code) ? 'busy' : 'failed', `the kind of ${code}`);
-      browser.onLine = !isOffline;
-      assert.deepEqual([sentence === 'Nothing' ? '' : sentence, button === 'Yes'], reads(outcome), `${kind} ${code ?? isOffline ?? status ?? ''}`);
+      browser.onLine = lacks !== 'network';
+      assert.deepEqual([sentence === 'Nothing' ? '' : sentence, button === 'Yes'], reads(outcome), `${kind} ${code ?? lacks ?? status ?? ''}`);
       // No sentence has the button without a network.
       browser.onLine = false;
       assert.equal(reads(outcome)[1], false, `${kind} ${code ?? ''} without a network`);
       browser.onLine = true;
     }
-    assert(rows.some(([, , , isOffline]) => isOffline), 'the commonest lost connection is in the table');
+    for (const what of ['network', 'status']) assert(rows.some(([, , , lacks]) => lacks === what), `the connection that is lost without a ${what} is in the table`);
     // A refusal with a status, and with no code that has a sentence: which of the two rows holds, for each status.
-    const rowOf = isRefusal => rows.find(([, kind, code, isOffline, from]) => kind === 'failed' && !code && !isOffline && !!from === isRefusal);
+    const rowOf = isRefusal => rows.find(([, kind, code, lacks, from]) => kind === 'failed' && !code && !lacks && !!from === isRefusal);
     const [, , , , from, to, refusal] = rowOf(true);
     const [, ...others] = /Not (\d+), (\d+) and (\d+): those read as `failed` alone/.exec(table).map(Number);
     // And 401 is a sign-in that has ended, whatever the code: the sentence of the row of `NO_OWNER`, without the button.
@@ -284,6 +285,9 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
     assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
+    // No server answered: the sentence of `failed` has no button, and the two that send a person to the page keep it.
+    for (const words of ['the sentence of `failed` has none when no server answered', '`cut` and the sentence after a tool keep it also then']) assert(table.replaceAll(/\s+/g, ' ').includes(words), `conversation.md: ${words}`);
+    assert.deepEqual([{ kind: 'failed' }, { kind: 'cut' }, { kind: 'failed', afterTool: true }].map(outcome => reads(outcome)[1]), [false, true, true]);
     // With tools of the page an outcome speaks of the request with the results, and says so by its mark. Nobody is told
     // to try again then. This guide says so in one sentence, and the one on questions has which sentences change.
     const [, most] = /\bMAX_ROUNDS = (\d+);/.exec(read('packages/a2ui/src/conversation/index.ts'));
@@ -661,6 +665,9 @@ test('the sentences that the guides on models, on questions and on security quot
       const sentence = reads(outcome);
       assert(sentence.length > 10 && flat(name).includes(`\`${sentence}\``), `${name} quotes what a person reads after ${JSON.stringify(outcome)}: ${sentence}`);
     }
+    // And after the last of them no button stands, as the row says: it would lead a person to their sign-in.
+    tellPerson(element)({ kind: 'failed' });
+    assert(element.written.length === 1 && flat('security.md').includes('So no button stands there either, and the person has to load the page themselves |'));
     // The line of Axum that the guide on security gives for a route that answers 401 is the one that its module runs.
     const [, line] = /Answer 401 on that route, as `Staff` does: `([^`]+)`/.exec(flat('security.md'));
     assert(read('crates/forma-a2ui/tests/guides/security.rs').includes(line) && line.includes('StatusCode::UNAUTHORIZED'), line);
@@ -972,6 +979,8 @@ test('the guide on testing: the numbers and the names that it gives are those of
   const [, idle] = /idleTimeoutMs: ([\d_]+),/.exec(read('packages/ag-ui/src/limits.ts'));
   assert.equal(Number(idle.replaceAll('_', '')), 30_000);
   says('After 30 seconds of silence the page gives it up, and the outcome is `cut`');
+  // Passed when it is exceeded: `packages/ag-ui/tests/testing.test.ts` has a pause of 30 seconds and a longer one.
+  says('One of more than 30 seconds ends in `cut`');
   assert.match(read(`${exampleOf('testing.md')}tests/page.test.ts`), /advanceTimersByTimeAsync\(30_100\);\n {2}expect\(\(await silence\)\.kind\)\.toBe\('cut'\)/);
   // The tabs of the inspector, in its own order.
   const [, tabs] = /=> \(\{\n? *(Runs: [^}]+?),?\n? *\}\)|\{ *(Runs: [^}]+) *\}/.exec(read('packages/a2ui/src/inspector/panel.ts')) ?? [];

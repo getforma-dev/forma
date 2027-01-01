@@ -569,3 +569,40 @@ async fn a_second_tab_acts_on_the_list_as_it_is_and_a_button_that_is_gone_is_ref
     assert_eq!(first.surface_ids().collect::<Vec<_>>(), ["packing"], "the page is as the thread is");
     assert_eq!(server.state("packing").await, json!({ "things": ["Socks", "Map", "Hat"], "answered": "" }));
 }
+
+/// An agent that says one thing and then takes long.
+struct Slow(Arc<tokio::sync::Notify>);
+
+impl Conversation for Slow {
+    type Owner = You;
+    type State = Packing;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        Ok(list(showing.state, "", showing.catalogs)?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        turn.say("Socks are in the top drawer.").await?;
+        self.0.notify_one();
+        std::future::pending().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        eprintln!("{failure}");
+    }
+}
+
+#[tokio::test]
+async fn what_the_agent_had_said_stays_when_the_person_leaves_in_the_middle_and_nobody_says_that_the_rest_is_missing() {
+    let said = Arc::new(tokio::sync::Notify::new());
+    let server = Server::start(Slow(Arc::clone(&said)));
+    let mut first = server.tab("packing").await;
+    // As the guide on testing has it: the request is dropped once the agent is where the test wants it.
+    tokio::select! {
+        _ = first.run(first.saying("Where are my socks")) => panic!("the agent takes long"),
+        () = said.notified() => {}
+    }
+    let second = server.tab("packing").await;
+    assert_eq!(second.last_words(), "Socks are in the top drawer.");
+    assert_eq!((second.refused(), second.failed()), (None, None));
+}

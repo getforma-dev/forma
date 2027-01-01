@@ -266,12 +266,15 @@ impl Conversation for Goals {
         let mut surface = Surface::new("goals", showing.catalogs)?;
         surface
             .add("root", List::new().children(path("/goals").each("goal")))?
-            .add("goal", goal.amount(path("gift")).give(GoalGive::new()))?
+            .add("goal", goal.amount(path("gift")).give(GoalGive::new()).gifts(path("gifts")))?
             .data(
                 "/goals",
                 json!([
-                    { "name": "Paint the fence", "raised": 12, "gift": 1 },
-                    { "name": "Mow the pitch", "raised": 3, "gift": 2 },
+                    { "name": "Paint the fence", "raised": 12, "gift": 1, "gifts": [
+                        { "id": "g2", "name": "Ben", "amount": 4 },
+                        { "id": "g1", "name": "Ada", "amount": 8 },
+                    ] },
+                    { "name": "Mow the pitch", "raised": 3, "gift": 2, "gifts": [] },
                 ]),
             )?;
         Ok(surface.into())
@@ -301,6 +304,22 @@ async fn in_a_list_an_action_brings_what_the_row_of_its_component_holds() {
         tab.run(tab.raising("goals", "goal", "give", row)).await.unwrap();
     }
     assert_eq!(server.state("goals").await, json!([2, 1]));
+}
+
+#[tokio::test]
+async fn the_server_draws_the_rows_of_a_list_in_a_view_and_none_where_there_are_none() {
+    let html = without_marks(&document(&start_with(Goals), "goals").await);
+    says("The server draws the rows too, so they are in the first HTML.");
+    let lists: Vec<&str> = html
+        .split("<ul class=\"goal-gifts\">")
+        .skip(1)
+        .map(|rest| rest.split("</ul>").next().expect("it ends"))
+        .collect();
+    assert_eq!(
+        lists,
+        [r#"<li data-forma-key="g2">Ben: 4 hours</li><li data-forma-key="g1">Ada: 8 hours</li>"#, ""],
+        "{html}"
+    );
 }
 
 #[test]

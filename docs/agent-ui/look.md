@@ -280,7 +280,7 @@ agent turned off says why.
 | Many small changes come in a row in a live region | The first, and then what the region says when it is quiet. Fifty updates are one or two announcements, of 1,000 characters at most |
 | A person types while the agent answers | Nothing talks over their letters |
 | A request of the page is on its way | Nothing: a press is confirmed by what comes back. A page that wants a sentence writes one from `talk.client.store.status()` |
-| The agent asks a question | That the assistant is waiting for an answer, also to a person who is in a field. The question itself stands in the form, and is not read out. The focus goes to it from a button of a surface, and never out of a field. When nothing more is asked, it goes back to where the person was |
+| The agent asks a question | That the assistant is waiting for an answer, also to a person who is in a field. The question itself stands in the form, and is not read out. The focus goes to it from a button of a surface, and never out of a field. When nothing more is asked, it goes back to where the person was. When their yes took away the row with the button that they had pressed, it stays at the place of the question |
 | A part could not be drawn | The sentence under the surface, `Part of this could not be shown.` |
 
 **The result of a press.** A person presses a button, the total changes, and nothing is said. So make the component

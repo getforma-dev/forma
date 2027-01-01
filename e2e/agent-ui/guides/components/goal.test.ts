@@ -75,6 +75,30 @@ it('a rule gives the step of the field for each unit, and a child stands under t
   expect([screen.element('root').querySelector('input')!.step, screen.element('root').querySelector('p')!.textContent]).toEqual(['1', '12 of 40 hours']);
 });
 
+it('the gifts are a list: a row that changes keeps its element, one more row comes first, and there may be none', async () => {
+  const gifts = [{ id: 'g2', name: 'Ben', amount: 20 }, { id: 'g1', name: 'Ada', amount: 50 }];
+  screen = await drawSurface([catalog, basicCatalog], {
+    components: [{ id: 'root', component: 'Goal', label: 'A new roof', raised: 70, target: 5000, gifts: { '@path': '/gifts' } }],
+    dataModel: { gifts },
+  });
+  const rows = (): HTMLElement[] => [...screen!.element('root').querySelectorAll('li')];
+  const texts = (): (string | null)[] => rows().map(row => row.textContent);
+  says('Under the line a person sees `Ben: 20 euros`, and then `Ada: 50 euros`.');
+  expect(texts()).toEqual(['Ben: 20 euros', 'Ada: 50 euros']);
+  const [ben, ada] = rows();
+  says('They then follow the data when the agent changes it, and the row itself stays.');
+  await screen.write('/gifts/0/amount', 25);
+  expect([texts(), rows()[0] === ben, rows()[1] === ada]).toEqual([['Ben: 25 euros', 'Ada: 50 euros'], true, true]);
+  await screen.write('/gifts', [{ id: 'g3', name: 'Cem', amount: 5 }, { ...gifts[0], amount: 30 }, gifts[1]]);
+  expect([texts(), rows()[1] === ben, rows()[2] === ada]).toEqual([['Cem: 5 euros', 'Ben: 30 euros', 'Ada: 50 euros'], true, true]);
+  await screen.write('/gifts', []);
+  expect(texts()).toEqual([]);
+  screen.dispose();
+  says('When an agent leaves `gifts` out, the list is empty.');
+  screen = await drawSurface([catalog, basicCatalog], { components: [{ id: 'root', component: 'Goal', label: 'A new roof', raised: 0, target: 5000 }] });
+  expect([rows().length, screen.reports()]).toEqual([0, []]);
+});
+
 it('a setting that the catalog does not have is refused by the page, and so is a unit that is no choice', async () => {
   for (const [wrong, place] of [[{ colour: 'red' }, '/components/0/colour'], [{ unit: 'days' }, '/components/0/unit']] as const) {
     const drawn = drawSurface([catalog, basicCatalog], { components: [{ id: 'root', component: 'Goal', label: 'A new roof', raised: 0, target: 5000, ...wrong }] });
