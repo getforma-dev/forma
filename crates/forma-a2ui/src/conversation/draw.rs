@@ -50,7 +50,13 @@ impl<C: Conversation> Turn<'_, C> {
     /// to `/ui/selected` has everything under `/ui` named. The Basic Catalog and Forma Data are known: their fields
     /// hold what a person typed, and a `Table` writes the key of the column that a person sorted by, which is a name
     /// that you gave the column and no value of a row. A function of your own catalog may write anywhere while an
-    /// action runs, so a surface on which an action calls one has every binding named.
+    /// action runs, so a surface on which an action calls one has every binding named. **Both hold until the surface is
+    /// removed**, also when the model takes the component away or binds it to another path: what it wrote stays in the
+    /// page's data.
+    ///
+    /// **What a press does say of a record is one yes or no.** A model may give a button a rule in `@checks` that reads
+    /// `/app`, and a person can press it only while the rule holds. And an entry that is named stood for something:
+    /// the page leaves out one that did not. Where a model may not know even that, answer such a press by your rules.
     ///
     /// On a page that does not have the thread's last run a binding is named in other words, because the page may
     /// show an older surface, with the same button bound to a record:
