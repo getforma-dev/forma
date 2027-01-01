@@ -332,6 +332,7 @@ spec/vendor/*/MANIFEST.sha256 text eol=lf
 # And the modules of a build that the tests of the `server` feature load, each held to its digest.
 /crates/forma-a2ui/tests/fixtures/served-page/*.ir binary
 /crates/forma-a2ui/tests/fixtures/data-catalog/*.ir binary
+/crates/forma-a2ui/tests/fixtures/guide-components/*.ir binary
 /docs/design/agent-ui/** text eol=lf
 /spec/agent-ui/** text eol=lf
 /bench/agent-ui/** text eol=lf
