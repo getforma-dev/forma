@@ -149,6 +149,7 @@ struct List {
 
 /// A handler that refuses as what stands on an endpoint does, after the request was read: a thread of somebody
 /// else, a state that it cannot read, and a rule of its own.
+#[allow(clippy::result_large_err)] // as Axum takes it: once for a request that is refused
 async fn careful(
     State(Shared(_, runs)): State<Shared>,
     request: RunRequest<User>,
