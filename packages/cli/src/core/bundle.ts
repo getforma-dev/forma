@@ -49,11 +49,12 @@
 // false "No matching export" errors. For a style sheet it is an empty one.
 // The stand-in of a file of the app's own that an error replaced keeps the
 // file's imports (`export * as … from`, which esbuild never drops; a style
-// sheet's @import), so that what lies below it stays in the graph and is
-// judged. A require() and an import() stay what they are: a package may give a
-// require() another file, and a file that a call loads is a CommonJS module,
-// in which no name is missing. An import that esbuild refuses in the stand-in
-// as it did in the file is kept in another form, or else left out.
+// sheet's head, as it is written), so that what lies below it stays in the
+// graph and is judged. A require() and an import() stay what they are: a
+// package may give a require() another file, and a file that a call loads is a
+// CommonJS module, in which no name is missing. An import that esbuild refuses
+// in the stand-in as it did in the file is kept in another form, or else left
+// out.
 //
 // An error that a stand-in makes is check's own, and is never noted: one that
 // is placed in a stand-in, or that says of a stand-in that it lacks a name or
@@ -253,27 +254,17 @@ function cssName(name: string): string {
 }
 
 const CSS_COMMENT = /\/\*[^]*?(?:\*\/|$)/g;
-const CSS_SPACE = String.raw`\s*(?:(?:<!--|-->)\s*)*`;
-const CSS_STRING = String.raw`"(?:[^"\\\n]|\\[^])*"|'(?:[^'\\\n]|\\[^])*'`;
-/** What may stand before the first @import that the build takes. */
-const CSS_HEAD = new RegExp(String.raw`^(?:${CSS_SPACE}@charset\s+(?:${CSS_STRING})\s*;)*(?:${CSS_SPACE}@layer\s+[^;{}\s\d][^;{}]*;)*`, 'i');
-/** The @import that stands there, to its end; group 1: what it names, as it is written. */
-const CSS_IMPORT = new RegExp(String.raw`${CSS_SPACE}@import\s*(${CSS_STRING}|url\(\s*(?:${CSS_STRING}|(?:[^\s"'()\\]|\\[^])*)\s*\))[^;{}@"']*(?:(?:${CSS_STRING})[^;{}@"']*)*(?:;|$)`, 'iy');
-
 /**
- * What a style sheet of the app imports, as it is written, with its quotes or
- * its url(); none where it is not read. Only the @imports that the build takes:
- * it passes over each that comes after another rule. Before the first one an
- * @charset and @layer statements may stand, and nothing between two.
+ * The statements at the head of a style sheet of the app, each on one line; none
+ * where it is not read. They are what stands before the first block, so all the
+ * @imports that the build takes are among them. It passes over others, by what
+ * stands before each; in the stand-in esbuild does so again.
  */
-function cssImports(file: string): string[] {
+function cssHead(file: string): string[] {
   const read = readRegular(file, SOURCE_FILE_CAP);
   if (!read.ok) return [];
-  const text = read.text.replace(CSS_COMMENT, ' ');
-  const names: string[] = [];
-  CSS_IMPORT.lastIndex = CSS_HEAD.exec(text)?.[0].length ?? 0;
-  for (let found = CSS_IMPORT.exec(text); found !== null; found = CSS_IMPORT.exec(text)) names.push(found[1]);
-  return names;
+  const [head] = `${read.text.replace(CSS_COMMENT, ' ').replace(/[\r\n]+/g, ' ')};`.split('{');
+  return head.slice(0, head.lastIndexOf(';') + 1).split(/(?<=;)\s*(?=@|$)/);
 }
 
 /**
@@ -350,7 +341,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
 
   /** The lines by which the stand-in of a file keeps its imports: for each the first that esbuild has not refused. */
   const keeping = (file: string, sheet: boolean): string[] => {
-    const ways = sheet ? cssImports(file).map((name) => [`@import ${name};`]) : (help.importsOf?.(file) ?? []).map(keepingLines);
+    const ways = sheet ? cssHead(file).map((statement) => [statement]) : (help.importsOf?.(file) ?? []).map(keepingLines);
     return ways.flatMap((way) => way.find((line) => !refused.get(file)?.has(line)) ?? []);
   };
   /** The stand-in of a file; with `kept`, one that keeps the file's imports. */
