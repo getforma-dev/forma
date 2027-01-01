@@ -214,7 +214,8 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     const isLate = expire() || code === 'INTERRUPT_EXPIRED';
     const open = untrack(questions);
     if (open.length > 0) tell(isDone || open[0]?.lost ? waits(open) : isLate ? 'expired' : 'unsent');
-    else tell(isDone ? 'sent' : ELSEWHERE.test(code) ? 'answered' : undefined);
+    // That it was sent is said while the agent works on it. Then the page shows what came of it.
+    else tell(ELSEWHERE.test(code) ? 'answered' : undefined);
     arm();
   };
 
@@ -278,7 +279,7 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     shown.forEach((question, index) => {
       const surface = processor.surface(question.id);
       if (surface) question.view ??= createUnownedRoot(() => mountSurface(surface, element, {
-        ...(messages && { messages }), verbatim: true, label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
+        ...(messages && { messages }), verbatim: true, label: shown.length > 1 ? questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text : name, idPrefix: `${idPrefix}-${question.id}`,
       }));
     });
     expire();

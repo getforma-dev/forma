@@ -18,8 +18,8 @@ it('a yes to a question without a schema is resolved without a payload, and a no
     page.answer([DONE]);
     page.press(press);
     await vi.waitFor(() => expect(page.sent()).toEqual([entry]));
-    await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
-    expect(page.frames()).toEqual([]);
+    // The run is over before anybody could read that the answer was sent.
+    await vi.waitFor(() => expect([page.sentence(), page.frames()]).toEqual(['', []]));
   }
 });
 
@@ -42,10 +42,42 @@ it('the entries go out as the schema has them, and the form is gone once the run
   expect(page.sent()).toEqual([{ interruptId: 'i', status: 'resolved', payload: { name: 'Ada', seats: 2, window: false, meal: 'fish', days: [2] } }]);
   finish([DONE]);
   await vi.waitFor(() => expect(page.client.store.status()).toBe('finished'));
-  // It stays for a person who comes to it later. The next question takes its place.
-  expect(page.sentence()).toBe('Your answer was sent.');
+  // What came of it is on the page now, and the sentence goes. The next question takes its place.
+  await vi.waitFor(() => expect(page.sentence()).toBe(''));
   await page.asks({ id: 'j', message: 'And back?' });
   expect(page.sentence()).toBe('Reports assistant is waiting for your answer.');
+});
+
+it('that the answer was sent is said while the agent works on it, and then goes without a word, unless the agent asks again or failed', async () => {
+  const ends: [end: ScriptStep, says: string, added: string[]][] = [
+    [DONE, '', []],
+    [ask({ id: 'j', message: 'And the copy?' }), 'Reports assistant is waiting for your answer.', ['Reports assistant is waiting for your answer.']],
+    [BROKEN, 'This did not work. You can send your answer again.', ['Reports assistant is waiting for your answer.', 'This did not work. You can send your answer again.']],
+  ];
+  for (const [end, says, added] of ends) {
+    const page = openPage();
+    await page.asks({ id: 'i', message: 'Delete the spring report?' });
+    let finish!: (events: object[]) => void;
+    page.answer(held(new Promise(resolve => { finish = resolve; })));
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+    // However long the agent works.
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(page.sentence()).toBe('Your answer was sent.');
+    const sentence = page.host.querySelector('.a2ui-questions-text')!;
+    // What a screen reader is given to say: every text that comes into the sentence, and no name or role of it that changes.
+    const heard: unknown[] = [];
+    new MutationObserver(records => heard.push(...records.flatMap(({ type, addedNodes }) => (type === 'childList' ? [...addedNodes].map(({ textContent }) => textContent) : [type])))).observe(sentence, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['role', 'aria-label', 'aria-live', 'hidden'] });
+    sentence.focus();
+    finish([end]);
+    await vi.waitFor(() => expect(page.sentence()).toBe(says));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect([page.sentence(), heard.filter(each => !added.includes(String(each)))]).toEqual([says, []]);
+    expect(page.frames()).toHaveLength(end === DONE ? 0 : 1);
+    // The sentence is empty and on the page, so whoever was there still is.
+    if (end === DONE) expect([heard, document.activeElement === sentence, sentence.isConnected]).toEqual([[], true, true]);
+    page.dispose();
+  }
 });
 
 it('an entry that does not fit is not sent, and the field says why until it is right', async () => {
@@ -93,7 +125,7 @@ it('no button looks as if it did nothing when a form comes or changes, only whil
   page.answer(async () => { await new Promise(resolve => setTimeout(resolve, 50)); return [DONE]; });
   page.press('Approve', 1);
   expect(states()).toEqual(['true', 'true', 'true']);
-  await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+  await vi.waitFor(() => expect([page.sentence(), page.frames()]).toEqual(['', []]));
 });
 
 it('a field that nobody touched is marked after a press, as a choice is, and right again when it is answered', async () => {
@@ -491,7 +523,7 @@ it('an answer that a run had is not late, whether the time ends during that run 
     // What was entered is there too, so the same answer goes out.
     expect([page.presses(), page.host.textContent?.includes('The time to answer this is over.')]).toEqual([['Send', 'Decline'], false]);
     page.press('Send');
-    await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+    await vi.waitFor(() => expect([page.sentence(), page.frames()]).toEqual(['', []]));
     expect(page.requests.slice(1).map(({ resume }) => resume)).toEqual(Array(2).fill([{ interruptId: 'i', status: 'resolved', payload: { why: 'It is old' } }]));
     document.body.replaceChildren();
     vi.setSystemTime(NOW);

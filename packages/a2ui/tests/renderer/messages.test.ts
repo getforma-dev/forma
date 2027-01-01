@@ -84,10 +84,11 @@ it('the words of an application replace those of the package one by one, each ma
 
 it('messages.json of the package lists every sentence with its name, and a translation of all of it leaves nothing in English', () => {
   const list = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../messages.json'), 'utf8')) as Record<string, string> & { icons: Record<string, string> };
-  const { lang, icons, ...sentences } = list;
-  expect(lang).toBe('en');
+  const { icons, ...sentences } = list;
+  // No language: whoever translates the file and leaves that line would have every word marked as English.
+  expect('lang' in list).toBe(false);
   // Every name of the two tables, in their order, each with the sentence that the package says.
-  const names = untold({}).filter(name => name !== 'icons') as MessageKey[];
+  const names = untold({}, []) as MessageKey[];
   expect(names.length).toBeGreaterThan(35);
   expect(Object.entries(sentences)).toEqual(names.map(name => [name, questionWords(name).text]));
   // Every icon of the Basic Catalog, with what it says in a button that has no words.
@@ -106,12 +107,17 @@ it('messages.json of the package lists every sentence with its name, and a trans
   // A translation: the list with other words under every name. No name is left, and no sentence is the English one.
   const other = (text: string): string => text.replace(/[a-z]+(?![^{]*\})/gi, word => 'ש'.repeat(word.length));
   const translated = { ...Object.fromEntries(Object.entries(sentences).map(([name, text]) => [name, other(text)])), lang: 'he', icons: Object.fromEntries(Object.keys(icons).map(name => [name, 'ש'])) } as Messages;
-  expect(untold(translated)).toEqual([]);
+  const all = Object.keys(icons);
+  expect(untold(translated, all)).toEqual([]);
+  // `icons` with a word for some of them is no whole translation, and with none it is as if it were not there.
+  expect(untold({ ...translated, icons: { home: 'ש', send: 'ש' } }, all)).toEqual(all.filter(name => name !== 'home' && name !== 'send').map(name => `icons.${name}`));
+  expect(untold({ ...translated, icons: {} }, all)).toEqual(['icons']);
+  expect(untold({ ...translated, icons: {} }, [])).toEqual([]);
   for (const name of names) {
     const { text, lang: said } = questionWords(name, translated, { label: 'ת', number: 1, all: 2, left: 1, answer: 'ת', limit: 3 });
     expect([name, /[a-z]{2}/i.test(text), said]).toEqual([name, false, 'he']);
   }
   // One that leaves names out says which, with the icons as one name.
-  expect(untold({ lang: 'he', close: 'סגור', news: 'חדש' })).toEqual(['icons', ...names.filter(name => name !== 'close' && name !== 'news')]);
-  expect(untold(Object.create({ close: 'inherited' }) as Messages)).toContain('close');
+  expect(untold({ lang: 'he', close: 'סגור', news: 'חדש' }, all)).toEqual(['icons', ...names.filter(name => name !== 'close' && name !== 'news')]);
+  expect(untold(Object.create({ close: 'inherited' }) as Messages, [])).toContain('close');
 });

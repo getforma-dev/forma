@@ -419,9 +419,15 @@ describe('what must not happen to a person', () => {
 
     // Words that are whole, and a page that gives none, are told nothing.
     warned.mockClear();
-    const whole = { ...list, icons: {} };
+    const whole = { ...list };
     for (const messages of [whole, undefined]) conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, ...(messages && { messages }), tell: () => undefined }).dispose();
     expect(warned).not.toHaveBeenCalled();
+    // An icon without a word is a name too: the member alone is no translation of it.
+    const { home, ...others } = list.icons as unknown as Record<string, string>;
+    for (const [icons, says] of [[others, 'has no "icons.home". '], [{ home }, 'has no "icons.accountCircle", "icons.add", '], [{}, 'has no "icons". ']] as const) {
+      conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, messages: { ...list, icons: icons as Record<string, string> }, tell: () => undefined }).dispose();
+      expect(warned.mock.lastCall?.[0]).toContain(`\`messages\` ${says}`);
+    }
     warned.mockRestore();
   });
 
@@ -526,6 +532,15 @@ describe('what must not happen to a person', () => {
       ['busy', [() => refuse(409, 'THREAD_BUSY')], 'busy', 'http', 'THREAD_BUSY', 'The assistant is still answering. Try again in a moment.'],
       ['a time', [later()], 'busy', 'http', 'TOO_MANY_REQUESTS', 'Not right now. Try again in 42 seconds.'],
       ['lost', [], 'failed', 'network', undefined, 'The assistant did not get that. Try again.Load the page again'],
+      // What a tool gave is too much for a request, or for the thread. That nothing was changed is true of the results alone.
+      ['too long', [() => refuse(413, 'BODY_TOO_LARGE')], 'failed', 'http', 'BODY_TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
+      ['too complex', [() => refuse(422, 'TOO_COMPLEX')], 'failed', 'http', 'TOO_COMPLEX', 'That is more than fits here. Nothing was changed.'],
+      ['too large', [steps({ type: 'RUN_ERROR', message: 'No.', code: 'TOO_LARGE' })], 'failed', 'run-error', 'TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
+      ['not kept', [steps({ type: 'RUN_ERROR', message: 'No.', code: 'STATE_NOT_KEPT' })], 'failed', 'run-error', 'STATE_NOT_KEPT', 'That cannot be done from this page right now.Load the page again'],
+      ['400', [() => refuse(400, 'INVALID_INPUT')], 'failed', 'http', 'INVALID_INPUT', 'That cannot be done from this page right now.Load the page again'],
+      ['404', [() => refuse(404, 'NOT_FOUND')], 'failed', 'http', 'NOT_FOUND', 'That cannot be done from this page right now.Load the page again'],
+      ['refused', [steps({ type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } })], 'refused', undefined, 'LIST_FULL', 'That was not done.'],
+      ['unfinished', [steps({ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } })], 'done', undefined, 'NOT_FINISHED', 'The assistant did not finish its last answer. Ask again.'],
       ['rounds', Array.from({ length: 8 }, () => again), 'failed', undefined, 'TOOL_ROUNDS', ''],
     ];
     for (const [name, answers, kind, failure, code, before] of ends) {
@@ -544,7 +559,7 @@ describe('what must not happen to a person', () => {
       expect(selectMessages(talk.client.store).map(({ content }) => content)).toContain('Your table is booked.');
       expect(seats.mock.calls.length, name).toBe(name === 'rounds' ? 9 : 1);
       expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent], name).toEqual([LOOK, 'Load the page again']);
-      expect(notice.textContent, name).not.toMatch(/Try again|did not get/);
+      expect(notice.textContent, name).not.toMatch(/Try again|Ask again|did not get|Nothing was|not done/);
       talk.dispose();
 
       // The same end of the first request, before any tool: the agent has nothing, and the sentences are as they were.
@@ -554,6 +569,24 @@ describe('what must not happen to a person', () => {
       const early = await first.say('Book a table');
       expect([early.kind, 'afterTool' in early, plain.notice.textContent], name).toEqual([kind, false, before]);
       first.dispose();
+    }
+    // What holds whatever ran before is said after a tool as it is without one.
+    const holds: [answer: Answer, says: string][] = [
+      [() => refuse(401, 'NO_OWNER'), 'You are signed out. Sign in to go on.'], [() => refuse(403, 'THREAD_NOT_YOURS'), 'This page is out of date.Load the page again'],
+      [() => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.'], [() => refuse(500, 'STATE_UNREADABLE'), 'What was saved here cannot be read right now.'],
+      [[...message('m8', 'And'), cut], 'The connection was lost. Look at the page before you try again.Load the page again'], [ASKS, 'The assistant has a question. Answer it first.'],
+    ];
+    for (const [answer, says] of holds) {
+      const { place, notice } = page(marked(), called('c8'), answer);
+      const registry = createToolRegistry();
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+      let outcome = await talk.say('Book a table');
+      expect(outcome.afterTool, says).toBe(true);
+      // A question is no refusal: it is what is said next that has to wait.
+      if (answer === ASKS) { expect(notice.textContent).toBe(''); outcome = await talk.say('More'); }
+      expect(notice.textContent, outcome.code).toBe(says);
+      talk.dispose();
     }
     // An answer after a tool has the mark too, and nothing is said of it.
     const { place, notice } = page(marked(), called('c9'), message('m9', 'Four seats are free.'));
@@ -1057,7 +1090,8 @@ describe('what the page is told and lets the application decide', () => {
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
     expect(await talk.say('Milk')).toMatchObject({ kind: 'done', code: 'NOT_FINISHED' });
     expect(asked()).toEqual(['words', 'results']);
-    expect(notice.textContent).toBe('The assistant did not finish its last answer. Ask again.');
+    // Not to ask again: the tool has run.
+    expect(notice.textContent).toBe('The assistant could not finish. Look at the page before you try again.Load the page again');
     // Once: the next request says nothing of it.
     expect((await talk.say('Eggs')).code).toBeUndefined();
     expect(notice.textContent).toBe('');

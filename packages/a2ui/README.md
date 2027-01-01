@@ -76,7 +76,7 @@ route then has about 66,400 bytes of agent UI code, gzip, where a route may have
 | `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same list**, as `Options::media_origins`: with another one the page refuses what the server drew, and draws it again. The time zone is the server's `Options::time_zone`, which a page that names none takes, so say it there alone. A build for development says on the console why a surface was drawn again: which setting differs, with what each side has |
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is the one for all surfaces that `labelOf` gives none |
 | `labelOf` | `surfaceId => name` for surfaces that stand beside each other: `id => (id === 'plan' ? 'Your plan' : undefined)`. Where it gives nothing, the one label holds. **A server that draws the page says the same**, as `Options::label_of`. The page writes its own label over another one, in the same frame, so a person hears one name and then the other. That is also what happens when only one of the two sides says it |
-| `messages` | The words of the page's language, in place of the English ones that the package says itself: a file of JSON with the names of [`messages.json`](messages.json), all of them or some. The surfaces and the forms of `askPerson` are drawn with them. The server takes the same file as `Options::messages`. A build for development says which names are left in English |
+| `messages` | The words of the page's language, in place of the English ones that the package says itself: a file of JSON with the names of [`messages.json`](messages.json), all of them or some. The surfaces and the forms of `askPerson` are drawn with them. The server takes the same file as `Options::messages`. A build for development says which names are left in English, and which icons. Add `"lang"` only where the words are in another language than the page |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
 | `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds. What runs a tool is a file of its own, which the page asks for when the first call arrives: a page whose agent never calls one loads nothing of it |
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |
@@ -97,10 +97,12 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 
 Once a tool of the page has been called, the outcome is that of the request which carried its results, and it has
 `outcome.afterTool`. The agent got what the person asked for with the request before, and may have done a part of it.
-So `tellPerson` tells nobody to try again there: after `busy`, after `failed` of any kind, and for an agent that is
-stopped after eight rounds, which gives `failed` with the code `TOOL_ROUNDS`, and no `outcome.result`, the person reads
-"The assistant could not finish. Look at the page before you try again." A `tell` of your own does the same where
-`outcome.afterTool` is there.
+So `tellPerson` tells nobody to try again there, or that nothing was done. In place of each such sentence the person
+reads "The assistant could not finish. Look at the page before you try again.": after `busy`, `refused` and `failed`,
+whatever the code and the status, and after `NOT_FINISHED`. So they do for an agent that is stopped after eight
+rounds, which gives `failed` with the code `TOOL_ROUNDS`, and no `outcome.result`. What holds all the same is said as
+always: `cut`, `asked`, the end of a sign-in, a page that is out of date, `BUDGET_SPENT` and `STATE_UNREADABLE`. A
+`tell` of your own does the same where `outcome.afterTool` is there.
 
 `TOO_LARGE` and `STATE_NOT_KEPT` come as `failed` when the agent's code passed the error of `turn.show()` on, which is the usual
 `turn.show().await?`, and as `refused` when it went on after it. Nothing was changed either way.
@@ -526,6 +528,7 @@ right now: the question stays open, and nothing is answered for the person. Give
 |---|---|
 | The catalog | The forms are drawn with the first catalog of the conversation that has what a form is made of: Column, Row, Text, Button, TextField, ChoicePicker and DateTimeInput, each with what draws it. The Basic Catalog has them, and so has one of yours with parts replaced. Name another one with `{ catalog }`. Where no catalog can draw a form, the developer is told with the first question, and the person reads that the question cannot be shown |
 | The words | `{ label: 'Reports assistant', messages }` are the label of the frames and the words of the forms, as for `renderSurfaces`. `{ words: { coming, missing, reload } }` are the two sentences of the wait and the button that loads the page again |
+| The frames, and the sentence above them | The frame of a single question has the label, and that of one of several "Reports assistant: question 1 of 2". "Your answer was sent." stands there until the run that took the answer has ended, and then goes, unless the agent asks again or the run failed |
 | A yes or a no | `askYesOrNo(talk, element)` is the better one for an agent that asks one thing at a time and takes a yes or a no: two buttons of the page, there at once, and no file. It shows a question that asks for more as a yes or a no too, so use it only where the agent asks nothing else |
 | What the person reads | The words of the agent as they were written: a path with a `*` or a `_` in it stands there whole, and a link with its address |
 | The order of the fields | That of `properties` in the schema. A server in Rust writes them in the order of the alphabet, unless its `Cargo.toml` has `serde_json = { version = "1", features = ["preserve_order"] }` |

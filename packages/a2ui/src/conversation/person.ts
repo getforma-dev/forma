@@ -17,7 +17,7 @@ const WORDS = {
   waiting: 'The assistant is still working.',
   /** An answer broke off. What the agent did may be on the page already, and is on the server. */
   cut: 'The connection was lost. Look at the page before you try again.',
-  /** The agent began, and stopped with an error, or the page could not read its answer to the end, or a request failed after the agent had called a tool of the page. It may have done a part, or all of it, and the page may show it. */
+  /** The agent began, and stopped with an error, or the page could not read its answer to the end, or the agent had called a tool of the page and the request with the results came to nothing, whatever the reason. It may have done a part, or all of it, and the page may show it. */
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
@@ -67,6 +67,8 @@ const BY_CODE: Readonly<Record<string, Word>> = {
   TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken', NOT_FINISHED: 'notFinished',
   INTERRUPT_ANSWERED: 'closed', INTERRUPT_NOT_PENDING: 'closed', INTERRUPT_EXPIRED: 'closed',
 };
+/** What is still true once a tool of the page has run. Every other sentence speaks of the request with the results alone: that nothing was done, or to ask again. */
+const AFTER_TOOL: readonly Word[] = ['cut', 'asked', 'signedOut', 'stale', 'spent', 'unreadable'];
 /** After these a person can do nothing here but load the page again, or may want to. Not while the agent answers: that would end the answer. */
 const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'behind', 'missing', 'stale'];
 
@@ -75,7 +77,8 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
  * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
- * Each code of the two crates has a sentence, and only what may work the next time says "try again". A sentence of
+ * Each code of the two crates has a sentence, and only what may work the next time says "try again". After a tool of
+ * the page has run (`afterTool`) nothing does, and nothing says that nothing was done. A sentence of
  * your own for a code goes first. Whoever is signed out reads that, whatever way the application signs people in: after
  * the status 401, and after an answer that was redirected to a page. The page never loads itself again: a stored
  * script that stays old would do so without end. It offers a button.
@@ -86,14 +89,14 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    // Only these two say that nothing of the agent came, and only of the last request: once the agent has called a tool
-    // of the page, that is the one with the results, and the agent had the person's words before it. So nothing after
-    // a tool says "try again". After every other failure the agent may have done what it was asked.
-    const hasBegun = kind === 'failed' && (afterTool || result && !/^(?:http|network)$/.test(result.failure?.kind ?? ''));
+    // Only these two say that nothing of the agent came. After every other failure it may have done what it was asked.
+    const hasBegun = kind === 'failed' && result && !/^(?:http|network)$/.test(result.failure?.kind ?? '');
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
     // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.
     const found: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
-    const word = afterTool && found === 'busy' ? 'stopped' : found;
+    // All of this is said of the last request. Once the agent has called a tool of the page, that is the one with the
+    // results, and the agent had the person's words before it.
+    const word = afterTool && found && !AFTER_TOOL.includes(found) ? 'stopped' : found;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);

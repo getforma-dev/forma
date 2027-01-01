@@ -125,8 +125,9 @@ test.describe('a question that is open when the page is loaded', () => {
     // No form takes a press for half a second after it came.
     await page.waitForTimeout(600);
     await form.getByRole('button', { name: 'Send' }).click();
-    await expect(form.locator('.a2ui-questions-text')).toHaveText('Your answer was sent.');
     await expect(form.locator('.a2ui-surface')).toHaveCount(0);
+    // The agent has answered, so nothing is said of the sending any more.
+    await expect(form.locator('.a2ui-questions-text')).toHaveText('');
     expect(resumes(visited)).toEqual([[{ interruptId: 'q1', status: 'resolved', payload: { name: 'Ada', seats: 4, window: true } }]]);
     expect(await page.evaluate(() => app.told)).toEqual(['done', 'sent', 'done']);
     expect(problems).toEqual([]);

@@ -133,6 +133,15 @@ const MAX_ROUNDS = 8;
 /** On the place while a request of this page is on its way. A stylesheet shows it: that of the Basic Catalog does, after half a second. */
 const WORKING = 'data-forma-working';
 
+/** The icons that a catalog can draw by name, as its table has them. Only for what a build for development says. */
+function iconsOf({ components }: Catalog): string[] {
+  const { schema, at } = components.Icon?.table ?? {};
+  const place = schema?.[at ?? -1]?.p?.name;
+  if (!schema || typeof place !== 'number') return [];
+  // A name, or beside it a drawing of the agent's own.
+  return [place, ...schema[place]?.u ?? []].flatMap(at => schema[at]?.v ?? []).map(String);
+}
+
 /**
  * Opens the conversation of a page. Call it once, from the page's entry, before anything else of the page starts: it
  * takes over what the server drew. It does not throw: what is wrong with the page is told to the person through
@@ -155,7 +164,7 @@ export function conversation(options: ConversationOptions): Conversation {
   if (dead) report(dead);
   // A translation that is not whole shows two languages on one page, and nobody sees it who reads only one of them.
   if (process.env.NODE_ENV !== 'production' && options.messages) {
-    const english = untold(options.messages);
+    const english = untold(options.messages, options.catalogs.flatMap(iconsOf));
     if (english.length > 0) console.warn(`[forma] conversation: \`messages\` has no ${english.map(name => `"${name}"`).join(', ')}. A person reads these in English. \`messages.json\` of @getforma/a2ui lists every name with its English sentence.`);
   }
 

@@ -12,14 +12,14 @@ const answers: (readonly ResumeEntry[] | undefined)[] = [];
 /** What the next runs end with: questions, an error, or nothing. */
 const next: (Interrupt[] | 'error')[] = [];
 
-const serve: Answer = async ({ resume: given }) => {
+const serve: Answer = async function* ({ resume: given }) {
   agent.answer(serve);
   answers.push(given);
   const asked = next.shift() ?? [];
-  // A person can see that the answer was sent.
-  await new Promise(resolve => setTimeout(resolve, 100));
-  if (asked === 'error') return [{ type: 'RUN_ERROR', message: 'No.' }];
-  return asked.length > 0 ? [{ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: asked } }] : [];
+  // The run has begun, and the agent works on it.
+  await new Promise(resolve => setTimeout(resolve, approval.works));
+  if (asked === 'error') yield { type: 'RUN_ERROR', message: 'No.' };
+  else if (asked.length > 0) yield { type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: asked } };
 };
 const agent = scriptAgent(serve);
 const client = createAgUiClient({ url: '/agent', families: [text(), interrupts()], fetch: agent.fetch });
@@ -29,6 +29,8 @@ renderInterrupts(mirror(client.store, selectAnswerable), main, { catalog: basicC
 
 export const approval = {
   answers, next,
+  /** How long the agent takes for a run, in milliseconds. */
+  works: 100,
   async asks(...questions: object[]): Promise<void> {
     next.unshift(questions as Interrupt[]);
     await run();

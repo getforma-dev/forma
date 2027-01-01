@@ -121,7 +121,9 @@ afterEach(() => {
 
 describe('any question of an agent, in one call', () => {
   it('draws a question with three fields as a form, in the place that the page gave, and sends what the person entered', async () => {
-    const page = await open('there', [asks(SEATS), EMPTY]);
+    let finish!: () => void;
+    const works = new Promise<void>(resolve => { finish = resolve; });
+    const page = await open('there', [asks(SEATS), async function* () { await works; yield* EMPTY; }]);
     expect(page.requested).toHaveBeenCalledTimes(1);
     expect([page.sentence(), page.asked(), page.frames().length]).toEqual(['', 'Assistant is waiting for your answer.', 1]);
     expect(page.frames()[0]!.textContent).toContain('Who is the table for?');
@@ -134,6 +136,9 @@ describe('any question of an agent, in one call', () => {
     await vi.waitFor(() => expect(page.frames()).toHaveLength(0));
     expect(page.answers()).toEqual([[{ interruptId: 'q1', status: 'resolved', payload: { name: 'Ada', seats: 4, window: true } }]]);
     await vi.waitFor(() => expect(page.asked()).toBe('Your answer was sent.'));
+    // For as long as the agent works on it, and no longer.
+    finish();
+    await vi.waitFor(() => expect(page.asked()).toBe(''));
     page.talk.dispose();
   });
 

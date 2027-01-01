@@ -276,6 +276,22 @@ test('the sentence that the guide gives for each outcome, and whether a button s
       assert.deepEqual(reads({ ...outcome, afterTool: true }), [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
       assert.notDeepEqual(reads(outcome), [stopped, true], `before any tool: ${JSON.stringify(outcome)}`);
     }
+    // So it is for every row of the table, but for what holds whatever ran before, which the guide names by its codes.
+    const holds = /What holds all the same is said as in the table: (.*?)\. Your own/.exec(table.replaceAll(/\s+/g, ' '))[1];
+    const held = [...holds.matchAll(/`(\w+)`/g)].map(([, name]) => name);
+    assert(holds.includes('a person who is signed out'));
+    const isHeld = ({ kind, code = '' }) => held.includes(kind) || held.includes(code) || code === 'NO_OWNER';
+    let replaced = 0;
+    const after = rows.map(([, kind, code, , from]) => ({ kind, ...(code && { code }), ...((statuses.get(code) ?? from) && { status: Number(statuses.get(code) ?? from) }) }));
+    for (const outcome of [...after, ...['BUDGET_SPENT', 'STATE_UNREADABLE', 'A2UI_CATALOG_MISMATCH', 'TOO_COMPLEX', 'TOO_LARGE', 'STATE_NOT_KEPT'].map(code => ({ kind: 'failed', code }))]) {
+      // No request with the results ends as these: they are for a page that opens, or that is not whole. And an answer that is fine says nothing.
+      if (['sent', 'waiting', 'behind', 'missing'].includes(outcome.kind) || (outcome.kind === 'done' && !outcome.code)) continue;
+      const before = reads(outcome);
+      assert.deepEqual(reads({ ...outcome, afterTool: true }), isHeld(outcome) ? before : [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
+      if (isHeld(outcome)) assert.doesNotMatch(before[0], /Try again|Ask again|Nothing was|not done/);
+      else replaced += 1;
+    }
+    assert(replaced >= 10 && held.length >= 6, `${replaced} are replaced, ${held.length} hold`);
     assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
     // So the guide gives a sentence to every code with which its agent refuses.
     const scripts = [...scriptsOf(text).values()].join('');
@@ -427,11 +443,11 @@ test('the sentences that the guides on models, on questions and on security quot
   const [a2ui, agUi] = [built('packages/a2ui/dist'), built('packages/ag-ui/dist')];
   const questions = flat('questions.md');
   const quoted = words => { assert(questions.includes(`\`${words}\``) || questions.includes(`**${words}**`), `questions.md quotes: ${words}`); return words; };
-  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send']) {
+  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send', 'Your answer is being sent.', 'Your answer was sent.', 'This did not work. You can send your answer again.']) {
     assert(a2ui.includes(`"${quoted(words)}"`), `the package writes: ${words}`);
   }
-  // Two sentences have a place for a number or a name in them.
-  for (const [template, values] of [['Please enter {limit} or less.', { limit: 12 }], ['{label}: question {number} of {all}', { label: 'Assistant', number: 1, all: 2 }], ['{label} (optional)', { label: 'A note for the invitation' }]]) {
+  // Some have a place for a number or a name in them.
+  for (const [template, values] of [['Please enter {limit} or less.', { limit: 12 }], ['{label}: question {number} of {all}', { label: 'Assistant', number: 1, all: 2 }], ['{label} (optional)', { label: 'A note for the invitation' }], ['{label} is waiting for your answer.', { label: 'Assistant' }]]) {
     assert(a2ui.includes(`"${template}"`), template);
     quoted(template.replaceAll(/\{(\w+)\}/g, (_, name) => values[name]));
   }
@@ -630,7 +646,13 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   assert(/@media print \{/.test(sheet) && !/@media print/.test(text));
   says('| Print | Dark on white, whatever your page is and whatever colours it names.');
   says('A dialog that is open prints as it stands on the screen');
-  for (const paper of ['--_a2ui-bg: #fff;', '--_a2ui-fg: #000;', '.a2ui-button, .a2ui-tab:not([aria-selected="true"])']) assert(sheet.split('@media print {')[1].includes(paper), paper);
+  // The sheet has several blocks for paper, each where its rules win: all of them, each up to the brace that ends it.
+  const paper = [...sheet.matchAll(/^( *)@media print \{(.*\}$|[^]*?^\1\}$)/gm)].map(([, , rules]) => rules);
+  assert(paper.length >= 3, `${paper.length} blocks for paper`);
+  for (const rule of ['--_a2ui-bg: #fff;', '--_a2ui-fg: #000;', '.a2ui-tab:not([aria-selected="true"])', '.a2ui-audio-player > audio', 'max-block-size: none;']) assert(paper.some(rules => rules.includes(rule)), rule);
+  assert(/\.a2ui-button,[^{}]*\{ display: none; \}/.test(paper.join('')), 'no button is on paper');
+  says('the player of a sound, whose description stays');
+  says('A film prints with the controls of the browser');
   // What moves: once in 1.6 seconds, after half a second, in an eighth of a second, and only for who did not ask for less.
   says('once in about three seconds');
   const moves = [...sheet.matchAll(/(?<![\w-])(animation|transition): ([^;}]+)/g)];

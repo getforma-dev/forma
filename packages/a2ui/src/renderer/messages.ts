@@ -32,11 +32,12 @@ const ENGLISH = {
 
 /** The forms for the questions of an agent (`renderInterrupts`). `{label}` is what the application calls the agent's place. */
 const QUESTIONS = {
-  /** The name of the frame around one question. */
+  /** The name of the frame around one of several questions. That of a single one is `{label}` alone. */
   question: '{label}: question {number} of {all}',
   /** Stands above the questions, and then how it goes on. */
   asked: '{label} is waiting for your answer.',
   sending: 'Your answer is being sent.',
+  /** Until the run that took the answer has ended. */
   sent: 'Your answer was sent.',
   unsent: 'This did not work. You can send your answer again.',
   answered: 'This was answered already.',
@@ -97,8 +98,16 @@ function filled(key: MessageKey, english: string, messages: Messages = {}, value
   return { text: text.replace(/\{(\w+)\}/g, (whole, name: string) => String(own(values, name) ?? whole)), lang };
 }
 
-/** The names that an application's words leave in English, for a build that tells the developer. `messages.json` of the package lists every name. */
-export const untold = (messages: Messages): string[] => ['icons', ...Object.keys({ ...ENGLISH, ...QUESTIONS })].filter(name => !Object.hasOwn(messages, name));
+/**
+ * The names that an application's words leave in English, for a build that tells the developer. `messages.json` of the
+ * package lists every name. `icons` are those that the page can draw. One that has no word is `icons.add`, and `icons`
+ * stands for all of them.
+ */
+export function untold(messages: Messages, icons: readonly string[]): string[] {
+  const silent = icons.filter(name => !Object.hasOwn(messages.icons ?? {}, name));
+  const names = Object.keys({ ...ENGLISH, ...QUESTIONS }).filter(name => !Object.hasOwn(messages, name));
+  return [...(silent.length < icons.length ? silent.map(name => `icons.${name}`) : icons.length > 0 ? ['icons'] : []), ...names];
+}
 
 export const wordsFor = (key: Key, messages?: Messages, values?: Values): Words => filled(key, ENGLISH[key], messages, values);
 /** The same for a form, which says some of the others too. */
