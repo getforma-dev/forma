@@ -30,7 +30,8 @@ export function realEsbuildApp(): string {
   const nm = path.join(admin, 'node_modules');
   write(path.join(nm, '@getforma', 'compiler', 'package.json'), JSON.stringify({ name: '@getforma/compiler', version: '3.2.0', type: 'module', exports: { '.': { import: './dist/index.js' } } }));
   write(path.join(nm, '@getforma', 'compiler', 'dist', 'index.js'), FAKE_COMPILER);
-  installRealEsbuild(admin);
+  // A copy: its tests find the running program by its path in the app (pidsNaming).
+  installRealEsbuild(admin, { copy: true });
   write(path.join(admin, 'build.ts'), BUILD_TS);
   for (const page of ['home', 'about']) write(path.join(admin, 'src', page, 'app.tsx'), "import { mount } from '@getforma/core';\n");
   write(path.join(admin, 'tsconfig.json'), JSON.stringify({ compilerOptions: { strict: true, noEmit: true, jsx: 'preserve', moduleResolution: 'bundler', module: 'esnext', target: 'es2022' }, include: ['src'] }));
