@@ -89,6 +89,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { IDENTITY_BANNER_HEAD } from './identity.js';
+import { KEPT_SHEET_FILES } from './service-worker.js';
 import type { SheetFiles } from './sheet-files.js';
 import type { RouteManifest } from './types.js';
 import type { SizeBudgetEvaluation } from './size-budgets.js';
@@ -522,7 +523,7 @@ const time = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).to
 const classOf = (size: RouteSize): string => `${CLASS_LABEL[size.class]}${size.canvas && size.class !== 'no-interactive-region' && size.class !== 'navigation-group' ? ', canvas' : ''}`;
 
 const sheetFilesLine = ({ sheetFiles }: RouteSize): string[] => (sheetFiles
-  ? [`      pictures and fonts that its sheets name: ${sheetFiles.count}, ${bytes(sheetFiles.raw)} B in all; not counted, a browser loads those that the page shows. The row of each in ${WORKER_FILE}, about 60 B gzip, is counted in the JavaScript of every route that has any`] : []);
+  ? [`      pictures and fonts that its sheets name: ${sheetFiles.count}, ${bytes(sheetFiles.raw)} B in all; not counted, a browser loads those that the page shows. ${WORKER_FILE} keeps at most ${KEPT_SHEET_FILES} of an application, each with a row of about 60 B gzip that counts in the JavaScript of every route that has any`] : []);
 
 /** The report as the build prints it: one line per route, then the worker, the frame document and the times. */
 export function formatSizeReport(report: SizeReport): string[] {
@@ -597,7 +598,7 @@ export interface RoutePart {
 
 /**
  * The source files in a route's scripts, and the worker that it registers, the largest first. For a route that is over:
- * what to look at. `listed` is how many pictures and fonts of sheets have a row in the worker.
+ * what to look at. `listed` is how many pictures and fonts of sheets have a row in the worker (`keptSheetFiles`).
  */
 export function routeParts(size: Pick<RouteSize, 'files' | 'worker'>, metafiles: readonly Metafile[], assets: Record<string, string>, listed = 0): RoutePart[] {
   const packages = new Map<string, string | undefined>();

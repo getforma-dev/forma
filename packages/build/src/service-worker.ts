@@ -17,8 +17,21 @@ export interface WorkerInput {
   development?: boolean;
   /** Assets such as the preview frame runtime are inlined, never fetched. */
   excludedFiles?: readonly string[];
-  /** The pictures and fonts that sheets name (sheet-files.ts), this build's and the retained ones. */
+  /** The pictures and fonts of sheets that the worker keeps: `keptSheetFiles`. */
   sheetFiles?: readonly string[];
+}
+
+/**
+ * How many pictures and fonts of style sheets the worker keeps. Each has a row in `sw.js`, about 60 B gzip, and every
+ * page with a script loads that file, also one whose sheets name none. A sheet with 500 flags must not cost each of them
+ * 30,000 B. What is over comes from the network and the browser's own cache, as it does for a page without a worker.
+ */
+export const KEPT_SHEET_FILES = 64;
+
+/** Those that the worker keeps of `files`, which are in the order in which the sheets name them: fonts first, which a page that is offline misses most. */
+export function keptSheetFiles(files: readonly string[]): string[] {
+  const isFont = (file: string): boolean => /\.(?:woff2?|ttf|otf|eot)$/.test(file);
+  return [...files.filter(isFont), ...files.filter(file => !isFont(file))].slice(0, KEPT_SHEET_FILES);
 }
 
 /** Exact URLs, independent of hash-like filename spelling. */

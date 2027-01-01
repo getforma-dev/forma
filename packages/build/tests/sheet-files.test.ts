@@ -309,7 +309,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
     app.write('src/pin.png', 'x'.repeat(1234));
     const lines: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...args) => { lines.push(...args.join(' ').split('\n')); });
-    const line = '      pictures and fonts that its sheets name: 1, 1,234 B in all; not counted, a browser loads those that the page shows. The row of each in sw.js, about 60 B gzip, is counted in the JavaScript of every route that has any';
+    const line = '      pictures and fonts that its sheets name: 1, 1,234 B in all; not counted, a browser loads those that the page shows. sw.js keeps at most 64 of an application, each with a row of about 60 B gzip that counts in the JavaScript of every route that has any';
     await build(page(app, "import './map.css';\n"));
     expect(lines.filter(each => each.includes('pictures and fonts'))).toEqual([line]);
     expect(JSON.parse(app.text('size-report.json')).routes[0].sheetFiles).toEqual({ count: 1, raw: 1234 });
@@ -322,45 +322,36 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect(app.text('sw.js')).not.toMatch(/image|font/);
   });
 
-  it('have a row each in the worker, which is JavaScript of every route: a build that is over for it says so, and the number of the report is right', async () => {
+  it('have a row each in the worker, which is JavaScript of every route: 64 at the most, the fonts first, and the number of the report is right', async () => {
     const app = application();
-    const sheet = (count: number): void => {
-      app.write('src/flags.css', Array.from({ length: count }, (_, i) => `.f${i} { background: url(./f/${i}.svg); }\n`).join(''));
+    const sheet = (count: number, fonts = ''): void => {
+      app.write('src/flags.css', Array.from({ length: count }, (_, i) => `.f${i} { background: url(./f/${i}.svg); }\n`).join('') + fonts);
       for (let i = 0; i < count; i++) app.write(`src/f/${i}.svg`, `<svg id="${i}"/>`);
     };
+    const made = (error = 76_800) => build(page(app, "import './flags.css';\n", { sizeBudgets: { version: 1, routes: { '/': { javascript: { error } } } } }));
     // A limit of its own is what an application may set. This repository's own policy, which CI sets, does not listen to one.
     vi.stubEnv('FORMA_SIZE_POLICY', 'application');
-    const config = (app: Application): BuildConfig => page(app, "import './flags.css';\n", { sizeBudgets: { version: 1, routes: { '/': { javascript: { error: 9000 } } } } });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     sheet(1);
-    const one = (await build(config(app))).sizes[0]!.worker.gzip;
-    sheet(101);
-    const many = (await build(config(app))).sizes[0]!.worker.gzip;
-    expect((many - one) / 100).toBeGreaterThan(55);
-    expect((many - one) / 100).toBeLessThan(65);
-    sheet(200);
-    await expect(build(config(app))).rejects.toThrow(/BUILD-819 .*, the largest parts \(estimated\) sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B, /);
-  }, 60_000);
+    const one = (await made()).sizes[0]!.worker.gzip;
+    sheet(51);
+    const many = (await made()).sizes[0]!.worker.gzip;
+    expect((many - one) / 50).toBeGreaterThan(55);
+    expect((many - one) / 50).toBeLessThan(65);
 
-  it('of cssEntries can take a route over its limit where 3.2 brought none, and both ways out that the README names build', async () => {
-    const app = application();
-    vi.stubEnv('FORMA_SIZE_POLICY', 'application');
-    vi.spyOn(console, 'log').mockImplementation(() => {});
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const sheet = (folder: string): string => Array.from({ length: 200 }, (_, i) => `.f${i} { background: url(${folder}/f/${i}.svg); }\n`).join('');
-    for (let i = 0; i < 200; i++) app.write(`f/${i}.svg`, `<svg id="${i}"/>`);
-    const made = (css: string, javascript: { warning?: number; error: number | null }) => build({ ...entries(app, app.write('src/flags.css', css)), sizeBudgets: { version: 1, defaults: { javascript } } });
-
-    await expect(made(sheet('..'), { error: 9000 })).rejects.toThrow(/BUILD-819 .* sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B/);
-    // The server answers the same addresses as with 3.2, and the sheet is as it is written.
-    const slashes = await made(sheet(''), { error: 9000 });
-    expect(app.text(slashes.manifest.routes['/'].css[0]!)).toBe(sheet(''));
-    expect(slashes.warnings.filter(warning => warning.startsWith('cssEntries'))).toEqual([]);
-    expect(app.text('sw.js')).not.toContain('.svg');
-    expect(brought(app)).toEqual([]);
-    const { sizes } = await made(sheet('..'), { warning: 9000, error: null });
-    expect(sizes[0]!.javascript.gzip).toBeGreaterThan(9000);
-    expect(brought(app)).toHaveLength(200);
+    // A sheet with 200 flags, and behind them two fonts. All of it is written and named, and the worker keeps 64.
+    for (const font of ['a.woff2', 'b.ttf']) app.write(`src/${font}`, font);
+    sheet(200, '@font-face { font-family: a; src: url(a.woff2), url(b.ttf); }\n');
+    const { manifest, sizes } = await made();
+    const written = Object.keys(manifest.assets).filter(file => /\.(?:svg|woff2|ttf)$/.test(file));
+    expect(written).toHaveLength(202);
+    const kept = written.filter(file => app.text('sw.js').includes(`/_assets/${file}`));
+    expect(kept).toHaveLength(64);
+    // The fonts, and of the pictures those that the sheet names first.
+    const first = [hashed('a.woff2', 'a.woff2'), hashed('b.ttf', 'b.ttf'), ...Array.from({ length: 62 }, (_, i) => hashed(`${i}.svg`, `<svg id="${i}"/>`))];
+    expect(kept.sort()).toEqual(first.sort());
+    expect(sizes[0]!.worker.gzip - one).toBeLessThan(63 * 65);
+    await expect(made(5000)).rejects.toThrow(/BUILD-819 .*, the largest parts \(estimated\) sw\.js \(with a row for each of 64 pictures and fonts that style sheets name\) 5,\d{3} B, /);
   }, 60_000);
 
   it('have one name whatever the case of an address, and it is the name of the file that is there', async () => {
