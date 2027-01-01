@@ -63,12 +63,19 @@ In the `Setup`, `catalogs` names both documents, the one of your surfaces first:
 let catalogs = &[basic::CATALOG, data::CATALOG];
 ```
 
-**The build.** Two lines of `admin/build.ts` name it:
+**The build.** One line of `admin/build.ts` names it:
 
 | In `build.ts` | What it does |
 |---|---|
 | `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs to the server, which draws the first HTML with them |
-| `'node_modules/@getforma/a2ui-data/dist/data.css'` in `input` of `cssEntries`, after `basic.css` and before your own | The look of the two components. It reads the same properties of your page as `basic.css` |
+
+**The look.** `data.css` is the look of the two components. It reads the same properties of your page as `basic.css`,
+and has to come after it. There are two ways, and one of them is for both sheets:
+
+| Way | What you write |
+|---|---|
+| The page imports them | `import '@getforma/a2ui/basic.css';` and then `import '@getforma/a2ui-data/data.css';` in the script of the page. The build links them to the page, before your own stylesheet. `basic.css` then leaves `input` of `cssEntries` |
+| One file, which is one request. The starter does this | `'node_modules/@getforma/a2ui-data/dist/data.css'` in `input` of `cssEntries`, after `basic.css` and before your own |
 
 **The page.** Its script names the catalog beside the first one:
 

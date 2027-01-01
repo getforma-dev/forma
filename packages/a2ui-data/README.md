@@ -10,7 +10,7 @@ agent points at it. So no model writes a number.
 | Entry | What it is |
 |---|---|
 | `@getforma/a2ui-data` | `dataCatalog`, and `createDataCatalog({ words })` for a page in another language |
-| `@getforma/a2ui-data/data.css` | The stylesheet of the two components. Link it after `@getforma/a2ui/basic.css` |
+| `@getforma/a2ui-data/data.css` | The stylesheet of the two components. Link it after `@getforma/a2ui/basic.css`. With the Forma build the two imports below do that |
 | `@getforma/a2ui-data/views.json` | The compiled views, for a server. The Forma build copies them, and no page loads them |
 | `@getforma/a2ui-data/catalog.json` | The catalog's document, as it is served at its id |
 

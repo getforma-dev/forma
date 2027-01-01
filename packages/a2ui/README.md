@@ -256,7 +256,14 @@ behind as an empty tab.
 ## How it looks
 
 Link `@getforma/a2ui/basic.css` once. Without it everything is there and usable, and nothing is arranged. With the Forma
-build, name it before your own stylesheet:
+build, import it in the page, or in anything that the page imports:
+
+```ts
+import '@getforma/a2ui/basic.css';
+```
+
+The build links it to the page, before your own stylesheet. An application that wants one file for all of its styles,
+and so one request, names it in `cssEntries` instead, before its own:
 
 ```ts
 cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
@@ -291,6 +298,8 @@ anything else. The first line that names a layer gives it its place, so that lin
 ```ts
 cssEntries: [{ input: ['src/styles/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
 ```
+
+A page that imports `basic.css` imports `layers.css` in the line before it.
 
 ```css
 /* src/styles/layers.css */
