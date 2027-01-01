@@ -1,0 +1,267 @@
+# How it looks, and how it sounds to a person who does not see the page
+
+**Experimental, and not published yet.** The names on this page may still change. The [quickstart](quickstart.md)
+has how to build the packages from a clone.
+
+What an agent draws stands in your page, so it has to look like your page. An agent cannot set a colour, a font or a
+size: the look is your stylesheet, and this page says which names it reads. Its example is the front desk of a guest
+house, whose page is the colour of paper, with green for what can be pressed and headings in a serif. The second
+half is what nobody sees: what a screen reader says of a surface, where the focus goes when the agent changes the
+screen, and what is left for you to check.
+
+You have done the [quickstart](quickstart.md), whose fourth change set one colour. The files here are those of its
+starter: `admin/src/app.css`, and the list `cssEntries` of `admin/build.ts`.
+
+## The smallest that works
+
+A surface reads five names of your page. Set them once, each for a light page and for a dark one:
+
+```css
+/* src/app.css */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbf7ef, #1c1a17);
+  --fg: light-dark(#2a241c, #efe9dd);
+  --muted: light-dark(#6b6155, #b3a998);
+  --accent: light-dark(#2f5d46, #9fd3b6);
+  --border: light-dark(#ded5c4, #3a352d);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+```
+
+The screen of the agent now stands on paper, in the font of the page. Its main button is green with white words.
+On a dark page the button is pale green, and its words are black: the colour of the words is worked out from the
+colour under them, so you set one and not two.
+
+The build joins two stylesheets into one, in `cssEntries` of `admin/build.ts`: `basic.css` of the package first,
+then yours. Without `basic.css` everything is there and can be used, and nothing is arranged.
+
+## The names
+
+The five names are those of any Forma page. A surface has more, which are the names of the standard's own web
+renderers. It reads each of them first, and the five only where you did not set one:
+
+| Name | What it sets | Without it |
+|---|---|---|
+| `--a2ui-color-background`, `--a2ui-color-on-background` | The surface and its text. Set both | `--bg` and `--fg` |
+| `--a2ui-color-primary`, `--a2ui-color-on-primary` | A main button, a chosen option, the open tab, and the words on them | `--accent`, and white or black |
+| `--a2ui-color-secondary`, `--a2ui-color-surface`, `--a2ui-color-input` | An ordinary button, a Card, a field. Each has an `on-` name for its text | Tints of the text colour |
+| `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner | `--border` for a line that divides, 1 pixel, and half a rem |
+| `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a rule that failed, the ring of the focus | `--muted`, a red, and the text colour |
+| `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | Half a rem |
+| `--a2ui-font-size`, `--a2ui-font-scale` | The size of text, and the step from it to a caption and to a heading | The size of your page, and 1.2 |
+| `--a2ui-font-family-title`, `--a2ui-line-height-headings` | The family and the lines of a heading | Those of your page, and 1.2 |
+| `--a2ui-top` | The height of a header that stays at the top of your page. The label of a surface stays in sight below it | 0 |
+
+The desk wants square corners, less air between the parts, and headings in a serif:
+
+```css
+/* src/app.css */
+:root {
+  --a2ui-border-radius: 2px;
+  --a2ui-grid-base: 0.375rem;
+  --a2ui-font-family-title: Georgia, "Times New Roman", serif;
+}
+```
+
+Space is how dense a screen is: with a smaller base the same form is shorter, and nothing in it is smaller. Text has
+no name for its size because it has the size of your page, and a person who made their text larger has a larger
+surface too: a button grows with its words, and is never lower than 24 pixels.
+
+## Dark and light
+
+A surface has the scheme of your page. Declare `color-scheme: light dark` on `:root`, as above, and it follows what
+the person chose in their system. A page that is dark by its own colours and declares nothing gets white surfaces:
+declare `color-scheme: dark`.
+
+The class `a2ui-dark` or `a2ui-light`, on a surface or on anything around it, fixes the scheme of what is inside.
+The five names are not read under such a class, because your page wrote them for its own scheme. Give such a surface
+its colours with the `--a2ui-color-` names.
+
+## The frame, and its label
+
+Every surface stands in a frame with a label, here **Front desk**. The frame and the label are the page's own. They
+say which part of the page an agent drew, and no agent can change them, cover them or take the name for something of
+its own. The label stays in sight at the top of the window while any of its surface is, so a long screen never
+scrolls away from its name.
+
+| Class | What it is |
+|---|---|
+| `a2ui-surface` | The frame. It is a `section` with the label as its name |
+| `a2ui-surface-label` | The label, a line at the top of the frame |
+| `a2ui-surface-content` | The box that everything of the agent is in. Nothing that an agent draws leaves it |
+| `a2ui-surface-notice` | A sentence of the page under what the agent drew, when a part is missing. It is there and empty before |
+| `a2ui-placeholder` | The room that is kept for a part that has not come |
+
+The label is `label` of the `Setup` on your server. Style it as you like, and leave it there: a person who cannot
+tell your words from an agent's has no reason to trust either.
+
+## Your own stylesheet over ours
+
+All of `basic.css` is in one cascade layer, `a2ui`. A rule of yours that is in no layer wins over it, whatever its
+selector, and needs no `!important`. The desk writes its label in small capitals, and gives one component of one
+screen a look of its own, by the id that the agent gave it:
+
+```css
+/* src/app.css */
+.a2ui-surface-label {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+
+[data-a2ui-id="total"] {
+  font-size: 1.5rem;
+}
+```
+
+**If your page has a reset**, such as `* { margin: 0; padding: 0; border: 0 }`, put it into a layer. In no layer it
+wins over all of `basic.css`, and fields and buttons lose their edges. The first line that names a layer gives it its
+place, so that line has a file of its own, which stands first in `cssEntries`:
+
+```css
+/* src/layers.css */
+@layer reset, a2ui, app;
+```
+
+And the list in `admin/build.ts`:
+
+```diff
+-  cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], outfile: 'app.css' }],
++  cssEntries: [{ input: ['src/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], outfile: 'app.css' }],
+```
+
+No rule of `basic.css` matches anything outside of a surface, so it changes nothing of your page.
+
+### A component of your own
+
+A view of yours has your class names, and `basic.css` knows nothing of them. Style it with the names of your page.
+This is the bar of the `Goal` of [Components](components.md):
+
+```css
+/* src/app.css */
+.goal-bar {
+  display: block;
+  inline-size: 100%;
+  background: var(--border);
+}
+
+.goal-bar rect {
+  fill: var(--accent);
+}
+```
+
+## What moves, and what holds still
+
+| What | How it moves | For a person who asked for less motion |
+|---|---|---|
+| The room that is kept for a part that has not come | It breathes, once in 1.6 seconds | It holds still |
+| A line along the top of a frame, while a request of the page is on its way | It comes after half a second, so a fast answer shows nothing, and breathes | It comes, and holds still |
+| A button, a tab or an option under the pointer | Its colour changes in an eighth of a second | At once |
+| A part that arrives | It appears in its place, and what is there is not drawn again | The same |
+
+Nothing slides, and nothing fades in. The line along the top is
+`[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after`: give it `display: none` and write a rule of your
+own for `[data-forma-working]` if your page shows work in another way.
+
+## A telephone, large text, and the other ways to read a page
+
+| Where | What a surface does |
+|---|---|
+| A narrow window | Nothing in a Row is narrower than its longest word. Where its parts have a `weight`, what does not fit side by side goes to the next line. A Row without one scrolls sideways |
+| Large text | Every size is in the unit of the text, so a surface grows with it. What a person presses is at least 24 pixels high |
+| Right to left | Space and direction are logical: with `dir="rtl"` on your page a surface is mirrored, and needs no second file |
+| A forced palette, as in the high-contrast modes of Windows | Backgrounds are gone, so lines and system colours carry every state: the focus, a chosen tab, a button that is off |
+| Print | `basic.css` has no rule for print. A surface prints as it stands on the screen, so a dark page prints dark |
+
+For print, write the rule yourself. The desk prints its screens on white, and keeps one together on a sheet:
+
+```css
+/* src/app.css */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  .a2ui-surface {
+    break-inside: avoid;
+  }
+}
+```
+
+## What a person hears
+
+A person who does not see the page finds the surface by its frame: it is a region with your label as its name,
+and the only one that an agent's screen adds to the page. What is inside has its names from the agent and its roles
+from the components: a field is a field with its label, its hint and its error, a Tabs is a list of tabs, and a
+button that an agent turned off says why.
+
+| When | What is said |
+|---|---|
+| The agent puts something new on a screen | `Front desk: new content`, with your label. Once, when it has been quiet for a second |
+| It goes on changing the screen | Nothing for five seconds after an announcement. An agent that never pauses is heard once in 30 seconds |
+| Many small changes come in a row | The first, and then what the screen says when it is quiet. Fifty updates are one or two announcements, of 1,000 characters at most |
+| A person types while the agent answers | Nothing talks over their letters |
+| A part could not be drawn | The sentence under the surface, `Part of this could not be shown.` |
+
+**Headings.** A `Text` draws a heading for a `#` in its Markdown. Your page has the first heading, so tell a model
+to begin with `##`, and begin there yourself.
+
+**The focus.** When the agent paints a screen again, a person stays in the control that they were in, with the
+cursor where it was. If that control comes a little later, the page waits five seconds for it. If it does not come
+back, the focus rests on the nearest part around it that is still there, or on the frame, and never on another
+control: the next key that the person presses would go to the wrong one.
+
+**The keyboard.** Everything that can be pressed can be reached with the Tab key and used with the keys that its
+kind has: the arrows in a Tabs and on a Slider, the space key on a CheckBox, Escape in a dialog, which then gives
+the focus back to what opened it.
+
+**An agent can add** a label, a description, a live region or `hidden` to any component, with `accessibility` of
+its builder. It cannot hide a control that can still be used: what is hidden cannot be pressed either.
+
+## What is yours to check
+
+The package holds its own colours to the contrast that can be read, and its tests read what a browser tells a screen
+reader. Four things it cannot know:
+
+- **Your colours.** `--fg` on `--bg`, and `--muted` on `--bg`, need a contrast of 4.5 to 1, and the words on
+  `--accent` too. The dark half of each `light-dark` is a second palette to check.
+- **Your label.** It is read out with every announcement, so keep it short, and give two surfaces that stand on one
+  page two labels.
+- **Your own components.** Name each control with a `label`, and put `data-control` on the element that a person
+  uses.
+- **What it sounds like.** No test hears a page. [The check with a screen reader](../design/agent-ui/A11Y-CHECK.md)
+  takes one person twenty minutes, and says what to listen for at each step.
+
+## While a screen arrives, and when a part cannot be drawn
+
+| What happens | What a person sees |
+|---|---|
+| A request of the page is on its way | After half a second, the line along the top of each frame |
+| A part of a screen has not come yet | Nothing, or the room that the agent asked to keep for it |
+| The run ends, and a part never came or could not be drawn | `Part of this could not be shown.`, in the frame under what the agent drew. The rest of the screen can be used |
+| Nothing of a screen could be drawn | `This could not be shown.` |
+| A picture, a sound or a film has no address that the page may load | Its place, and for a player a sentence that it is not available |
+
+Why a part is missing is never on the page. It is in the inspector, and the reason of the server is in your log.
+
+## What does not work yet
+
+- **Print has no rule**, as above.
+- **The sentences of the package are English**: `new content`, `Part of this could not be shown.` and the others.
+  `conversation` has no option for them. The layer below takes a list of words in another language:
+  [the README of the package](../../packages/a2ui/README.md#while-a-surface-arrives) has it.
+- **A component of your own cannot read what a surface worked out**, such as the colour of the words on your accent.
+  It has the names of your page.
+
+## Where to go from here
+
+- [Components](components.md) writes the view whose bar is styled above.
+- [Testing](testing.md#the-inspector) has the inspector, which says why a part is missing.
+- [The README of the package](../../packages/a2ui/README.md#how-it-looks) has every class that the package writes,
+  Tailwind, and the rules of a Row in full.
+- [The index](README.md#the-guides) lists the other guides.

@@ -1,0 +1,50 @@
+/* src/app.css */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbf7ef, #1c1a17);
+  --fg: light-dark(#2a241c, #efe9dd);
+  --muted: light-dark(#6b6155, #b3a998);
+  --accent: light-dark(#2f5d46, #9fd3b6);
+  --border: light-dark(#ded5c4, #3a352d);
+}
+
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 system-ui, sans-serif;
+}
+/* src/app.css */
+:root {
+  --a2ui-border-radius: 2px;
+  --a2ui-grid-base: 0.375rem;
+  --a2ui-font-family-title: Georgia, "Times New Roman", serif;
+}
+/* src/app.css */
+.a2ui-surface-label {
+  font-variant-caps: all-small-caps;
+  letter-spacing: 0.06em;
+}
+
+[data-a2ui-id="total"] {
+  font-size: 1.5rem;
+}
+/* src/app.css */
+.goal-bar {
+  display: block;
+  inline-size: 100%;
+  background: var(--border);
+}
+
+.goal-bar rect {
+  fill: var(--accent);
+}
+/* src/app.css */
+@media print {
+  :root {
+    color-scheme: light;
+  }
+
+  .a2ui-surface {
+    break-inside: avoid;
+  }
+}
