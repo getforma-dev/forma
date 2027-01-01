@@ -51,7 +51,7 @@ import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
+import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, pictureFix, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -460,7 +460,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
       // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
-      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) d.message = esbuildWords(d.message, d.quotes, project, pathCtx);
+      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, pictureFix(d.message, d.quotes), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.

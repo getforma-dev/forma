@@ -106,6 +106,9 @@ export const SERVER_ROOT = "a path from the server's root";
  * the server's policy allows data: for pictures and not for fonts.
  */
 export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries of build.ts, and 'uplot' in the css list of its routes. It is copied as it is: write its pictures as data: URLs, and its fonts as url("/_assets/<file>.woff2"), with the files in fontDir. A sheet that it @imports is not followed: name that one too, before it, as input: ['a.css', 'b.css']. Only an entry with tailwind: true, of one file, follows an @import and knows @apply.`;
+const TAKES = 'The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only.';
+/** What to write in place of a page's import of a picture: tried with the templates' servers and a browser (BB-305). */
+export const PICTURE_FIX = `${TAKES} The server gives a picture: in src/main.rs, add #[derive(Embed)] #[folder = "admin/src/pictures/"] struct Pictures; and .route("/pictures/{*filename}", get(assets::serve_asset::<Pictures>)). Write <img src="/pictures/<file>"> in the page; in a navigation group, which takes no <img>, a CSS background.`;
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
@@ -235,7 +238,7 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     // What the bundle of the pages refuses (bundle.ts): esbuild's words, or forma's own after them.
     code: BUNDLE_FAILURE,
     message: 'No loader is configured for',
-    fix: `The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only. ${SHEET_FIX}`,
+    fix: `${TAKES} ${SHEET_FIX}`,
   },
   {
     code: BUNDLE_FAILURE,

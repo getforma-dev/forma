@@ -54,6 +54,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   name, is `CHECK-001`. TypeScript says nothing of an import without names, of one
   in a `.js` file and of one in a style sheet, so
   `import 'leaflet/dist/leaflet.css'` before `npm i leaflet` was "no findings".
+- For a picture that a page imports, `CHECK-001` says how an app shows one: the
+  Rust server gives the file, and the page names its address. It spoke of style
+  sheets, and no document had the answer.
 - A style sheet that a page imports is `CHECK-104`. `@getforma/build` 3.2 links
   only the style sheets of `cssEntries`, and writes an imported one to
   `<page>.css`. In an app from the dashboard template that is the name of the
