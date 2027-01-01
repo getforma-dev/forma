@@ -2,8 +2,8 @@
 // (BB-068; the main thread's side and the reasons are in compiler-host.ts).
 //
 // It answers one request at a time or several at once (an MCP session's calls
-// overlap), each with plain data. The engine is checkEntry, as on a caller's
-// own thread, over this thread's own sessionToolchain: the compiler and esbuild
+// overlap), each with plain data. The engines are checkEntry and bundlePages
+// (bundle.ts), as on a caller's own thread, over this thread's own sessionToolchain: the compiler and esbuild
 // are loaded once and kept, and one esbuild service serves every request, with
 // the holds counted as D57 and D65d rule. A build that never settles while this
 // thread stays free is abandoned here by checkEntry's own deadline; a thread
@@ -22,7 +22,9 @@
 
 import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
-import { checkEntry, errnoOf, noHandleLeft, transformVerdict, type LoadedCompiler } from './compiler.js';
+import { bundlePages, type Bundled } from './bundle.js';
+import { checkEntry, errnoOf, errorClass, noHandleLeft, type LoadedCompiler } from './compiler.js';
+import { keptImports } from './lint.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
 import type { RunsIn } from './project.js';
 import type { OddWhy } from './source-guard.js';
@@ -106,20 +108,26 @@ async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<Wo
   }
 }
 
-async function transform(req: Extract<WorkerRequest, { kind: 'transform' }>): Promise<WorkerReply> {
-  const esbuild = await load(toolchain.esbuild(req.npmDir));
+async function bundle(req: Extract<WorkerRequest, { kind: 'bundle' }>): Promise<WorkerReply> {
+  const esbuild = await load(toolchain.esbuild(req.request.npmDir, req.at));
+  const since = caught.length;
+  let bundled: Bundled;
   try {
-    return { id: req.id, kind: 'transform', answer: await transformVerdict(esbuild, req.file, req.deadlineMs) };
+    bundled = plain(await bundlePages(esbuild, req.request, { lateError: () => caughtSince(since), importsOf: keptImports }));
+  } catch (err) {
+    // Whatever the bundle throws costs the lint layer its one line, never the command its answer.
+    bundled = { kind: 'none', why: 'failed', what: errorClass(err) };
   } finally {
     await esbuild.stop?.();
   }
+  return { id: req.id, kind: 'bundle', bundled };
 }
 
 async function answer(req: WorkerRequest): Promise<WorkerReply> {
   try {
     if (req.kind === 'compiler') return await compilerFacts(req);
     if (req.kind === 'entry') return await entry(req);
-    if (req.kind === 'transform') return await transform(req);
+    if (req.kind === 'bundle') return await bundle(req);
     await toolchain.close?.();
     return { id: req.id, kind: 'closed' };
   } catch (thrown) {
@@ -133,5 +141,12 @@ async function answer(req: WorkerRequest): Promise<WorkerReply> {
 }
 
 parentPort?.on('message', (req: WorkerRequest) => {
-  void answer(req).then((reply) => parentPort?.postMessage(reply));
+  void answer(req).then((reply) => {
+    try {
+      parentPort?.postMessage(reply);
+    } catch (err) {
+      // An answer that cannot be sent is said to have failed: the main thread does not wait for its deadline.
+      parentPort?.postMessage({ id: req.id, kind: 'failed', message: `the compiler worker could not send its answer (${errorClass(err)})` } satisfies WorkerReply);
+    }
+  });
 });

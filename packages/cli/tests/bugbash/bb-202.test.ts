@@ -11,8 +11,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import path from 'node:path';
 import { placeBuildFindings } from '../../src/commands/verify.js';
 import { parseBuildOutput } from '../../src/core/build-report.js';
-import { checkEntry, loadCompiler, loadEsbuild, transformVerdict } from '../../src/core/compiler.js';
+import { checkEntry, loadCompiler, loadEsbuild } from '../../src/core/compiler.js';
 import { tempDir, write } from '../fixtures.js';
+import { check, lintApp } from '../lint-app.js';
 import { realEsbuildApp } from './r2-fixtures.js';
 
 const LINE = "export const a = '件数件数件数' + (1;";
@@ -35,14 +36,10 @@ describe('BB-202: a column counts characters, not bytes', () => {
     expect(found.map((d) => [d.code, d.line, d.column])).toEqual([['CHECK-001', 2, AT]]);
   }, 60_000);
 
-  it("check: esbuild's transform of one file", async () => {
-    const root = realEsbuildApp();
-    const admin = path.join(root, 'admin');
-    const file = path.join(admin, 'src', 'home', 'list.ts');
-    write(file, `${LINE}\n`);
-    const esbuild = await loadEsbuild(admin);
-    if (esbuild.stop) stops.push(esbuild.stop);
-    expect(await transformVerdict(esbuild, file)).toMatchObject({ verdict: 'rejected', line: 1, column: AT });
+  // FORMA-586: esbuild is no longer asked about one file (transformVerdict); the bundle of the pages gives the same place.
+  it("check: CHECK-001 from the bundle of a browser page", async () => {
+    const root = lintApp("import './list';\n", { files: { 'src/home/list.ts': `${LINE}\n` } });
+    expect((await check(root)).found).toEqual([['CHECK-001', 'admin/src/home/list.ts', 1, AT, 'Expected ")" but found ";"']]);
   }, 60_000);
 
   it("verify: esbuild's line in the build's output, with the file's line", () => {

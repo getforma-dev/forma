@@ -136,6 +136,7 @@ test('the assistant: with scripts off the first response shows the subscriptions
   assert.equal(await question.isVisible(), false);
   assert.deepEqual(await tab.said(), ['Films stays.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
+  await tab.over();
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.press('Yes, cancel it');
   await tab.heard(2);

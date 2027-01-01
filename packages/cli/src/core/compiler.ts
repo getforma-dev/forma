@@ -45,7 +45,7 @@ interface CompilerDiagnostic {
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
 }
 
-interface EsbuildMessage {
+export interface EsbuildMessage {
   id?: string;
   text?: string;
   pluginName?: string;
@@ -56,7 +56,6 @@ interface EsbuildMessage {
 // app's packages, which are not dependencies of the CLI.
 export type SsrPluginFactory = (options: Record<string, unknown>) => unknown;
 export type EsbuildBuild = (options: Record<string, unknown>) => Promise<unknown>;
-export type EsbuildTransform = (source: string, options: Record<string, unknown>) => Promise<unknown>;
 
 export interface LoadedCompiler {
   version: string;
@@ -79,8 +78,6 @@ export interface LoadedEsbuild {
   version: string;
   file: string;
   build: EsbuildBuild;
-  /** esbuild's own transform of one source text, for transformVerdict (BB-073). */
-  transform?: EsbuildTransform;
   stop?: () => unknown;
   /**
    * Says a build this handle started will never settle (its deadline passed,
@@ -95,10 +92,14 @@ export interface LoadedEsbuild {
 
 /** A finding that is not a compiler code: the entry could not be bundled at all. */
 export const BUNDLE_FAILURE = 'CHECK-001';
+/** What a CHECK-001 says after esbuild's words of a module of Node.js that was not resolved. */
+export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
+/** What a CHECK-001 says of a path that a style sheet writes with a slash in front. */
+export const SERVER_ROOT = "a path from the server's root";
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
-    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing import or file, a build.ts that the build refuses, or an uncoded compiler failure), so no other finding for the page is known yet.',
+    why: "The app's build stops here. esbuild or the compiler refused a page's entry, or something that the page imports: a syntax error, an import or a file that is not there, a name that the other file does not export, a file type or a package that cannot be bundled for a browser, a build.ts that the build refuses, or an uncoded compiler failure. Other findings of the same file may be hidden behind it.",
     fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
   },
 });
@@ -224,6 +225,28 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     message: 'owner outlet must be',
     fix: `The outlet in the layout's page file is exactly <div data-forma-outlet="main"></div>, with no other attribute, no children and not inside an island; put a class on an element around it.`,
   },
+  {
+    // What the bundle of the pages refuses (bundle.ts): esbuild's words, or forma's own after them.
+    code: BUNDLE_FAILURE,
+    message: 'No loader is configured for',
+    fix: "The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only. A package's style sheet can be copied into the app without the rules that name pictures or fonts, or with them as data: URLs.",
+  },
+  {
+    code: BUNDLE_FAILURE,
+    message: NODE_ONLY,
+    fix: 'A page runs in a browser, which has no module of Node.js: use another package, or do this work in the Rust server.',
+  },
+  {
+    // Tried with @getforma/build 3.2.0: a style sheet of cssEntries is not bundled, and keeps such a path.
+    code: BUNDLE_FAILURE,
+    message: SERVER_ROOT,
+    fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written. A style sheet that a page imports may name only files that are on this disk, by a relative path.",
+  },
+  ...['/jsx-runtime"', '/jsx-dev-runtime"'].map((message) => ({
+    code: BUNDLE_FAILURE,
+    message,
+    fix: `Forma's JSX needs "jsx": "react" (or "preserve") with "jsxFactory": "h" and "jsxFragmentFactory": "Fragment" in tsconfig.json: another "jsx" setting makes the build look for a JSX runtime package.`,
+  })),
 ];
 
 /** `entry` with the fix line of the rule its finding's message names first (MESSAGE_FIXES). */
@@ -240,7 +263,7 @@ export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): Catalogu
 export const NOT_INSTALLED = '@getforma/compiler is not installed';
 
 /** An error's class name for a message: never its text, which holds absolute paths. */
-function errorClass(err: unknown): string {
+export function errorClass(err: unknown): string {
   const name = err instanceof Error ? err.name : typeof err;
   return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'error';
 }
@@ -320,8 +343,7 @@ export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEs
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
   if (typeof build !== 'function') throw reinstall(npmDir, at, 'the installed esbuild has no build()');
-  const transform = (mod.transform ?? mod.default?.transform) as EsbuildTransform | undefined;
-  return { version: found.version, file: found.file, build, ...(typeof transform === 'function' ? { transform } : {}), ...(typeof stop === 'function' ? { stop } : {}) };
+  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop } : {}) };
 }
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
@@ -420,7 +442,10 @@ export function sourceLine(file: string, line: number): string | null {
  */
 export function esbuildColumn(byteColumn: number, lineText: string | null): number {
   if (lineText === null) return 0;
-  const bytes = Buffer.from(lineText, 'utf8');
+  // The first `byteColumn` characters hold at least that many bytes: a line of megabytes costs no more than its head.
+  const head = lineText.slice(0, byteColumn);
+  if (head.length === byteColumn && Buffer.byteLength(head, 'utf8') === byteColumn) return byteColumn + 1;
+  const bytes = Buffer.from(head, 'utf8');
   return byteColumn > bytes.length ? 0 : bytes.subarray(0, byteColumn).toString('utf8').length + 1;
 }
 
@@ -431,6 +456,18 @@ function esbuildSourceLine(file: string, line: number, quoted?: unknown): string
     if (first === '\uFEFF' + quoted) return first;
   }
   return quoted;
+}
+
+/**
+ * The place of one of esbuild's own errors as a finding shows it, for a file
+ * that the CLI may read: the line that holds the text esbuild quotes
+ * (authoredLine), and the column in characters (BB-202). What the bundle of
+ * the pages keeps of an error (bundle.ts): the quoted line itself goes no
+ * further.
+ */
+export function placeOf(file: string, line: number, byteColumn: number | undefined, lineText: string | undefined): { line: number; column: number } {
+  const at = lineText !== undefined && line > 0 ? authoredLine(file, line, lineText) : line;
+  return { line: at, column: at === 0 || byteColumn === undefined ? 0 : esbuildColumn(byteColumn, esbuildSourceLine(file, at, lineText)) };
 }
 
 /** A coded or uncoded error from esbuild's rejection, as a finding. */
@@ -630,6 +667,67 @@ function fromEsbuildItself(m: EsbuildMessage): boolean {
   return m.pluginName === '';
 }
 
+/** How one build of the app's esbuild ended. */
+export type BuildEnd =
+  /** It did not settle by its deadline (BB-030): the service was given up. */
+  | { kind: 'stalled' }
+  /** The service could not start, or died (BB-031), and was given up: its errno, where one is known. */
+  | { kind: 'service'; errno?: string }
+  /** It stopped on the machine's state, not the sources': no file handle left (EMFILE, ENFILE) or a path too long for it (ENAMETOOLONG). */
+  | { kind: 'machine'; errno: string }
+  | { kind: 'built'; result: unknown }
+  /** esbuild, or a plugin, refused the sources. */
+  | { kind: 'refused'; messages: EsbuildMessage[] };
+
+/**
+ * One esbuild.build, bounded: what checkEntry and the bundle of the pages
+ * (bundle.ts) share. The build is raced with its deadline. One that passes it
+ * will never settle, and a service that is dead answers every later build the
+ * same way: the service is given up (a session starts a new one on its next
+ * call). `lateError` is EntryBounds'.
+ */
+export async function runBuild(esbuild: LoadedEsbuild, options: Record<string, unknown>, deadlineMs: number, lateError?: () => Promise<unknown>): Promise<BuildEnd> {
+  let thrown: unknown = null;
+  let result: unknown = null;
+  let stalled = false;
+  await quietly(async () => {
+    // The build's own promise: it settles here whatever happens, so a late
+    // rejection after the deadline is nobody's unhandled rejection.
+    const built = (async () => {
+      try {
+        result = await esbuild.build(options);
+      } catch (err) {
+        thrown = err;
+      }
+      return 'built' as const;
+    })();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'stalled'>((resolve) => {
+      timer = setTimeout(() => resolve('stalled'), deadlineMs);
+    });
+    try {
+      stalled = (await Promise.race([built, deadline])) === 'stalled';
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  if (stalled) {
+    // Stopping the service kills its child, the one blocked on the read.
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    return { kind: 'stalled' };
+  }
+  if (thrown === null) return { kind: 'built', result };
+  if (serviceFailure(thrown)) {
+    // Nothing here is a finding against the sources.
+    const errno = serviceErrno(thrown, await lateError?.());
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    return { kind: 'service', ...(errno !== undefined ? { errno } : {}) };
+  }
+  const messages = thrownMessages(thrown);
+  const errno = messages.map((m) => machineState(String(m.text ?? ''))).find((e) => e !== undefined);
+  return errno !== undefined ? { kind: 'machine', errno } : { kind: 'refused', messages };
+}
+
 /**
  * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
  * Returns every finding, the earlier ones kept when the walk throws; but of a
@@ -673,80 +771,50 @@ export async function checkEntry(
     seen.add(k);
     found.push(d);
   };
-  let thrown: unknown = null;
-  let result: unknown = null;
-  let stalled = false;
-  await quietly(async () => {
-    // The build's own promise: it settles here whatever happens, so a late
-    // rejection after the deadline is nobody's unhandled rejection.
-    const built = (async () => {
-      try {
-        result = await esbuild.build({
-          absWorkingDir: npmDir,
-          entryPoints: [entry.entry],
-          bundle: true,
-          write: false,
-          packages: 'external',
-          outdir: outDir,
-          format: 'esm',
-          target: 'es2022',
-          jsx: 'transform',
-          jsxFactory: 'h',
-          jsxFragment: 'Fragment',
-          logLevel: 'silent',
-          // The guard first: esbuild asks onLoad callbacks in this order.
-          plugins: [guard, plugin],
-        });
-      } catch (err) {
-        thrown = err;
-      }
-      return 'built' as const;
-    })();
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<'stalled'>((resolve) => {
-      timer = setTimeout(() => resolve('stalled'), deadlineMs);
-    });
-    try {
-      stalled = (await Promise.race([built, deadline])) === 'stalled';
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-  if (stalled) {
-    // Stopping the service kills its child, the one blocked on the read. What
-    // the page reported so far is dropped with it: a half-built page has no
-    // trustworthy findings.
-    await (esbuild.abandon ?? esbuild.stop)?.();
+  const end = await runBuild(
+    esbuild,
+    {
+      absWorkingDir: npmDir,
+      entryPoints: [entry.entry],
+      bundle: true,
+      write: false,
+      packages: 'external',
+      outdir: outDir,
+      format: 'esm',
+      target: 'es2022',
+      jsx: 'transform',
+      jsxFactory: 'h',
+      jsxFragment: 'Fragment',
+      logLevel: 'silent',
+      // The guard first: esbuild asks onLoad callbacks in this order.
+      plugins: [guard, plugin],
+    },
+    deadlineMs,
+    bounds.lateError,
+  );
+  if (end.kind === 'stalled') {
+    // What the page reported so far is dropped with the service: a half-built
+    // page has no trustworthy findings.
     bounds.onStalled?.(entry.page, deadlineMs);
     return [];
   }
-  if (thrown !== null && serviceFailure(thrown)) {
-    // The service is dead: every later build would get the same answer, so it
-    // is given up (a session starts a new one on its next call). Nothing here
-    // is a finding against the page.
-    const errno = serviceErrno(thrown, await bounds.lateError?.());
-    await (esbuild.abandon ?? esbuild.stop)?.();
-    if (noHandleLeft(errno)) {
+  if (end.kind === 'service') {
+    if (noHandleLeft(end.errno)) {
       // The machine's state, not the install's (D66f): the page is skipped
       // with BB-031's line, and nothing says npm ci.
-      bounds.onMachine?.(entry.page, errno);
+      bounds.onMachine?.(entry.page, end.errno);
       return [];
     }
     // The environment: the command refuses.
-    throw serviceRefusal(errno, npmDir, bounds.at);
+    throw serviceRefusal(end.errno, npmDir, bounds.at);
   }
-  if (thrown !== null) {
+  if (end.kind === 'machine') {
     // The machine's state, not the page's: the page is skipped with an info
     // line, as the types layer does with what it cannot run.
-    const errno = thrownMessages(thrown)
-      .map((m) => machineState(String(m.text ?? '')))
-      .find((e) => e !== undefined);
-    if (errno !== undefined) {
-      bounds.onMachine?.(entry.page, errno);
-      return [];
-    }
+    bounds.onMachine?.(entry.page, end.errno);
+    return [];
   }
-  const messages = thrown === null ? [] : thrownMessages(thrown);
+  const messages = end.kind === 'refused' ? end.messages : [];
   const own = messages.filter(fromEsbuildItself);
   if (own.length > 0) {
     for (const m of own) add(fromEsbuild(m, entry, npmDir));
@@ -763,7 +831,7 @@ export async function checkEntry(
       add(d);
     }
   }
-  if (thrown === null && entry.navigationOwner) for (const d of nonNativeIslands(compiler, result, entry)) add(d);
+  if (end.kind === 'built' && entry.navigationOwner) for (const d of nonNativeIslands(compiler, end.result, entry)) add(d);
   for (const odd of unread.values()) onUnread?.(entry.page, odd.file, odd.why);
   return found;
 }
@@ -808,74 +876,6 @@ function declarationPlace(declaration: unknown, entryFile: string): { file: stri
   if (!m || !read?.ok || Number(m[2]) > read.text.length) return { file: entryFile, line: 0, column: 0 };
   const before = read.text.slice(0, Number(m[2])).split(/\r\n|[\r\n\u2028\u2029]/);
   return { file: m[1], line: before.length, column: before[before.length - 1].length + 1 };
-}
-
-/**
- * What the installed esbuild says of one source file (BB-073, D68c): it
- * rejects the file, at a place and in its words; it accepts it; or it could
- * not be asked (no transform, a file the bounded read refuses, a service that
- * failed or did not answer by the deadline). `lost` marks the last of these:
- * the service gave no answer or is dead, which says nothing of the file, and
- * the next file asked would wait for its own deadline the same way.
- */
-export type TransformVerdict = { verdict: 'rejected'; line: number; column: number; text: string } | { verdict: 'accepted' } | { verdict: 'unknown'; lost?: true };
-
-/** The most of one source file esbuild's transform is given: the lint pass's own cap. */
-const TRANSFORM_FILE_CAP = 4 * 1024 * 1024;
-
-/** The loader that the app's build gives a file by its extension, as esbuild does: only .jsx and .tsx hold JSX, and JSON is strict. */
-const TRANSFORM_LOADERS: Readonly<Record<string, string>> = { '.js': 'js', '.mjs': 'js', '.cjs': 'js', '.jsx': 'jsx', '.ts': 'ts', '.mts': 'ts', '.cts': 'ts', '.tsx': 'tsx', '.json': 'json' };
-
-function transformLoader(file: string): string | null {
-  let real = file;
-  try {
-    // The build loads a link as the file that it leads to.
-    real = realpathSync.native(file);
-  } catch { /* It is not there: the read says so. */ }
-  return TRANSFORM_LOADERS[path.extname(real).toLowerCase()] ?? null;
-}
-
-/**
- * Asks the installed esbuild's own transform about one source file: the
- * parser the app's build uses. No target is set, so nothing is rejected for
- * being too new to lower; nothing is written, and no other file is read.
- */
-export async function transformVerdict(esbuild: LoadedEsbuild, file: string, deadlineMs: number = ENTRY_DEADLINE_MS): Promise<TransformVerdict> {
-  const transform = esbuild.transform;
-  const loader = transformLoader(file);
-  if (!transform || loader === null) return { verdict: 'unknown' };
-  const read = readRegular(file, TRANSFORM_FILE_CAP);
-  if (!read.ok) return { verdict: 'unknown' };
-  let thrown: unknown = null;
-  let stalled = false;
-  await quietly(async () => {
-    const done = (async () => {
-      try {
-        await transform(read.text, { loader, sourcefile: file, logLevel: 'silent' });
-      } catch (err) {
-        thrown = err ?? new Error('esbuild rejected the file');
-      }
-      return 'done' as const;
-    })();
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<'stalled'>((resolve) => {
-      timer = setTimeout(() => resolve('stalled'), deadlineMs);
-    });
-    try {
-      stalled = (await Promise.race([done, deadline])) === 'stalled';
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-  if (stalled || (thrown !== null && serviceFailure(thrown))) {
-    // Not an answer about the file: the service is given up, as for a build.
-    await (esbuild.abandon ?? esbuild.stop)?.();
-    return { verdict: 'unknown', lost: true };
-  }
-  if (thrown === null) return { verdict: 'accepted' };
-  const first = thrownMessages(thrown)[0];
-  const loc = first?.location ?? null;
-  return { verdict: 'rejected', line: Number(loc?.line) || 0, column: loc?.column !== undefined ? esbuildColumn(Number(loc.column) || 0, esbuildSourceLine(file, Number(loc.line) || 0, loc.lineText)) : 0, text: String(first?.text ?? '') };
 }
 
 /** One entry's run, as checkEntries drives it: checkEntry on this thread, or the same in the CLI's worker (compiler-host.ts). */

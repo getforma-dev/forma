@@ -6,6 +6,22 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
 ## [Unreleased]
 
+- `forma check` finds what the app's build refuses when it bundles a page, on a
+  browser page and on a server-rendered one. It now makes the first step of the
+  build itself, in memory, with the app's own esbuild and with the installed
+  packages. Before, each of these was "no findings" while `npm run build`
+  failed: a package's style sheet that names pictures or fonts, such as
+  `import 'leaflet/dist/leaflet.css'`; a package that needs Node.js; a style
+  sheet of the app that names a font, or a picture that is not there; a name
+  that a `.js` file or a package does not export; `'use server'` in a browser
+  page (`BUILD-808`); and JSX in an app whose `tsconfig.json` says
+  `"jsx": "react-jsx"`. A mistake inside a package is one `CHECK-001` at the
+  app's import of it, with the first reason and its place. An alias or a `#name`
+  that leads nowhere is `CHECK-001` too; it was an info line. The files that a
+  page imports by a pattern, such as ``import(`./${lang}.json`)``, are checked,
+  and the line that said they were not is gone. A package that is not installed
+  is still no finding. Where esbuild is not installed, or does not answer, one
+  info line says that the imports were not checked.
 - `forma check` and `forma catalog` pass over the name of a package that brings
   an A2UI catalog in the `catalogs` list of build.ts (experimental), such as
   `@getforma/a2ui-data`, where the app's `@getforma/build` knows such a name.

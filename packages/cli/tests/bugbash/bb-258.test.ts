@@ -50,9 +50,10 @@ describe('BB-258: one base, more than one folder', () => {
     expect((await check(root)).data.diagnostics.map((d) => d.file)).toEqual(['src/w/c.tsx']);
   });
 
-  it.each(['./${configDir}/src/*', '${CONFIGDIR}/src/*'])('control: %s is not it: the build fails, and forma found no file', async (target) => {
+  // FORMA-586: it was a line, "forma found no file for it". The build's own esbuild says it now, as a finding.
+  it.each(['./${configDir}/src/*', '${CONFIGDIR}/src/*'])('control: %s is not it: the build fails, and that is CHECK-001', async (target) => {
     const root = lintApp(importing('@/w/c'), { files: { ...FILES, 'tsconfig.json': tsconfig({ paths: { '@/*': [target] } }) } });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "@/w/c"'] });
-    expect(await check(root)).toMatchObject({ read: [], unread: [expect.stringContaining('found no file')] });
+    expect(await check(root)).toMatchObject({ read: [], unread: [], found: [['CHECK-001', 'admin/src/home/app.tsx', 1, 8, 'Could not resolve "@/w/c"']] });
   });
 });

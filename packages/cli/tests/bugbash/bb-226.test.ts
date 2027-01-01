@@ -47,15 +47,16 @@ it('refuses concurrent MCP checks and loads the restored compiler worker in the 
   }
 }, 30_000);
 
-it('distinguishes a missing transform worker from a loaded worker that loses an application module', async () => {
+// FORMA-586: the worker's request for one file's transform is gone; the bundle of the pages is asked of it in its place.
+it('distinguishes a missing bundle worker from a loaded worker that loses an application module', async () => {
   const root = tempDir();
   const file = path.join(root, 'worker.mjs');
   const worker = compilerWorker({ file: pathToFileURL(file) });
-  const transform = () => worker.transform(root, path.join(root, 'src.ts'));
+  const bundle = () => worker.bundle({ npmDir: root, root, entries: [path.join(root, 'src.ts')] });
   try {
-    await expect(transform()).rejects.toMatchObject({ code: 'CLI-003', message: expect.stringContaining('@getforma/cli') });
+    await expect(bundle()).rejects.toMatchObject({ code: 'CLI-003', message: expect.stringContaining('@getforma/cli') });
     write(file, "import { parentPort } from 'node:worker_threads';\nparentPort.on('message', () => import('./missing-app-module.mjs'));\n");
-    await expect(transform()).resolves.toEqual({ verdict: 'unknown', lost: true });
+    await expect(bundle()).resolves.toEqual({ kind: 'none', why: 'service' });
   } finally {
     await worker.close();
   }
