@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
 import { startModel } from './model-server.mjs';
-import { ROOT, STARTER, answersToItsNames, buildServer, run, serve, stopServers, takeStarter, targetDir } from './starter.mjs';
+import { ROOT, STARTER, answersToItsNames, buildServer, run, serve, stopServers, takeStarter, targetDir, wideRow } from './starter.mjs';
 
 const NAME = 'bill-split';
 /** A key for the stand-in. It opens nothing anywhere. */
@@ -117,6 +117,16 @@ test('nothing in the first minute looks like a fault: the build of the page and 
   assert.match(server.output(), /FORMA_LISTENING/);
   assert.doesNotMatch(server.output(), /WARN|ERROR/);
   assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('on a telephone a row that does not fit scrolls in itself, and the page stays as wide as the screen', { timeout: 900_000 }, async () => {
+  const server = await serve(rules);
+  const person = await visit(server);
+  await person.page.waitForSelector('.talk button:enabled');
+  const widths = [320, 390, 600];
+  assert.deepEqual(await wideRow(person.page, widths), widths.map(width => [width, true]));
   await person.context.close();
   await server.stop();
 });

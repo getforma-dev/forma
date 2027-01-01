@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { BOARD_ANSWER, startModel } from './model-server.mjs';
-import { ROOT, answersToItsNames, run, serve, stopServers, targetDir } from './starter.mjs';
+import { ROOT, answersToItsNames, run, serve, stopServers, targetDir, wideRow } from './starter.mjs';
 
 const EXAMPLES = join(ROOT, 'examples/agent-ui');
 let browser;
@@ -468,6 +468,18 @@ test('on a phone with text of twice the size neither example scrolls sideways', 
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, example);
     await context.close();
+    await server.stop();
+  }
+});
+
+test('on a phone a row that does not fit scrolls in itself, and the page of either example stays as wide as the screen', { timeout: 900_000 }, async () => {
+  for (const example of ['assistant', 'board']) {
+    const server = await serve(binaries[example]);
+    const person = await visitor(server);
+    const { page } = await person.open();
+    const widths = [320, 390, 600];
+    assert.deepEqual(await wideRow(page, widths), widths.map(width => [width, true]), example);
+    await person.context.close();
     await server.stop();
   }
 });

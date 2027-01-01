@@ -18,6 +18,8 @@ body {
 
 main {
   display: grid;
+  /* No wider than the screen: a column without this grows with the widest row in it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   max-width: 56rem;
   margin: 0 auto;
