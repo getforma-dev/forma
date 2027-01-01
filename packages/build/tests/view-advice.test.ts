@@ -28,7 +28,7 @@ function club(line: string, plain = false) {
     writeFileSync(app.at(file), text.replace(from, () => to));
   };
   for (const [file, name] of [[CATALOG, 'catalog.ts'], [VIEW, 'Goal.tsx']] as const) app.write(file, readFileSync(join(GUIDE, name), 'utf8').replaceAll('\r\n', '\n'));
-  edit(CATALOG, '    note: [', "    thanks: [optional(string), 'A line of thanks.'],\n    givers: [optional(rows('id', { id: [string, 'The id.'], word: [optional(string), 'A word.'] })), 'Who gave.'],\n    note: [");
+  edit(CATALOG, '    note: [', "    thanks: [optional(string), 'A line of thanks.'],\n    givers: [optional(rows('id', { id: [string, 'The id.'], name: [string, 'The name.'], word: [optional(string), 'A word.'] })), 'Who gave.'],\n    note: [");
   edit(CATALOG, 'optional, string', 'optional, rows, string');
   edit(VIEW, '{ createShow, h }', '{ createList, createShow, h }');
   edit(VIEW, '      {props.note}\n', `      ${line}\n`);
@@ -86,7 +86,7 @@ it('the optional text of the guide: the message of BUILD-615 gives the lines for
 
 it('whatever else a view works out from its settings: the lines of the message build, and the value is the one that was written', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  const props = { raised: 1250, target: 5000, give: true, thanks: 'Thank you.', label: 'A new roof' };
+  const props = { raised: 1250, target: 5000, give: true, thanks: 'Thank you.', label: 'A new roof', unit: 'euros', givers: [{}, {}] };
   const cases: [line: string, code: string, first: string, value: unknown][] = [
     ['{createShow(props.thanks, () => <b>x</b> as HTMLElement)}', 'BUILD-615', 'false', true],
     ['<p>{() => (props.thanks ? "yes" : "no")}</p>', 'BUILD-615', 'false', true],
@@ -98,6 +98,15 @@ it('whatever else a view works out from its settings: the lines of the message b
     ["<p class={() => props.thanks ? 'a' : 'b'}>x</p>", 'BUILD-610', "''", 'a'],
     ['<progress value={() => Math.min(1, props.raised! / props.target)} />', 'BUILD-610', '0', 0.25],
     ['<p>{() => props.target - 1}</p>', 'BUILD-610', '0', 4999],
+    // All of a condition is one yes or no, whatever the code and the part of it that is refused.
+    ['{createShow(() => props.thanks && props.give, () => <b>x</b> as HTMLElement)}', 'BUILD-610', 'false', true],
+    ["{createShow(() => props.give && props.thanks !== '', () => <b>x</b> as HTMLElement)}", 'BUILD-610', 'false', true],
+    ['{createShow(() => props.thanks?.length, () => <b>x</b> as HTMLElement)}', 'BUILD-610', 'false', true],
+    ['{createShow(() => (props.thanks ? props.label : props.note), () => <b>x</b> as HTMLElement)}', 'BUILD-610', 'false', true],
+    // Of a setting alone the kind is the one that the catalog gives it.
+    ['<p>{() => props.label + props.unit}</p>', 'BUILD-610', "''", 'A new roofeuros'],
+    ['<p>{() => props.raised + props.target}</p>', 'BUILD-610', '0', 6250],
+    ['<p>{() => props.givers.length}</p>', 'BUILD-610', '0', 2],
   ];
   for (const [line, code, first, value] of cases) {
     const app = club(line);
@@ -111,9 +120,44 @@ it('whatever else a view works out from its settings: the lines of the message b
   }
 }, 120_000);
 
+it('a list in another form than the one of a view: each refusal names that form, and with it the view builds', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const ROW = 'row => (<li>{() => row.name}</li> as HTMLElement)', KEY = 'row => row.id';
+  const cases: [list: string, code: string][] = [
+    [`createList(props.givers, ${KEY}, ${ROW})`, 'BUILD-610'],
+    [`createList(() => props.givers, ${ROW}, ${KEY})`, 'BUILD-612'],
+    [`createList(${KEY}, () => props.givers, ${ROW})`, 'BUILD-612'],
+    [`createList(() => props.givers, ${ROW})`, 'BUILD-610'],
+    [`createList({ each: () => props.givers, key: 'id' }, ${ROW})`, 'BUILD-610'],
+    [`createList(() => props.givers, 'id', ${ROW})`, 'BUILD-612'],
+    [`createList(() => props.givers ?? [], ${KEY}, ${ROW})`, 'BUILD-610'],
+    [`createList(() => props.givers.filter(row => row.word), ${KEY}, ${ROW})`, 'BUILD-610'],
+    [`createList(() => props.givers, ${KEY}, ({ name }) => (<li>{() => name}</li> as HTMLElement))`, 'BUILD-610'],
+    ['props.givers.map(row => <li>{() => row.name}</li>)', 'BUILD-610'],
+    ['() => props.givers.map(row => <li>{() => row.name}</li>)', 'BUILD-610'],
+  ];
+  for (const [list, code] of cases) {
+    const app = club(`{${list}}`);
+    const found = await app.refusal();
+    expect(found?.code, list).toBe(code);
+    expect(found!.fix, list).toContain(`\`createList(() => props.givers, ${KEY}, ${ROW})\``);
+    expect(`${found!.message} ${found!.fix}`, list).not.toMatch(/inPage\(''\)|declared prop,|browserOnly boundary/);
+    const [, form] = /has one form: `(.+?)`, with createList/.exec(found!.fix)!;
+    writeFileSync(app.at(VIEW), readFileSync(app.at(VIEW), 'utf8').replace(list, () => form!));
+    const { manifest } = await app.compiled();
+    expect(Object.values(manifest.catalogs!)[0]!.views, list).toHaveProperty('Goal');
+  }
+  // What to leave out of a row, as the message says it.
+  const shown = club('{createList(() => props.givers, row => row.id, row => (<li>{createShow(() => row.shown, () => <b>x</b> as HTMLElement)}</li> as HTMLElement))}');
+  const text = readFileSync(shown.at(CATALOG), 'utf8');
+  writeFileSync(shown.at(CATALOG), text.replace('filled: inPage(0) }', "filled: inPage(0), 'givers.shown': inPage(false) }"));
+  writeFileSync(shown.at(VIEW), readFileSync(shown.at(VIEW), 'utf8').replace('/ target),\n};', "/ target),\n  'givers.shown': (_, row) => !!row.word,\n};"));
+  await shown.compiled();
+}, 120_000);
+
 it('what the settings alone do not give has the same advice with an example, and a page keeps the words it had', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  for (const line of ['{createList(() => props.givers, giver => giver.id, giver => <p>{createShow(() => giver.word, () => <b>x</b> as HTMLElement)}</p>)}', '{() => props.give && <b>x</b>}', '{createShow(() => { return props.thanks; }, () => <b>x</b> as HTMLElement)}']) {
+  for (const line of ['{createList(() => props.givers, giver => giver.id, giver => <p>{createShow(() => giver.word, () => <b>x</b> as HTMLElement)}</p>)}', '{() => props.give && <b>x</b>}', '{createShow(() => { return props.thanks; }, () => <b>x</b> as HTMLElement)}', '<p>{() => props.raised > props.target}</p>', "{h('p', null, () => props.raised > props.target)}"]) {
     const found = await club(line).refusal();
     expect(found?.code, line).toMatch(/^BUILD-61[05]$/);
     expect(found!.fix, line).toContain("such as `derive: { total: inPage(0) }`");
