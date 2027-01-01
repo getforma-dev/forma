@@ -87,3 +87,39 @@ mount(() => Orders(), '#app');
     }
   } finally { rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
 });
+
+// Tailwind 4 in small: its output begins with the order of its layers, and has its reset in `base`.
+const TAILWIND = `@layer theme, base, components, utilities;
+@layer base { *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; } button, input { font: inherit; border-radius: 0; background-color: transparent; } }
+`;
+
+test('a page that imports basic.css beside Tailwind keeps its look with the line of layers that the README gives, and loses it without', async ({ page }) => {
+  const readme = readFileSync(join(root, 'packages/a2ui/README.md'), 'utf8');
+  // The two imports of the README, and what it says the first file holds.
+  const [, imports, layers] = /^```ts\n(import '\.\/styles\/layers\.css'; \/\/ (@layer [^\n]*;)\nimport '@getforma\/a2ui\/basic\.css';\n)```$/m.exec(readme) ?? [];
+  expect(layers).toBeTruthy();
+  const app = mkdtempSync(join(tmpdir(), 'forma-page-css-layers-'));
+  const write = (file: string, text: string): string => { mkdirSync(dirname(join(app, file)), { recursive: true }); writeFileSync(join(app, file), text); return join(app, file); };
+  /** The edge, the padding and the corner of a button in a surface, under the sheets in the order of the manifest. */
+  const button = async (script: string): Promise<string[]> => {
+    const dist = join(app, 'dist');
+    const { manifest } = await build({
+      app: 'demo', outputDir: dist, entryPoints: [{ entry: write('src/app.ts', script), outfile: 'dashboard.js', ssr: false }],
+      cssEntries: [{ input: write('src/styles/dashboard.css', TAILWIND), outfile: 'dashboard.css' }],
+      routes: { '/': { js: ['dashboard'], css: ['dashboard'] } },
+    });
+    const sheets = manifest.routes['/'].css.map(file => readFileSync(join(dist, file), 'utf8'));
+    expect(sheets).toHaveLength(2);
+    await page.setContent(`${sheets.map(sheet => `<style>${sheet}</style>`).join('')}<div class="a2ui-surface"><button class="a2ui-button">Send</button></div>`);
+    return page.locator('button').evaluate(element => { const style = getComputedStyle(element); return [style.borderTopWidth, style.paddingLeft, style.borderTopLeftRadius]; });
+  };
+  try {
+    write('package.json', '{"type":"module"}');
+    write('node_modules/@getforma/a2ui/package.json', readFileSync(join(root, 'packages/a2ui/package.json'), 'utf8'));
+    write('node_modules/@getforma/a2ui/dist/basic.css', readFileSync(join(root, 'packages/a2ui/src/basic/basic.css'), 'utf8'));
+    write('src/styles/layers.css', `${layers}\n`);
+    expect(await button(imports!)).toEqual(['1px', '16px', '8px']);
+    // The line is what does it: without it the reset wins over the whole sheet.
+    expect(await button("import '@getforma/a2ui/basic.css';\n")).toEqual(['0px', '0px', '0px']);
+  } finally { rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
+});

@@ -262,8 +262,9 @@ build, import it in the page, or in anything that the page imports:
 import '@getforma/a2ui/basic.css';
 ```
 
-The build links it to the page, before your own stylesheet. An application that wants one file for all of its styles,
-and so one request, names it in `cssEntries` instead, before its own:
+The build links it to the page, before your own stylesheet. With Tailwind, or with a reset of your own, one more import
+goes before it, as said below. An application that wants one file for all of its styles, and so one request, names it in
+`cssEntries` instead, before its own:
 
 ```ts
 cssEntries: [{ input: ['node_modules/@getforma/a2ui/dist/basic.css', 'src/styles/app.css'], outfile: 'app.css' }],
@@ -328,6 +329,17 @@ and begin that file so:
 @import "tailwindcss";
 @import "@getforma/a2ui/basic.css";
 ```
+
+To import `basic.css` in the page instead, put that first line, and nothing else, in a file of its own, and import it in
+the line before:
+
+```ts
+import './styles/layers.css'; // @layer theme, base, a2ui, components, utilities;
+import '@getforma/a2ui/basic.css';
+```
+
+Without it Tailwind's reset wins over the whole of `basic.css`: fields and buttons have no edge and no padding, and
+headings have the size of the text. The build does not say so.
 
 A surface takes its font, its size and its line height from your page. Its colours, space and lines come from the custom
 properties of the standard's web renderers, which you set on `:root` or on anything around a surface:

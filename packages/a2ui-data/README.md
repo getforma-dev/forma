@@ -36,6 +36,10 @@ processor.onAction(action => { /* `sort_rows` and `more_rows` go to your server,
 // Then, as they arrive: processor.processMessages(messages);
 ```
 
+With Tailwind 4, or with a reset of your own, a file that says the order of the layers has to be imported before the two
+sheets. Without it the reset wins over both: tables, fields and buttons lose their lines and their padding, and the build
+does not say so. [How it looks](../a2ui/README.md#how-it-looks) has the line, and what a page with a reset does.
+
 On the server, with [`forma-a2ui`](../../crates/forma-a2ui/README.md) and its feature `data`, ten lines. `Table` is of the
 module `forma_a2ui::data`, `Dataset` and `Column` are of `forma_a2ui::dataset`, and `path` is of `forma_a2ui::typed`:
 

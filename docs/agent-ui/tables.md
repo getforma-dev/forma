@@ -77,6 +77,11 @@ and has to come after it. There are two ways, and one of them is for both sheets
 | Import them in the page | `import '@getforma/a2ui/basic.css';` and then `import '@getforma/a2ui-data/data.css';` in the script of the page. The build links them to the page, before your own stylesheet. `basic.css` then leaves `input` of `cssEntries` |
 | One file, which is one request. The starter does this | `'node_modules/@getforma/a2ui-data/dist/data.css'` in `input` of `cssEntries`, after `basic.css` and before your own |
 
+With Tailwind 4 the first way needs one more import before the two, a file that says the order of the layers. Without
+it Tailwind's reset wins over both sheets: tables, fields and buttons lose their lines and their padding, and the build
+does not say so. [How it looks](../../packages/a2ui/README.md#how-it-looks) has that line, and what to do on a page with
+a reset of its own.
+
 **The page.** Its script names the catalog beside the first one:
 
 ```ts
