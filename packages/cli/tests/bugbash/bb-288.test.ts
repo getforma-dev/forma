@@ -509,6 +509,16 @@ describe('FORMA-642: an import by a pattern that matches nothing', () => {
     ]);
     expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
   });
+
+  it('stays a finding on a line where the types layer says something else', async () => {
+    const root = lintApp('const load = (name) => import(`./none/${name}.json`);\nconsole.log(load);\n');
+    const project = findProject(root);
+    const config = readBuildConfig(project)!;
+    const ctx = { root, aliases: [root] };
+    const layer = lintLayer(project, config, ctx, { bundle: await pagesBundle(project, config, ctx, freshToolchain) });
+    onceOnly(layer, [], [{ layer: 'types', code: 'TS7006', strict: true, page: '', file: path.join(root, 'admin/src/home/app.tsx'), line: 1, column: 15, message: "Parameter 'name' implicitly has an 'any' type." }], ctx);
+    expect(layer.diagnostics.map((d) => [d.code, d.line, d.message])).toEqual([['CHECK-001', 1, NONE]]);
+  });
 });
 
 describe('FORMA-586: no bundle', () => {

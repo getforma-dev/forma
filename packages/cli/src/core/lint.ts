@@ -1438,7 +1438,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         refuse(placed(e), e);
         continue;
       }
-      refuse(placed(e), e, noLoaderFor(e.text) !== null ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      // What is not resolved here is a pattern of files.
+      const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
+      refuse(placed(e), e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
     for (const { from, errors } of inPackages.values()) {
       const [first, ...more] = errors;
