@@ -292,12 +292,45 @@ describe('at the tab', () => {
     tabReturn(); expect(hrefs(replace)).toEqual(['/']);
   });
 
-  it('gives the first view of a document that started hidden its fresh document, counted like what a page does by itself', async () => {
+  it('gives the first view of a document that started hidden its fresh document, and a place like Back and Forward', async () => {
     visibility('hidden'); await load('/'); see('hidden'); expect(hrefs(replace)).toEqual([]);
     see(); expect(hrefs(replace)).toEqual(['/']); expect(root.childNodes).toHaveLength(0);
-    // Nobody has returned: the same again in the next document is stopped.
+    // It goes however often this address and reason were there before: the same again in the next document.
     visibility('hidden'); await reload(); see();
-    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
+    expect(hrefs(replace)).toEqual(['/', '/']); expect(status()).not.toContain(STOPPED); expect(journal()).toHaveLength(2);
+  });
+
+  it('never empties the page of a reader who comes back, leaves before the new document starts, and comes back again', async () => {
+    // The return starts the journal anew with this address and reason. The document that is loaded then starts
+    // hidden, because its reader has left already. The next return is its first view. Three times in a row.
+    await load('/'); tabReturn(); expect(hrefs(replace)).toEqual(['/']); expect(journal()).toHaveLength(1);
+    for (let turn = 1; turn <= 3; turn++) {
+      visibility('hidden'); await reload(); see();
+      expect(hrefs(replace)).toHaveLength(1 + turn); expect(status()).not.toContain(STOPPED); expect(journal()).toHaveLength(1 + turn);
+    }
+    // A document that was seen and is left: the next visible is a return, and the journal starts anew.
+    visibility('visible'); await reload(); tabReturn();
+    expect(hrefs(replace)).toHaveLength(5); expect(journal()).toHaveLength(1);
+  });
+
+  it('gives a tab that was opened in the background its first view, also with the journal of the page that opened it', async () => {
+    // A browser copies sessionStorage into a tab that a page opens: the journal there has this address and reason already.
+    await load('/'); tabReturn(); const copied = sessionStorage.getItem(JOURNAL)!; expect(hrefs(replace)).toEqual(['/']);
+    sessionStorage.clear(); sessionStorage.setItem(JOURNAL, copied);
+    visibility('hidden'); await load('/'); see();
+    expect(hrefs(replace)).toEqual(['/', '/']); expect(status()).not.toContain(STOPPED);
+  });
+
+  it('stops a view that is shown late at each load when the 32 places are taken', async () => {
+    // A web view that its app shows more than a second after each load, with nobody who clicks or returns.
+    for (let turn = 1; turn <= 36; turn++) { visibility('hidden'); await load('/'); see(); }
+    expect(hrefs(replace)).toHaveLength(32); expect(journal()).toHaveLength(32); expect(status()).toContain(STOPPED); expect(root.childNodes).toHaveLength(0);
+  });
+
+  it('takes a first view whose check is refused the same way', async () => {
+    const checkContext = async () => false;
+    for (let turn = 1; turn <= 2; turn++) { visibility('hidden'); await load('/', { checkContext }); see(); await flush(); expect(hrefs(replace)).toHaveLength(turn); }
+    expect(status()).not.toContain(STOPPED); expect(journal()).toHaveLength(2);
   });
 
   it('leaves the first view alone in the router\'s first second, and the document is in view from then on', async () => {

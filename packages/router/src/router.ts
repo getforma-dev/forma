@@ -129,8 +129,9 @@ export function createRouter(input: RouterOptions): Router {
     if (closed) return { kind: 'cancelled', reason: 'disposed' };
     // One bounded journal of opaque reason/route hashes, against loops. No private search/form data is stored.
     // It knows three kinds of causes. The reader's act in this Document (a trusted click, a return to the
-    // tab) starts it anew and needs no storage. Back and Forward (`traversal`) go however often their
-    // address was there before, but each takes a place, so that 32 without an act of the reader stop.
+    // tab) starts it anew and needs no storage. Back and Forward, and the first view of a document that
+    // started hidden (`traversal`), go however often their address was there before, but each takes a
+    // place, so that 32 without an act of the reader stop.
     // Everything else goes once for each address and reason. Where storage fails or holds no journal,
     // only the reader's act goes.
     const hash = (text: string) => { let n = 2166136261; for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
@@ -155,7 +156,7 @@ export function createRouter(input: RouterOptions): Router {
     replace ? win.location.replace(url.href) : win.location.assign(url.href);
     return { kind: 'document-navigation', reason };
   }
-  function contextChanged(reason: string) { if (open()) { revoke(); recover(value().url, reason, true); } }
+  function contextChanged(reason: string, traversal?: unknown) { if (open()) { revoke(); recover(value().url, reason, true, traversal); } }
   function position(url: URL, pop: boolean, retainedFocus: Element | null, isCurrent: () => boolean) {
     const focus = doc.activeElement;
     if (!retainedFocus?.isConnected || retainedFocus === doc.body || !root.contains(retainedFocus) || focus !== retainedFocus) {
@@ -441,13 +442,14 @@ export function createRouter(input: RouterOptions): Router {
     // Time does not tell a return: some browsers report visible by themselves. A return is visible in
     // a document that was seen and then left, after the router's first second (then the document has
     // just come from the server). It is the reader's act. The first view of a document that started
-    // hidden is none, and is counted. Both take a fresh document where there is no checkContext. A
-    // document that was in view all along is left alone, and so is a page that was emptied: where
-    // its reload was refused, it waits for a refresh.
+    // hidden is none, but it is no loop either: it takes a place like Back and Forward (`was` is
+    // true then, 2 at a return, and 0 where the document was in view all along). Both take a fresh
+    // document where there is no checkContext. A document that was in view all along is left alone,
+    // and so is a page that was emptied: where its reload was refused, it waits for a refresh.
     const was = win.performance.now() - started >= 1000 && view;
     view = 0;
     if ((was as number) > 1) acted = true;
-    if (invalid || !options.checkContext) { if (was && activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK'); return; }
+    if (invalid || !options.checkContext) { if (was && activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK', was); return; }
     const controller = new AbortController(), previous = contextCheck; contextCheck = controller;
     const epoch = cancel(); previous?.abort();
     if (!open() || contextCheck !== controller) return;
@@ -455,12 +457,12 @@ export function createRouter(input: RouterOptions): Router {
     if (!open() || contextCheck !== controller) return;
     const timer = win.setTimeout(() => controller.abort(), 15000);
     const check = abortable(Promise.resolve().then(() => { controller.signal.throwIfAborted(); return options.checkContext!(controller.signal); }), controller.signal).then(async valid => {
-      if (!valid && contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK');
+      if (!valid && contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK', was);
       else if (valid && contextCheck === controller && open()) await restoreCursor(controller.signal);
-    }).catch(() => { if (contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK'); }).finally(() => { win.clearTimeout(timer); if (contextCheck === controller) contextCheck = undefined; if (contextBarrier === check) contextBarrier = undefined; });
+    }).catch(() => { if (contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK', was); }).finally(() => { win.clearTimeout(timer); if (contextCheck === controller) contextCheck = undefined; if (contextBarrier === check) contextBarrier = undefined; });
     contextBarrier = check;
   }
-  function pageShow(event: PageTransitionEvent) { if (event.persisted && open()) { revoke(); recover(value().url, 'ROUTER_BFCACHE', true, true); } }
+  function pageShow(event: PageTransitionEvent) { if (event.persisted) contextChanged('ROUTER_BFCACHE', true); }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
   const listeners: [EventTarget, string, (event: any) => void][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];

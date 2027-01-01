@@ -14,7 +14,8 @@
     always get their fresh page, also where sessionStorage cannot be used.
   - Back and Forward get their page however often an address was there before.
     Each takes one of the guard's 32 places, so a script that goes Back and
-    Forward by itself is stopped when the 32 places are taken.
+    Forward by itself is stopped when the 32 places are taken. The first view
+    of a tab that was opened in the background is taken the same way.
   - Everything else is counted as before. A page that reloads by itself is
     stopped at the second time, and a page that was stopped stays empty with
     its message until it is refreshed.
@@ -22,8 +23,8 @@
   that reports "visible" by itself no longer costs a page its reload, and in
   the first second after the router starts a return takes no fresh page: the
   page has just come from the server. A tab that was opened in the background
-  takes its fresh page at its first view, counted like what a page does by
-  itself. With `checkContext` the check is asked as before.
+  takes its fresh page at its first view. With `checkContext` the check is
+  asked as before.
 - A reload that the router asks for also arrives where the address has a
   fragment, such as `/about#team`. Before, a return to the tab or Back to such
   an address emptied the page and loaded nothing.
