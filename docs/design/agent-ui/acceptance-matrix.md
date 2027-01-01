@@ -15,7 +15,7 @@ Which features we take on is decided in [PROFILE.md](PROFILE.md). Security rules
 | [1](#1-the-rules-of-ag-ui-10) | Every MUST and MUST NOT of AG-UI 1.0 | P-01 to P-44 for the producer, C-01 to C-43 for the consumer, H-01 to H-06 for the application |
 | [2](#2-what-a2ui-asks-of-a-framework-adapter) | A2UI's adapter specification | A-01 to A-20 |
 | [3](#3-the-conformance-suites) | The suites of [CONFORMANCE.md](CONFORMANCE.md) | S-01 to S-46 |
-| [4](#4-the-rest-of-the-plan) | Our own design record | M-01 to M-137 |
+| [4](#4-the-rest-of-the-plan) | Our own design record | M-01 to M-158 |
 
 ## 1. The rules of AG-UI 1.0
 
