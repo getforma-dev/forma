@@ -557,6 +557,32 @@ async fn answers_that_come_again_do_their_work_after_a_run_that_failed_and_nothi
 }
 
 #[tokio::test]
+async fn an_invitation_that_was_lost_with_its_run_is_not_offered_again_and_the_room_is_booked_once() {
+    let server = Served::start(clerk());
+    let mut tab = server.tab(true).await;
+    tab.run(tab.pressing("desk", "book")).await.unwrap();
+    let yes = tab.answering(&Status::Resolved, Some(&json!({ "day": "2027-02-03", "people": 5 })));
+    // The answer and the booking are saved, and the run breaks off with the call of the tool.
+    server.store.fail_save(3);
+    let events = tab.run(yes.clone()).await.unwrap();
+    assert!(kinds(&events).iter().any(|kind| kind == "TOOL_CALL_START"), "{:?}", kinds(&events));
+    assert_eq!(tab.failed(), Some("THREAD_NOT_SAVED"));
+    assert_eq!(server.booked().await, ["Room 1", "Room 2", "Room 3"]);
+
+    // The same answer again: the person has the screen with the room, and nothing is booked or called.
+    crate::kit::open(&mut tab).await;
+    let mut again = tab.request();
+    again.resume = yes.resume;
+    let events = tab.run(again).await.unwrap();
+    assert_eq!(tab.failed(), None);
+    assert!(!kinds(&events).iter().any(|kind| kind == "TOOL_CALL_START"), "{:?}", kinds(&events));
+    assert!(tab.calls().is_empty());
+    assert_eq!(server.booked().await, ["Room 1", "Room 2", "Room 3"]);
+    assert_eq!(tab.surface("desk").data()["bookings"][2]["line"], "Room 3 on 2027-02-03, for 5");
+    assert!(flat().contains("the same answer again leaves the person with the room on the screen, and without the invitation."));
+}
+
+#[tokio::test]
 async fn after_its_time_a_question_takes_only_a_no() {
     let server = Served::start(Clerk { time_to_answer: Duration::ZERO });
     let mut tab = server.tab(false).await;
