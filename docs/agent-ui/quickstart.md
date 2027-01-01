@@ -128,9 +128,9 @@ In `src/agent.rs` again, name a new component in the list of `root`, and add its
 ```
 
 `Rounded up to a cent.` now stands under `24.15 each`. The list of `root` says what is on the screen and in which
-order, so a component that no list names is not drawn. The 18 components of the standard's Basic Catalog are in
-`forma_a2ui::basic`. A setting that a component does not have does not compile:
-`Text::new().colour("red")` stops the build: the compiler finds no method named `colour`.
+order. A component that no list names is a mistake, and the server then draws nothing of the screen. The 18
+components of the standard's Basic Catalog are in `forma_a2ui::basic`. A setting that one does not have does not
+compile: `Text::new().colour("red")` stops the build: the compiler finds no method named `colour`.
 
 ### 4. A colour
 

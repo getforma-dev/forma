@@ -85,6 +85,47 @@ test('the index names every guide of the plan with its question, and links the o
   for (const name of guides().keys()) assert(name === 'README.md' || PLANNED.includes(name.replace(/\.md$/, '')), `${name} is in the plan`);
 });
 
+test('outside of the index no guide calls one that is written still to come', () => {
+  /** The names of written guides in a sentence that speaks of what is coming. */
+  const late = (text, written) => proseOf(text).replaceAll(/\s+/g, ' ').split(/(?<=\.) /).filter(sentence => /\b(coming|to come|will (say|link|have))\b/.test(sentence))
+    .flatMap(sentence => written.filter(name => new RegExp(`\\b${name.replace('-', '[- ]')}\\b`, 'i').test(sentence.replaceAll(/\]\([^)]*\)/g, ']'))));
+  const written = PLANNED.filter(name => guides().has(`${name}.md`));
+  for (const [name, text] of guides()) if (name !== 'README.md') assert.deepEqual(late(text, written), [], `${name}: these are written, so link them`);
+  assert.deepEqual(late('[The index](README.md) lists those that are coming: screens,\nmodels and the rest. Tables are here.', ['screens', 'tables']), ['screens']);
+});
+
+/** The names of which a guide says "of `forma_...`", and that no Rust block above uses: a reader is told where something is from that they were not shown. */
+function notShown(text) {
+  const blocks = blocksOf(text);
+  const lines = text.split('\n');
+  for (const { line, code } of blocks) lines.fill('', line - 1, line + code.split('\n').length);
+  const prose = lines.join('\n');
+  return [...prose.matchAll(/((?:`[A-Za-z]\w*`[^`.:]*)+)\bof\s+`forma_\w+(?:::\w+)*`/g)].flatMap(({ 1: names, index }) => {
+    const at = prose.slice(0, index).split('\n').length;
+    const above = blocks.filter(({ language, line }) => language === 'rust' && line < at).map(({ code }) => code).join('');
+    return [...names.matchAll(/`(\w+)`/g)].map(([, name]) => name).filter(name => !new RegExp(`\\b${name}\\b`).test(above));
+  });
+}
+
+test('where a guide says of which module a name is, a block above has used that name', () => {
+  let named = 0;
+  for (const [name, text] of guides()) {
+    assert.deepEqual(notShown(text), [], `${name}: show the lines that use these`);
+    named += text.match(/\bof\s+`forma_\w+(?:::\w+)*`/g)?.length ?? 0;
+  }
+  assert(named >= 8, `${named} modules were read`);
+  const page = '```rust\nstruct Bread;\n```\n\n`Table` is of `forma_a2ui::data`, and `path` and `Bread` of\n`forma_a2ui::typed`.\n\n```rust\npath(Table)\n```\n';
+  assert.deepEqual(notShown(page), ['Table', 'path'], 'the block comes after the sentence');
+});
+
+test('no guide says that a page is written in the language or the time zone of the person: it is that of the page', () => {
+  const wrong = /\b(language|time zone|zone)( and the (language|time zone))? of the person\b|\bperson's (own )?(language|time zone)\b/;
+  for (const [name, text] of guides()) assert.doesNotMatch(text.replaceAll(/\s+/g, ' '), wrong, name);
+  assert.match('in the language and the time zone of the person', wrong);
+  // What a page does: the language of the document, which `serve` sets from `locale` of the `Setup`.
+  for (const name of ['screens.md', 'tables.md', 'first-response.md']) assert.match(guide(name).replaceAll(/\s+/g, ' '), /language[^.]*, which is `locale` of your `Setup`/, name);
+});
+
 test('every block of code is held by a test that is there, and the ones that no test can run are counted', () => {
   const notRun = [];
   for (const [name, text] of guides()) {
@@ -212,6 +253,13 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const quoted = [...disturbed.matchAll(/person reads\s+`([^`]+)`/g)].map(([, words]) => words);
     assert.equal(quoted.length, 2);
     for (const words of quoted) assert(rows.some(([, , , , , , sentence]) => sentence === words), words);
+    // A page that lacks the second catalog, when it has loaded and after a press, and one that has none of the server's.
+    const lacks = [{ kind: 'missing', code: 'REPLY_FAILED', result: { status: 'failed' } }, { kind: 'failed', code: 'REPLY_FAILED', result: { status: 'failed' } }, { kind: 'missing', code: 'A2UI_CATALOG_MISMATCH', status: 422 }];
+    const [loaded, pressed, none] = lacks.map(outcome => reads(outcome)[0]);
+    const rowOn = (name, start) => guide(name).split('\n').find(line => line.startsWith(start));
+    const quotes = row => [...row.matchAll(/`([^`]+\.)`/g)].map(([, words]) => words);
+    assert.deepEqual(quotes(rowOn('tables.md', '| The page |')), [loaded, pressed]);
+    assert.deepEqual(quotes(rowOn('first-response.md', '| `catalogs` |')), [loaded, none]);
     // Every kind that the package has is in the table. Its type is the list.
     const kinds = /kind: ((?:'\w+' \| )+'\w+')/.exec(read('packages/a2ui/dist/conversation.d.ts'))[1].match(/\w+/g);
     assert.deepEqual([...new Set(rows.map(([, kind]) => kind))].sort(), kinds.sort());

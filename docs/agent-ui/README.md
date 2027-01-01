@@ -90,12 +90,12 @@ at least one request to it, and up to three when what it draws has to be correct
 |---|---|
 | [Quickstart](quickstart.md) | How do I get one running, and change it? |
 | [A conversation](conversation.md) | What do the page and the server say to each other, and what happens on a reload, in a second tab, and when the connection is lost? |
-| `screens`, coming | How do I build a screen in Rust, send only what changed, and read what a person did? |
+| [Screens](screens.md) | How do I build a screen in Rust, send only what changed, and read what a person did? |
 | `components`, coming | How do I add a component of my own, and give a catalog a version? |
-| `tables`, coming | How do I show tables and figures from my own records? |
+| [Tables and figures](tables.md) | How do I show tables and figures from my own records? |
 | `models`, coming | How do I let a model draw, and what is it told? |
 | `questions`, coming | How does an agent ask before it acts, and how does the page run a tool for it? |
-| `first-response`, coming | How does the screen get into the first HTML, and how does the page take it over? |
+| [The first response](first-response.md) | How does the screen get into the first HTML, and how does the page take it over? |
 | `look`, coming | How do I make it look like my application, and how does it sound to a person who does not see the page? |
 | `security`, coming | What can an agent not do to my page, and what does my server still have to do? |
 | `testing`, coming | How do I test all of this without a model and without a key? |

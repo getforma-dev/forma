@@ -82,7 +82,11 @@ pub(crate) struct Server<C: Conversation<Owner = You>> {
 
 impl<C: Conversation<Owner = You>> Server<C> {
     pub(crate) fn start(app: C) -> Self {
-        let talk = with_setup(&page(), |setup| Conversations::new(app, setup)).expect("it starts");
+        Self::of(with_setup(&page(), |setup| Conversations::new(app, setup)).expect("it starts"))
+    }
+
+    /// A server around a conversation that a guide set up itself, as with a second catalog or with labels.
+    pub(crate) fn of(talk: Conversations<C>) -> Self {
         let route = Router::new().route("/agent", talk.agent());
         Self { talk, route: Arc::new(Mutex::new(route)) }
     }
@@ -106,7 +110,7 @@ impl<C: Conversation<Owner = You>> Server<C> {
         );
         let id = self.talk.open(&You, name).await;
         let page = TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs();
-        let mut tab = SurfacePage::new(page, vec![Arc::clone(&self.talk.catalogs()[0])]);
+        let mut tab = SurfacePage::new(page, self.talk.catalogs().to_vec());
         // What a page does when it opens: it asks for its thread, and then for the screen as it is.
         tab.reload().await.expect("the thread");
         let mut paint = tab.request();
@@ -136,4 +140,23 @@ pub(crate) fn refused(events: &[Event]) -> Vec<String> {
 /// The kinds of the events of a run, in their order.
 pub(crate) fn kinds(events: &[Event]) -> Vec<String> {
     events.iter().map(|event| json!(event)["type"].as_str().unwrap_or_default().to_owned()).collect()
+}
+
+/// The words of a piece of HTML, in their order, without its elements and its block.
+pub(crate) fn words(html: &str) -> String {
+    let html = html.split("<script type=\"application/json\">").next().unwrap_or_default();
+    let mut words = String::new();
+    let mut is_tag = false;
+    for letter in html.chars() {
+        match letter {
+            '<' => is_tag = true,
+            '>' => {
+                is_tag = false;
+                words.push(' ');
+            }
+            letter if !is_tag => words.push(letter),
+            _ => {}
+        }
+    }
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
 }

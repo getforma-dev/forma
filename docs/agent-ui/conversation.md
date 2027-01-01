@@ -573,8 +573,8 @@ The guide on security is still to come, and [the index](README.md#the-guides) wi
 
 ## Where to go from here
 
-- [The index](README.md#the-guides) lists the guides that are written, and those that are coming: screens, models,
-  questions and the rest.
+- [Screens](screens.md) is the next guide: every component of the standard, a list, and a form with its rules.
+- [The index](README.md#the-guides) lists the guides that are written, and those that are coming.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
   second screen, and a table of what a person sees after a reload in each moment.
 - The tables of every option are in the READMEs for now:

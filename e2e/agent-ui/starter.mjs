@@ -140,6 +140,30 @@ export async function answersToItsNames(server) {
   }
 }
 
+/**
+ * Puts a Row of eight buttons without a weight into the first surface of the page, as the renderer draws one, and gives
+ * for each width of the window how wide the page is and whether the row scrolls in itself. The row is gone after that.
+ */
+export async function wideRow(page, widths) {
+  const before = page.viewportSize();
+  await page.evaluate(() => {
+    const row = Object.assign(document.createElement('div'), { id: 'wide-row', className: 'a2ui-row' });
+    for (let at = 0; at < 8; at += 1) row.append(Object.assign(document.createElement('button'), { className: 'a2ui-button', textContent: 'Take a place' }));
+    document.querySelector('.a2ui-surface-content > *').append(row);
+  });
+  const found = [];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 844 });
+    found.push(await page.evaluate(() => {
+      const row = document.querySelector('#wide-row');
+      return [document.documentElement.scrollWidth, row.scrollWidth > row.clientWidth];
+    }));
+  }
+  await page.evaluate(() => document.querySelector('#wide-row').remove());
+  await page.setViewportSize(before);
+  return found;
+}
+
 const started = new Set();
 /** Stops every server that is still running, as after a test that failed. */
 export const stopServers = () => Promise.all([...started].map(stop => stop()));
