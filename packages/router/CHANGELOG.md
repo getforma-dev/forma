@@ -10,8 +10,9 @@
   "Recovery stopped. Refresh this page", the second click on such a link did
   nothing, and Back after a reload could show one page under the address of
   another. Now the guard knows three kinds of causes:
-  - A click of the reader and a return to the tab start the count anew and
-    always get their fresh page, also where sessionStorage cannot be used.
+  - A click or a key press of the reader and a return to the tab start the
+    count anew and always get their fresh page, also where sessionStorage
+    cannot be used.
   - Back and Forward get their page however often an address was there before.
     Each takes one of the guard's 32 places, so a script that goes Back and
     Forward by itself is stopped when the 32 places are taken. The first view

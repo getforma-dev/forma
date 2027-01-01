@@ -128,12 +128,13 @@ export function createRouter(input: RouterOptions): Router {
   function recover(url: URL, reason: string, replace = false, traversal?: unknown): NavigationResult {
     if (closed) return { kind: 'cancelled', reason: 'disposed' };
     // One bounded journal of opaque reason/route hashes, against loops. No private search/form data is stored.
-    // It knows three kinds of causes. The reader's act in this Document (a trusted click, a return to the
+    // It knows three kinds of causes. The reader's act in this Document (a trusted click or key press, a return to the
     // tab) starts it anew and needs no storage. Back and Forward, and the first view of a document that
     // started hidden (`traversal`), go however often their address was there before, but each takes a
     // place, so that 32 without an act of the reader stop.
     // Everything else goes once for each address and reason. Where storage fails or holds no journal,
-    // only the reader's act goes.
+    // only the reader's act goes. The journal is the origin's own: its shape, its length and its 32
+    // places are checked, and what an entry holds is not.
     const hash = (text: string) => { let n = 2166136261; for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
     const identity = hash(url.pathname) + ':' + hash(reason);
     try {
@@ -145,7 +146,7 @@ export function createRouter(input: RouterOptions): Router {
         if (typeof stored?.build !== 'string' || !Array.isArray(stored.entries)) throw 0;
         if (stored.build === recoveryKey) journal = stored.entries;
       }
-      if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || !traversal && journal.includes(identity)) throw 0;
+      if (journal.length >= 32 || !traversal && journal.includes(identity)) throw 0;
       win.sessionStorage.setItem(key, JSON.stringify({ build: recoveryKey, entries: [...journal, identity] }));
     } catch { if (!acted) { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
     // A recovery loads a document by GET. The document's own address with a fragment would be a
@@ -464,9 +465,10 @@ export function createRouter(input: RouterOptions): Router {
   function pageShow(event: PageTransitionEvent) { if (event.persisted) contextChanged('ROUTER_BFCACHE', true); }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
-  // The reader's click is marked in the capture phase at the window: before the click's own handlers,
-  // which are what asks for a reload, and whatever stops its propagation further in.
-  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'click', event => { if (event.isTrusted) acted = true; }, true], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
+  // The reader's click or key press is marked in the capture phase at the window: before the event's
+  // own handlers, which are what asks for a reload, and whatever stops its propagation further in.
+  const act = (event: Event) => { if (event.isTrusted) acted = true; };
+  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[win, 'click', act, true], [win, 'keydown', act, true], [doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
   for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
   scroll.set(current.key, [win.scrollX, win.scrollY]);
   return {
