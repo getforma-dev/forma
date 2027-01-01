@@ -344,6 +344,7 @@ fn is_field(offer: &Value, placed: Option<&[String]>) -> bool {
 mod tests {
     use serde_json::json;
 
+    use super::super::reads::tests::{basic, own, OWN};
     use super::*;
 
     #[test]
@@ -398,6 +399,36 @@ mod tests {
             let has_orders = kept == Some(json!(placed));
             assert_eq!(members(&before, "orders").is_some(), has_orders);
         }
+    }
+
+    /// A page that was open all the while still has what the function wrote, when the screen does not call it any more.
+    #[test]
+    fn on_a_screen_that_once_called_a_function_of_its_own_catalog_nothing_is_the_persons_for_good()
+    {
+        let screen = |call: Value| {
+            let catalogs = [basic(), own()];
+            let mut surface = Surface::new("desk", &catalogs).unwrap();
+            let children = json!({ "children": ["draft", "run", "label"] });
+            let draft = json!({ "label": "Note", "value": { "@path": "/draft" } });
+            let run = json!({ "child": "label", "action": { "functionCall": call } });
+            surface.component("root", "Column", children).unwrap();
+            surface.component("draft", "TextField", draft).unwrap();
+            surface.component("run", "Button", run).unwrap();
+            let text = json!({ "text": "Go" });
+            surface.component("label", "Text", text).unwrap();
+            surface.data("/draft", json!("")).unwrap();
+            surface
+        };
+        let opens =
+            screen(json!({ "@call": "openUrl", "args": { "url": "https://example.com/" } }));
+        let copies = screen(json!({ "@call": "copy", "catalogId": OWN, "args": {} }));
+        let mut placed = Placed::new();
+        note_screen(&mut placed, &opens, None);
+        assert_eq!(members(&placed, "desk").unwrap(), Vec::<String>::new());
+        note_screen(&mut placed, &copies, None);
+        assert_eq!(placed.get("desk"), Some(&None));
+        note_screen(&mut placed, &opens, None);
+        assert_eq!(placed.get("desk"), Some(&None));
     }
 
     #[test]
