@@ -1,0 +1,454 @@
+// The commands and the changes of the guides in docs/agent-ui, done as a newcomer does them. For 'quickstart.md':
+// its commands in an empty folder outside of the repository, then its five changes in their order, each as the diff
+// that the guide shows, and after each what the guide says that one sees. Then a model in place of the rules, which
+// here is a stand-in on this machine: nothing calls a real one.
+//
+// A block of the guide is run as it stands there. Only the clone is not made: the tree under test stands in for it,
+// as the link `forma` in that folder. `scripts/agent-ui-guides.mjs` has how a guide is read.
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { chromium, expect } from '@playwright/test';
+import { blocksOf, guide, headingsOf } from '../../scripts/agent-ui-guides.mjs';
+import { startModel } from './model-server.mjs';
+import { ROOT, targetDir } from './starter.mjs';
+
+const QUICKSTART = guide('quickstart.md');
+const blocks = blocksOf(QUICKSTART);
+const commands = blocks.filter(({ language }) => language === 'bash');
+const changes = blocks.filter(({ language }) => language === 'diff');
+/** Only against a command that hangs: a first build of the server compiles everything under it. */
+const LIMIT_MS = 15 * 60_000;
+/** The files of the application that a person edits. */
+const SOURCES = ['src/agent.rs', 'src/main.rs', 'src/model.rs', 'admin/src/app.tsx', 'admin/src/assistant.ts', 'admin/src/app.css', 'admin/build.ts'];
+
+let outside;
+let app;
+let browser;
+let server;
+const seconds = {};
+const timed = async (what, work) => { const start = Date.now(); const result = await work(); seconds[what] = Math.round((Date.now() - start) / 1000); return result; };
+/** The guide says it, so a test may look for it. */
+const flat = text => text.replaceAll(/\s+/g, ' ');
+const says = words => { assert(flat(QUICKSTART).includes(flat(words)), `the quickstart says: ${words}`); return words; };
+
+/** The environment of a person: no key of whoever runs the tests, and the build folder of this lane. */
+function environment(more = {}) {
+  const { ANTHROPIC_API_KEY: _key, ANTHROPIC_BASE_URL: _url, ANTHROPIC_MODEL: _model, ...own } = process.env;
+  return { ...own, CARGO_TARGET_DIR: targetDir(), FORMA_PORT: '0', ...more };
+}
+
+/** Runs lines of a block in a shell, as they stand in the guide, and gives what they printed on both streams. */
+function shell(lines, cwd, { fails = false } = {}) {
+  try {
+    const printed = execFileSync('sh', ['-ec', `(${lines}) 2>&1`], { cwd, env: environment(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, timeout: LIMIT_MS });
+    assert(!fails, `this was to fail: ${lines}`);
+    return printed;
+  } catch (error) {
+    if (fails && typeof error.stdout === 'string') return error.stdout;
+    throw new Error(`${lines}: ${error.stdout ?? error.message}`);
+  }
+}
+
+const running = new Set();
+/** Starts a line that does not end, such as `cargo run`, and waits until the server says where it listens. */
+async function start(line, cwd, env = {}) {
+  // In a group of its own: Cargo starts the server as a child, and both have to end.
+  const child = spawn('sh', ['-c', line], { cwd, env: environment(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  let printed = '';
+  const exited = once(child, 'exit').catch(() => undefined);
+  const stop = async () => {
+    running.delete(stop);
+    try { process.kill(-child.pid); } catch { /* it has ended */ }
+    await exited;
+  };
+  running.add(stop);
+  const listening = new Promise((resolve, reject) => {
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => {
+      printed += text;
+      const [, origin] = /^FORMA_LISTENING (http:\/\/127\.0\.0\.1:\d+)$/m.exec(printed) ?? [];
+      if (origin) resolve(origin);
+    });
+    child.once('exit', () => reject(new Error(`${line} ended before the server listened: ${printed}`)));
+    setTimeout(() => reject(new Error(`${line} did not listen in time: ${printed}`)), LIMIT_MS).unref();
+  });
+  try {
+    return { origin: await listening, output: () => printed, stop };
+  } catch (error) {
+    await stop();
+    throw error;
+  }
+}
+
+/** A person at the page. What the page reports as wrong is in `problems`. */
+async function visit(origin, options = {}) {
+  const context = await browser.newContext(options);
+  const page = await context.newPage();
+  page.setDefaultTimeout(30_000);
+  const problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+  const response = await page.goto(origin);
+  await page.waitForSelector('.talk button:enabled');
+  const text = selector => page.locator(selector).textContent();
+  /** Says a sentence, and waits for the answer to end: a page sends nothing until then. */
+  const say = async words => {
+    const had = await page.locator('#said li').count();
+    await page.locator('#words').fill(words);
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(count => document.querySelectorAll('#said li').length > count && document.querySelector('#working').textContent === '' && document.querySelector('#words').value === '', had);
+  };
+  const said = () => page.locator('#said li').allTextContents();
+  const shows = (id, words) => page.waitForFunction(([id, words]) => document.querySelector(`[data-a2ui-id="${id}"]`)?.textContent === words, [id, words]);
+  return { page, context, response, problems, text, say, said, shows };
+}
+
+/** The diff of a block: the lines that go, and the lines that stand there then. */
+function edit({ code, line }) {
+  const lines = code.split('\n').filter(Boolean);
+  for (const one of lines) assert.match(one, /^[-+]/, `line ${line}: a diff of the guide has lines that go and lines that come, and no others`);
+  const take = sign => lines.filter(one => one.startsWith(sign)).map(one => `${one.slice(1)}\n`).join('');
+  return { from: take('-'), to: take('+') };
+}
+
+/** Makes the change of a block in the one file that has its lines, and says which file that is. */
+function change(block) {
+  const { from, to } = edit(block);
+  const files = SOURCES.filter(file => readFileSync(join(app, file), 'utf8').split(from).length === 2);
+  assert.equal(files.length, 1, `line ${block.line}: the lines that go are in one file of the starter, once: ${files}`);
+  // The sentences of the change, since its heading, say where to look.
+  const section = QUICKSTART.split('\n').slice(0, block.line - 1).join('\n').split('\n### ').at(-1);
+  assert(section.includes(`\`${files[0]}\``), `line ${block.line}: the guide names ${files[0]} before it shows the change`);
+  const path = join(app, files[0]);
+  writeFileSync(path, readFileSync(path, 'utf8').replace(from, to));
+  return files[0];
+}
+
+/** Stops the server, builds what the guide says has to be built after an edit of this file, and starts it again. */
+async function again(file) {
+  await server.stop();
+  if (file.startsWith('admin/')) shell(says('npm run build'), join(app, 'admin'));
+  server = await start(says('cargo run'), app);
+  return visit(server.origin);
+}
+
+before(async () => {
+  outside = realpathSync(mkdtempSync(join(tmpdir(), 'forma-guides-')));
+  assert(!outside.startsWith(realpathSync(ROOT)), 'the folder is outside of the repository');
+  assert.deepEqual(readdirSync(outside), [], 'and empty');
+  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
+  browser = await chromium.launch({ channel });
+});
+after(async () => {
+  await browser?.close();
+  await Promise.all([...running].map(stop => stop()));
+  if (outside) rmSync(outside, { recursive: true, force: true });
+  // For the log of a run: where the time of this check goes, in seconds, and the one size that the guide names.
+  console.log(`guides: ${Object.entries(seconds).map(([what, took]) => `${what} ${took}`).join(', ')}`);
+});
+
+test('the commands of the quickstart, in an empty folder outside of the repository, end in the page that it describes', { timeout: 1_800_000 }, async () => {
+  assert.equal(commands.length, 4, 'the clone, the starter, the first run, and the model');
+  const [clone, take, run] = commands;
+
+  // The clone is the one block that is not run: this tree stands in for what it makes. Its lines are held to the tree.
+  assert.deepEqual(commands.map(({ attributes }) => Object.keys(attributes)), [['not-run'], [], [], []]);
+  const [first, ...rest] = clone.code.trim().split('\n');
+  const { repository } = JSON.parse(readFileSync(join(ROOT, 'packages/a2ui/package.json'), 'utf8'));
+  assert.equal(first, `git clone ${repository.url.replace(/^git\+/, '')}`);
+  assert.deepEqual(rest, ['cd forma', 'npm ci --ignore-scripts', 'npm run build', 'cd ..']);
+  const root = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  assert.match(root.scripts.build, /packages\/a2ui/);
+  assert(existsSync(join(ROOT, 'package-lock.json')));
+  symlinkSync(ROOT, join(outside, 'forma'));
+
+  // What a person needs is what the files ask for.
+  const manifest = join(ROOT, 'packages/create-app/unreleased/agent-surface');
+  says(`Rust ${/^rust-version = "([\d.]+)"$/m.exec(readFileSync(join(manifest, 'Cargo.toml'), 'utf8'))[1]} or later`);
+  // Until the first release a person builds in the repository, so its Node is the one to have. The list says it.
+  const [, least, major, next] = /^>=((\d+)\.\d+)\.0 <(\d+)$/.exec(root.engines.node);
+  assert.equal(Number(next), Number(major) + 1);
+  const needs = QUICKSTART.split('## What you need')[1].split('\n## ')[0];
+  assert.deepEqual([...needs.matchAll(/^- Node (.+?), with npm\./gm)].map(([, version]) => version), [`${least} or a later ${major}`]);
+  says(`With the first release this section becomes one command of \`create-app\`, \`archives\` goes, and Node ${/\d+/.exec(JSON.parse(readFileSync(join(manifest, 'admin/package.json'), 'utf8')).engines.node)[0]} or later is enough.`);
+
+  // The starter: the block as it stands. Its last line goes into the application, and so do the blocks after it.
+  const [, name] = /take-starter\.mjs ([\w-]+)\ncd \1\n$/.exec(take.code) ?? [];
+  assert(name, 'the block takes the starter and goes into it');
+  await timed('starter', () => shell(take.code, outside));
+  app = join(outside, name);
+  assert.deepEqual(readdirSync(outside).sort(), [says('archives'), 'forma', name].sort(), 'the two folders that the guide names, beside the clone');
+  // A second time it refuses, and so it does for a name that Cargo would not take, and inside of the clone.
+  assert.match(shell(take.code, outside, { fails: true }), new RegExp(`There is a folder ${name} here already`));
+  const command = take.code.split('\n')[0];
+  assert.match(shell(command.replace(name, '9-lives'), outside, { fails: true }), /cargo refuses a package name that starts with a digit/);
+  assert.match(shell(command.replace('forma/', './').replace(name, 'inside'), join(outside, 'forma'), { fails: true }), /inside the repository/);
+  assert.deepEqual(readdirSync(outside).sort(), ['archives', 'forma', name].sort(), 'and nothing is left of either');
+  assert(!existsSync(join(ROOT, 'inside')) && !existsSync(join(ROOT, 'archives')));
+
+  // Every file of the table is there.
+  const table = QUICKSTART.split('## Where things are')[1].split('\n## ')[0];
+  const files = [...table.matchAll(/^\| `([\w./]+)` \|/gm)].map(([, file]) => file);
+  assert(files.length >= 6);
+  for (const file of files) assert(existsSync(join(app, file)), file);
+
+  // The first run: the lines before the last one end, and the last one is the server.
+  const lines = run.code.trim().split('\n');
+  assert.equal(lines.at(-1), 'cargo run');
+  const built = await timed('page', () => shell(lines.slice(0, -1).join('\n'), app));
+  assert.match(built, /Manifest written/);
+  server = await timed('first run of the server', () => start(lines.at(-1), app));
+
+  const person = await visit(server.origin);
+  const { page } = person;
+  assert.equal(await person.text('h1'), 'Split the bill');
+  says('Under the heading **Split the bill**');
+  says('label **Assistant**');
+  assert.equal(await person.text('.a2ui-surface-label'), 'Assistant');
+  // The picture of the screen, line by line: two texts, three fields with what stands in them, and the button.
+  const picture = blocks.find(({ language, before }) => language === 'text' && before.includes('http://127.0.0.1:3000')).code.trim().split('\n');
+  assert.equal(picture.length, 6);
+  assert.deepEqual([await person.text('[data-a2ui-id="each"]'), await person.text('[data-a2ui-id="sum"]')], picture.slice(0, 2));
+  for (const row of picture.slice(2, 5)) {
+    const [, label, value] = /^(.+?) {2,}(\S+)$/.exec(row);
+    assert.equal(Number(await page.getByLabel(label, { exact: true }).inputValue()), Number(value), label);
+  }
+  assert.equal(await page.getByLabel('The bill').inputValue(), '84.00');
+  const [, button] = /^\[ (.+) \]$/.exec(picture[5]);
+  assert.equal(await page.getByRole('button', { name: button }).count(), 1);
+
+  // The three things to try.
+  says('Change **The bill** to `120` and press **Split it**');
+  await page.getByLabel('The bill').fill('120');
+  await page.getByRole('button', { name: 'Split it' }).click();
+  await person.shows('each', says('34.50 each'));
+  await page.waitForFunction(() => document.querySelector('[data-forma-working]') === null);
+  await person.say(says('94 for 3 with 20% tip'));
+  await person.shows('each', says('37.60 each'));
+  assert.deepEqual(await person.said(), ['94 for 3 with 20% tip', says('112.80 with the tip, between 3: 37.60 each.')]);
+  const loaded = await page.reload();
+  says('The bill is still 94.00');
+  assert.match(await loaded.text(), />37\.60 each</, 'the screen is in the HTML that the server sends');
+  assert.equal(await page.getByLabel('The bill').inputValue(), '94.00');
+  assert.match(server.output(), /^FORMA_LISTENING http:\/\/127\.0\.0\.1:\d+$/m, 'the server listens on this machine alone');
+  says('`FORMA_PORT` picks another port');
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+
+  // What the index says that a page costs is what this build measured, within a fortieth: write the date when it moves.
+  const index = guide('README.md');
+  const cost = index.split('## What it costs a page')[1].split('\n## ')[0];
+  const [route] = JSON.parse(readFileSync(join(app, 'admin/dist/size-report.json'), 'utf8')).routes;
+  const css = readdirSync(join(app, 'admin/dist')).filter(file => /^app\..*\.css\.gz$/.test(file));
+  const measured = { 'The two agent UI packages': route.agentUi.gzip, '`@getforma/core`': route.forma.gzip, 'All script of the page': route.javascript.gzip, 'The stylesheet': statSync(join(app, 'admin/dist', css[0])).size };
+  assert.match(cost, /by its own build, on \d{4}-\d\d-\d\d\./);
+  for (const [row, bytes] of Object.entries(measured)) {
+    const [, written] = new RegExp(`^\\| ${row}[^|]*\\| ([\\d,]+) \\|$`, 'm').exec(cost) ?? [];
+    assert(written, `the index has the row "${row}"`);
+    const stands = Number(written.replaceAll(',', ''));
+    assert(Math.abs(stands - bytes) <= bytes / 40, `${row}: the index says ${stands}, and this build has ${bytes}`);
+  }
+});
+
+test('the five changes of the quickstart, in its order and each as its own edit, show what the guide says', { timeout: 1_800_000 }, async () => {
+  assert(server, 'the test above has started the application');
+  // Five changes, numbered, each with one diff under its heading.
+  const titles = headingsOf(QUICKSTART).filter(({ depth, words }) => depth === 3 && /^\d\. /.test(words));
+  assert.deepEqual(titles.map(({ words }) => words), ['1. The agent\'s name', '2. A word on the screen', '3. One more component', '4. A colour', '5. A rule of your own']);
+  assert.equal(changes.length, 5);
+  for (const [at, { line }] of changes.entries()) assert(line > titles[at].line && line < (titles[at + 1]?.line ?? Infinity), `the change ${at + 1} stands under its heading`);
+  says('After an edit in `src`, stop the server and start it again with `cargo run`.');
+  says('After an edit in `admin`, run `npm run build` there first');
+
+  // 1. The agent's name.
+  assert.equal(change(changes[0]), 'src/main.rs');
+  let person = await timed('server after an edit', () => again('src/main.rs'));
+  says('The frame around the agent\'s screen now says **Bill**');
+  assert.equal(await person.text('.a2ui-surface-label'), 'Bill');
+  await person.context.close();
+
+  // 2. A word on the screen.
+  assert.equal(change(changes[1]), 'src/agent.rs');
+  person = await again('src/agent.rs');
+  says('The button now says **Share it**');
+  assert.deepEqual(await person.page.locator('section.a2ui-surface button').allTextContents(), ['Share it']);
+  await person.context.close();
+
+  // 3. One more component, where the list of `root` puts it.
+  assert.equal(change(changes[2]), 'src/agent.rs');
+  person = await again('src/agent.rs');
+  says('`Rounded up to a cent.` now stands under `24.15 each`');
+  const order = await person.page.locator('section.a2ui-surface [data-a2ui-id]').evaluateAll(parts => parts.map(part => part.getAttribute('data-a2ui-id')));
+  assert.deepEqual(order.slice(order.indexOf('each'), order.indexOf('sum') + 1), ['each', 'hint', 'sum']);
+  assert.deepEqual([await person.text('[data-a2ui-id="each"]'), await person.text('[data-a2ui-id="hint"]')], ['24.15 each', 'Rounded up to a cent.']);
+  await person.context.close();
+  // And a setting that the component does not have stops the build, with the words of the guide.
+  says('`Text::new().colour("red")` stops the build: the compiler finds no method named `colour`');
+  const agent = join(app, 'src/agent.rs');
+  const source = readFileSync(agent, 'utf8');
+  const hint = 'Text::new().text("Rounded up to a cent.")';
+  assert.equal(source.split(hint).length, 2);
+  writeFileSync(agent, source.replace(hint, 'Text::new().colour("red")'));
+  try {
+    assert.match(shell('cargo build', app, { fails: true }), /no method named `colour` found/);
+  } finally {
+    writeFileSync(agent, source);
+  }
+
+  // 4. A colour, for a light page and for a dark one.
+  assert.equal(change(changes[3]), 'admin/src/app.css');
+  person = await again('admin/src/app.css');
+  says('The button is now plum on a light page and pink on a dark one');
+  for (const [colorScheme, colour] of [['light', 'rgb(122, 31, 92)'], ['dark', 'rgb(240, 168, 216)']]) {
+    await person.page.emulateMedia({ colorScheme });
+    assert.equal(await person.page.getByRole('button', { name: 'Share it' }).evaluate(button => getComputedStyle(button).backgroundColor), colour, colorScheme);
+  }
+
+  // 5. A rule of your own. First the sentence as the rules read it before the change, on the server of the fourth.
+  says('First say `60 by 4` to the agent as it is');
+  await person.say('60 by 4');
+  assert.equal((await person.said()).at(-1), says('4.60 with the tip, between 4: 1.15 each.'));
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  assert.equal(change(changes[4]), 'src/agent.rs');
+  person = await again('src/agent.rs');
+  await person.say('60 by 4');
+  await person.shows('each', says('17.25 each'));
+  assert.equal((await person.said()).at(-1), says('69.00 with the tip, between 4: 17.25 each.'));
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+
+  // All five are in the files, which are still as `cargo fmt` leaves them.
+  shell('cargo fmt --check', app);
+  for (const block of changes) {
+    const { to } = edit(block);
+    assert(SOURCES.some(file => readFileSync(join(app, file), 'utf8').includes(to)), to);
+  }
+  await server.stop();
+});
+
+test('the inspector of the quickstart: a build that keeps running, a server beside it, and the way back', { timeout: 900_000 }, async () => {
+  assert(app, 'the first test has taken the starter');
+  const admin = join(app, 'admin');
+  const scripts = () => readdirSync(join(admin, 'dist')).filter(file => file.endsWith('.js')).reduce((sum, file) => sum + statSync(join(admin, 'dist', file)).size, 0);
+  const small = scripts();
+  const buttons = async () => {
+    server = await start('cargo run', app);
+    const person = await visit(server.origin);
+    const count = await person.page.getByRole('button', { name: 'Inspector' }).count();
+    await person.context.close();
+    await server.stop();
+    return count;
+  };
+  says('leave it there and start the server in a second terminal');
+  // In a group of its own: npm starts the build as a child, and both have to end.
+  const watch = spawn('npm', ['run', 'dev'], { cwd: admin, env: environment(), detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const ended = once(watch, 'exit');
+  const stop = async () => { running.delete(stop); try { process.kill(-watch.pid, 'SIGINT'); } catch { /* it has ended */ } await ended; };
+  running.add(stop);
+  await new Promise((resolve, reject) => {
+    let printed = '';
+    for (const stream of [watch.stdout, watch.stderr]) stream.setEncoding('utf8').on('data', text => { printed += text; if (/watching for changes/.test(printed)) resolve(); });
+    watch.once('exit', () => reject(new Error(`the build ended: ${printed}`)));
+    setTimeout(() => reject(new Error(`the build did not finish: ${printed}`)), 300_000).unref();
+  });
+  assert.equal(await buttons(), 1);
+  assert.equal(watch.exitCode, null, 'it keeps running beside the server');
+  says('stop `npm run dev` with Ctrl-C and run `npm run build`');
+  await stop();
+  says('the build for development, which is several times as large');
+  assert(scripts() > 3 * small, `${scripts()} bytes of script, and ${small} without the inspector`);
+  shell('npm run build', admin);
+  assert.equal(await buttons(), 0);
+  assert.equal(scripts(), small);
+});
+
+/** What the stand-in answers when it is asked for a new screen: the components of one, with a button. */
+const drawn = text => JSON.stringify({ components: [
+  { id: 'root', component: 'Column', children: ['title', 'round'] },
+  { id: 'title', component: 'Text', text },
+  { id: 'round', component: 'Button', child: 'round_label', action: { event: { name: 'round_up' } } },
+  { id: 'round_label', component: 'Text', text: 'Round up' },
+] });
+/** And for a change to the screen that is up: the one component that changes. */
+const changed = text => JSON.stringify({ components: [{ id: 'title', component: 'Text', text }] });
+/** Everything that the last turn of a request says, each block as a line. */
+const last = body => body.messages.at(-1).content.map(block => block.text ?? '').join('\n');
+
+test('the model of the quickstart: the command as it stands, what is sent with it and what never is', { timeout: 1_800_000 }, async () => {
+  assert(app, 'the first test has taken the starter');
+  const [, , , { code }] = commands;
+  const [, key, command] = /^ANTHROPIC_API_KEY=(\S+) (cargo run --features model)\n$/.exec(code) ?? [];
+  assert(command, 'the block is the key and the command');
+  const sentence = says('Ana had no wine, so she pays 12 less');
+  let isWrong = false;
+  const model = await startModel({ key, answer(body) {
+    if (isWrong) return { input: JSON.stringify({ components: [{ id: 'root', component: 'Carousel' }] }) };
+    if (/is the API there/.test(last(body))) return { status: 529, error: 'overloaded_error' };
+    return { input: /pressed "round_up"/.test(last(body)) ? changed('Ana pays 19.00') : drawn('Ana pays 18.50') };
+  } });
+  after(() => model.stop());
+  const withModel = await timed('server with the model', () => start(code.trim(), app, { ANTHROPIC_BASE_URL: model.origin }));
+  const [, name] = /^The agent is the model (\S+)\.$/m.exec(withModel.output());
+  says(`The model is \`${name}\`.`);
+
+  const person = await visit(withModel.origin);
+  const { page } = person;
+  says('The page then starts without a screen');
+  assert.equal(await page.locator('section.a2ui-surface').count(), 0);
+  await person.say(sentence);
+  await person.shows('title', 'Ana pays 18.50');
+
+  // What is sent: the key in one header, what the application is for, and what the person said.
+  const [{ headers, body }] = model.requests;
+  assert.equal(headers['x-api-key'], key);
+  const [, about] = /pub const ABOUT: &str = "([^"]+)";/.exec(readFileSync(join(app, 'src/agent.rs'), 'utf8'));
+  assert(body.system.includes(about), 'the sentence ABOUT is in the system text');
+  assert(!body.system.includes(sentence), 'and no word of a person is');
+  assert.deepEqual(body.messages.map(({ role }) => role), ['user']);
+  assert.equal(body.messages[0].content[0].text, sentence);
+  assert(!JSON.stringify(body).includes(key), 'the key is in the header and nowhere in the request');
+  // A press goes to the model too, as the sentence of the guide, with what is on the screen.
+  await page.waitForFunction(() => document.querySelector('#working').textContent === '');
+  await page.getByRole('button', { name: 'Round up' }).click();
+  await person.shows('title', 'Ana pays 19.00');
+  assert(last(model.requests.at(-1).body).includes(says('The person pressed "round_up" with {}.')));
+  assert.match(last(model.requests.at(-1).body), /Ana pays 18\.50/, 'what is on the screen now');
+
+  // When the API does not answer, the person reads the sentence of the guide, and the reason is in the log alone.
+  await page.waitForFunction(() => document.querySelector('#working').textContent === '');
+  await page.locator('#words').fill('is the API there');
+  await page.keyboard.press('Enter');
+  const [, told] = /the person reads `(The assistant could not finish\.[^`]+)`/.exec(flat(QUICKSTART));
+  await page.waitForFunction(told => document.querySelector('#notice').firstChild?.nodeValue === told, told);
+  assert.match(withModel.output(), /the model's API answered 529[^\n]*overloaded_error/);
+  assert.doesNotMatch(await page.content(), /overloaded_error/);
+
+  // What it costs: a sentence is one request, and up to three when what the model draws is wrong each time.
+  for (const [name, text] of [['quickstart.md', QUICKSTART], ['README.md', guide('README.md')]]) {
+    assert.match(flat(text), /each (sentence|press) and each (sentence|press) is at least one request to (the model|it), and up to three when what it draws has to be corrected\./i, name);
+  }
+  const had = model.requests.length;
+  isWrong = true;
+  await page.locator('#words').fill('draw what is not in the catalog');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => model.requests.length - had, { timeout: 30_000 }).toBe(3);
+  await page.waitForFunction(() => document.querySelector('#working').textContent === '');
+  assert.equal(model.requests.length - had, 3, 'and no fourth');
+  assert.equal(await page.locator('[data-a2ui-id="title"]').textContent(), 'Ana pays 19.00', 'and none of the three reached the page');
+  // The key is in nothing that the server printed and in nothing that the page got.
+  assert(!withModel.output().includes(key) && !(await page.content()).includes(key));
+  assert.deepEqual(person.problems.filter(problem => !/529|Failed to load resource/.test(problem)), []);
+  await person.context.close();
+  await withModel.stop();
+
+  // How much a request carries before anybody has said a word, within a tenth of what the guide says.
+  const [, written] = /about ([\d,]+) bytes before anybody has\s+said a word/.exec(QUICKSTART);
+  const carried = Buffer.byteLength(JSON.stringify(body)) - Buffer.byteLength(sentence);
+  seconds['bytes of a request to the model before a word is said'] = carried;
+  assert(Math.abs(Number(written.replaceAll(',', '')) - carried) <= carried / 10, `the guide says about ${written} bytes, and the request has ${carried}`);
+});

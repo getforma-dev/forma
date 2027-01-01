@@ -1,0 +1,3 @@
+# As the starter has it, so that a guide shows the lines that `cargo fmt` leaves in an application.
+max_width = 120
+use_small_heuristics = "Max"

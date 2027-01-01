@@ -77,13 +77,14 @@ function installPage(admin, archives) {
 }
 
 /**
- * The starter as an application named `name`, in a new folder outside of the repository, installed from the archives.
+ * The starter as an application named `name`, in a folder outside of the repository, installed from the archives.
+ * `into` is that folder, for a person who names one (`take-starter.mjs`). Without it the folder is a new one.
  * @returns {{ app: string, seconds: Record<string, number> }}
  */
-export function takeStarter(name) {
+export function takeStarter(name, into = mkdtempSync(join(tmpdir(), 'forma-starter-'))) {
   const seconds = {};
   const timed = (what, work) => { const start = Date.now(); const result = work(); seconds[what] = Math.round((Date.now() - start) / 1000); return result; };
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'forma-starter-')));
+  const outside = realpathSync(into);
   if (outside.startsWith(realpathSync(ROOT))) throw new Error('the folder for the starter is inside the repository');
   const { archives, crates } = timed('pack', () => pack(join(outside, 'archives')));
 

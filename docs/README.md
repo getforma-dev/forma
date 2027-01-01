@@ -26,6 +26,7 @@ an editor for a preview with Forma's read-only MCP tools.
 | Activate server-rendered islands | [Islands and state](../packages/core/docs/ISLANDS.md) |
 | Add client navigation and persistent layouts | [Routing guide](ROUTING.md), [router API](../packages/router/README.md) and [native-router starter](../packages/create-app/templates/native-router/README.md) |
 | Use the explicit HTML runtime | [HTML runtime](../packages/core/docs/HTML-RUNTIME.md) |
+| Let an agent answer with a screen (experimental, not published yet) | [Agent UI guides](agent-ui/README.md) and their [quickstart](agent-ui/quickstart.md) |
 | Know what compiles natively | [Admitted subset and build diagnostics](../packages/compiler/docs/subset.md) |
 | Configure a build or deployment | [Build package](../packages/build/README.md) |
 | Check package and runtime compatibility | [Compatibility contract](compatibility.md) |

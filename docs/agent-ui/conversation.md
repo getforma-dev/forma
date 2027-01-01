@@ -1,0 +1,582 @@
+# A conversation between a page and an agent
+
+**Experimental, and not published yet.** The names on this page may still change. The [quickstart](quickstart.md)
+has how to build the packages from a clone.
+
+A person presses a button or says a sentence, the agent answers with a screen and with words, and that goes on. This
+page builds one such conversation from its smallest form to a whole one: a packing list for a trip. Then it says what
+happens when the conversation is disturbed: by a second tab, a page that is old, a reload in the middle of an answer,
+or a lost connection.
+
+You write two things. On the server, one trait: `Conversation`, of the crate `forma-a2ui`. On the page, one call:
+`conversation`, of the package `@getforma/a2ui`. Everything between them is theirs to hold.
+
+| | On the server | On the page |
+|---|---|---|
+| You write | Who somebody is, what a thread remembers, the screen for it, and what the agent does with one request | Where the screen stands, and where a person is told what became of a request |
+| It holds | The thread, the order of saving and sending, the end of each run, and whose thread a request may touch | The requests, one at a time, what the server drew, and what a person typed |
+
+A **thread** is one conversation of one person, as the server keeps it. A **run** is one request with its answer.
+A **surface** is one screen of the agent, in a frame of its own.
+
+The starter of the quickstart is built the same way: its trait is in `src/main.rs`, its agent in `src/agent.rs`, and
+its call in `admin/src/assistant.ts`. Read this page with those three files open.
+
+## The smallest that works
+
+### On the server
+
+```rust
+use forma_a2ui::basic::{Column, Text};
+use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
+use forma_a2ui::Surface;
+use serde::{Deserialize, Serialize};
+
+/// What a thread remembers.
+#[derive(Default, Serialize, Deserialize)]
+struct Packing {
+    things: Vec<String>,
+}
+
+struct Packer;
+
+impl Conversation for Packer {
+    type Owner = You;
+    type State = Packing;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let things = &showing.state.things;
+        let mut surface = Surface::new("packing", showing.catalogs)?;
+        surface
+            .add("root", Column::new().children(["count", "things"]))?
+            .add("count", Text::new().text(format!("{} to pack", things.len())))?
+            .add("things", Text::new().text(things.join(", ")))?;
+        Ok(surface.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        if let Some(words) = turn.said() {
+            turn.state.things.push(words.to_owned());
+        }
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        eprintln!("{failure}");
+    }
+}
+```
+
+The trait has five members, and none has a default: leave one out and it does not compile.
+
+| Member | What you say with it |
+|---|---|
+| `type Owner` | Who somebody is: the type that your sign-in extracts from a request. `You` is the starter's stand-in, for which everybody is one person |
+| `type State` | What a thread remembers. It is saved as JSON. `()` when your database has it all |
+| `screen` | The screen for a state. It is called for the first response of the page and for every answer |
+| `reply` | What the agent does with one request. The run ends when it returns |
+| `failed` | Your log. Whatever the conversation could not do, it says here once, with a code |
+
+The conversation is made once, before the server listens, and gives two things: the route of the agent, and one
+call for the handler of your page.
+
+```rust
+let talk = Conversations::new(Packer, setup)?;
+let routes = Router::new().route("/", get(home)).route("/agent", talk.agent()).with_state(App { talk, page });
+```
+
+```rust
+/// The page. `serve` puts the screen of this person's thread `packing` into its place.
+async fn home(State(app): State<App>) -> Result<PageResponse, StatusCode> {
+    let ctx = RenderCtx::new().with_title("Packing");
+    let ctx = app.talk.serve(&You, "packing", ctx).await;
+    app.page.render(&Home {}, &ctx).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+```
+
+`"packing"` names the thread. A person has one thread for each name, so an application with many lists names them
+`"list-42"`. `App` is the state of your router, with `talk` and the page in it. `setup` is a `Setup`: the catalogs,
+the files of the build, your public origin, the label of the frame, and the store for the threads. The starter's
+`src/main.rs` has all of it, with a comment on each line.
+
+### On the page
+
+The markup has three things for it: an empty element for the agent's screen, an element where the person is told
+what became of a request, and a form to say something.
+
+```tsx
+// app.tsx
+import { h, mount } from '@getforma/core';
+
+function Home() {
+  return (
+    <main>
+      <div data-forma-place="screen"></div>
+      <ol id="said" role="log" aria-label="What was said"></ol>
+      <div id="question" role="group" aria-label="The assistant asks"></div>
+      <p id="notice" role="status"></p>
+      <form>
+        <label for="words">Say it in words</label>
+        <input id="words" autocomplete="off" />
+        <button disabled>Send</button>
+      </form>
+    </main>
+  );
+}
+
+mount(() => Home(), '#app');
+```
+
+`#said` and `#question` are for two sections further down. The script of the page:
+
+```ts
+// assistant.ts
+import { hydrateWhenReady } from '@getforma/a2ui/adopt';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { conversation, tellPerson } from '@getforma/a2ui/conversation';
+
+const main = document.querySelector('main')!;
+const talk = conversation({
+  url: '/agent',                                      // the route of the agent
+  catalogs: [basicCatalog],                           // the components that this page was built with
+  place: main.querySelector('[data-forma-place]'),    // the element that the server filled
+  hydrate: hydrateWhenReady,                          // takes over what the server drew
+  tell: tellPerson(main.querySelector('#notice')!),   // one sentence for what became of each request
+});
+
+// What a person says. The words stay in the field until the agent has them.
+const form = main.querySelector('form')!;
+const field = form.querySelector('input')!;
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const words = field.value.trim();
+  if (words && (await talk.say(words)).kind === 'done' && field.value.trim() === words) field.value = '';
+});
+// The button is sent disabled, so that no browser sends the form by itself before this script listens.
+form.querySelector('button')!.disabled = false;
+```
+
+`url`, `catalogs`, `place` and `tell` are required. A page cannot leave out where the person is told, so no page is
+silent by oversight. The page names no thread and no label: the server wrote both into the place.
+
+Three lines of the build belong to this script, and the starter's `admin/build.ts` has them: the script as an entry
+of its own with `ssr: false`, `catalogs: ['@getforma/a2ui/basic']`, which brings the compiled components to the
+server, and `codeSplitting: true`. Without the last one the script is larger than a route may load, and the build
+stops with `BUILD-819`.
+
+That is a whole conversation. Say `Socks`, then `Map`, and the screen reads `2 to pack` and `Socks, Map`. Load the
+page again and it still does, in the first HTML.
+
+## What a person says
+
+`turn.said()` is the sentence, if the request brings one. `turn.say` answers in words, here after the screen has
+been shown:
+
+```rust
+turn.show().await?;
+turn.say(format!("{thing} is on the list.")).await
+```
+
+On the page the words of both sides are in the store of the conversation. They come back with the thread when the
+page is loaded again. Each is written as text, and a line that has not changed is not written again, so a screen
+reader says each once:
+
+```ts
+// assistant.ts
+import { selectMessages } from '@getforma/ag-ui';
+
+const said = main.querySelector('#said')!;
+talk.client.store.subscribe(() => {
+  const messages = selectMessages(talk.client.store);
+  messages.forEach(({ role, content }, at) => {
+    const line = said.children[at] ?? said.appendChild(document.createElement('li'));
+    const words = typeof content === 'string' ? content : '';
+    if (line.textContent !== words) line.textContent = words;
+    line.className = role;
+  });
+  while (said.children.length > messages.length) said.lastElementChild?.remove();
+});
+```
+
+## What a person presses
+
+A button names an event, and the event can bring values with it. Here the screen gets a field, two buttons, and a
+button on each row of the list:
+
+```rust
+/// The screen of the list: what is on it, each with a button, then a field for one more thing, and two buttons.
+fn list(packing: &Packing, draft: &str, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
+    let row = |name: &String| json!({ "name": name, "take_off": format!("Take off {name}") });
+    let rows: Vec<Value> = packing.things.iter().map(row).collect();
+    // The press brings what stands in the field: its context is bound to the same place in the data.
+    let add = Event::new("add").context("name", path("/draft"));
+    // The button of a row brings the name in that row. A screen reader says the name too, where the same words on
+    // every button would sound the same.
+    let take_off = Event::new("take_off").context("name", path("name"));
+    let named = Accessibility::new().label(path("take_off"));
+    let mut surface = Surface::new("packing", catalogs)?;
+    surface
+        .add("root", Column::new().children(["count", "things", "draft", "add", "empty"]))?
+        .add("count", Text::new().text(format!("{} to pack", rows.len())))?
+        .add("things", List::new().children(path("/things").each("thing")))?
+        .add("thing", Row::new().children(["name", "take_off"]))?
+        .add("name", Text::new().text(path("name")))?
+        .add("take_off", Button::new().child("take_off_label").action(take_off).accessibility(named))?
+        .add("take_off_label", Text::new().text("Take off"))?
+        .add("draft", TextField::new().label("One more thing").value(path("/draft")))?
+        .add("add", Button::new().child("add_label").action(add))?
+        .add("add_label", Text::new().text("Add"))?
+        .add("empty", Button::new().child("empty_label").action(Event::new("empty")))?
+        .add("empty_label", Text::new().text("Empty the list"))?
+        .data("/things", json!(rows))?
+        .data("/draft", json!(draft))?
+        .send_data_model(); // so that each request says what stands in the field
+    Ok(surface)
+}
+```
+
+Mind the slash of a path. `path("/draft")` begins at the top of the data. `path("name")`, without one, is read from
+the row that the component stands in, and `each("thing")` draws the component `thing` once for each row.
+
+A `Text` reads Markdown, also in what a person typed: `1. Socks` becomes a numbered list, and `# Hat` a heading. HTML
+in it stays text. `plainText` turns the Markdown off for a page, and
+[the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way) has the line. The
+first HTML has it all the same, until the page has drawn such a screen anew.
+
+`screen` of the trait calls the function, with what the person has typed so far:
+
+```rust
+let draft = showing.entered.text("packing", "draft");
+Ok(list(showing.state, draft, showing.catalogs)?.into())
+```
+
+The page needs no line for any of it: a press on a surface goes to the agent by itself. `turn.pressed("take_off")` is
+the press, if the request brings one of that name, with its values. So `reply` begins with the button of a row:
+
+```rust
+if let Some(press) = turn.pressed("take_off") {
+    // The name is what the page sent. One that is not on the list, or not any more, takes nothing off it.
+    let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    if let Some(at) = turn.state.things.iter().position(|thing| *thing == name) {
+        turn.state.things.remove(at);
+    }
+    return turn.show().await;
+}
+```
+
+What a context holds is what the page sent, so treat it as you treat any form: bound it, and decide whether this
+person may do what it asks. That goes for the name in a row too. The conversation knows that the thread offers such a
+button, and not for which rows, and an older page can send the name of a row that is gone. So look it up in the state.
+
+Then comes one more thing:
+
+```rust
+// One more thing: typed into the field and sent with the button, or said in words.
+let said = turn.said().map(str::to_owned);
+let typed = turn.pressed("add").and_then(|add| add.context.get("name")?.as_str().map(str::to_owned));
+// A person typed it, so it is held to what a thing can be.
+let thing: String = typed.or(said).unwrap_or_default().trim().chars().take(LONGEST).collect();
+if thing.is_empty() {
+    return Ok(()); // nothing was said or typed, or the press was refused
+}
+```
+
+Keep the last three lines. Add can be pressed with nothing in the field, and `reply` is also called for a press that
+the conversation has refused, because the thread does not offer that button any more. For such a press `turn.said()`
+and `turn.pressed(..)` give nothing, and `turn.refused()` says why. So whatever `reply` does without asking one of
+them is done for a refused press too. The three lines also end `reply` for every other button, so what answers one
+stands above them.
+
+When the agent will not do what was asked, it says so with a code, and changes nothing:
+
+```rust
+if turn.state.things.len() >= MOST {
+    // Nothing is changed. The page has words for this code, and keeps what the person typed.
+    turn.refuse("LIST_FULL");
+    return Ok(());
+}
+```
+
+Otherwise it adds the thing, empties the field, and shows the screen:
+
+```rust
+turn.state.things.push(thing.clone());
+turn.entered.set("packing", "draft", json!(""));
+turn.show().await?;
+```
+
+## What the server remembers
+
+The state is the server's. It is loaded from the thread, `reply` changes it, and `turn.show()` saves it and then
+sends its screen, in that order. So a person never sees what is not kept. A page that has the last screen gets what
+changed, and any other page gets all of it.
+
+`screen` gets a `Showing`, and `reply` gets a `Turn`:
+
+| On a `Showing` | |
+|---|---|
+| `state` | What the thread remembers |
+| `entered` | What the person typed into the surfaces: `showing.entered.text("packing", "draft")`. Only of a surface that is built with `send_data_model()` |
+| `owner`, `thread` | Who it is for, and the name of the thread: for a list that is in your database |
+| `catalogs` | The catalogs to draw with |
+
+| On a `Turn` | |
+|---|---|
+| `turn.state` | The state. Change it, and show it |
+| `turn.show().await?` | Saves the state with the thread, and then sends its screen |
+| `turn.said()`, `turn.pressed("add")` | What the person said, or pressed |
+| `turn.refused()` | Why a press was not taken, such as one on a button that is gone. `said` and `pressed` give nothing then. Do nothing of it: the person is told, and is sent the screen as it is |
+| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one |
+| `turn.say(..).await?` | Words of the agent |
+| `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
+| `turn.ask([..])` | Asks the person, and ends the run with the question |
+| `turn.write(..)`, `turn.written(..)`, `turn.remove(..)` | A second screen, written while the run is open |
+| `turn.owner`, `turn.thread()` | Who asks, and the name of the thread |
+
+Three things follow from "the run ends when `reply` returns". A state that was changed and never shown is not saved
+in silence: the run ends with an error, and your log hears `STATE_NOT_SHOWN`. A reply that changed nothing and
+showed nothing is followed by the screen as it is. And a request that only asks for the screen, as a page does when
+it opens, is answered with `screen`, and `reply` is not called.
+
+## A question before something is done
+
+What cannot be undone is asked first. `turn.ask` ends the run with the question, and the next request brings the
+answer. Both stand above all the rest of `reply`:
+
+```rust
+// The answer to the question below. Only a yes empties the list.
+if let Some(answer) = turn.input.answers().first() {
+    if answer.entry.status == ResumeEntryStatus::Resolved {
+        turn.state.things.clear();
+    }
+    return turn.show().await;
+}
+if turn.pressed("empty").is_some() {
+    // The run ends with the question, and the next request brings the answer.
+    turn.ask([Interrupt {
+        id: format!("{}/empty", turn.input.run_id()),
+        reason: "approval".to_owned(),
+        message: Some("Empty the list? It cannot be brought back.".to_owned()),
+        ..Interrupt::default()
+    }]);
+    return Ok(());
+}
+```
+
+`Interrupt` and `ResumeEntryStatus` are in `forma_ag_ui::types`. On the page, one line draws the question with two
+buttons and sends the answer:
+
+```ts
+// assistant.ts
+import { askYesOrNo } from '@getforma/a2ui/conversation';
+
+askYesOrNo(talk, main.querySelector('#question')!, { yes: 'Yes, empty it', no: 'No, keep it' });
+```
+
+The question is the agent's and the two buttons are the page's, so an agent cannot name what a person presses.
+While a question is open the thread takes nothing else: a sentence or another press is not sent, and the person reads
+that the assistant has a question. An agent that asks for more than a yes, such as a date or a choice, needs
+`askPerson` in place of `askYesOrNo`. It takes the same two arguments and draws every question as a form.
+
+## A second screen, written piece by piece
+
+The screen of `screen` is made from the state, all at once. An agent can also write a surface while the run is
+open, one message of A2UI after another, and the page shows each piece as it comes. That is how a model draws. Here
+rules do it, so that you see the messages:
+
+```rust
+/// One more message for the second screen: components that come, or that come anew.
+fn later(components: Value) -> Value {
+    json!({ "version": "1.0", "updateComponents": { "surfaceId": "forgotten", "components": components } })
+}
+
+/// A second screen, which is written while the run is open: one message of A2UI after another.
+async fn forgotten(turn: &mut Turn<'_, Packer>) -> Result<(), Failed> {
+    turn.show().await?; // the list first, in this run
+    if turn.shown().surface("forgotten").is_some() {
+        turn.remove("forgotten").await?; // asked a second time: it is written anew
+    }
+    let mut page = turn.shown();
+    let missing: Vec<&str> =
+        USUAL.into_iter().filter(|usual| !turn.state.things.iter().any(|thing| thing == usual)).collect();
+    let children: Vec<&str> = ["title"].into_iter().chain(missing.iter().copied()).chain(["done"]).collect();
+    let text = |id: &str, text: &str| json!({ "id": id, "component": "Text", "text": text });
+    let mut parts = vec![json!({ "version": "1.0", "createSurface": {
+        "surfaceId": "forgotten",
+        "catalogId": basic::CATALOG_ID,
+        "components": [
+            { "id": "root", "component": "Column", "children": children },
+            text("title", "Often packed, and not on your list"),
+        ],
+    } })];
+    parts.extend(missing.iter().map(|usual| later(json!([text(usual, usual)]))));
+    parts.push(later(json!([
+        { "id": "done", "component": "Button", "child": "done_label", "action": { "event": { "name": "done" } } },
+        text("done_label", "Done"),
+    ])));
+    for part in parts {
+        page.check(&part)?; // nothing that is not valid is sent
+        turn.write("forgotten", &page, &[part]).await?;
+    }
+    // Written to its end: only now can its button be used.
+    turn.written("forgotten", &page).await
+}
+```
+
+`USUAL` is `["Passport", "Charger", "Toothbrush"]`, and `basic` is `forma_a2ui::basic`. `reply` calls the
+function for one sentence, and takes the surface away for its button. Both stand above the lines for one more thing:
+
+```rust
+if turn.said() == Some("what did I forget") {
+    return forgotten(turn).await;
+}
+if turn.pressed("done").is_some() {
+    return turn.remove("forgotten").await;
+}
+```
+
+Such a surface is the thread's, and not the screen's: nothing can make it again from the state. So it is not in the
+first HTML of a page that is loaded later. That page asks for its thread, and the surface comes back whole, after
+the first one. A second screen that has to be in the first HTML is part of `screen`: `Screen::from(a).and(b)`.
+
+The whole agent is one file,
+[`conversation.rs`](../../crates/forma-a2ui/tests/guides/conversation.rs), where tests run every line of Rust on
+this page.
+
+## What became of it: the outcomes
+
+`talk.say(words)` gives an `Outcome`. `tell` gets the same one, and the one of every press. `tellPerson` writes
+one sentence for each, and after some of them a button that loads the page again:
+
+| `outcome.kind` | What became of it | What the person reads | Button |
+|---|---|---|---|
+| `sent` | A request goes out. Only `tell` hears this, and what it said of the last request is over | Nothing | No |
+| `done` | The agent has it, and answered | Nothing | No |
+| `done`, with the code `NOT_FINISHED` | The same. And a second screen that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
+| `busy` | Not done: another request of this page, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
+| `busy`, with the code `TOO_MANY_REQUESTS` | Not done: the person made more requests in a minute than the server takes. It says when it takes the next one | Not right now. Try again in 30 seconds. | No |
+| `asked` | Not done: the agent waits for an answer to its question, which another tab may have brought up | The assistant has a question. Answer it first. | No |
+| `refused` | The agent got it and did not do it. `outcome.code` says why | That was not done. | No |
+| `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
+| `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. | Yes |
+| `failed` | The agent did not get it. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
+| `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
+| `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone | That cannot be done from this page right now. | Yes |
+| `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
+| `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
+| `failed`, with the code `NO_OWNER` | The sign-in has ended | You are signed out. Sign in to go on. | No |
+| `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
+| `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
+| `missing` | Something of the page is not there, such as its place | This cannot be used right now. | Yes |
+
+A code comes before a status, and a few more codes of the server have a sentence of their own. After `BUDGET_SPENT`
+the person reads `No more can be asked for now.`, without the button. After a `failed` whose answer says how long to
+wait, in `Retry-After`, the person reads that time instead, also without the button.
+
+An agent that began and then stopped with an error is `failed` too, and the person reads
+`The assistant could not finish. Look at the page before you try again.`, with the button.
+
+The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
+it: the page would be gone, with what was typed. The page never loads itself again.
+
+Give each code of your own agent its sentence. Until you do, the person reads that it was not done, and not why. For
+more than a sentence, write a `tell` of your own, and name it in place of `tellPerson(..)` in the call of
+`conversation`:
+
+```ts
+// tell.ts
+import { tellPerson, type Outcome } from '@getforma/a2ui/conversation';
+
+const inWords = tellPerson(document.querySelector('#notice')!, {
+  codes: { LIST_FULL: 'The list is full. Take something off it first.' },
+});
+
+export function tell(outcome: Outcome): void {
+  if (outcome.kind === 'failed' && outcome.status === 401) location.assign('/sign-in');
+  else inWords(outcome);
+}
+```
+
+What a person typed is never lost to any of these: a field keeps its words through a refused press, a request that
+failed, and an answer that came meanwhile.
+
+## When the conversation is disturbed
+
+To the server a reload, Back and a second tab are the same thing: a new document for the thread as it is.
+
+### A second tab
+
+Both tabs are on one thread. Each press acts on the state as the thread has it, and not as the tab shows it. So a tab
+that was left open cannot save its older list over a newer one: its press adds to the list of the thread, and the tab
+is then sent all of it. No page is told of another, so until it asks, the older tab shows what it had.
+
+### A page that is old
+
+A page can show a button that the thread does not offer any more, because the other tab took that screen away. The
+conversation refuses the press. `reply` is called with `turn.refused()` set, and an agent that acts only on what was
+said or pressed does nothing of it. The page is then sent the screen as it is, and the person reads that the page was
+out of date.
+
+A server that was started again and kept its threads in memory has lost them. No request makes a thread, only a page
+that is loaded does. So a press or a sentence on the old page is refused with an HTTP 403, `reply` is not called, and
+no screen comes: the old one stays. The person reads `This page is out of date.`, with the button that loads it
+again, and the new page begins with an empty thread. A store that outlives the server spares them that.
+
+They read the same, with the same button, on a page that was built with another release of your components than the
+server draws with.
+
+### A reload in the middle of an answer
+
+The connection of a request is its run, so the run ends with the page that asked. What `show` has saved is kept. A
+second screen that was half written is not: nothing on half a screen can be used, so the next request takes it
+away, and the person reads that the assistant did not finish its last answer. Their sentence is still there, and
+they ask again.
+
+A question that was open is there again after the reload, with its buttons.
+
+### A lost connection
+
+The person reads that the connection was lost, and the outcome is `cut`. The agent may have done it all the same,
+which is why the sentence says to look at the page first. The page does not have the end of that run, so with its
+next request it is sent everything. Nothing bounds how long an agent may take: put a timeout of your own around a
+call that can hang.
+
+A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
+`There is no network connection. What you typed is still here.` They press again when the network is back.
+
+## What the page never sends, and never gets
+
+- **The state.** A request carries none, and one that carries one all the same is not read. No response has it
+  either: a page gets the surfaces and the words, so what no surface shows stays on the server.
+- **Whose thread it is.** The id of a thread is its name and a digest over the owner and the name. The route of the
+  agent works the digest out again from the sign-in, and refuses a thread of another person.
+- **The history.** What was said before is taken from the thread, and not from the request.
+- **Why something failed.** The page gets a code. The words of an error, which may name a table or a host, go to
+  `failed` and so to your log.
+
+## Before it stands in the open internet
+
+- **Sign people in.** `type Owner` is what your sign-in extracts from a request. With the starter's `You`, every
+  visitor shares one thread.
+- **Keep the threads somewhere.** `MemoryThreadStore` loses them when the server stops. Write a `ThreadStore` over
+  your database, and let old threads expire.
+- **Name your public origin**, in `Setup`, from your configuration and never from a request. A request from another
+  site is refused before its body is read.
+- **Decide who may do what, in `reply`.** A press says what a person wants, and not that they may.
+- **Bound what a person sends**: the length of a name, the range of a number.
+- **Ask before what cannot be undone.**
+- **Give the endpoint a budget** if a request costs you money, as with a model: `RunEndpoint` takes one.
+- **Read `failed`.** It is the one place where the conversation says what went wrong.
+
+The guide on security is still to come, and [the index](README.md#the-guides) will link it. Until then
+[the threat model](../design/agent-ui/SECURITY.md) has every rule with its test.
+
+## Where to go from here
+
+- [The index](README.md#the-guides) lists the guides that are written, and those that are coming: screens, models,
+  questions and the rest.
+- [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
+  second screen, and a table of what a person sees after a reload in each moment.
+- The tables of every option are in the READMEs for now:
+  [`conversation` on the page](../../packages/a2ui/README.md#a-conversation-in-one-call) and
+  [`Conversation` on the server](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait).
