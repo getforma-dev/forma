@@ -62,7 +62,7 @@ describe('BB-054: forma explain answers CHECK-001', () => {
   it('an unknown code with an own prefix is sent to the nearest own code of that family', async () => {
     for (const [wanted, next] of [
       ['CHECK-002', 'forma explain CHECK-001'],
-      ['CHECK-199', 'forma explain CHECK-103'],
+      ['CHECK-199', 'forma explain CHECK-104'],
       ['CLI-099', 'forma explain CLI-021'],
       ['VERIFY-009', 'forma explain VERIFY-005'],
     ]) {
