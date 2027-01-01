@@ -127,22 +127,49 @@ if let Some(press) = turn.pressed("refund") {
         turn.refuse("NOT_ALLOWED");
         return Ok(());
     }
-    // The page sent the id. The order, its amount and whether it is still open are the server's.
+    // The page sent the id. The order, its amount and whether it is still open are in your records.
     let id = press.context.get("order").and_then(Value::as_str).unwrap_or_default().to_owned();
-    let open = turn.state.orders.iter_mut().find(|order| order.id == id && !order.is_refunded);
-    let Some(order) = open else {
+    // On a task of its own. When the page leaves, this run stops at its next `await`, and the payment does not.
+    let paying = tokio::spawn(refund(Arc::clone(&self.shop), id));
+    if !paying.await.map_err(Failed::other)?? {
         turn.refuse("NO_SUCH_ORDER");
-        return Ok(());
-    };
-    pay_back(&order.id, order.cents).await?;
-    order.is_refunded = true;
+    }
     return turn.show().await;
+}
+```
+
+`self.shop` is yours: the orders in your database, and the client of your payment provider.
+
+```rust
+/// Pays an order back, once. It knows nothing of the run, so it ends what it began also when the page has left.
+async fn refund(shop: Arc<Shop>, id: String) -> Result<bool, Failed> {
+    // One step in your records: it marks the order as begun only if it is open. Of two people who press at once, one
+    // gets the amount.
+    let Some(cents) = shop.begin_refund(&id).await? else {
+        return Ok(false);
+    };
+    // The id of the order is the key of the payment: to ask your provider for it again pays nothing more.
+    shop.pay_back(&id, cents).await?;
+    shop.end_refund(&id).await?;
+    Ok(true)
 }
 ```
 
 Somebody who may not refund reads the sentence that the page has for `NOT_ALLOWED`, and nothing is paid. A request
 that was written by hand with the id of another order pays that order at its own amount, once, or finds
 `NO_SUCH_ORDER`. One with an amount in its context has another shape than the screen offered, and never gets here.
+
+Two things about `reply` decide where the rest stands:
+
+- **A thread is one person's.** A second supervisor has a thread of their own, and a thread that expired begins
+  again. So whether an order is paid is never in `turn.state`. It stands with the order, where one step in your
+  database, such as an `UPDATE` with the condition in its `WHERE`, gives the order to one press alone.
+- **A run stops at its next `await` when the page leaves**, wherever it stands then. So the payment is a task of its
+  own, and the run only waits for it.
+
+An order whose payment failed, or whose server stopped in the middle of it, stays marked as begun. Nobody can press
+it again. Have a job look for such orders, and ask your provider again with the same key.
+
 The whole desk is one file, [`security.rs`](../../crates/forma-a2ui/tests/guides/security.rs), where tests run every
 line of Rust on this page and send these requests.
 
@@ -266,6 +293,9 @@ Before somebody from outside signs in:
   too.
 - Every press in `reply` is checked twice: may this person do it, and is the thing still there. Ids come from
   the context, and amounts from your records.
+- Your records say whether something is done, and not the state of a thread. They are marked in one step, before the
+  work begins.
+- Work that costs or changes something runs on a task of its own, and a payment has a key.
 - What cannot be undone is asked first.
 - The endpoint has limits that fit your people, and a budget if a request costs money.
 - A call that can hang has a time limit.
