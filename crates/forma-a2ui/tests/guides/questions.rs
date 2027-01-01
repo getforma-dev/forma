@@ -575,11 +575,14 @@ async fn an_invitation_that_was_lost_with_its_run_is_not_offered_again_and_the_r
     again.resume = yes.resume;
     let events = tab.run(again).await.unwrap();
     assert_eq!(tab.failed(), None);
+    // No room is free any more, so a second booking would show as a refusal and not as a room.
+    assert!(refused(&events).is_empty(), "nothing is tried, so nothing is refused");
     assert!(!kinds(&events).iter().any(|kind| kind == "TOOL_CALL_START"), "{:?}", kinds(&events));
     assert!(tab.calls().is_empty());
     assert_eq!(server.booked().await, ["Room 1", "Room 2", "Room 3"]);
     assert_eq!(tab.surface("desk").data()["bookings"][2]["line"], "Room 3 on 2027-02-03, for 5");
-    assert!(flat().contains("the same answer again leaves the person with the room on the screen, and without the invitation."));
+    assert!(flat()
+        .contains("the same answer again leaves the person with the room on the screen, and without the invitation."));
 }
 
 #[tokio::test]
