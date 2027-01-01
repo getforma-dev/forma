@@ -19,7 +19,7 @@ import type { SurfaceModel } from '../engine/surface.js';
 import { keepAccessible } from './accessibility.js';
 import { Bounds, noHolds, Room, type Holds } from './bounds.js';
 import { Context, type Place, type Typing } from './context.js';
-import { dress, ID } from './element.js';
+import { dress, ID, namesLater, takeRadiosOut } from './element.js';
 import { standIn, type Fallbacks } from './fallbacks.js';
 import { mediaFrom } from './media.js';
 import type { Messages } from './messages.js';
@@ -93,6 +93,8 @@ export interface Held extends Instance {
   way?: string;
   /** Looks again at what is said of a button in its own markup, because something in that has another name. */
   recheck?: ((button: Element) => void) | undefined;
+  /** The element of its component. There while it is in a row. */
+  element?: Element | undefined;
   /** What stands on the page while it is not drawn. Null where nothing does. */
   standIn?: Element | null;
   /** What to run when it ends. */
@@ -302,6 +304,8 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
     const ending = gone;
     gone = [];
     for (const instance of ending) {
+      // Where whatever is around this ends, its elements have yet to leave the page.
+      takeRadiosOut(instance.element);
       instance.end?.();
       // It holds on to the element, and a position keeps the last instances it had.
       instance.end = undefined;
@@ -347,7 +351,14 @@ function drawPosition(view: View, parent: Held | undefined, property: string, re
   createEffect(on(instances, now => {
     if (now === placed) return;
     const staying = new Set(now);
-    for (const instance of placed) if (!staying.has(instance)) gone.push(instance);
+    for (const instance of placed) if (!staying.has(instance)) {
+      gone.push(instance);
+      takeRadiosOut(instance.element);
+    }
+    // Core moves some of those that stay when their order is another one, and does not say which. A new one has no element yet.
+    const stayed = placed.filter(instance => instance.element && staying.has(instance));
+    let at = 0;
+    if (now.some(instance => instance.element && instance !== stayed[at++])) for (const { element } of stayed) namesLater(element, true);
     placed = now;
     view.commit(write);
   }));
@@ -497,12 +508,15 @@ function draw(view: View, instance: Held, retry: () => void): Node {
           instance.releases.delete(end);
           end();
         }
-        instance.recheck = undefined;
+        instance.recheck = instance.element = undefined;
       });
       const context = new Context(view, instance, place);
       // The empty box of a server for a component without a view is not the component's to draw.
       return dress(instance.round === '' ? view.box?.() : implementationOf(catalog, type)?.render(context), { [ID]: componentId }, element => {
+        instance.element = element;
         view.owners.set(element, instance);
+        // A view that names its radio buttons itself has put them into its own element by now, and nothing around it yet.
+        namesLater(element);
         keepAccessible(view, instance, context, element);
       });
     });
