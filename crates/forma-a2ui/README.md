@@ -255,6 +255,8 @@ A question can ask for a detail. Give it a `response_schema`, and `askPerson` of
 [`@getforma/a2ui/conversation`](../../packages/a2ui/README.md#when-the-agent-asks) makes a field of each property:
 
 ```rust
+use std::collections::BTreeMap;
+
 use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
 ```
 

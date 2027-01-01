@@ -182,6 +182,43 @@ impl Shop {
     }
 }
 
+/// The section "Ask for more than a yes" of the README. What it imports is what the README imports: beside that
+/// there is only what an application has from the section before, so a name that the README forgets does not compile.
+mod more_than_a_yes {
+    use super::{json, Shop, Turn};
+
+    use std::collections::BTreeMap;
+
+    use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+
+    pub(crate) fn ask(turn: &mut Turn<'_, Shop>) {
+        let schema = json!({
+            "type": "object",
+            "properties": { "note": { "type": "string", "title": "Note" }, "keep": { "type": "integer", "title": "Things to keep" } },
+            "required": ["keep"],
+        });
+        turn.ask([Interrupt {
+            id: format!("{}/tidy", turn.input.run_id()),
+            reason: "input".to_owned(),
+            message: Some("How much of the list stays?".to_owned()),
+            response_schema: schema.as_object().cloned().map(BTreeMap::from_iter),
+            ..Interrupt::default()
+        }]);
+    }
+
+    pub(crate) fn answered(turn: &mut Turn<'_, Shop>) {
+        let answer = turn.input.answers().first().map(|answer| &answer.entry);
+        let answer = answer.filter(|entry| entry.status == ResumeEntryStatus::Resolved);
+        if let Some(entered) = answer.and_then(|entry| entry.payload.as_ref()) {
+            // What a page sent, and held to no schema here: read it as anything else that a page sends.
+            let keep = entered["keep"].as_u64().unwrap_or(u64::MAX);
+            turn.state
+                .items
+                .truncate(usize::try_from(keep).unwrap_or(usize::MAX));
+        }
+    }
+}
+
 impl Conversation for Shop {
     type Owner = Visitor;
     type State = List;
@@ -212,22 +249,12 @@ impl Conversation for Shop {
             turn.owner.0,
             turn.state.items.len()
         ));
-        let answers = turn.input.answers().iter();
-        if answers.clone().any(|answer| {
+        if turn.input.answers().iter().any(|answer| {
             answer.entry.status == ResumeEntryStatus::Resolved && answer.entry.payload.is_none()
         }) {
             turn.state.items.clear();
         }
-        // The README has these lines, and those of `tidy the list`.
-        let answer = turn.input.answers().first().map(|answer| &answer.entry);
-        let answer = answer.filter(|entry| entry.status == ResumeEntryStatus::Resolved);
-        if let Some(entered) = answer.and_then(|entry| entry.payload.as_ref()) {
-            // What a page sent, and held to no schema here: read it as anything else that a page sends.
-            let keep = entered["keep"].as_u64().unwrap_or(u64::MAX);
-            turn.state
-                .items
-                .truncate(usize::try_from(keep).unwrap_or(usize::MAX));
-        }
+        more_than_a_yes::answered(turn);
         if let Some(result) = turn.input.results().first() {
             let seat = json!(result.content)
                 .as_str()
@@ -242,27 +269,14 @@ impl Conversation for Shop {
         let wants_plan = turn.pressed("plan").is_some();
         match said.as_deref().or(wants_plan.then_some("plan")) {
             None | Some("nothing") => {}
-            Some("clear the list") if answers.len() == 0 => turn.ask([Interrupt {
+            Some("clear the list") if turn.input.answers().is_empty() => turn.ask([Interrupt {
                 id: format!("{}/clear", turn.input.run_id()),
                 reason: "approval".to_owned(),
                 message: Some("Clear the list?".to_owned()),
                 ..Interrupt::default()
             }]),
             Some("clear the list") => {}
-            Some("tidy the list") => {
-                let schema = json!({
-                    "type": "object",
-                    "properties": { "note": { "type": "string", "title": "Note" }, "keep": { "type": "integer", "title": "Things to keep" } },
-                    "required": ["keep"],
-                });
-                turn.ask([Interrupt {
-                    id: format!("{}/tidy", turn.input.run_id()),
-                    reason: "input".to_owned(),
-                    message: Some("How much of the list stays?".to_owned()),
-                    response_schema: schema.as_object().cloned().map(BTreeMap::from_iter),
-                    ..Interrupt::default()
-                }]);
-            }
+            Some("tidy the list") => more_than_a_yes::ask(turn),
             Some("hello") => return turn.say("Hello.").await,
             // A tool that the page runs: the agent calls it, and the next request brings what it gave.
             Some("a seat") if turn.input.results().is_empty() => {
@@ -1671,10 +1685,14 @@ async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run_as_the_readme
     );
     let section = readme.split("## Ask for more than a yes").nth(1).unwrap();
     let section = section.split("\n## ").next().unwrap();
-    let blocks: Vec<&str> = section.split("```rust\n").skip(1).collect();
+    let blocks = section.split("```rust\n").skip(1);
+    let blocks: Vec<&str> = blocks.filter_map(|it| it.split("```").next()).collect();
     assert_eq!(blocks.len(), 3);
+    // All that the lines need, and not a part of it.
+    let imports = own.split("use super::{json, Shop, Turn};").nth(1).unwrap();
+    let imports = imports.split("pub(crate) fn").next().unwrap();
+    assert_eq!(words(blocks[0]), words(imports));
     for block in &blocks[1..] {
-        let block = block.split("```").next().unwrap();
         assert!(words(own).contains(&words(block)), "not here:\n{block}");
     }
 }
