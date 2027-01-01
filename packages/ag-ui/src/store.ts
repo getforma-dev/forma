@@ -16,7 +16,8 @@ export interface RunFailure {
   status?: number;
   /**
    * The code the server gave, for `http` and `run-error`. Where it gave none, `REDIRECTED` for an answer that is no
-   * run and came from another address than the one that was asked: the page of a sign-in that has ended, usually.
+   * run, has a status below 429 and came from another address than the one that was asked: the page of a sign-in that
+   * has ended, usually.
    */
   code?: string;
   /**

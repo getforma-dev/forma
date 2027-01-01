@@ -49,7 +49,8 @@ family reads still reaches `onEvent`, checked.
 After an HTTP error `failure` has its `status`, the `message` and `code` of its body, and `retryAfter`: the seconds of the
 server's `Retry-After`. It is absent when the server sent none, one that cannot be read, or one of more than 23 days.
 An answer that is no run and came from another address than yours, because the request was redirected, has the
-code `REDIRECTED` where its body gave none: that is the page of a sign-in that has ended, usually.
+code `REDIRECTED` where its body gave none: that is the page of a sign-in that has ended, usually. Not with a status
+from 429 on: that is an agent's route which has moved, and is busy or down.
 After `failed` it has the `message`, the `code` and the `metadata` of the agent's `RUN_ERROR`.
 
 ## The families

@@ -240,6 +240,10 @@ describe('a server that does not stream', () => {
     expect(await redirected('<h1>Sign in</h1>', { status: 401, headers: PAGE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 401, message: 'HTTP 401', code: 'REDIRECTED' } });
     expect(await redirected('{"error":"sign in first","code":"NO_OWNER"}', { status: 401, headers: JSON_TYPE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 401, message: 'sign in first', code: 'NO_OWNER' } });
     expect(await redirected(frame(STARTED, FINISHED), { headers: { 'Content-Type': 'text/event-stream' } })).toEqual({ status: 'finished' });
+    // The page of a sign-in may refuse the POST that was sent on to it.
+    for (const status of [403, 405]) expect((await redirected('<h1>Sign in</h1>', { status, headers: PAGE })).failure, String(status)).toEqual({ kind: 'http', status, message: `HTTP ${status}`, code: 'REDIRECTED' });
+    // An agent's route that has moved, and is busy or down where it is now: nobody is signed out.
+    for (const status of [429, 500, 502, 503]) expect((await redirected('<h1>Not now</h1>', { status, headers: PAGE })).failure, String(status)).toEqual({ kind: 'http', status, message: `HTTP ${status}` });
     // And without a redirect no answer has the code, whatever it is.
     expect(await answer('<h1>Sign in</h1>', { status: 200, headers: PAGE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 200, message: 'the response is not text/event-stream' } });
     expect(await answer(null, { status: 401 })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 401, message: 'HTTP 401' } });
