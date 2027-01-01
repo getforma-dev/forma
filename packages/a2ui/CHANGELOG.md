@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Whoever is signed out reads "You are signed out. Sign in to go on.", whatever way the application signs people in (FORMA-645): after every answer with the status 401, with or without a code, and after an answer that was redirected to a page, which `outcome.code` names `REDIRECTED`. It was read only after the code `NO_OWNER`. A sentence of the application's own for a code still goes first. The inspector says of `REDIRECTED` that the agent's route should answer 401.
 - The forms for an agent's questions show every text as it was written: `Delete /home/*/cache/*?` keeps its signs, and a link its address. Read as Markdown, a question could show less than what the person agreed to, or nothing. `RenderContext.verbatim` says so to a Text of your own (FORMA-622).
 - `tell` hears `sent` before each request goes out, and `tellPerson` then takes its last sentence and its button away. They stood beside the sign that the assistant works, and the button ended the answer (FORMA-624).
 - After a refusal with a code of the agent's own `tellPerson` says "That was not done.", without a button: `refused` of its words. It said "The assistant did not get that. Try again.", and the agent did get it.

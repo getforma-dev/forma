@@ -230,10 +230,16 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const rowOf = isRefusal => rows.find(([, kind, code, isOffline, from]) => kind === 'failed' && !code && !isOffline && !!from === isRefusal);
     const [, , , , from, to, refusal] = rowOf(true);
     const [, ...others] = /Not (\d+), (\d+) and (\d+): those read as `failed` alone/.exec(table).map(Number);
+    // And 401 is a sign-in that has ended, whatever the code: the sentence of the row of `NO_OWNER`, without the button.
+    assert(table.includes('And not 401, which reads as signed out'));
+    const signedOut = rows.find(([, , code]) => code === 'NO_OWNER')[6];
     for (let status = 400; status < 600; status++) {
       const isRefusal = status >= Number(from) && status <= Number(to) && !others.includes(status);
-      assert.deepEqual(reads({ kind: 'failed', status, code: 'SOME_CODE' }), [isRefusal ? refusal : rowOf(false)[6], true], `failed with ${status}`);
+      const row = status === 401 ? [signedOut, false] : [isRefusal ? refusal : rowOf(false)[6], true];
+      assert.deepEqual(reads({ kind: 'failed', status, code: 'SOME_CODE' }), row, `failed with ${status}`);
     }
+    assert.deepEqual(reads({ kind: 'failed', status: 200, code: 'REDIRECTED' }), [signedOut, false], 'an answer that was redirected to a page');
+    assert(table.includes('`REDIRECTED`'));
     const [, spent, noMore] = /After `(\w+)`\s+the person reads `([^`]+)`, without the button/.exec(table);
     assert.deepEqual(reads({ kind: 'failed', code: spent, status: statuses.get(spent) }), [noMore, false]);
     assert.deepEqual(reads({ kind: 'failed', status: 503, result: { status: 'failed', failure: { retryAfter: 30 } } }), ['Not right now. Try again in 30 seconds.', false], 'a server that is down and says how long');
@@ -365,11 +371,18 @@ test('the sentences that the guides on models, on questions and on security quot
       ['questions.md', { kind: 'asked' }],
       ['questions.md', { kind: 'failed', status: 409, code: 'INTERRUPT_ANSWERED' }],
       ['security.md', { kind: 'failed', status: 429, code: 'BUDGET_SPENT' }],
+      // A sign-in that has ended: its 401, its page after a redirect, and a redirect to another origin, which the browser refuses.
+      ['security.md', { kind: 'failed', status: 401 }],
+      ['security.md', { kind: 'failed', status: 200, code: 'REDIRECTED' }],
+      ['security.md', { kind: 'failed' }],
     ];
     for (const [name, outcome] of told) {
       const sentence = reads(outcome);
       assert(sentence.length > 10 && flat(name).includes(`\`${sentence}\``), `${name} quotes what a person reads after ${JSON.stringify(outcome)}: ${sentence}`);
     }
+    // The line of Axum that the guide on security gives for a route that answers 401 is the one that its module runs.
+    const [, line] = /Answer 401 on that route, as `Staff` does: `([^`]+)`/.exec(flat('security.md'));
+    assert(read('crates/forma-a2ui/tests/guides/security.rs').includes(line) && line.includes('StatusCode::UNAUTHORIZED'), line);
     // A code of an application has the sentence that the page gives it, and until then the one for every refusal.
     assert.equal(reads({ kind: 'refused', code: 'BOOKING_NOT_VALID' }), reads({ kind: 'refused' }));
   } finally {

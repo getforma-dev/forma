@@ -7,7 +7,7 @@ import { keepWithin, resolveLimits, type Limits } from './limits.js';
 import { createRunSequence } from './sequence.js';
 import { createSseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
-import { createRunStore, lists, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
+import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
 import { buildInput, openStream, readChunks, untilAborted, type RunRequest } from './transport.js';
 import { versionWarning } from './version.js';
@@ -180,13 +180,11 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         for (const event of receive(data)) {
           // A family may have a file to fetch before it can read the event. Only then is there an await for an event.
           for (const family of families) {
-            const file = lists(family, event.type) && family.load?.(event);
+            const file = family.load?.(event);
             if (file) {
               // Whoever ended the run meanwhile decides how it settles. A file that did not come is reported, and rejects it.
               await untilAborted(file, signal).catch((error: unknown) => { if (!signal.aborted) throw error; });
               if (signal.aborted) return undefined;
-              // The page was slow, not the server.
-              timeouts.heard();
             }
           }
           accept(event);

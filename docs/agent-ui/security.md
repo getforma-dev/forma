@@ -107,7 +107,13 @@ impl Owner for Staff {
 
 `Staff` also implements `FromRequestParts` of Axum, which is your sign-in: a request without a session is answered
 as it answers, before anything of the agent runs. The page hears its status, as in `failed` with 401, and sends the
-person to your sign-in from `tell`. Serve the page and the agent's route over TLS, as the rest of your application.
+person to your sign-in from `tell`. After a 401, and after a redirect to a page of your own origin, `tellPerson` says
+`You are signed out. Sign in to go on.`, and what the person typed is still in the field. Serve the page and the
+agent's route over TLS, as the rest of your application.
+
+| A sign-in that answers the agent's route with | What the person reads | Do this |
+|---|---|---|
+| A redirect to another origin, as to a sign-in of its own host | `The assistant did not get that. Try again.` A browser refuses such a redirect to a script, and no page can tell it from a network that failed | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` |
 
 ### Whose thread, and for how long
 

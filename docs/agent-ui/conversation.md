@@ -461,15 +461,16 @@ one sentence for each, and after some of them a button that loads the page again
 | `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. | Yes |
 | `failed` | The agent did not get it. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
 | `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
-| `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone | That cannot be done from this page right now. | Yes |
+| `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone. And not 401, which reads as signed out | That cannot be done from this page right now. | Yes |
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
 | `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
-| `failed`, with the code `NO_OWNER` | The sign-in has ended | You are signed out. Sign in to go on. | No |
+| `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent to a page, as the page of a sign-in | You are signed out. Sign in to go on. | No |
 | `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
 | `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
 | `missing` | Something of the page is not there, such as its place | This cannot be used right now. | Yes |
 
-A code comes before a status, and a few more codes of the server have a sentence of their own. After `BUDGET_SPENT`
+A code comes before a status, and a few more codes of the server have a sentence of their own. Only the status 401
+comes before a code, unless you gave that code a sentence in `codes`. After `BUDGET_SPENT`
 the person reads `No more can be asked for now.`, without the button. After a `failed` whose answer says how long to
 wait, in `Retry-After`, the person reads that time instead, also without the button.
 

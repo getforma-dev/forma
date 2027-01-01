@@ -16,4 +16,13 @@ describe('what the inspector says of a failure', () => {
     expect(aboutFailure({ kind: 'http', code: 'NO_OWNER' })).toContain('sign in');
     expect(aboutFailure({ kind: 'http', code: 'ANOTHER' })).toBe(aboutFailure({ kind: 'http' }));
   });
+
+  it('says of an answer that was redirected that the agent\'s route should answer 401, and keeps that code in a recording', () => {
+    const said = aboutFailure({ kind: 'http', status: 200, code: 'REDIRECTED' });
+    expect(said).toContain('redirected');
+    expect(said).toContain('answer 401');
+    expect(said).not.toBe(aboutFailure({ kind: 'http' }));
+    // The code is the reader's own word, so a recording that is shared may hold it.
+    expect(failureCodes.has('REDIRECTED')).toBe(true);
+  });
 });

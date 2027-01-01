@@ -29,7 +29,7 @@ import type { PageTools } from './tools.js';
  */
 export interface Outcome {
   readonly kind: 'done' | 'sent' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
-  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. */
+  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. `REDIRECTED` where the answer came from another address and is no run: a sign-in that sent the request to its page. */
   readonly code?: string;
   /** The HTTP status of a refusal: 401 from a sign-in that has ended. */
   readonly status?: number;

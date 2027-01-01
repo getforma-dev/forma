@@ -294,6 +294,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
 | `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
 | `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
+| `packages/a2ui/e2e/signed-out.spec.ts` | yes | What a person reads when the sign-in has ended: a 401, and a redirect that the browser follows to a page |  |
 | `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
 | `packages/a2ui/e2e/streaming.spec.ts` | yes | What a person sees while a surface arrives |  |
 | `packages/a2ui/e2e/style.spec.ts` | yes | The stylesheet: what it promises a page, also from right to left |  |

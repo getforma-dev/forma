@@ -95,8 +95,8 @@ export function tools(registry?: ToolRegistry): EventFamily<ToolsState> {
     name: 'tools',
     types: ['TOOL_CALL_START', 'TOOL_CALL_ARGS', 'TOOL_CALL_END', 'TOOL_CALL_RESULT', 'RUN_FINISHED', 'RUN_ERROR'],
     init: () => ({ calls: [], finished: false, begun: false, views: new WeakMap(), records: () => NO_RECORDS }),
-    // The end of a run brings no call.
-    load: event => (now() || event.type[0] === 'R' ? undefined : load()),
+    // Every event of a tool call, and no other.
+    load: event => (now() || !/^TOOL/.test(event.type) ? undefined : load()),
     check: (event, state) => now()?.check?.(event, state),
     reduce: (event, draft) => now()?.reduce(event, draft),
     reset(draft, at, notify) {

@@ -39,7 +39,7 @@ const WORDS = {
   missing: 'This cannot be used right now.',
   /** The page is of another person or another release than the server takes: `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`. */
   stale: 'This page is out of date.',
-  /** `NO_OWNER`: the sign-in has ended. */
+  /** The sign-in has ended: the status 401 with or without a code, `NO_OWNER`, and `REDIRECTED`, which is an answer that came from another address and is no run, as the page of a sign-in is. */
   signedOut: 'You are signed out. Sign in to go on.',
   /** `BUDGET_SPENT`. */
   spent: 'No more can be asked for now.',
@@ -63,7 +63,7 @@ export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string
 type Word = Exclude<keyof typeof WORDS, 'wait'>;
 /** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
-  THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
+  THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', REDIRECTED: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
   TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken', NOT_FINISHED: 'notFinished',
   INTERRUPT_ANSWERED: 'closed', INTERRUPT_NOT_PENDING: 'closed', INTERRUPT_EXPIRED: 'closed',
 };
@@ -75,8 +75,10 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
  * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
- * Each code of the two crates has a sentence, and only what may work the next time says "try again". The page never
- * loads itself again: a stored script that stays old would do so without end. It offers a button.
+ * Each code of the two crates has a sentence, and only what may work the next time says "try again". A sentence of
+ * your own for a code goes first. Whoever is signed out reads that, whatever way the application signs people in: after
+ * the status 401, and after an answer that was redirected to a page. The page never loads itself again: a stored
+ * script that stays old would do so without end. It offers a button.
  */
 export function tellPerson(element: Element, words: Partial<PersonWords> = {}): (outcome: Outcome) => void {
   const all = { ...WORDS, ...words };
@@ -85,7 +87,8 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
-    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
+    // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.
+    const word: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);

@@ -676,6 +676,29 @@ describe('what the person is told', () => {
     expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
   });
 
+  it('tells whoever is signed out so, whatever way the application signs people in, and a sentence of the application for the code goes first', () => {
+    document.body.innerHTML = '<p role="status"></p>';
+    const status = document.querySelector('p')!;
+    const tell = tellPerson(status, { codes: { SESSION_OVER: 'Your session is over. Sign in on the start page.' } });
+    const said = (outcome: Outcome): string => { tell(outcome); return status.textContent ?? ''; };
+    const SIGNED_OUT = 'You are signed out. Sign in to go on.';
+    // The sign-in of the application answers 401 itself: without a body, with a code of its own, with a code of the crates.
+    expect(said({ kind: 'failed', status: 401 })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'UNAUTHENTICATED' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'NO_OWNER' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'THREAD_NOT_YOURS' })).toBe(SIGNED_OUT);
+    // Or it sent the request to its page, which the reader says by a code of its own, whatever the status of that page.
+    expect(said({ kind: 'failed', status: 200, code: 'REDIRECTED' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 403, code: 'REDIRECTED' })).toBe(SIGNED_OUT);
+    // To load the page again would lose what was typed, so nothing offers it.
+    expect(status.childNodes).toHaveLength(1);
+    // What the application says of its own code stands.
+    expect(said({ kind: 'failed', status: 401, code: 'SESSION_OVER' })).toBe('Your session is over. Sign in on the start page.');
+    // Nothing else reads as signed out: another refusal, and an answer that is no stream and was not redirected.
+    expect(said({ kind: 'failed', status: 403 })).toBe('That cannot be done from this page right now.Load the page again');
+    expect(said({ kind: 'failed', status: 200 })).toBe('The assistant did not get that. Try again.Load the page again');
+  });
+
   it('brings what became of a press into view, also the same sentence again, and leaves a page that opens and waits where it is', () => {
     document.body.innerHTML = '<p role="status"></p>';
     const status = document.querySelector('p')!;

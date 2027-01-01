@@ -79,6 +79,8 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   const failure: RunFailure = {
     kind: 'http', status: response.status,
     message: response.ok ? 'the response is not text/event-stream' : `HTTP ${response.status}`,
+    // The answer is of another address than the one that was asked: the page of a sign-in, usually. A code of the server's own stands.
+    ...(response.redirected && { code: 'REDIRECTED' }),
   };
   // A number of seconds, or a date, which HTTP always writes in GMT. No more than 23 days, because a timer waits hardly longer
   // and one that is set for more goes at once.
