@@ -838,6 +838,7 @@ async function depInfoPlan(
   if (own.more || declaredWorkspace(realRoot) !== null || fileAbove(realRoot, 'Cargo.toml')) {
     const meta = await cargoMeta(project, session, env);
     for (const p of meta?.packages ?? []) add({ name: p.name, dir: realDir(path.dirname(p.manifest)), lib: p.lib ?? null, bins: p.bins });
+    noteScripts(meta, packages);
     // A path crate that the workspace excludes is no package of --no-deps.
     if (meta?.workspaceRoot !== undefined) workspace = realDir(meta.workspaceRoot);
     if (workspace !== realRoot) addEach(appCrates(workspace).crates);
@@ -847,10 +848,14 @@ async function depInfoPlan(
   const at = cargoTargetDir(project.root, env);
   const host = !('unknown' in at) && at.sub !== '' ? [realDir(path.join(debugDir, '..', '..', 'debug'))] : [];
   st.readOrigins = () => unitOrigins([debugDir, ...host], workspace, packages, !isInsideRel(path.relative(workspace, debugDir)));
-  const origins = st.readOrigins();
+  let origins = st.readOrigins();
   const crates = plan.kind === 'here' ? [] : [...plan.crates];
   const seeds = crates.length;
   let origin = plan.kind === 'here' ? null : targetOwner(plan.from);
+  // BB-293: where only what a build script left is from another folder, cargo is asked whether the crate has one now.
+  const asked = packages.filter((p) => p.script === undefined && !crates.includes(p.name) && origins.of(p).scriptOnly);
+  for (const p of asked) if (p.script === undefined) noteScripts(await cargoMeta(project, session, env, path.join(p.dir, 'Cargo.toml')), packages);
+  if (asked.length) origins = st.readOrigins();
   for (const p of packages) {
     if (crates.includes(p.name)) continue;
     const found = origins.of(p);
@@ -859,6 +864,14 @@ async function depInfoPlan(
     origin ??= found.origin;
   }
   return crates.length === 0 ? true : { crates, origin, cratesOnly: seeds === 0 };
+}
+
+/** Notes in `packages` which of them has a build script, for those that cargo's answer names. */
+function noteScripts(meta: CargoMeta | null, packages: readonly PackageUnits[]): void {
+  for (const p of meta?.packages ?? []) {
+    const units = packages.find(({ dir }) => dir === realDir(path.dirname(p.manifest)));
+    if (units) units.script = p.script === true;
+  }
 }
 
 /** cargo's rule for a package name; only such a name goes onto cargo's command line. */
@@ -873,10 +886,11 @@ const cleanArgs = (crates: readonly string[]) => ['clean', '--locked', ...crates
  * cargo's own answer about the workspace, `cargo metadata --no-deps` (D68a):
  * its packages, their folders and their bins. Null when cargo gives none (a
  * Cargo.toml it cannot read, a cargo that was stopped): the callers keep the
- * answers they had, and the build's own error speaks.
+ * answers they had, and the build's own error speaks. `manifest`: of the
+ * workspace of that Cargo.toml, for a path crate that the app's does not name.
  */
-async function cargoMeta(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv): Promise<CargoMeta | null> {
-  const r = await session.run('cargo metadata', 'cargo', [...METADATA_ARGS], { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
+async function cargoMeta(project: Project, session: ProcessSession, env: NodeJS.ProcessEnv, manifest?: string): Promise<CargoMeta | null> {
+  const r = await session.run('cargo metadata', 'cargo', [...METADATA_ARGS, ...(manifest === undefined ? [] : ['--manifest-path', manifest])], { cwd: project.root, env: { ...env, CARGO_TERM_COLOR: 'never' } });
   return r.error || r.code !== 0 ? null : parseMetadata(r.stdout);
 }
 

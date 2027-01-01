@@ -116,9 +116,10 @@ function artifactOf(info: string): { file: string; lib: boolean } | null {
   return null;
 }
 
-/** `elsewhere`: a unit of the package is not shown to be from here; `origin` is the name of the folder it is from, where it says. `shown`: the kinds of which every unit is. */
+/** `elsewhere`: a unit of the package is not shown to be from here, `scriptOnly` where that is a build script alone; `origin` is the name of the folder it is from, where it says. `shown`: the kinds of which every unit is. */
 export interface PackageOrigin {
   elsewhere: boolean;
+  scriptOnly: boolean;
   origin: string | null;
   shown: ReadonlySet<UnitKind>;
 }
@@ -192,6 +193,8 @@ export function unitOrigins(debugDirs: readonly string[], workspace: string, pac
     for (const unit of units) {
       if (unit.pkg !== null && unit.pkg !== pkg.name) continue;
       if (unit.target !== null && !targets.has(rust(unit.target))) continue;
+      // cargo builds none of a crate that has no build script now, and cargo clean -p leaves what an earlier one left (BB-293).
+      if (unit.target === null && pkg.script === false) continue;
       const artifact = artifactOf(unit.info);
       // cargo compiles a unit whose files are gone; its dep-info alone can still say where the folder was filled.
       if (artifact === null && shared) continue;
@@ -204,7 +207,7 @@ export function unitOrigins(debugDirs: readonly string[], workspace: string, pac
       }
     }
     for (const kind of not) shown.delete(kind);
-    const result = { elsewhere: not.size > 0, origin, shown };
+    const result = { elsewhere: not.size > 0, scriptOnly: not.size === 1 && not.has('script'), origin, shown };
     known.set(pkg.dir, result);
     return result;
   };

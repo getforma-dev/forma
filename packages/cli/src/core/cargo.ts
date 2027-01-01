@@ -407,12 +407,17 @@ export function builtElsewhere(debugDir: string, artifacts: readonly string[]): 
   return null;
 }
 
-/** What tells the units of a package in a target folder: its name, its folder, and the names of its library and its bins. */
+/**
+ * What tells the units of a package in a target folder: its name, its folder,
+ * and the names of its library and its bins. `script`: whether it has a build
+ * script now, as cargo says it; not there where cargo was not asked.
+ */
 export interface PackageUnits {
   name: string;
   dir: string;
   lib: string | null;
   bins: readonly string[];
+  script?: boolean;
 }
 
 // ── The TOML of a Cargo.toml and of a cargo config ──────────────────────────
