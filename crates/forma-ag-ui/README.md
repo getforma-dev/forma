@@ -258,6 +258,8 @@ Then `input.answers()` has each interrupt as you kept it, with the entry that an
 
 - Take what to do from the interrupt, and only the decision from the entry. The
   payload is not checked against a `response_schema`.
+- A form has its fields in the order of `properties`, which `serde_json` sorts by the alphabet. Its feature
+  `preserve_order` keeps the order in which you wrote them.
 - A question without a `response_schema` asks for a yes or a no, and a yes is `Resolved` without a
   payload. That is what the forms of `@getforma/a2ui` send. Give a schema when you need more than that. An
   entry without a payload is then a yes to the message alone, from a page that could not show the rest.
@@ -412,7 +414,9 @@ The page sends the same request again with a new run id, and nothing counts twic
 | That its answers arrived | The answers | One more run, with `repeated_answers()`. Other answers than before are refused, and so are answers to an older question |
 | The question of the agent | Whatever it has | The run asks again, and your code does not run. Nothing of the request is kept: the page sends it with the answers, and your code gets both |
 
-The last row holds for a second tab on the same thread too.
+The last row holds for a second tab on the same thread too. The end of such a run has `"metadata": {"forma": {"askedAgain":
+{"version": 1}}}`. `conversation` of `@getforma/a2ui` leaves the words with the person then, and sends them when they say them
+again.
 
 ## When a page is loaded again
 

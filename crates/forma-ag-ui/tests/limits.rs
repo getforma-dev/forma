@@ -390,6 +390,32 @@ async fn a_run_ends_with_an_error_before_a_page_would_give_it_up() {
     }
 }
 
+/// Whoever does not look at the first error would leave a page with a change on top of one that it never got.
+#[tokio::test]
+async fn a_run_that_is_full_takes_an_activity_as_a_whole_and_no_change_of_one() {
+    let (mut run, page) = support::run().await;
+    let whole = |rows: Value| {
+        event(
+            json!({"type": "ACTIVITY_SNAPSHOT", "messageId": "s", "activityType": "list", "content": {"rows": rows}}),
+        )
+    };
+    let change = |row: &str| {
+        event(
+            json!({"type": "ACTIVITY_DELTA", "messageId": "s", "activityType": "list", "patch": [{"op": "add", "path": "/rows/-", "value": row}]}),
+        )
+    };
+    run.emit(whole(json!([]))).await.unwrap();
+    run.emit(change("first")).await.unwrap();
+    while run.emit(change(&"x".repeat(900_000))).await.is_ok() {}
+    let before = page.len();
+    assert!(is_too_large(&run.emit(change("small")).await));
+    assert_eq!(page.len(), before);
+    run.emit(whole(json!(["first"]))).await.unwrap();
+    assert!(is_too_large(&run.emit(change("small")).await));
+    assert_eq!(page.len(), before + 1);
+    assert_eq!(page.last()["content"], json!({"rows": ["first"]}));
+}
+
 #[tokio::test]
 async fn a_run_of_many_small_events_ends_before_a_page_would_give_it_up() {
     let (mut run, page) = support::run().await;

@@ -412,6 +412,22 @@ impl<S: Sink> Run<S> {
         Ok((self.finish(outcome).await?, pending))
     }
 
+    /// Asks again what an earlier run asked, for a page that did not know of it, and says so in the metadata of the
+    /// event: the agent did not run, and nothing of the request was kept.
+    #[cfg(feature = "axum")]
+    pub(crate) async fn ask_again(
+        mut self,
+        interrupts: Vec<Interrupt>,
+    ) -> Result<S, RunError<S::Error>> {
+        let outcome = RunFinishedOutcome::Interrupt(RunFinishedInterruptOutcome { interrupts });
+        let mut event = self.finished(outcome);
+        if let Event::RunFinished(end) = &mut event {
+            let mark = serde_json::json!({ "askedAgain": { "version": 1 } });
+            end.metadata = Some([("forma".to_owned(), mark)].into());
+        }
+        self.finish_with(event).await
+    }
+
     /// Ends a run that was stopped before it was done, for a reason that is not
     /// a failure. Closes what is open first.
     ///
@@ -431,6 +447,10 @@ impl<S: Sink> Run<S> {
     /// is then dropped, so the stream ends with `RUN_ERROR`.
     pub async fn finish(mut self, outcome: RunFinishedOutcome) -> Result<S, RunError<S::Error>> {
         let event = self.finished(outcome);
+        self.finish_with(event).await
+    }
+
+    async fn finish_with(mut self, event: Event) -> Result<S, RunError<S::Error>> {
         self.write_with(event, ERROR).await?;
         self.sink.take().ok_or(SequenceError::RunOver.into())
     }
@@ -552,15 +572,17 @@ impl<S: Sink> Run<S> {
     /// Takes an event when a page still reads `kept` after it.
     async fn write_with(&mut self, event: Event, kept: Size) -> Result<(), RunError<S::Error>> {
         self.flush().await?;
-        let is_activity = matches!(event, Event::ActivitySnapshot(_) | Event::ActivityDelta(_));
-        let kept = if self.is_full && is_activity {
+        // What a full run still takes: an activity as a whole, which puts back what the run was changing. No change of
+        // one: the page may lack the change before it.
+        let is_whole = matches!(event, Event::ActivitySnapshot(_));
+        let kept = if self.is_full && is_whole {
             ERROR
         } else {
             kept
         };
         let size = self.size.with(&event);
         let is_error = matches!(event, Event::RunError(_));
-        if !is_error && (!size.leaves(kept) || self.is_full && !is_activity) {
+        if !is_error && (!size.leaves(kept) || self.is_full && !is_whole) {
             self.is_full = true;
             return Err(SequenceError::RunTooLarge.into());
         }

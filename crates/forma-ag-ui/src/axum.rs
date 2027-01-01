@@ -643,6 +643,9 @@ impl<O: Owner> RunRequest<O> {
         let brought: Vec<String> = ids_of.map(str::to_owned).collect();
         let messages = std::mem::take(&mut admitted.messages);
         thread.begin(&ids.run_id, messages)?;
+        if asks_again && !follows_last {
+            thread.asked_again();
+        }
         let own = if asks_again { own } else { Vec::new() };
         let head = if is_behind {
             replay::snapshots(&thread, own, &brought, &named, state_is_servers)
@@ -960,7 +963,7 @@ impl<O> RunRequest<O> {
                     }
                     if !asks_again.is_empty() {
                         // On an error the run is dropped, which ends the stream.
-                        let _ = run.interrupt(asks_again).await;
+                        let _ = run.ask_again(asks_again).await;
                         return;
                     }
                     work(input, run).await;

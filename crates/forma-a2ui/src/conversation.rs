@@ -87,6 +87,7 @@ use crate::check::Problem;
 use crate::server::{views, ViewsError};
 use crate::ssr::{Page, SurfaceHtml, Views};
 use crate::surface::Surface;
+use crate::types::ErrorCode;
 use crate::validate::Validator;
 
 /// The name of the custom event that says that something was not done, in a run that came to its end all the same:
@@ -743,6 +744,7 @@ impl<C: Conversation> Turn<'_, C> {
         page: &Validator,
         messages: &[Value],
     ) -> Result<(), Failed> {
+        self.has_room()?;
         let update = self.surfaces.add(&self.page, page, surface_id, messages)?;
         self.unwritten.retain(|id| id != surface_id);
         self.surfaces.keep(&mut self.run);
@@ -756,6 +758,7 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// When the rest does not fit into one event, or the run cannot be written.
     pub async fn written(&mut self, surface_id: &str, page: &Validator) -> Result<(), Failed> {
+        self.has_room()?;
         let before = self.surfaces.clone();
         let rest = self.surfaces.written(page, surface_id)?;
         // Not after a model that failed and left nothing of it.
@@ -770,6 +773,15 @@ impl<C: Conversation> Turn<'_, C> {
             self.surfaces.keep(&mut self.run);
         }
         Ok(sent?)
+    }
+
+    /// After the first thing that the run did not take, no surface is written on, whatever became of that error: the page
+    /// may lack a part of it, and would never get it.
+    fn has_room(&self) -> Result<(), Failed> {
+        if self.run.is_full() {
+            return Err(RunError::Sequence(SequenceError::RunTooLarge).into());
+        }
+        Ok(())
     }
 
     /// When the run may send no more, the surfaces that it was writing go back to what they were. The run knows it, and
@@ -823,7 +835,15 @@ impl<C: Conversation> Turn<'_, C> {
             Err(Failed::TooLarge) => self.run.fail(TOO_LARGE, "TOO_LARGE").await.map(drop),
             Err(Failed::NotKept) => self.run.fail(NOT_KEPT, "STATE_NOT_KEPT").await.map(drop),
             Err(error) => {
-                say("REPLY_FAILED", &error);
+                let lacks = |problem: &Problem| problem.code == ErrorCode::CatalogNotFound;
+                if matches!(&error, Failed::Surface(problems) if problems.iter().any(lacks)) {
+                    // The catalogs of a run are those that both sides have, so the words say which these are.
+                    let both: Vec<&str> = self.page.catalogs.iter().map(|it| it.id()).collect();
+                    let detail = format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script");
+                    say("REPLY_FAILED", &detail);
+                } else {
+                    say("REPLY_FAILED", &error);
+                }
                 is_said = true;
                 self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
@@ -988,8 +1008,8 @@ pub struct Setup<'a> {
 /// What few applications set, for [`Setup::options`]. Name what you set, and leave the rest:
 /// `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
 ///
-/// **The page has to say the same as the first three**, in the options of `conversation` of
-/// `@getforma/a2ui/conversation`. Neither says anything of them by default, which is the same.
+/// **The page has to say the same as the first four**, in the options of `conversation` of
+/// `@getforma/a2ui/conversation`, and by the Text of its catalog. Neither says anything of them by default, which is the same.
 #[derive(Default)]
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
 pub struct Options<'a> {
@@ -1005,6 +1025,10 @@ pub struct Options<'a> {
     /// tells one from the other by it. Where it gives `None`, and where there is none, [`Setup::label`] holds. The page
     /// has it as `labelOf`: it writes its own label over another.
     pub label_of: Option<fn(&str) -> Option<String>>,
+    /// The components whose texts are written as they are, with their `#` and `*`: `&["Text"]` for a page whose Text is
+    /// `plainText` of `@getforma/a2ui/basic`. Without it the server writes the Markdown of a text as elements, and such a
+    /// page draws the surface again itself. As [`Views::plain`], for each catalog that has the name.
+    pub plain: &'a [&'a str],
     /// What else a page may send, such as the results of the tools that it runs. The default is nothing.
     /// The surfaces are let in already, and the state of a page is never read.
     pub policy: DefaultTrustPolicy,
@@ -1110,7 +1134,9 @@ impl<C: Conversation> Conversations<C> {
             let catalog = Catalog::from_json(&document).map_err(|error| unreadable(&error))?;
             let catalog = Arc::new(catalog);
             let views = views(setup.manifest, Arc::clone(&catalog), setup.file);
-            drawn_with.push(views.map_err(StartError::Views)?);
+            let views = views.map_err(StartError::Views)?;
+            let plain = setup.options.plain.iter();
+            drawn_with.push(plain.fold(views, |views, name| views.plain(name)));
             catalogs.push(catalog);
         }
         if setup.places.is_empty() {

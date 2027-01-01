@@ -220,9 +220,10 @@ Everything is made once, before the server listens:
 | `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
-| `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the four below. **The page says the same of the first three** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`. By default neither says anything of them, which is the same |
+| `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the five below. **The page says the same of the first four** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`, and by its Text. By default neither says anything of them, which is the same |
 | `options.media_origins`, `options.time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. The default is your `origin` alone, and dates as they are written. A list names your own origin too: `Some(&["https://app.example", "https://pictures.example"])`. A page that says other ones refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `options.label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. A page that does not say the same writes the one label over yours when its script runs, and keeps the rest of the frame |
+| `options.plain` | The components whose texts are written as they are, with their `#` and `*`: `&["Text"]` for a page whose Text is `plainText`. Without it the server writes a heading as an `h2`, and such a page draws the surface again |
 | `options.policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new().allow_page_tool(..)`. The default is nothing |
 
 The build names the script of the page after the page's own entry, `js: ['list', 'assistant']`, and needs
@@ -247,6 +248,45 @@ does, for a handler of your own that refuses a request first. `talk.endpoint()` 
 are the parts of this file and of [`forma-ag-ui`](../forma-ag-ui/README.md#the-layer-below-a-conversation):
 `RunRequest::owning`, the typed state, `PageSurfaces`. A job with one run and no thread, such as an import, needs no
 conversation: [it has a store that keeps nothing](../forma-ag-ui/README.md#a-job-with-one-run-and-no-thread).
+
+## Ask for more than a yes
+
+A question can ask for a detail. Give it a `response_schema`, and `askPerson` of
+[`@getforma/a2ui/conversation`](../../packages/a2ui/README.md#when-the-agent-asks) makes a field of each property:
+
+```rust
+use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+```
+
+```rust
+let schema = json!({
+    "type": "object",
+    "properties": { "note": { "type": "string", "title": "Note" }, "keep": { "type": "integer", "title": "Things to keep" } },
+    "required": ["keep"],
+});
+turn.ask([Interrupt {
+    id: format!("{}/tidy", turn.input.run_id()),
+    reason: "input".to_owned(),
+    message: Some("How much of the list stays?".to_owned()),
+    response_schema: schema.as_object().cloned().map(BTreeMap::from_iter),
+    ..Interrupt::default()
+}]);
+```
+
+The next run has the answer:
+
+```rust
+let answer = turn.input.answers().first().map(|answer| &answer.entry);
+let answer = answer.filter(|entry| entry.status == ResumeEntryStatus::Resolved);
+if let Some(entered) = answer.and_then(|entry| entry.payload.as_ref()) {
+    // What a page sent, and held to no schema here: read it as anything else that a page sends.
+    let keep = entered["keep"].as_u64().unwrap_or(u64::MAX);
+    turn.state.items.truncate(usize::try_from(keep).unwrap_or(usize::MAX));
+}
+```
+
+The person reads the message as you wrote it, without Markdown. The fields stand in the order of `properties`, which `serde_json`
+sorts by the alphabet. To keep the order in which you wrote them, turn on its feature `preserve_order` in your `Cargo.toml`.
 
 ## Build a surface, and send only what changed
 
@@ -637,7 +677,7 @@ A Forma build with `ssr` writes one compiled module for each view and names them
 | | |
 |---|---|
 | The HTML | The frame with the application's label, the components as the page has them at the moment it takes over, and a block with the one message that paints the surface. Every text of an agent is escaped by the walker, and the block holds no `<` |
-| A text with Markdown | A model writes `## Your order has shipped` in a Text, because the Basic Catalog has no setting for a heading. The HTML has the `h2`, as the page draws it, and so it has lists, emphasis and code. HTML in the text stays text, a link is its words, and in a Button a heading is its words. The reader is the page's own, held to it by one list of cases. A page whose Text is `plainText` shows the signs: say `views.plain("Text")` once, where the views are made, or such a page draws the surface itself |
+| A text with Markdown | A model writes `## Your order has shipped` in a Text, because the Basic Catalog has no setting for a heading. The HTML has the `h2`, as the page draws it, and so it has lists, emphasis and code. HTML in the text stays text, a link is its words, and in a Button a heading is its words. The reader is the page's own, held to it by one list of cases. A page whose Text is `plainText` shows the signs: say `Options::plain` to `Conversations`, or `views.plain("Text")` where you make the views yourself, or such a page draws the surface itself. A value of the data is read the same way, and may be from anybody: put a `\` before each ASCII sign of a record's text that has to stand as it is |
 | What waits for the page | A function that needs the browser's language data (`formatNumber`, `formatCurrency`, `formatDate`, `pluralize`) and every function of your own catalogs: the text is empty at first. A value that only the page works out, such as the path of an icon. A component without a view, which is an empty hidden box |
 | Media | An address is written only if `media_origins` allows it, because a browser loads it before any script of the page has looked. The list has no default. A relative address continues `address`, and is left out without one |
 | `@accessibility` | The label and the description go on the element that the view marks with `data-control`, `live` and `hidden` on the component's. A label that is not ASCII, or beside a frame whose label is not, comes when the page has taken over |
@@ -682,7 +722,7 @@ let response = orders.render(&Orders {}, &ctx)?;
 | `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
 | The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
 | The script of the page | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['orders', 'assistant']`. The page needs no island. Without a script the surface is shown and never becomes live, and the build warns of it |
-| The size of the page | With `codeSplitting: true` in its build a page with its script fits: about 65,800 bytes gzip of agent UI code with `conversation` and `askPerson`, where a page may have 68,500. Without it all of that is in one script, and the build stops with `BUILD-819`. The forms for what an agent asks are not in that: `askPerson` [loads them with the first question](../../packages/a2ui/README.md#when-the-agent-asks) |
+| The size of the page | With `codeSplitting: true` in its build a page with its script fits: about 66,100 bytes gzip of agent UI code with `conversation` and `askPerson`, where a page may have 68,500. Without it all of that is in one script, and the build stops with `BUILD-819`. The forms for what an agent asks are not in that: `askPerson` [loads them with the first question](../../packages/a2ui/README.md#when-the-agent-asks) |
 | An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language. **The direction is yours**: for a language that is written from the right, put `dir="rtl"` on an element of the page around the place |
 | The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateWhenReady` as the host. A page without it is not sent: `RENDER-106` |

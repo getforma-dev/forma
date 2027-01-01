@@ -326,6 +326,17 @@ impl Thread {
         Ok(())
     }
 
+    /// The run that [`begin`](Self::begin) added only asks an open question again, and the page that it asks did not
+    /// say that it has the run before it. So that one stays the thread's last run: a page that names this one has the
+    /// question of the thread, and may lack the rest.
+    #[cfg(feature = "axum")]
+    pub(crate) fn asked_again(&mut self) {
+        let last = self.run_ids.len();
+        if last > 1 {
+            self.run_ids.swap(last - 2, last - 1);
+        }
+    }
+
     /// An activity is a message on the page, so it shares no id with another one.
     pub(crate) fn has_activity(&self, id: &str) -> bool {
         self.activities.iter().any(|it| it.message.id == id)

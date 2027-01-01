@@ -213,11 +213,20 @@ impl Conversation for Shop {
             turn.state.items.len()
         ));
         let answers = turn.input.answers().iter();
-        if answers
-            .clone()
-            .any(|answer| answer.entry.status == ResumeEntryStatus::Resolved)
-        {
+        if answers.clone().any(|answer| {
+            answer.entry.status == ResumeEntryStatus::Resolved && answer.entry.payload.is_none()
+        }) {
             turn.state.items.clear();
+        }
+        // The README has these lines, and those of `tidy the list`.
+        let answer = turn.input.answers().first().map(|answer| &answer.entry);
+        let answer = answer.filter(|entry| entry.status == ResumeEntryStatus::Resolved);
+        if let Some(entered) = answer.and_then(|entry| entry.payload.as_ref()) {
+            // What a page sent, and held to no schema here: read it as anything else that a page sends.
+            let keep = entered["keep"].as_u64().unwrap_or(u64::MAX);
+            turn.state
+                .items
+                .truncate(usize::try_from(keep).unwrap_or(usize::MAX));
         }
         if let Some(result) = turn.input.results().first() {
             let seat = json!(result.content)
@@ -240,6 +249,20 @@ impl Conversation for Shop {
                 ..Interrupt::default()
             }]),
             Some("clear the list") => {}
+            Some("tidy the list") => {
+                let schema = json!({
+                    "type": "object",
+                    "properties": { "note": { "type": "string", "title": "Note" }, "keep": { "type": "integer", "title": "Things to keep" } },
+                    "required": ["keep"],
+                });
+                turn.ask([Interrupt {
+                    id: format!("{}/tidy", turn.input.run_id()),
+                    reason: "input".to_owned(),
+                    message: Some("How much of the list stays?".to_owned()),
+                    response_schema: schema.as_object().cloned().map(BTreeMap::from_iter),
+                    ..Interrupt::default()
+                }]);
+            }
             Some("hello") => return turn.say("Hello.").await,
             // A tool that the page runs: the agent calls it, and the next request brings what it gave.
             Some("a seat") if turn.input.results().is_empty() => {
@@ -251,6 +274,12 @@ impl Conversation for Shop {
             }
             Some("full") => {
                 turn.refuse("LIST_FULL");
+                return Ok(());
+            }
+            Some("a chart") => {
+                let mut chart = Surface::new("chart", &turn.page.catalogs)?;
+                let of = "https://example.com/catalogs/charts/v1/catalog.json";
+                chart.component("root", "Chart", json!({ "@catalogId": of }))?;
                 return Ok(());
             }
             Some("fail") => return Err(Failed::other("the model is down")),
@@ -417,6 +446,23 @@ impl Conversation for Shop {
                 let ended = turn.written("plan", &page).await;
                 assert!(is_run_too_large(&ended), "{ended:?}");
                 return ended;
+            }
+            // The mistake of an agent that writes on when the run did not take a part of the plan.
+            Some("a plan with a hole") => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                for _ in 0..143 {
+                    turn.say("z".repeat(100_000)).await?;
+                }
+                for title in ["y".repeat(500_000), "Tuesday".to_owned()] {
+                    let next = json!({ "components": [
+                        { "id": "title", "component": "Text", "text": title },
+                        { "id": "done", "component": "Button", "child": "done_label", "action": { "event": { "name": "plan_two" } } },
+                    ] });
+                    drop(write_plan(turn, &mut page, "updateComponents", &next).await);
+                }
+                drop(turn.written("plan", &page).await);
+                return Ok(());
             }
             Some("a shorter plan") => {
                 turn.show().await?;
@@ -952,6 +998,24 @@ async fn a_sentence_from_before_a_question_is_not_said_again_with_the_answer_and
 }
 
 #[tokio::test]
+async fn the_log_says_which_catalogs_both_sides_have_when_a_surface_names_another_one() {
+    let server = shop();
+    let mut page = server.tab("ann", "week").await;
+    let events = say(&mut page, "a chart").await;
+    assert_eq!(run_error(&events).as_deref(), Some("REPLY_FAILED"));
+    let log = server.talk.app().log().join("\n");
+    let both = format!(
+        "The server and this page both name [{:?}]",
+        server.catalog.id()
+    );
+    for words in ["charts/v1/catalog.json", &both, "the page's script"] {
+        assert!(log.contains(words), "{words}: {log}");
+    }
+    say(&mut page, "fail").await;
+    assert!(!server.talk.app().log().join("").contains("both name"));
+}
+
+#[tokio::test]
 async fn a_surface_that_a_model_wrote_comes_back_with_the_thread() {
     let server = shop();
     // A thread on which only buttons were pressed has nothing but its screen.
@@ -1085,6 +1149,18 @@ async fn a_surface_goes_back_also_when_the_agent_does_not_say_that_the_run_took_
         say(&mut loaded, "nothing").await;
         have_the_plan_as_it_was(&tab, &mut loaded).await;
     }
+}
+
+#[tokio::test]
+async fn a_surface_of_which_the_run_did_not_take_a_part_is_never_written_on_and_goes_back() {
+    let server = shop();
+    let mut tab = server.tab("ann", "week").await;
+    say(&mut tab, "plan").await;
+    let events = say(&mut tab, "a plan with a hole").await;
+    assert_eq!(run_error(&events).as_deref(), Some("RUN_TOO_LARGE"));
+    let mut loaded = server.tab("ann", "week").await;
+    loaded.reload().await.unwrap();
+    have_the_plan_as_it_was(&tab, &mut loaded).await;
 }
 
 #[tokio::test]
@@ -1567,6 +1643,40 @@ async fn an_application_that_has_outgrown_the_route_writes_its_own_handler_and_k
         .await
         .unwrap();
     assert!(server.stored("ann", "shopping").await.is_none());
+}
+
+#[tokio::test]
+async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run_as_the_readme_reads_it() {
+    let server = shop();
+    let mut page = server.tab("ann", "week").await;
+    for name in ["Milk", "Eggs", "Tea"] {
+        say(&mut page, name).await;
+    }
+    say(&mut page, "tidy the list").await;
+    let schema = page.questions()[0].response_schema.clone().unwrap();
+    assert_eq!(schema["required"], json!(["keep"]));
+    let entered = json!({ "keep": 2, "note": "for the week" });
+    let answer = page.answering(&ResumeEntryStatus::Resolved, Some(&entered));
+    page.run(answer).await.unwrap();
+    assert_eq!(rows(&page), ["Milk", "Eggs"]);
+
+    let words = |text: &str| {
+        text.split_whitespace()
+            .collect::<String>()
+            .replace(",)", ")")
+    };
+    let (own, readme) = (
+        include_str!("conversation.rs"),
+        include_str!("../README.md"),
+    );
+    let section = readme.split("## Ask for more than a yes").nth(1).unwrap();
+    let section = section.split("\n## ").next().unwrap();
+    let blocks: Vec<&str> = section.split("```rust\n").skip(1).collect();
+    assert_eq!(blocks.len(), 3);
+    for block in &blocks[1..] {
+        let block = block.split("```").next().unwrap();
+        assert!(words(own).contains(&words(block)), "not here:\n{block}");
+    }
 }
 
 /// The lines of the README are from the example, which `e2e/agent-ui/served.test.mjs` runs in a browser.
@@ -2665,6 +2775,43 @@ async fn a_tab_that_missed_the_run_in_which_a_model_wrote_a_surface_gets_it_with
     assert!(server.talk.app().log().is_empty());
 }
 
+#[tokio::test]
+async fn a_tab_that_was_only_asked_again_gets_the_surface_that_it_lacks_with_its_answer() {
+    let server = shop();
+    let mut tab = server.tab("ann", "week").await;
+    paint(&mut tab).await;
+    let mut other = server.tab("ann", "week").await;
+    paint(&mut other).await;
+    tab.run(tab.pressing("orders", "plan")).await.unwrap();
+    say(&mut tab, "clear the list").await;
+
+    // The other tab knows of neither. Its sentence brings the question, and no word of the plan. Twice, because the
+    // second time it names the run that asked it.
+    for _ in 0..2 {
+        let events = say(&mut other, "hello").await;
+        assert_eq!(kinds(&events), ["RUN_STARTED", "RUN_FINISHED"]);
+        let Some(Event::RunFinished(end)) = events.last() else {
+            panic!("{events:?}")
+        };
+        let forma = &end.metadata.as_ref().expect("a mark")["forma"];
+        assert_eq!(forma, &json!({ "askedAgain": { "version": 1 } }));
+    }
+    assert_eq!(other.surface_ids().collect::<Vec<_>>(), ["orders"]);
+    let answer = other.answering(&ResumeEntryStatus::Cancelled, None);
+    other.run(answer).await.unwrap();
+    assert_eq!(title(&other), "Monday: soup");
+    let events = other.run(other.pressing("plan", "done")).await.unwrap();
+    assert!(refused(&events).is_empty());
+
+    // A page that has all of the thread is asked again too, and has it still.
+    say(&mut other, "clear the list").await;
+    say(&mut other, "hello").await;
+    let answer = other.answering(&ResumeEntryStatus::Cancelled, None);
+    let events = other.run(answer).await.unwrap();
+    assert!(!json!(events).to_string().contains("Monday: soup"));
+    assert!(server.talk.app().log().is_empty());
+}
+
 /// A plan with a field for a note of the person.
 fn plan_with_a_note() -> String {
     json!({
@@ -2871,6 +3018,45 @@ async fn each_surface_of_a_document_has_the_label_that_the_setup_gives_it_by_its
     }
     // The label of the page's script stays the one for all.
     assert!(html.contains(r#" data-label="Assistant""#), "{html}");
+}
+
+#[tokio::test]
+async fn a_server_writes_the_signs_of_a_text_for_a_page_that_shows_them() {
+    let page = orders();
+    let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+    let document = async |plain| {
+        let store = Arc::new(MemoryThreadStore::new());
+        let thread = json!({ "state": { "items": ["Milk and **eggs**"] } });
+        let thread: Thread = serde_json::from_value(thread).unwrap();
+        let id = ThreadId::of(&visitor("ann"), "week");
+        store.save("ann", id.as_str(), None, &thread).await.unwrap();
+        let setup = Setup {
+            catalogs: &[CATALOG],
+            manifest: &manifest,
+            file: &file,
+            page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
+            places: &["orders"],
+            origin: ORIGIN,
+            path: "/orders",
+            label: "Assistant",
+            locale: "en",
+            endpoint: RunEndpoint::new(store as Arc<dyn ThreadStore>),
+            options: Options {
+                plain,
+                ..Options::default()
+            },
+        };
+        let talk = Conversations::new(Shop::default(), setup).expect("it starts");
+        let ctx = talk.serve(&visitor("ann"), "week", RenderCtx::new()).await;
+        let response = page.render(&Orders {}, &ctx).expect("a page");
+        response.into_parts_unchecked().html
+    };
+    let (elements, signs) = ("Milk and <strong>eggs</strong>", ">Milk and **eggs**<");
+    let html = document(&[]).await;
+    assert!(html.contains(elements) && !html.contains(signs), "{html}");
+    // A name that no catalog has is none of ours, and stops nothing.
+    let html = document(&["Text", "Note"]).await;
+    assert!(html.contains(signs) && !html.contains(elements), "{html}");
 }
 
 /// The build of an application with a catalog of its own, which brings the Basic Catalog with it.
