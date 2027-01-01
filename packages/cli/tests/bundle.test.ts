@@ -17,6 +17,8 @@ import { makeStack, tempDir, write } from './fixtures.js';
 
 const WORKER = pathToFileURL(path.resolve(import.meta.dirname, '..', 'dist', 'compiler-worker.js'));
 const POSIX = process.platform !== 'win32';
+/** Whether this disk opens a file by its name in another letter case, as macOS and Windows do. */
+const ANY_CASE = existsSync(import.meta.filename.toUpperCase());
 
 const stops: Array<() => unknown> = [];
 afterEach(async () => {
@@ -214,6 +216,15 @@ describe('FORMA-586: what the build refuses, each in one or more passes that end
     const given = app({ 'src/a/app.tsx': "import '../broken';\n", 'src/b/app.tsx': "import '../broken';\n", 'src/broken.ts': 'export const a = ;\n' });
     const found = await bundled(given, ['src/a/app.tsx', 'src/b/app.tsx']);
     expect(said(given, found)).toEqual([['src/broken.ts', 1, 'Unexpected ";"']]);
+  });
+
+  it.skipIf(!ANY_CASE)('a file that is imported in another letter case than the disk has: esbuild names it as the import does, and it is left out by that name', async () => {
+    const given = app({ 'src/main.tsx': "import './Part';\n", 'src/part.ts': 'export const a = ;\n' });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/Part.ts', 1, 'Unexpected ";"']]);
+    expect(names(given, found.replaced)).toEqual(['src/Part.ts']);
+    expect(found).toMatchObject({ passes: 2 });
+    expect(found.inputs).not.toBeNull();
   });
 
   it("an error in a file that esbuild reads on its own account (a package.json) cannot be left out: no graph, and the error stands", async () => {

@@ -93,7 +93,7 @@ export interface BundleRequest {
 /** One error of esbuild's, as plain data. */
 export interface BundleError {
   text: string;
-  /** The file it is placed in, by its real path; '' when esbuild gives no file. */
+  /** The file it is placed in, as esbuild loaded it or else by its real path; '' when esbuild gives no file. */
   file: string;
   /** esbuild's own: the line from 1, the column in bytes from 0. */
   line: number;
@@ -238,7 +238,8 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     const text = String(m.text ?? '');
     const named = m.location?.file;
     const placed = typeof named === 'string' && named !== '' && !named.startsWith('<') ? path.resolve(npmDir, named) : '';
-    const file = placed === '' ? '' : (realOrNull(placed) ?? placed);
+    // By the name that esbuild loaded it by, which on some disks is the import's own letter case; a package.json that it read through a link, by its real path.
+    const file = placed === '' || loaded.has(placed) ? placed : (realOrNull(placed) ?? placed);
     const line = Number(m.location?.line) || 0;
     const column = m.location?.column === undefined ? -1 : Number(m.location.column) || 0;
     const key = JSON.stringify([file, line, column, text]);
