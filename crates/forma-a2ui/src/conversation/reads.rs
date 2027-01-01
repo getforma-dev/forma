@@ -215,7 +215,7 @@ impl Writes {
         rows: Option<&Rows>,
     ) -> Option<String> {
         let letter = |name: &&String| Mark::letter(self.mark(&context[name.as_str()], rows));
-        Some(names(context).iter().map(letter).collect()).filter(|_| !context.is_empty())
+        (!context.is_empty()).then(|| names(context).iter().map(letter).collect())
     }
 
     fn mark(&self, written: &Value, rows: Option<&Rows>) -> Option<Mark> {
@@ -746,10 +746,7 @@ pub(crate) mod tests {
             let state = surface.state().unwrap();
             let mut ways = Ways::new();
             let rows = state.rows_of("go", &mut ways);
-            assert_eq!(
-                rows.as_ref().map(Rows::len),
-                Some(lists).filter(|_| lists == 8)
-            );
+            assert_eq!(rows.as_ref().map(Rows::len), (lists == 8).then_some(lists));
             let writes = Writes::of(state, &mut ways);
             let context = json!({ "x": { "@path": "name" } });
             let marks = writes.marks(context.as_object().unwrap(), rows.as_ref());
