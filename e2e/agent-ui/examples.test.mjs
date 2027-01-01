@@ -79,7 +79,7 @@ async function visitor(server, { scripts = true, name = `person-${visitors += 1}
       said: () => page.locator('#said li').allTextContents(),
       /** Presses a button of the question. It takes no press before it has stood for half a second, which nobody can read it in. */
       press: async name => { await over(); await page.waitForTimeout(600); await page.getByRole('button', { name }).click(); },
-      /** Waits until this many things were said, and to their end: the line of an answer is there before its words. */
+      /** Waits until this many things were said, and to their end: the line of an answer comes with its first words. */
       heard: async count => { await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count); await over(); },
       /** Waits until the field is empty. The page empties it when the answer has ended, and the words of the answer are there before that. */
       taken: () => page.waitForFunction(() => document.querySelector('#words').value === ''),
