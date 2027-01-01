@@ -188,6 +188,15 @@ export function versionFiles(root, version, { legacyInventory = false } = {}) {
     text = text.replace(/(\[\[package\]\]\nname = "forma-(?:ir|ir-derive|server)"\nversion = ")[^"]+"/g, `$1${version}"`);
     files.set(path, text);
   }
+  // The starter that is not offered yet (FORMA-537) has no lock and is no seed. Its test builds it against the crates
+  // and packages beside it, so what it asks of them follows, or Cargo takes the last release from the registry too.
+  const starter = 'packages/create-app/unreleased/agent-surface';
+  if (existsSync(join(root, starter))) {
+    files.set(`${starter}/Cargo.toml`, replaceTemplateCargoRequirements(read(`${starter}/Cargo.toml`), () => `=${version}`));
+    const page = JSON.parse(read(`${starter}/admin/package.json`));
+    for (const name of NPM.map(name => `@getforma/${name}`)) for (const kind of ['dependencies', 'devDependencies']) if (page[kind][name]) page[kind][name] = `=${version}`;
+    files.set(`${starter}/admin/package.json`, JSON.stringify(page, null, 2) + '\n');
+  }
   // Source seeds never invent the hash of an archive containing this commit.
   const previous = JSON.parse(read('packages/create-app/package.json')).version;
   for (const [path, text] of prepareTemplateSeeds(root, previous, version, { legacyInventory })) files.set(path, text);

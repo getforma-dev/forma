@@ -129,8 +129,8 @@ export function generateManifest(
       ? (!staticRoute ? 'islands' : jsFiles.length > 0 ? 'page-script' : 'no-interactive-region')
       : (jsFiles.length > 0 ? 'whole-page-mount' : 'no-interactive-region');
 
-    // Budget warning
-    if (totalSize > BUDGET_THRESHOLD) {
+    // Budget warning. Not while watching: that build is not minified, so its size says nothing about the page.
+    if (!config.watch && totalSize > BUDGET_THRESHOLD) {
       const kb = (totalSize / 1024).toFixed(1);
       const msg = `Budget exceeded: ${route} -> ${kb}KB (threshold: ${BUDGET_THRESHOLD / 1024}KB)`;
       warnings.push(msg);
