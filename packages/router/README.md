@@ -3,8 +3,10 @@
 Optional client navigation for Forma: ranked routes, persistent layouts, owned
 cleanup, browser history and progressively enhanced typed Rust actions.
 
-The router is part of **Forma 3.2.0**. Use one coordinated package set; do not
-mix a 3.2 router with 3.1 core, which lacks the `/navigation` entry.
+The router is part of **Forma 3.2**. Router 3.2.1 is a repair of this one
+package for apps of Forma 3.2.0, and works with the other 3.2 packages that the
+app has. Do not mix a 3.2 router with 3.1 core, which lacks the `/navigation`
+entry.
 Start with the [routing guide](../../docs/ROUTING.md) for rendering choices and a
 connected application, or the [3.2 upgrade guide](../../docs/UPGRADING-3.2.md).
 
@@ -23,10 +25,31 @@ explains the supported combinations and current native-group build constraints.
 
 ## Install
 
-For an existing browser application with the matching 3.2 toolchain:
+If your app of Forma 3.2.0 has the router, install the repair in the frontend
+directory (`admin/` in a starter project). Apps made from the `native-router`
+and the `dashboard` starter have the router.
 
 ```sh
-npm install --save-exact @getforma/core@3.2.0 @getforma/router@3.2.0
+npm install --save-exact @getforma/router@3.2.1
+```
+
+Router 3.2.1 repairs what readers of such an app met with 3.2.0:
+
+- A page that Rust rendered went blank when its reader came back to the tab a
+  second time, with "Recovery stopped. Refresh this page". Where the address has
+  a fragment, such as `/about#team`, the first return was enough.
+- After a reload, Back could show one page under the address of another.
+- A link to an address of the app outside its routes worked once in a tab.
+
+Leave the other Forma packages and the Rust crates as they are. Run
+`npm run build` in `admin/`, then build the server again and deploy both
+together. With the Forma CLI installed, you can also run `forma verify full`
+from the app root to build the app and test its routes.
+
+To add the router to a browser application with the matching 3.2 toolchain:
+
+```sh
+npm install --save-exact @getforma/core@3.2.0 @getforma/router@3.2.1
 ```
 
 Native applications also coordinate compiler, build and Rust crate versions;
