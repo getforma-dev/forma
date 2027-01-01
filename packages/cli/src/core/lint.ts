@@ -63,7 +63,7 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
-import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
+import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, NOT_REACHED, SERVER_ROOT } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
@@ -1434,7 +1434,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         // In a style sheet a name in url() is a path, whatever it starts with: a missing one is the sheet's own mistake.
         const pkg = isSheet(e.file) && inUrl(e.file, e.line, e.column) ? null : packageName(name);
         if (pkg !== null && !isBuiltin(name) && packages.folder(dir, pkg) === null) {
-          if (lead === null) continue;
+          if (lead === null) {
+            // BB-295: the app has it, in a folder that an import from there does not reach.
+            if (packages.folder(project.npmDir, pkg) !== null) refuse(placed(e, `${inWords(e)}: it is installed in ${projectPath(path.join(project.npmDir, 'node_modules'), ctx)}, which an import from ${projectPath(dir, ctx)}/ ${NOT_REACHED}`), e);
+            continue;
+          }
           if ('nowhere' in lead && lead.nowhere === 'config') {
             if (!nowhere.config.has(name)) nowhere.config.set(name, e.file);
             continue;

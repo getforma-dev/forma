@@ -37,6 +37,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   Where the app or another package, such as vite 4, brings an older esbuild than
   `@getforma/build` needs, npm keeps two copies, and the check reported
   `CHECK-001` for an app that builds.
+- A file of the app in a folder beside `admin/` that imports a package which
+  `admin/node_modules` holds is `CHECK-001` at that import. esbuild does not find
+  the package from there, so the build stops, and the check said "no findings".
 - The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]

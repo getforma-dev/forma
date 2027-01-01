@@ -96,6 +96,8 @@ export const BUNDLE_FAILURE = 'CHECK-001';
 export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
 /** What a CHECK-001 says of a path that a style sheet writes with a slash in front. */
 export const SERVER_ROOT = "a path from the server's root";
+/** What a CHECK-001 says of a package that is installed where the importing file does not find it. */
+export const NOT_REACHED = 'does not reach';
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
@@ -237,6 +239,11 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     code: BUNDLE_FAILURE,
     message: SERVER_ROOT,
     fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written. A style sheet that a page imports may name only files that are on this disk, by a relative path.",
+  },
+  {
+    code: BUNDLE_FAILURE,
+    message: NOT_REACHED,
+    fix: 'Move the file into admin/, or map the package under "paths" in a tsconfig.json beside the file: esbuild reads the nearest one, and looks for a package from the file upward.',
   },
   ...['/jsx-runtime"', '/jsx-dev-runtime"'].map((message) => ({
     code: BUNDLE_FAILURE,
