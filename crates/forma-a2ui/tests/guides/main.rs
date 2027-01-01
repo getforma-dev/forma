@@ -6,14 +6,17 @@
 // A guide logs with `eprintln!`, where an application has a logger of its own.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
+mod components;
 mod conversation;
 mod first_response;
 mod kit;
+mod look;
 mod models;
 mod questions;
 mod screens;
 mod security;
 mod tables;
+mod testing;
 
 /// A guide with its module, both as text.
 macro_rules! guide {
@@ -24,13 +27,16 @@ macro_rules! guide {
 
 /// Every guide that shows Rust. `scripts/agent-ui-guides.test.mjs` holds that none is missing here.
 const GUIDES: &[(&str, &str, &str)] = &[
+    guide!("components.md", "components.rs"),
     guide!("conversation.md", "conversation.rs"),
     guide!("first-response.md", "first_response.rs"),
+    guide!("look.md", "look.rs"),
     guide!("models.md", "models.rs"),
     guide!("questions.md", "questions.rs"),
     guide!("screens.md", "screens.rs"),
     guide!("security.md", "security.rs"),
     guide!("tables.md", "tables.rs"),
+    guide!("testing.md", "testing.rs"),
 ];
 
 /// The code of a text, line by line, without its indentation and its empty lines.

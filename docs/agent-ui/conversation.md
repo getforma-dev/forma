@@ -522,8 +522,9 @@ that is loaded does. So a press or a sentence on the old page is refused with an
 no screen comes: the old one stays. The person reads `This page is out of date.`, with the button that loads it
 again, and the new page begins with an empty thread. A store that outlives the server spares them that.
 
-They read the same, with the same button, on a page that was built with another release of your components than the
-server draws with.
+They read the same, with the same button, on a page that has no catalog of components in common with the server. Where
+the two share one, and only your own is of another release, the run ends with an error:
+[An older page and a newer server](components.md#an-older-page-and-a-newer-server) has what happens then.
 
 ### A reload in the middle of an answer
 
@@ -575,8 +576,8 @@ A press while there is no network at all does not leave the page. The outcome is
 
 - [Screens](screens.md) is the next guide: every component of the standard, a list, and a form with its rules.
 - [A model draws the screen](models.md), [Questions, and tools of the page](questions.md) and
-  [Security](security.md) go on with what this page began. [The index](README.md#the-guides) lists every guide with
-  its question.
+  [Security](security.md) go on with what this page began, and [Testing](testing.md) holds it without a model.
+  [The index](README.md#the-guides) lists every guide with its question.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
   second screen, and a table of what a person sees after a reload in each moment.
 - The tables of every option are in the READMEs for now:

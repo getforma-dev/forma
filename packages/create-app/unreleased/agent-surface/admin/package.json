@@ -3,7 +3,8 @@
   "type": "module",
   "scripts": {
     "build": "tsx build.ts --strict",
-    "dev": "tsx build.ts --watch --strict"
+    "dev": "tsx build.ts --watch --strict",
+    "check": "tsc --noEmit -p ."
   },
   "dependencies": {
     "@getforma/a2ui": "=0.1.0",

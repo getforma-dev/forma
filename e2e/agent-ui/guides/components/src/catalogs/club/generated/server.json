@@ -1,0 +1,16 @@
+{
+  "Goal": {
+    "derive": {
+      "step": {
+        "when": "unit",
+        "cases": {
+          "euros": 5,
+          "hours": 1
+        }
+      },
+      "filled": {
+        "inPage": 0
+      }
+    }
+  }
+}

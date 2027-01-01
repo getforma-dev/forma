@@ -8,12 +8,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { chromium, expect } from '@playwright/test';
-import { blocksOf, guide, headingsOf } from '../../scripts/agent-ui-guides.mjs';
+import { blocksOf, changed as withChange, fileOf, guide, headingsOf, scriptsOf } from '../../scripts/agent-ui-guides.mjs';
 import { startModel } from './model-server.mjs';
 import { ROOT, targetDir } from './starter.mjs';
 
@@ -451,4 +452,384 @@ test('the model of the quickstart: the command as it stands, what is sent with i
   const carried = Buffer.byteLength(JSON.stringify(body)) - Buffer.byteLength(sentence);
   seconds['bytes of a request to the model before a word is said'] = carried;
   assert(Math.abs(Number(written.replaceAll(',', '')) - carried) <= carried / 10, `the guide says about ${written} bytes, and the request has ${carried}`);
+});
+
+/** The examples of the guides that are no starter: the files that a guide shows, as an application has them. */
+const EXAMPLES = join(ROOT, 'e2e/agent-ui/guides');
+/** The changes of a guide, each with the file that the paragraph before it names. */
+const changesOf = name => blocksOf(guide(name)).filter(({ language }) => language === 'diff').map(block => ({ block, file: fileOf(block) }));
+
+/** The changes of the guide on components to the two files of its catalog. The others are to the files of the starter. */
+const ofCatalog = changes => changes.filter(({ file }) => file?.startsWith('admin/src/catalogs/club/'));
+
+test("the component of 'components.md', built up as the guide builds it: each step is a catalog that the build takes, the last one is the example, and a server draws it", { timeout: 600_000 }, async () => {
+  const text = guide('components.md');
+  const club = 'src/catalogs/club/';
+  const { writeCatalog } = await import('@getforma/a2ui/build');
+  const { build } = await import('@getforma/build');
+  const { dumpFmir } = await import('@getforma/compiler');
+  // In the repository, so that the files find what an application installs. It goes when the test ends.
+  const folder = mkdtempSync(join(EXAMPLES, '.steps-'));
+  after(() => rmSync(folder, { recursive: true, force: true }));
+  const files = new Map([...scriptsOf(text)].filter(([name]) => name.startsWith(club)));
+  assert.deepEqual([...files.keys()], [`${club}catalog.ts`, `${club}Goal.tsx`]);
+  let steps = 0;
+  /** Writes the two files as they stand, and has the build write what it writes beside them. */
+  const declare = async () => {
+    for (const [name, code] of files) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+      writeFileSync(join(folder, name), code);
+    }
+    const { default: declared } = await import(`${pathToFileURL(join(folder, club, 'catalog.ts')).href}?step=${steps += 1}`);
+    writeCatalog(declared, join(folder, club));
+    return readFileSync(join(folder, club, 'generated/instructions.md'), 'utf8');
+  };
+  const settings = told => [...told.split('\nGoal {\n')[1].split('\n}')[0].matchAll(/^ {2}(\w+)\??:/gm)].map(([, name]) => name);
+
+  // The smallest that works: two files, and the build takes them.
+  assert.deepEqual(settings(await declare()), ['label', 'raised', 'target']);
+  // Then each change, in the order of the guide. A change of the declaration waits for that of the view.
+  const own = ofCatalog(changesOf('components.md'));
+  assert.deepEqual(own.map(({ file }) => file.replace(`admin/${club}`, '')), ['catalog.ts', 'Goal.tsx', 'catalog.ts', 'Goal.tsx']);
+  const grown = [];
+  for (const [at, { block, file }] of own.entries()) {
+    const name = file.replace(/^admin\//, '');
+    files.set(name, withChange(files.get(name), block));
+    if (name.endsWith('Goal.tsx')) grown.push(settings(await declare()));
+    // The third change declares a value that a function of the view works out. Until the view has it, the build stops, and says where.
+    else if (at === 2) await assert.rejects(declare(), /catalog\.ts:\d+:\d+: Goal: Goal\.tsx does not export "derive", which holds the function for "filled"/);
+  }
+  assert.deepEqual(grown, [['label', 'raised', 'target', 'amount', 'give'], ['label', 'raised', 'target', 'unit', 'amount', 'give', 'note']]);
+  // What stands there now is the example that the guide links, with what the build wrote.
+  const kept = join(EXAMPLES, 'components', club);
+  for (const file of ['catalog.ts', 'Goal.tsx', 'generated/catalog.json', 'generated/types.ts', 'generated/page.ts', 'generated/server.json', 'generated/instructions.md']) {
+    assert.equal(readFileSync(join(folder, club, file), 'utf8'), readFileSync(join(kept, file), 'utf8'), file);
+  }
+  assert(text.includes('](../../e2e/agent-ui/guides/components/src/catalogs/club/catalog.ts)'));
+
+  // The changes to the files of the starter apply to them as they are.
+  const starter = join(ROOT, 'packages/create-app/unreleased/agent-surface');
+  const others = changesOf('components.md').filter(change => !own.some(({ block }) => block.line === change.block.line));
+  assert.deepEqual(others.map(({ file }) => file), ['admin/build.ts', 'admin/src/assistant.ts', 'src/main.rs', 'src/agent.rs', 'src/agent.rs']);
+  const [builds, page] = others.map(({ block, file }) => (file.startsWith('admin/') ? withChange(readFileSync(join(starter, file), 'utf8'), block) : ''));
+  assert.match(builds, /\n {2}catalogs: \['src\/catalogs\/club\/catalog\.ts'\],\n/);
+  assert(page.includes("catalogs: [basicCatalog, club],") && page.includes("import { catalog as club } from './catalogs/club/generated/page';"));
+  // The test below makes all of them in an application, and runs it.
+
+  // The build with `ssr`, as that of an application whose list names the file alone: the Basic Catalog comes with it,
+  // and the view is compiled for the server. The Rust tests of the guide draw with this view.
+  const into = mkdtempSync(join(tmpdir(), 'forma-guide-build-'));
+  after(() => rmSync(into, { recursive: true, force: true }));
+  const { manifest } = await build({ app: 'club', outputDir: join(into, 'dist'), ssr: true, catalogs: [join(kept, 'catalog.ts')], entryPoints: [], routes: {} });
+  const { catalogId } = JSON.parse(readFileSync(join(kept, 'generated/catalog.json'), 'utf8'));
+  assert.deepEqual(Object.keys(manifest.catalogs), [catalogId, 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json']);
+  const { views, server } = manifest.catalogs[catalogId];
+  assert.deepEqual(Object.keys(views), ['Goal']);
+  const committed = join(ROOT, 'crates/forma-a2ui/tests/fixtures/guide-components');
+  if (process.env.FORMA_WRITE_FIXTURE === '1') {
+    rmSync(committed, { recursive: true, force: true });
+    mkdirSync(committed, { recursive: true });
+    cpSync(join(into, 'dist', views.Goal), join(committed, views.Goal));
+    writeFileSync(join(committed, 'manifest.json'), `${JSON.stringify({ catalogs: { [catalogId]: { views, server } } }, null, 2)}\n`);
+  }
+  const listed = JSON.parse(readFileSync(join(committed, 'manifest.json'), 'utf8')).catalogs[catalogId];
+  const lines = (from, file) => dumpFmir(readFileSync(join(from, file))).split('\n').slice(1);
+  assert.deepEqual([listed.server, lines(committed, listed.views.Goal)], [server, lines(join(into, 'dist'), views.Goal)], 'write it again with FORMA_WRITE_FIXTURE=1');
+  assert.deepEqual(readdirSync(committed).sort(), [listed.views.Goal, 'manifest.json'].sort());
+
+  // A view that works something out itself is refused by that build, with the code that the guide names.
+  const [, computed] = /`(hidden=\{[^`]+\})` stops the build with `BUILD-610`/.exec(text);
+  const view = readFileSync(join(folder, club, 'Goal.tsx'), 'utf8');
+  assert.equal(view.split('<div class="goal">').length, 2);
+  writeFileSync(join(folder, club, 'Goal.tsx'), view.replace('<div class="goal">', `<div class="goal" ${computed}>`));
+  await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), /BUILD-610/);
+});
+
+test("the component of 'components.md' and the test of 'testing.md' in the application of the quickstart: what a person sees after each step, and what refuses a mistake", { timeout: 1_800_000 }, async () => {
+  assert(app, 'the first test has taken the starter');
+  const text = guide('components.md');
+  const words = flat(text);
+  const write = (file, code) => { mkdirSync(dirname(join(app, file)), { recursive: true }); writeFileSync(join(app, file), code); };
+  const make = ({ block, file }) => write(file, withChange(readFileSync(join(app, file), 'utf8'), block));
+  // The files of the starter as they come: the quickstart above has changed them.
+  for (const file of ['src/main.rs', 'src/agent.rs']) write(file, readFileSync(join(ROOT, 'packages/create-app/unreleased/agent-surface', file), 'utf8'));
+
+  // The smallest that works: two files, four changes, and the two lines of the block.
+  const changes = changesOf('components.md');
+  const own = ofCatalog(changes);
+  const [list, script, server_, screen, settings] = changes.filter(change => !own.includes(change));
+  for (const [file, code] of scriptsOf(text)) if (file.startsWith('src/catalogs/')) write(`admin/${file}`, code);
+  for (const change of [list, script, server_, screen]) make(change);
+  const [{ code }, ...more] = blocksOf(text).filter(({ language }) => language === 'bash');
+  assert.deepEqual(more, []);
+  const [build, run, ...rest] = code.trim().split('\n');
+  assert.deepEqual(rest, []);
+  await timed('page with a component', () => shell(build, app));
+  server = await timed('server with a component', () => start(run, app));
+  let person = await visit(server.origin);
+  const goal = () => person.page.locator('[data-a2ui-id="roof"]');
+  assert(words.includes('Above the bill a person sees **A new roof**, and under it `1250 of 5000 euros`.'));
+  assert.deepEqual([await goal().locator('strong').textContent(), await goal().locator('p').textContent()], ['A new roof', '1250 of 5000 euros']);
+  assert((await goal().boundingBox()).y < (await person.page.locator('[data-a2ui-id="each"]').boundingBox()).y, 'above the bill');
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+
+  // Then every other change, and the builders in place of the JSON: `build.rs`, its line of Cargo.toml, and the module.
+  for (const change of own) make(change);
+  make(settings);
+  const rust = blocksOf(text).filter(({ language }) => language === 'rust').map(({ code }) => code);
+  write('build.rs', rust.find(code => code.includes('write_builders(')));
+  const dependency = (name, kind) => {
+    const [, line] = new RegExp(`\x60(forma-a2ui = [^\x60]*"${kind.replace('dev', 'testing')}"[^\x60]*)\x60`).exec(flat(guide(name))) ?? [];
+    assert(line && guide(name).includes(`\x60[${kind}-dependencies]\x60`), `${name} has the line for Cargo.toml`);
+    return `\n[${kind}-dependencies]\n${line}\n`;
+  };
+  write('Cargo.toml', `${readFileSync(join(app, 'Cargo.toml'), 'utf8')}${dependency('components.md', 'build')}${dependency('testing.md', 'dev')}`);
+  const { code: module } = blocksOf(text).find(({ code }) => code.startsWith('mod club {'));
+  const [unit] = /\.unit\(GoalUnit::Hours\)/.exec(text);
+  const hours = `        .add("hours", club::Goal::new().label("Paint the fence").raised(12).target(40)${unit.replace('(', '(club::')})?\n`;
+  const agent = readFileSync(join(app, 'src/agent.rs'), 'utf8');
+  const [before, after] = agent.replace('["roof", ', '["roof", "hours", ').split('        .add("sum", ');
+  write('src/agent.rs', `${before}${hours}        .add("sum", ${after}\n${module}`);
+
+  // A mistake in a handler: the build takes it, and `npm run check` refuses it with the place.
+  const view = join(app, 'admin/src/catalogs/club/Goal.tsx');
+  const right = readFileSync(view, 'utf8');
+  const handler = 'input({ event, set }) {';
+  assert.equal(right.split(handler).length, 2);
+  const admin = join(app, 'admin');
+  assert(words.includes('`npm run check` in `admin` refuses them. The build does not check types'));
+  writeFileSync(view, right.replace(handler, `${handler} set('target', 1);`));
+  shell('npm run build', admin);
+  assert.match(shell('npm run check', admin, { fails: true }), /Goal\.tsx\(\d+,\d+\): error TS2345: Argument of type '"target"'/);
+  writeFileSync(view, right);
+  shell('npm run check', admin);
+  shell('npm run build', admin);
+
+  // The test of the guide on testing, with the agent of the starter in place of the shed's.
+  const shown = blocksOf(guide('testing.md')).filter(({ language }) => language === 'rust').map(({ code }) => code);
+  const [names, shed, tab] = ['use forma_a2ui::testing::SurfacePage;', 'fn shed()', 'async fn tab('].map(name => shown.find(code => code.includes(name)).replaceAll('Shed', 'Agent').replaceAll('"shelf"', '"bill"'));
+  const main = readFileSync(join(app, 'src/main.rs'), 'utf8');
+  write('src/main.rs', `${main}\n#[cfg(test)]\nmod tests {\n    use super::*;\n${names}${shed}${tab}
+    #[tokio::test]
+    async fn the_share_follows_the_bill() {
+        let talk = shed();
+        let mut page = tab(&talk).await;
+        page.write("bill", "/amount", "120");
+        page.run(page.pressing("bill", "split")).await.unwrap();
+        assert_eq!(page.surface("bill").component("each").unwrap()["text"], "34.50 each");
+    }
+}
+`);
+  assert.match(await timed('a test of the server', () => shell('cargo test', app)), /test tests::the_share_follows_the_bill \.\.\. ok[^]*1 passed; 0 failed/);
+  write('src/main.rs', main);
+
+  // What a person sees now: the bar, the field and the button, what the builder drew, and the press with its amount.
+  server = await start(run, app);
+  person = await visit(server.origin);
+  assert.equal(await goal().locator('rect').getAttribute('width'), '25');
+  assert.equal(await person.page.locator('[data-a2ui-id="hours"] p').textContent(), '12 of 40 hours');
+  assert.equal(await person.page.locator('[data-a2ui-id="hours"] button').count(), 0, 'no button without `give`');
+  await goal().getByRole('spinbutton').fill('20');
+  const sent = person.page.waitForRequest(request => request.method() === 'POST' && request.postData()?.includes('"give"'));
+  await goal().getByRole('button', { name: 'Give' }).click();
+  assert.match((await sent).postData(), /"context":\{"amount":20\}/);
+  assert(words.includes('the agent gets the event `give` with `{ "amount": 20 }`'));
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test("what 'look.md' says that a person hears when a value changes: nothing of a text in its place, and of a live region the first value and then the last", { timeout: 120_000 }, async () => {
+  const text = flat(guide('look.md'));
+  const { build: bundle } = await import('esbuild');
+  const stage = "import { basicCatalog } from '@getforma/a2ui/basic';\nimport { drawSurface } from '@getforma/a2ui/testing';\nglobalThis.draw = (surface, options) => drawSurface(basicCatalog, surface, options).then(screen => { globalThis.screen = screen; });\n";
+  const { outputFiles: [{ text: script }] } = await bundle({ stdin: { contents: stage, resolveDir: EXAMPLES, loader: 'ts' }, bundle: true, write: false, format: 'iife', logLevel: 'silent' });
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.clock.install();
+  await page.setContent('<!doctype html><html lang="en"><body><main></main></body></html>');
+  await page.addScriptTag({ content: script });
+  await page.evaluate(() => draw({ components: [
+    { id: 'root', component: 'Column', children: ['plain', 'total'] },
+    { id: 'plain', component: 'Text', text: { '@path': '/plain' } },
+    // As the builder of the guide writes it: `crates/forma-a2ui/tests/guides/look.rs` holds the words.
+    { id: 'total', component: 'Text', text: { '@path': '/total' }, '@accessibility': { live: 'polite' } },
+  ], dataModel: { plain: '24.15', total: '24.15' } }, { host: document.querySelector('main'), label: 'Front desk' }));
+  const line = () => page.evaluate(() => document.querySelector('.a2ui-surface-news')?.textContent ?? '');
+  const live = id => page.locator(`[data-a2ui-id="${id}"]`).getAttribute('aria-live');
+  await page.clock.runFor(10_000);
+  assert.equal(await line(), 'Front desk: new content');
+  // What is said after this is said into an empty line.
+  await page.evaluate(() => { document.querySelector('.a2ui-surface-news').textContent = ''; });
+
+  // A text that follows the data, once and fifty times: no line, and no region that a browser would read by itself.
+  assert(text.includes('| A text or a number changes in its place, such as a total | Nothing, unless the agent made that component a live region |'));
+  await page.evaluate(() => screen.write('/plain', '34.50'));
+  await page.clock.runFor(40_000);
+  await page.evaluate(async () => { for (let at = 0; at < 50; at += 1) await screen.write('/plain', `plain ${at}`); });
+  await page.clock.runFor(40_000);
+  assert.equal(await page.locator('[data-a2ui-id="plain"]').textContent(), 'plain 49');
+  assert.deepEqual([await line(), await live('plain')], ['', null]);
+
+  // The same in a live region: the browser reads the first, because the region is live then, and the page says the last.
+  assert(text.includes('| The first, and then what the region says when it is quiet.'));
+  assert.equal(await live('total'), 'polite');
+  await page.evaluate(async () => { for (let at = 0; at < 50; at += 1) await screen.write('/total', `total ${at}`); });
+  assert.equal(await live('total'), 'off', 'silent while more is coming');
+  await page.clock.runFor(40_000);
+  assert.deepEqual([await line(), await live('total')], ['total 49', 'polite']);
+  await context.close();
+});
+
+/** A colour as a browser gives it back. */
+const rgb = hex => `rgb(${[1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`;
+
+test("the stylesheet of 'look.md' in a browser: its colours for a light and a dark page, its names, its layers, and what holds still, grows, turns and prints", { timeout: 300_000 }, async () => {
+  const text = guide('look.md');
+  const flat = text.replaceAll(/\s+/g, ' ');
+  const said = words => { assert(flat.includes(words), `look.md says: ${words}`); return words; };
+  const sheets = new Map();
+  for (const { language, code } of blocksOf(text)) {
+    const [, file] = (language === 'css' && /^\/\* ([\w./-]+\.css) \*\/\n/.exec(code)) || [];
+    if (file) sheets.set(file, `${sheets.get(file) ?? ''}${code}`);
+  }
+  assert.deepEqual([...sheets.keys()], ['src/app.css', 'src/layers.css']);
+  // The order of the build after the change that the guide makes to it: the layers, the package, the application.
+  const starter = join(ROOT, 'packages/create-app/unreleased/agent-surface/admin/build.ts');
+  const [{ block, file }] = changesOf('look.md');
+  assert.equal(file, 'admin/build.ts');
+  assert.match(withChange(readFileSync(starter, 'utf8'), block), /input: \['src\/layers\.css', 'node_modules\/@getforma\/a2ui\/dist\/basic\.css', 'src\/app\.css'\]/);
+  const basic = readFileSync(join(ROOT, 'packages/a2ui/dist/basic.css'), 'utf8');
+  // A page of the tests alone: it draws what an agent would send, with the Basic Catalog and the club's of the other guide.
+  const { build: bundle } = await import('esbuild');
+  const stage = "import { basicCatalog } from '@getforma/a2ui/basic';\nimport { drawSurface } from '@getforma/a2ui/testing';\nimport { catalog } from './components/src/catalogs/club/generated/page.js';\nglobalThis.draw = (surface, options) => drawSurface([basicCatalog, catalog], surface, options).then(screen => { globalThis.screen = screen; });\n";
+  const { outputFiles: [{ text: script }] } = await bundle({ stdin: { contents: stage, resolveDir: EXAMPLES, loader: 'ts' }, bundle: true, write: false, format: 'iife', jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment', logLevel: 'silent' });
+  const context = await browser.newContext({ viewport: { width: 900, height: 700 } });
+  const page = await context.newPage();
+  const problems = [];
+  page.on('pageerror', error => problems.push(error.message));
+  const open = async ({ reset = '', layers = sheets.get('src/layers.css') } = {}) => {
+    await page.setContent(`<!doctype html><html lang="en"><head><style>${layers}</style><style>${reset}</style><style>${basic}</style><style>${sheets.get('src/app.css')}</style></head><body><main></main></body></html>`);
+    await page.addScriptTag({ content: script });
+    await page.evaluate(() => draw({ components: [
+      { id: 'root', component: 'Column', children: ['title', 'total', 'name', 'nights', 'buttons', 'roof'] },
+      { id: 'title', component: 'Text', text: '## A room for two' },
+      { id: 'total', component: 'Text', text: '178.00' },
+      { id: 'name', component: 'TextField', label: 'Your name', value: { '@path': '/name' } },
+      { id: 'nights', component: 'TextField', label: 'Nights', value: { '@path': '/nights' } },
+      { id: 'buttons', component: 'Row', children: ['book', 'ask'] },
+      { id: 'book', component: 'Button', variant: 'primary', weight: 1, child: 'book_label', action: { event: { name: 'book' } } },
+      { id: 'book_label', component: 'Text', text: 'Book the room' },
+      { id: 'ask', component: 'Button', weight: 1, child: 'ask_label', action: { event: { name: 'ask' } } },
+      { id: 'ask_label', component: 'Text', text: 'Ask about breakfast' },
+      { id: 'roof', component: 'Goal', '@catalogId': 'https://example.com/catalogs/club/v1/catalog.json', label: 'A new roof', raised: 1250, target: 5000, give: { event: { name: 'give' } } },
+    ], dataModel: { name: '', nights: '2' } }, { host: document.querySelector('main'), label: 'Front desk' }));
+  };
+  const style = (selector, property, pseudo) => page.evaluate(([selector, property, pseudo]) => getComputedStyle(document.querySelector(selector), pseudo)[property], [selector, property, pseudo]);
+  const box = selector => page.locator(selector).boundingBox();
+  const colours = Object.fromEntries([...text.matchAll(/(--\w+): light-dark\((#\w{6}), (#\w{6})\)/g)].map(([, name, light, dark]) => [name, [rgb(light), rgb(dark)]]));
+  const BOOK = '[data-a2ui-id="book"]';
+
+  // The five names, for a light page and for a dark one. The words on the main button are white or black.
+  await open();
+  said('Its main button is green with white words');
+  said('On a dark page the button is pale green, and its words are black');
+  for (const [at, colorScheme] of ['light', 'dark'].entries()) {
+    await page.emulateMedia({ colorScheme });
+    assert.deepEqual([await style('.a2ui-surface', 'backgroundColor'), await style('.a2ui-surface', 'color')], [colours['--bg'][at], colours['--fg'][at]], colorScheme);
+    assert.equal(await style(BOOK, 'backgroundColor'), colours['--accent'][at], colorScheme);
+    // As a browser writes what the sheet works out: white, or black.
+    assert.match(await style(BOOK, 'color'), at ? /^(rgb\(0, 0, 0\)|oklch\(0 0 0\))$/ : /^(rgb\(255, 255, 255\)|oklch\(1 0 0\))$/, colorScheme);
+    assert.equal(await style('.goal-bar rect', 'fill'), colours['--accent'][at], 'a component of the application has the names of the page');
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  // The font is the page's, the corners are square, and the headings have their family.
+  assert.equal(await style('.a2ui-surface', 'fontFamily'), await style('body', 'fontFamily'));
+  assert.equal(await style(BOOK, 'borderTopLeftRadius'), '2px');
+  assert.match(await style('[data-a2ui-id="title"] h2', 'fontFamily'), /^Georgia/);
+  // The frame is a section with the label as its name, and the label stays in sight.
+  assert.deepEqual(await page.locator('section.a2ui-surface').evaluate(frame => [frame.getAttribute('aria-label'), frame.querySelector('.a2ui-surface-label').textContent]), ['Front desk', 'Front desk']);
+  assert.equal(await style('.a2ui-surface-label', 'position'), 'sticky');
+  // A rule of the application in no layer wins over the package's, whatever its selector.
+  assert.deepEqual([await style('.a2ui-surface-label', 'fontVariantCaps'), await style('[data-a2ui-id="total"]', 'fontSize')], ['all-small-caps', '24px']);
+
+  // Less air: the same form with the base that the guide sets, and with the one of the package.
+  const high = () => box('.a2ui-surface-content').then(({ height }) => height);
+  const close = await high();
+  await page.evaluate(() => document.querySelector('main').style.setProperty('--a2ui-grid-base', '0.5rem'));
+  const wide = await high();
+  assert(close < wide, `${close} with the base of the guide, ${wide} with that of the package`);
+  await page.evaluate(() => document.querySelector('main').style.removeProperty('--a2ui-grid-base'));
+
+  // A reset in no layer takes the edges of a button away, and in its layer it does not.
+  const RESET = '* { margin: 0; padding: 0; border: 0 }';
+  said(`such as \`${RESET}\``);
+  const edges = await style(BOOK, 'paddingLeft');
+  assert.notEqual(edges, '0px');
+  await open({ reset: RESET });
+  assert.equal(await style(BOOK, 'paddingLeft'), '0px', 'in no layer it wins over the whole sheet');
+  await open({ reset: `@layer reset { ${RESET} }` });
+  assert.equal(await style(BOOK, 'paddingLeft'), edges);
+  // The line that names the layers gives each its place: with the reset named after the package's, the reset wins again.
+  await open({ layers: '@layer a2ui, reset, app;', reset: `@layer reset { ${RESET} }` });
+  assert.equal(await style(BOOK, 'paddingLeft'), '0px');
+
+  // What moves holds still for a person who asked for less motion, and the line along the top comes after half a second.
+  await open();
+  await page.evaluate(() => {
+    document.querySelector('.a2ui-surface-content').insertAdjacentElement('beforeend', Object.assign(document.createElement('div'), { className: 'a2ui-placeholder' }));
+    document.querySelector('main').setAttribute('data-forma-working', '');
+  });
+  for (const [reducedMotion, name] of [['no-preference', 'a2ui-wait'], ['reduce', 'none']]) {
+    await page.emulateMedia({ reducedMotion });
+    assert.deepEqual([await style('.a2ui-placeholder', 'animationName'), await style('.a2ui-surface-label', 'animationName', '::after')], [name, name], reducedMotion);
+    assert.equal(await style('.a2ui-surface-label', 'transitionDelay', '::after'), '0.5s');
+  }
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  // Large text, and small: a surface grows with it, and what is pressed stays 24 pixels high.
+  const height = async size => { await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size); return (await box(BOOK)).height; };
+  const [normal, large, small] = [await height('16px'), await height('32px'), await height('6px')];
+  assert(Math.abs(large - 2 * normal) < 2 && small >= 24, `${normal}, ${large}, ${small}`);
+  // So does the button of the club, by the rule of the guide, and in the font of the page. Without the rule it is lower.
+  const GIVE = '[data-a2ui-id="roof"] button';
+  assert((await box(GIVE)).height >= 24, 'with the smallest text too');
+  await height('');
+  assert((await box(GIVE)).height >= 24 && await style(GIVE, 'fontFamily') === await style('body', 'fontFamily'));
+  const isRule = await page.evaluate(() => [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map((rule, at) => [sheet, rule, at])).filter(([, rule]) => rule.selectorText?.startsWith('.goal-give button')).map(([sheet, , at]) => sheet.deleteRule(at)).length);
+  assert.equal(isRule, 1);
+  said('Without it a browser draws the button in its own small font, and lower than 24 pixels');
+  assert((await box(GIVE)).height < 24 && await style(GIVE, 'fontFamily') !== await style('body', 'fontFamily'));
+  // A field has the colours of the surface, until a page gives it its own.
+  said('The background of the surface, and its text colour');
+  assert.deepEqual([await style('[data-a2ui-id="name"] input', 'backgroundColor'), await style('[data-a2ui-id="name"] input', 'color')], [await style('.a2ui-surface', 'backgroundColor'), await style('.a2ui-surface', 'color')]);
+  // From right to left the two buttons change sides, with no second file.
+  const left = async () => [(await box(BOOK)).x, (await box('[data-a2ui-id="ask"]')).x];
+  const [first, second] = await left();
+  await page.evaluate(() => { document.documentElement.dir = 'rtl'; });
+  const [mirrored, other] = await left();
+  assert(first < second && mirrored > other, `${first} ${second} ${mirrored} ${other}`);
+  await page.evaluate(() => { document.documentElement.dir = 'ltr'; });
+  // In a narrow window nothing of the surface is outside of the window, and no button is outside of its frame.
+  await page.setViewportSize({ width: 260, height: 700 });
+  const frame = await box('section.a2ui-surface');
+  assert(frame.width <= 260 && await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  for (const button of [BOOK, '[data-a2ui-id="ask"]']) {
+    const { x, width } = await box(button);
+    assert(x >= frame.x && x + width <= frame.x + frame.width, button);
+  }
+  await page.setViewportSize({ width: 900, height: 700 });
+  // A forced palette: the main button has the line of a system colour, since its background is gone.
+  await page.emulateMedia({ forcedColors: 'active' });
+  const system = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'ButtonText'; const { color } = getComputedStyle(probe); probe.remove(); return color; });
+  assert.equal(await style(BOOK, 'borderTopColor'), system);
+  await page.emulateMedia({ forcedColors: 'none' });
+  // Print: the package has no rule for it, so a dark page would print dark. The rule of the guide prints on paper, and keeps a screen together.
+  await page.emulateMedia({ colorScheme: 'dark', media: 'print' });
+  assert.deepEqual([await style('.a2ui-surface', 'backgroundColor'), await style('.a2ui-surface', 'breakInside')], [colours['--bg'][0], 'avoid']);
+  await page.emulateMedia({ colorScheme: 'light', media: 'screen' });
+  assert.deepEqual(problems, []);
+  await context.close();
 });

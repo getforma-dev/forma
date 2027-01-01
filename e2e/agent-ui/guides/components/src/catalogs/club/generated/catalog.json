@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/catalogs/club/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "catalogId": "https://example.com/catalogs/club/v1/catalog.json",
+  "title": "Club",
+  "description": "What the pages of a sports club can draw.",
+  "components": {
+    "Goal": {
+      "type": "object",
+      "description": "How far a collection is: what came in, of what is needed. One for each thing that is collected for.",
+      "metadata": {
+        "extensions": {
+          "dev_getforma_actions": {
+            "version": 1,
+            "actions": {
+              "give": {
+                "event": "give",
+                "context": {
+                  "amount": {
+                    "setting": "amount"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "properties": {
+        "component": {
+          "const": "Goal"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What is collected for, such as \"A new roof\"."
+        },
+        "raised": {
+          "$ref": "common_types.json#/$defs/DynamicNumber",
+          "description": "What came in so far."
+        },
+        "target": {
+          "type": "number",
+          "description": "What is needed. More than 0."
+        },
+        "unit": {
+          "type": "string",
+          "enum": [
+            "euros",
+            "hours"
+          ],
+          "default": "euros",
+          "description": "What is counted: money, or hours of work that members give."
+        },
+        "amount": {
+          "$ref": "common_types.json#/$defs/DynamicNumber",
+          "description": "What the person is about to give. Bind it: typing writes it."
+        },
+        "give": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "Raised when a person presses the button."
+        },
+        "note": {
+          "$ref": "common_types.json#/$defs/Child",
+          "description": "One component under the bar, such as a Text that thanks the last giver."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "raised",
+        "target"
+      ]
+    }
+  },
+  "$defs": {
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Goal"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}
