@@ -88,6 +88,7 @@ import { targetOwner, unitOrigins, type UnitOrigins } from '../core/cargo-units.
 import { appCrates, type AppCrate } from '../core/crates.js';
 import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_ENV, npmCliPath, ProcessSession, SessionBusy } from '../core/exec.js';
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
+import { ADMIN_LINKED_NEXT } from '../core/install-links.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
 import { CONFIG_FILE_CAP, findProject, linkNote, notReadReason, npxLine, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
@@ -132,7 +133,7 @@ export { VERIFY_CATALOGUE };
 
 /** The SSR build as a next line gives it: the script, and where npm runs (`in admin/`, `in the app root`). */
 const ssrBuildIn = (where: string, script: 'build:ssr' | 'build' = 'build:ssr') => `npm run ${script} ${where}, then forma verify full`;
-const npmCiIn = (where: string, line = 'npm ci') => `${line} ${where} (with network approval), then forma verify again`;
+const npmCiIn = (where: string, line = 'npm ci') => (line === ADMIN_LINKED_NEXT ? line : `${line} ${where} (with network approval), then forma verify again`);
 
 export const VERIFY_NEXT = Object.freeze({
   full: CHECK_NEXT.verifyFull,
@@ -485,7 +486,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       st.steps.build = 'failed';
       const install = reinstallLine(project.npmDir, { project, cwd }, env);
       if (install.cause !== '') {
-        st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${install.cause}run ${install.run}${install.why}`));
+        st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${install.says(`run ${install.run}${install.why}`)}`));
         st.next.push(install.next, npxLine(project, cwd, `verify ${level}`));
         return false;
       }

@@ -22,6 +22,11 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   and the line that said they were not is gone. A package that is not installed
   is still no finding. Where esbuild is not installed, or does not answer, one
   info line says that the imports were not checked.
+- Where `node_modules/@getforma`, or another scope folder, is a link to another
+  checkout's, each suggested install command first removes the link, and the
+  message names it. The `npm install` and `npm i -D -E` that the CLI suggested
+  broke the other checkout's packages. Where `admin/` itself is a link to a folder
+  outside the app, the CLI says so and suggests no command that installs there.
 
 ## [3.2.6]
 
