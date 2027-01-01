@@ -86,7 +86,9 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    // Only these two say that nothing of the agent came. After every other failure it may have done what it was asked.
+    // Only these two say that nothing of the agent came, and only of the last request: once a tool of the page has run,
+    // that is the one with its results, and the agent had the person's words before it. An outcome does not say so, and
+    // the sentence is `failed` all the same. After every other failure the agent may have done what it was asked.
     const hasBegun = kind === 'failed' && result && !/^(?:http|network)$/.test(result.failure?.kind ?? '');
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
     // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.

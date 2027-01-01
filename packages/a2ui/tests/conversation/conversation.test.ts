@@ -443,10 +443,30 @@ describe('what must not happen to a person', () => {
     const loop = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place="list"]'), tools: pageTools(registry2), tell: outcome => told.push(outcome) });
     const before = agent.requests.length;
     const outcome = await loop.say('Go on');
-    expect([outcome.kind, outcome.code]).toEqual(['failed', 'TOOL_ROUNDS']);
+    expect([outcome.kind, outcome.code, 'result' in outcome]).toEqual(['failed', 'TOOL_ROUNDS', false]);
     expect(agent.requests.length - before).toBe(9);
     talk.dispose();
     loop.dispose();
+  });
+
+  it('once a tool of the page has run, the outcome is that of the request with its results, and the agent had the words of the person before it', async () => {
+    const call = [...message('m1', 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c1' })];
+    const ends: [Answer | 'lost', string, string][] = [[() => refuse(500, 'STORE_FAILED'), 'failed', 'http'], ['lost', 'failed', 'network'], [() => refuse(409, 'THREAD_BUSY'), 'busy', 'http']];
+    for (const [end, kind, failure] of ends) {
+      const { agent, asked, place } = page(marked(), call, ...(end === 'lost' ? [] : [end]));
+      const sent: typeof fetch = (url, init) => (end === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
+      const registry = createToolRegistry();
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: () => undefined });
+      const outcome = await talk.say('Book a table');
+      // By its kind nothing tells it from a request that never came to the agent.
+      expect([outcome.kind, outcome.result?.failure?.kind], String(end)).toEqual([kind, failure]);
+      // And the agent had the words, and had answered them.
+      expect(asked()).toEqual(end === 'lost' ? ['words'] : ['words', 'results']);
+      expect(agent.requests[0]?.messages.at(-1)?.content).toBe('Book a table');
+      expect(selectMessages(talk.client.store).map(({ content }) => content)).toContain('Your table is booked.');
+      talk.dispose();
+    }
   });
 
   it('dispose ends a wait for a run of another page, and nothing is sent after it', async () => {

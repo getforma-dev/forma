@@ -248,6 +248,13 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
     assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
+    // The exception to both: with tools of the page a failure speaks of the request with the results. The README has it too.
+    const [, most] = /\bMAX_ROUNDS = (\d+);/.exec(read('packages/a2ui/src/conversation/index.ts'));
+    for (const [name, where] of [['conversation.md', table], ['the README', read('packages/a2ui/README.md')]]) {
+      const exception = where.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
+      for (const words of ['the outcome is that of the request which carried its results', 'also after `busy` and where `failure.kind` is `http` or `network`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'look at the page first']) assert(exception.includes(words), `${name}: ${words}`);
+      assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(exception)[1], name);
+    }
     assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
     // So the guide gives a sentence to every code with which its agent refuses.
     const scripts = [...scriptsOf(text).values()].join('');

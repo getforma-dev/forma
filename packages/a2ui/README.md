@@ -90,9 +90,15 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 | `busy`, `asked` | The agent has nothing of it: another request is under way, or the agent waits for an answer to its question. Nothing was sent, or the server only asked the question once more, as in a tab that did not know of it. The words are the person's still, and are not in the conversation |
 | `refused` | The agent got it and did not do it. `outcome.code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your agent's own, such as `LIST_FULL` |
 | `cut` | The answer broke off, or the page ended it with `talk.client.stop()`. The agent may have done it all the same |
-| `failed` | The agent did not get it: `outcome.code` and `outcome.status` say why, where the server did, as `status === 401` when a sign-in has ended, or the code `REDIRECTED` when the request was sent to a page, as that of a sign-in. Or it began, and may have done a part or all of it: it stopped with an error, and then `outcome.result.status` is `failed`, with a code such as `REPLY_FAILED`, `STATE_NOT_SHOWN` or `THREAD_NOT_SAVED`, or the page could not read its answer to the end, and then that is `rejected`. In both `outcome.result.failure.kind` is neither `http` nor `network` |
+| `failed` | The agent did not get it: `outcome.code` and `outcome.status` say why, where the server did, as `status === 401` when a sign-in has ended, or the code `REDIRECTED` when the request was sent to a page, as that of a sign-in. Or it began, and may have done a part or all of it: it stopped with an error, and then `outcome.result.status` is `failed`, with a code such as `REPLY_FAILED`, `STATE_NOT_SHOWN` or `THREAD_NOT_SAVED`, or the page could not read its answer to the end, and then that is `rejected`. In both `outcome.result.failure.kind` is neither `http` nor `network`. With tools of the page, read on below the table |
 | `waiting`, `behind` | While the conversation opens: a run of another page is open and this one asks again; the thread did not come, so the page may not show everything. |
 | `missing` | Something of the page is not there: a surface that the server drew is not live, or the page names no thread. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again |
+
+Once a tool of the page has run, the outcome is that of the request which carried its results. The agent got what the
+person asked for with the request before, and may have done a part of it, also after `busy` and where `failure.kind` is
+`http` or `network`. An agent that is stopped after eight rounds gives `failed` with the code `TOOL_ROUNDS`, and no
+`outcome.result`. Nothing in an outcome says that a tool ran, so in a page with tools a `tell` of your own should not
+ask for the same thing again after these: let the person look at the page first.
 
 `TOO_LARGE` and `STATE_NOT_KEPT` come as `failed` when the agent's code passed the error of `turn.show()` on, which is the usual
 `turn.show().await?`, and as `refused` when it went on after it. Nothing was changed either way.
