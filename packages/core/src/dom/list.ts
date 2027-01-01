@@ -237,10 +237,11 @@ export function reconcileList<T>(
   const newLen = newItems.length;
 
   // --- Trivial: new is empty -> remove all ---
+  // By the nodes, not by `oldItems`: that is the caller's own array, which may
+  // have been changed in place since.
+  // Verified by: src/dom/__tests__/list-rerender.test.ts > "leaves no row when the last array was changed in place and the new value is %s"
   if (newLen === 0) {
-    for (let i = 0; i < oldLen; i++) {
-      removeRow(oldNodes[i]!, hooks);
-    }
+    for (const node of oldNodes) removeRow(node, hooks);
     return { nodes: [], items: [] };
   }
 

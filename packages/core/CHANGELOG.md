@@ -26,9 +26,12 @@ All notable changes to this project will be documented in this file.
   back. And a keyed row whose key is removed and given again inside one batch
   is drawn again for its new item, where it kept reading the old one. A row
   that has left is no longer reachable from the owner of its list. No public
-  name changes. The core entry measures 49,187 B gzip, 23 B more than before,
-  against its unchanged 49,926 B limit; every other bundle is 43 to 108 B
+  name changes. The core entry measures 49,191 B gzip, 27 B more than before,
+  against its unchanged 49,926 B limit; every other bundle is 41 to 106 B
   smaller, because small and large lists now share one reconciler.
+- A list that is emptied leaves no row behind when the application had changed
+  its last array in place (`held.length = 0`) before it set an empty one. The
+  rows stayed on the page, dead.
 - Add `dist/forma.global.js` for [offline pages](docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
   opened from disk ([#221](https://github.com/getforma-dev/forma/issues/221)).
   Load it with a classic script tag to use the browser module's exports on
