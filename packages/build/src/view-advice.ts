@@ -132,7 +132,8 @@ function valueFor({ source, all, at, node: refused }: View, code: string, kinds:
     .filter(isNode).flatMap(within).flatMap(({ type, name }) => (type === 'Identifier' ? [name] : [])));
   const own = new Set(settings.map(({ object }) => object as Node));
   const isClosed = parts.every(part => !/^JSX/.test(part.type) && (part.type !== 'Identifier' || own.has(part) || names.includes(String(part.name)) || !local.has(part.name)));
-  if (names.length === 0 || !isClosed) return undefined;
+  // A setting that the component does not have is one of a helper in its file.
+  if (names.length === 0 || !isClosed || names.some(name => !kinds.has(name))) return undefined;
 
   const first = firstOf(node, kinds);
   // A yes or no is no text, and as the child of an element it is refused again (BUILD-614).

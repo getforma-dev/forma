@@ -240,6 +240,9 @@ it('what a view draws with a function of its own, in any file: the refusal keeps
   const named = club('<p>{() => props.target * 2}</p>');
   writeFileSync(named.at(VIEW), `${readFileSync(named.at(VIEW), 'utf8').replace('export function Goal', 'function View')}export { View as Goal };\n`);
   expect((await named.refusal())!.fix).toContain('`derive: { targetValue: inPage(0) }`');
+  // There a helper in the same file is taken for the component, and a setting of its own still gets no lines.
+  writeFileSync(named.at(VIEW), `${readFileSync(named.at(VIEW), 'utf8').replace('<p>{() => props.target * 2}</p>', '<Box n={() => props.raised} />')}export function Box(props: { n: number }) { return <p>{() => props.n * 2}</p>; }\n`);
+  expect((await named.refusal())!.fix).toContain('such as `derive: { total: inPage(0) }`');
 }, 120_000);
 
 it('two refused expressions that begin with the same setting get two names, and each value is the one that was written', async () => {
