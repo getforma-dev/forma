@@ -98,6 +98,7 @@ What is drawn is a screen of the Basic Catalog with a list, a field and a button
 - **Without compiled code.** The browser runs with `--jitless`. With its compiler the heap also has the code that it made of ours and its notes for it. They come in steps for as long as a page runs, some 500 KB over these 9,000 changes, and a small leak would be lost in them. What our code keeps does not depend on it.
 - **The surfaces** are one step of 64 KB, which comes once between the 100th and the 200th: one table of the engine that got larger. From 500 to 2,000 surfaces the heap grew by 300 bytes.
 - **What it finds:** one object that is kept for every change, or 40 bytes for every surface.
+- **What it does not see:** what the browser itself keeps for styles, pictures and layout. That is not in the heap of a script.
 - **Over it:** if nodes or listeners grew too, something was not let go of when its component left. The failure prints the trees that are still held. If only bytes grew, look for a `Map` or a list that is written for each change and never read again. Compare two heap snapshots of `packages/a2ui/e2e/pages/budgets.ts` in the browser's own tools. Accept more only if a page needs what is kept, and say in the pull request what it is.
 
 ## 5. A conversation of 200 turns
