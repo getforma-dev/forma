@@ -24,7 +24,7 @@ string or a pending checklist does not authorize publication.
 
 3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1 to 3.2.6. The coordinated framework baseline stays at 3.2.0.
+and source tags for 3.2.1 to 3.2.7. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
@@ -74,6 +74,12 @@ From 3.3.0 the coordinated set is nine packages.
      changes, on 2026-12-25. The rounds confirmed twelve and four defects, all
      fixed but one. The check confirmed two. None of the three that are left is
      new in 3.2.6. They are for a later bridge release.
+     For 3.2.7 only, the owner accepted one round of testers, the eight
+     coding sessions and two checks of the last changes, on 2027-01-01. The
+     round confirmed eight defects and the first check three, all fixed. The
+     sessions used the commands and not the MCP server, and their readers
+     confirmed none. The second check left six for a later bridge release.
+     One of them is serious where it is met, and 3.2.6 has it too.
      Two consecutive dry rounds are still required to close the bug bash
      and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
@@ -81,8 +87,8 @@ From 3.3.0 the coordinated set is nine packages.
      on that commit. When main holds CLI changes for a framework version that
      is not released, start a branch at an earlier main commit, bump there, run
      the three CLI workflows on it by hand, and bring it into main with a merge
-     commit, never a squash. 3.2.4, 3.2.5 and 3.2.6 were released this way. The
-     commit to tag is then the last one of that branch.
+     commit, never a squash. 3.2.4 to 3.2.7 were released this way. The commit
+     to tag is then the last one of that branch.
   3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
      The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
      carry the same admin-only tag rule as `v*`.
