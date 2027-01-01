@@ -41,7 +41,7 @@ export function createRouter(input: RouterOptions): Router {
   const [pendingValue, setPending] = createSignal<string | undefined>(undefined);
   const [mutation, setMutation] = createSignal<'idle' | 'submitting' | 'revalidating' | 'uncertain'>('idle');
   const location = () => snapshot(value());
-  let closed = false, invalid = false, initialized = false, committing = false, acted = false, generation = 0, mutationGeneration = 0;
+  let closed = false, invalid = false, initialized = false, committing = false, acted = false, stopped = false, generation = 0, mutationGeneration = 0;
   const open = () => !closed && !invalid;
   let active: AbortController | undefined, action: AbortController | undefined, transmitted = false;
   let intended: Intent | undefined;
@@ -142,7 +142,7 @@ export function createRouter(input: RouterOptions): Router {
       }
       if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || journal.includes(identity)) throw 0;
       win.sessionStorage.setItem(key, JSON.stringify({ build: recoveryKey, entries: [...journal, identity] }));
-    } catch { if (!acted) { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
+    } catch { if (!acted) { stopped = true; announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
     // A recovery loads a document by GET. The document's own address with a fragment would be a
     // move inside it, and reload() repeats a POST: the address steps aside first (the same
     // path, one more "?"), and the GET takes its place in the same history entry.
@@ -434,12 +434,13 @@ export function createRouter(input: RouterOptions): Router {
     // In the router's first second the document has just come from the server, and some embedded
     // browsers report visible at each load: a return then is not the reader's, and without
     // checkContext it does nothing. After that second a return is the reader's. It takes a fresh
-    // document, also for a page that was emptied and whose counted reload was refused.
+    // document, also for a page that was emptied and whose counted reload was refused (stopped).
+    // An emptied page whose reload is under way is left alone.
     const settled = win.performance.now() - started >= 1000;
     if (settled) acted = true;
     if (invalid || !options.checkContext) {
       if (!settled) return;
-      invalid ? recover(value().url, 'ROUTER_CONTEXT_CHECK', true) : activeAdapter.kind === 'native' && contextChanged('ROUTER_CONTEXT_CHECK');
+      invalid ? stopped && recover(value().url, 'ROUTER_CONTEXT_CHECK', true) : activeAdapter.kind === 'native' && contextChanged('ROUTER_CONTEXT_CHECK');
       return;
     }
     const controller = new AbortController(), previous = contextCheck; contextCheck = controller;

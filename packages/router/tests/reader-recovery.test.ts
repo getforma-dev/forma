@@ -269,6 +269,13 @@ describe('a page that was stopped gets its reader back', () => {
     expect(hrefs(replace)).toEqual(['/', '/']); expect(checkContext).not.toHaveBeenCalled();
   });
 
+  it('leaves a page alone whose reload is under way', async () => {
+    // Emptied, and its reload asked for: a return while the document is on its way does not ask again.
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']); expect(root.childNodes).toHaveLength(0);
+    tabReturn(); tabReturn();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).not.toContain(STOPPED);
+  });
+
   it('does not while the tab is hidden', async () => {
     await stopped(); now += 700;
     vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden'); document.dispatchEvent(new Event('visibilitychange'));
