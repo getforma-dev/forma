@@ -62,8 +62,8 @@ routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
 
 With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
 pattern of a rule, what writes a date, the icons, the document of a catalog, and the forms for what the agent asks,
-which come with its first question. The route then has about 66,100 bytes of agent UI code, gzip, where a route may
-have 68,500 by default. Without `codeSplitting` all of it is in the page's script, about 80,000 bytes, and the build
+which come with its first question. The route then has about 66,300 bytes of agent UI code, gzip, where a route may
+have 68,500 by default. Without `codeSplitting` all of it is in the page's script, about 80,500 bytes, and the build
 stops (`BUILD-819`).
 
 | Option | |
@@ -915,7 +915,7 @@ open before the page was loaded: [draw it](#when-the-agent-asks) as on any page.
 | | |
 |---|---|
 | The page needs its script | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['reports', 'assistant']`. The page needs no island. A script that only the page's entry imports is not sent, and the surface is then shown and never becomes live. The build warns of a page that has a place for a surface and no script |
-| Its size | With `codeSplitting: true` in its build a page with this script fits: about 61,400 bytes gzip of agent UI code, where a page may have 68,500, and about 66,400 with `renderInterrupts` in its first load. Without it all of that is in one script, about 71,700 and 76,500 bytes, and `@getforma/build` stops with `BUILD-819` |
+| Its size | With `codeSplitting: true` in its build a page with this script fits: about 61,600 bytes gzip of agent UI code, where a page may have 68,500, and about 66,500 with `renderInterrupts` in its first load. Without it all of that is in one script, about 71,900 and 76,500 bytes, and `@getforma/build` stops with `BUILD-819` |
 | An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `threadId` | One of each person's own, never a constant. A page that stays open while somebody else signs in sends its state under the new cookie. The server refuses a thread that is not theirs |
 | Where to call it | In the page's script, or in a `ref` or an effect of an island. Never in the body of a component, and not for an element that is an island itself |

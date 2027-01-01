@@ -10,8 +10,15 @@ declare const rig: Rig;
 /** Rows of the outer list. With the root they nearly fill the 10,000 nodes of a surface. */
 const ROWS = 9998;
 
-// A bound is a count and no time. Firefox and WebKit draw the largest of these more slowly than the half minute of a test.
-test.beforeEach(({ browserName }) => { test.slow(browserName !== 'chromium'); });
+// A bound is a count and no time. Firefox draws ten thousand rows in one to three seconds, and some of these draw them
+// fifteen times over: more than the half minute of a test. Chromium and WebKit have the time of every other test.
+test.beforeEach(({ browserName }) => { test.slow(browserName === 'firefox'); });
+
+// A WebKit that has once shown its own message about a field takes minutes for a group of thousands of radio buttons, in
+// every page after that: docs/design/agent-ui/CONFORMANCE.md, "A group of radio buttons after WebKit's own message". The
+// form for a question shows that message, in a test that runs before these. So these tests have a browser of their own:
+// an option of the worker that a file sets starts one.
+test.use({ headless: true });
 
 test.describe('what every row of a template asks for again has a bound on the sum', () => {
   test('the rows of a list in a setting: beside a choice of 9,000 options, one of 9,996 with 1,000 each is drawn whole, and nine more when the large one has left', async ({ page }) => {
@@ -37,6 +44,21 @@ test.describe('what every row of a template asks for again has a bound on the su
     }, ROWS - 2);
     // A choice has all of its options or none of them: 9,000 and 1,000 are the 10,000 rows of a surface.
     expect(seen).toEqual([true, { 0: ROWS - 3, 1000: 1, 9000: 1 }, true, ['RECURSION_LIMIT_EXCEEDED row'], { 0: ROWS - 11, 1000: 10 }, true, ['RECURSION_LIMIT_EXCEEDED row']]);
+  });
+
+  test('a list in a setting that finds no room is not worked out: of 9,996 rows with 1,000 options each, ten read the data for theirs, and every row has its name from the data', async ({ page }) => {
+    const seen = await page.evaluate(async rows => {
+      // Each option reads the data, so a row whose options were resolved listens to it, drawn or not.
+      const options = Array.from({ length: 1000 }, (_, index) => ({ label: { '@path': '/word' }, value: `${index}` }));
+      const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { word: 'w', name: 'Pick', rows: Array.from({ length: rows }, () => 0) }, components: [
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: { '@path': '/name' }, options, value: [] }] });
+      await null;
+      const choices = set.findAll('.a2ui-choice');
+      return [choices.filter(choice => choice.querySelectorAll('input').length === 1000).length, choices.filter(choice => choice.querySelector('legend')!.textContent === 'Pick').length, set.processor.activeSubscriptions(), set.codes()];
+    }, ROWS - 2);
+    // What listens: the list, the name of each row, and the options of ten. A row that worked its options out first would
+    // listen too, and after some 250 of those the drawing has looked at all that it may, so the others would have no name.
+    expect(seen).toEqual([10, ROWS - 2, 1 + (ROWS - 2) + 10, ['RECURSION_LIMIT_EXCEEDED row']]);
   });
 
   test('check rules: of 600 rows with 1,000 rules each, one drawing judges those of some 250, and as many again when something has left', async ({ page }) => {
@@ -241,6 +263,167 @@ test.describe('what every row of a template asks for again has a bound on the su
       return [set.findAll('.a2ui-text').length, set.reports.map(({ code, componentId, level, origin }) => [code, componentId, level, origin])];
     }, ROWS);
     expect(seen).toEqual([ROWS, [['EXPRESSION_ERROR', 'row', 'error', 'message']]]);
+  });
+});
+
+test('a radio button has no name while its drawing is put together outside the document, and the name of its group once that is done: in the Basic Catalog from the start, in an own catalog once its component is built', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages } = rig;
+    // WebKit looks at every node around a radio button that has a name, each time the button, or something that holds it,
+    // is put into something outside the document. So that is counted here, and no time.
+    const NAMED = 'input[type=radio][name]:not([name=""])';
+    /** How many such buttons were put somewhere outside the document, and how many of them in a component that was built. */
+    let [moved, built] = [0, 0];
+    const puts: [object, string[]][] = [[Node.prototype, ['appendChild', 'insertBefore', 'replaceChild']], [Element.prototype, ['append', 'prepend', 'before', 'after', 'replaceWith', 'replaceChildren']], [DocumentFragment.prototype, ['append', 'prepend', 'replaceChildren']]];
+    for (const [owner, methods] of puts) for (const method of methods) {
+      const put = Reflect.get(owner, method) as (this: Node, ...nodes: unknown[]) => unknown;
+      Reflect.set(owner, method, function (this: Node, ...nodes: unknown[]) {
+        if (!this.isConnected) for (const node of nodes) if (node instanceof Element || node instanceof DocumentFragment) {
+          const named = [...(node instanceof Element && node.matches(NAMED) ? [node] : []), ...node.querySelectorAll(NAMED)];
+          moved += named.length;
+          // The renderer writes the id on the element of a component when its view has made it.
+          built += named.filter(button => button.closest('[data-a2ui-id]') !== null).length;
+        }
+        return put.apply(this, nodes);
+      });
+    }
+    /** For each choice: how many buttons it has, whether each has the one name of the group, and how many groups there are. */
+    const groups = (set: { findAll(selector: string): HTMLElement[] }): unknown[] => {
+      const all = set.findAll('fieldset').map(choice => [...choice.querySelectorAll<HTMLInputElement>('input:not([type=search])')].map(({ name }) => name));
+      return [all.map(names => names.length), all.every(names => names[0] !== '' && names.every(name => name === names[0])), new Set(all.map(names => names[0])).size];
+    };
+    const options = (count: number): object[] => Array.from({ length: count }, (_, index) => ({ label: `${index}`, value: `${index}` }));
+    const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { rows: [0, 0, 0] }, components: [
+      { id: 'root', component: 'Column', children: ['several', 'list'] }, { id: 'several', component: 'ChoicePicker', label: 'Several', variant: 'multipleSelection', options: options(5), value: [] },
+      { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'One', options: options(40), value: [] }] });
+    await null;
+    const steps: unknown[] = [groups(set), moved];
+    // More rows, and more options in those that are there.
+    set.send(messages.data('/rows', [0, 0, 0, 0, 0]), messages.components([{ id: 'row', component: 'ChoicePicker', label: 'One', options: options(60), value: [] }]));
+    await null;
+    steps.push(groups(set), moved);
+    // The browser holds the buttons of one name to one choice.
+    const [first, second] = set.findAll('.a2ui-choice')[1]!.querySelectorAll('input');
+    first!.checked = true;
+    second!.checked = true;
+    steps.push(first!.checked, set.codes());
+    set.view.dispose();
+
+    // A view of an own catalog gives its buttons their name itself, and puts them into its own list with it.
+    moved = 0;
+    const periods = Array.from({ length: 30 }, (_, index) => ({ name: `${index}`, from: '2026-01-01' }));
+    const own = rig.show({ catalogId: rig.figures.id, dataModel: { rows: [0, 0, 0] }, components: [
+      { id: 'root', component: 'Column', children: ['list'] }, { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } },
+      { id: 'row', component: 'PeriodPicker', label: 'When', tone: 'plain', periods, chosen: [], apply: { event: { name: 'compare', context: {} } } }] });
+    await null;
+    steps.push(groups(own), moved > 0, built, own.codes());
+    own.view.dispose();
+
+    // Neither does it matter whether a component has handlers, or is written by hand.
+    for (const component of ['Ballot', 'BallotByHand']) {
+      const plain = rig.show({ dataModel: { rows: [0, 0, 0] }, components: [
+        { id: 'root', component: 'Column', children: ['list'] }, { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component }] });
+      await null;
+      steps.push([plain.findAll('.ballot').map(ballot => [...ballot.querySelectorAll('input')].map(({ name }) => name)), built, plain.codes()]);
+      plain.view.dispose();
+    }
+    return steps;
+  });
+  expect(seen).toEqual([[[5, 40, 40, 40], true, 4], 0, [[5, 60, 60, 60, 60, 60], true, 6], 0, false, [], [[30, 30, 30], true, 3], true, 0, [],
+    ...['ballot', 'by-hand'].map(name => [Array.from({ length: 3 }, () => [name, name]), 0, []])]);
+});
+
+test('no radio button with a name leaves the document inside something else: not with a surface that is deleted or whose view ends, a root that is replaced, rows that go or move, or a dialog or a tab that closes', async ({ page }) => {
+  const seen = await page.evaluate(async () => {
+    const { messages } = rig;
+    /** How many such buttons were in what was taken off the page, or from one place on it to another. */
+    let inside = 0;
+    const look = (node: unknown): void => { if (node instanceof Element && node.isConnected) inside += node.querySelectorAll('input[type=radio][name]:not([name=""])').length; };
+    const watch = (owner: object, methods: string[], gone: (self: Node, given: unknown[]) => unknown[]): void => {
+      for (const method of methods) {
+        const run = Reflect.get(owner, method) as (this: Node, ...given: unknown[]) => unknown;
+        Reflect.set(owner, method, function (this: Node, ...given: unknown[]) {
+          gone(this, given).forEach(look);
+          return run.apply(this, given);
+        });
+      }
+    };
+    watch(Node.prototype, ['appendChild', 'insertBefore', 'removeChild'], (_, [node]) => [node]);
+    watch(Node.prototype, ['replaceChild'], (_, given) => given);
+    watch(Element.prototype, ['append', 'prepend'], (_, given) => given);
+    // A dialog that closes takes the place of a comment.
+    for (const owner of [Element.prototype, CharacterData.prototype]) {
+      watch(owner, ['before', 'after'], (_, given) => given);
+      watch(owner, ['remove', 'replaceWith'], (self, given) => [self, ...given]);
+    }
+    watch(Element.prototype, ['replaceChildren'], (self, given) => [...self.childNodes, ...given]);
+
+    const options = Array.from({ length: 20 }, (_, index) => ({ label: `${index}`, value: `${index}` }));
+    const list = [{ id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'One', options, value: { '@path': 'chosen' } }];
+    const column = (...children: string[]): object => ({ id: 'root', component: 'Column', children });
+    const rows = (...names: string[]): object[] => names.map(id => ({ id, chosen: ['3'] }));
+    const open = (...components: object[]) => {
+      const set = rig.stage();
+      const views = rig.renderSurfaces(set.processor, set.host);
+      set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: rows('a', 'b', 'c') }, components: [...components, ...list, { id: 'word', component: 'Text', text: 'Word' }, { id: 'line', component: 'Text', text: 'Line' }] }));
+      return { ...set, views };
+    };
+    const steps: Record<string, unknown> = {};
+    /** What `act` left on the page: the buttons, those with a name, those that are chosen, and how many it took away inside something else. */
+    const step = async (name: string, set: ReturnType<typeof open>, act: () => unknown): Promise<void> => {
+      await new Promise(resolve => setTimeout(resolve));
+      const before = set.host.querySelectorAll('input').length;
+      inside = 0;
+      await act();
+      await new Promise(resolve => setTimeout(resolve));
+      const radios = [...set.host.querySelectorAll('input')];
+      steps[name] = [before, radios.length, radios.filter(radio => radio.name !== '').length, radios.filter(radio => radio.checked).length, inside, set.codes()];
+    };
+
+    let set = open(column('list'));
+    await step('deleted', set, () => set.send(messages.remove()));
+    set = open(column('list'));
+    await step('view ends', set, () => set.views.dispose());
+    set = open(column('list'));
+    await step('root replaced', set, () => set.send(messages.components([{ id: 'root', component: 'Text', text: 'Gone' }])));
+    set = open(column('list', 'word', 'line'));
+    await step('rows go', set, () => set.send(messages.data('/rows', rows('a'))));
+    await step('moved', set, () => set.send(messages.components([column('word', 'line', 'list')])));
+    await step('left out', set, () => set.send(messages.components([column('word', 'line')])));
+    const modal = [{ id: 'more', component: 'Modal', trigger: 'press', content: 'list' }, { id: 'press', component: 'Button', child: 'word', action: { event: { name: 'press' } } }];
+    set = open(column('more'), ...modal);
+    await step('dialog opens', set, () => set.host.querySelector('button')!.click());
+    await step('dialog closes', set, () => {
+      const dialog = set.host.querySelector('dialog')!;
+      const closed = new Promise(resolve => dialog.addEventListener('close', resolve));
+      dialog.close();
+      return closed;
+    });
+    await step('dialog opens again', set, () => set.host.querySelector('button')!.click());
+    await step('dialog goes', set, () => set.send(messages.components([column('line')])));
+
+    const tabs = (...children: string[]): object => ({ id: 'root', component: 'Tabs', tabs: children.map(child => ({ title: child, child })) });
+    const press = (at: number): void => set.host.querySelectorAll<HTMLElement>('[role=tab]')[at]!.click();
+    set = open(tabs('word', 'list'));
+    await step('tab opens', set, () => press(1));
+    await step('other tab', set, () => press(0));
+    press(1);
+    await step('tab goes', set, () => set.send(messages.components([tabs('word')])));
+
+    // And where the owner of a view ends, which calls nothing of the view.
+    const alone = rig.stage();
+    alone.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: rows('a', 'b', 'c') }, components: [column('list'), ...list] }));
+    const end = rig.core.createRoot(end => { rig.mountSurface(alone.processor.surface('s')!, alone.host); return end; });
+    await step('owner ends', { ...alone, views: set.views }, end);
+    return steps;
+  });
+  const none = [0, 0, 0, 0, []];
+  expect(seen).toEqual({
+    'deleted': [60, ...none], 'view ends': [60, ...none], 'root replaced': [60, ...none],
+    'rows go': [60, 20, 20, 1, 0, []], 'moved': [20, 20, 20, 1, 0, []], 'left out': [20, ...none],
+    'dialog opens': [0, 60, 60, 3, 0, []], 'dialog closes': [60, ...none], 'dialog opens again': [0, 60, 60, 3, 0, []], 'dialog goes': [60, ...none],
+    'tab opens': [0, 60, 60, 3, 0, []], 'other tab': [60, ...none], 'tab goes': [60, ...none],
+    'owner ends': [60, ...none],
   });
 });
 

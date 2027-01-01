@@ -4,7 +4,7 @@ import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
 import { calm, createVoice, hasNew, type Voice } from './announce.js';
-import { ID } from './element.js';
+import { ID, takeRadiosOut } from './element.js';
 import { Room } from './bounds.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position, type View } from './kernel.js';
@@ -97,6 +97,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     });
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
+      takeRadiosOut(element);
       element.remove();
       end();
     };
@@ -104,6 +105,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     // Also for an owner that ends without calling dispose. onCleanup does nothing directly under a root (FORMA-560).
     createEffect(() => () => {
       gone = true;
+      takeRadiosOut(element);
       element.remove();
       voice.leave(element);
       view.bounds.end();

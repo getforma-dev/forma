@@ -454,7 +454,7 @@ and would warn before the failure boundary. It does not change existing build
 failures or promise a particular runtime performance. Forma's code on a route with an
 agent UI package has no early warning: its 31,000 B are what an island and the renderer
 need together, so every such route is near them from the start. The warning for the agent
-UI code itself begins at 97% of its limit, 66,445 of 68,500 B, because a page that only
+UI code itself begins at 98% of its limit, 67,130 of 68,500 B, because a page that only
 holds a conversation is above 90% by itself.
 
 `FORMA_SIZE_POLICY=framework` explicitly selects unchanged framework ceilings

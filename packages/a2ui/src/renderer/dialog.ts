@@ -4,6 +4,7 @@
 //
 // A server has nothing to draw for it. No dialog is open before a person opens one.
 // Verified by: packages/a2ui/e2e/modal.spec.ts > "the label stays in sight and uncovered, whatever the size of the window, the zoom and the dialog"
+import { namesLater } from './element.js';
 import { rest } from './focus.js';
 import type { Held } from './kernel.js';
 
@@ -53,6 +54,7 @@ export function openDialog(instance: Held, dialog: HTMLDialogElement, pressed?: 
     left.disconnect();
     instance.releases.delete(end);
     dialog.open = false;
+    namesLater(dialog, true);
     // A page that took over a server's HTML keeps what was in the place, and shows it again the next time.
     place.replaceWith(dialog);
     layer.remove();

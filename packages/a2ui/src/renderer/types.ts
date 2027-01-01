@@ -77,8 +77,11 @@ export interface RenderContext {
    * An `as` that makes text gives the length of each to `count`, inside a list too. Every row of a template may make
    * one of the same large object, and only the surface as a whole can tell that it is too much. One that reads a list
    * says how long it is, and how many rows it will draw of it.
+   *
+   * With `rows`, each entry of a list that the agent wrote into the property is a row that `as` will count. Such a list
+   * is then counted before anything is made of it, and one that finds no room is not resolved at all.
    */
-  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): () => T | undefined;
+  prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T, rows?: boolean): () => T | undefined;
   /** A tracked getter: whether the agent sent the property at all. */
   has(name: string): () => boolean;
   /**
@@ -87,7 +90,7 @@ export interface RenderContext {
    */
   awaited(name: string): () => boolean;
   /** The same getter as `prop` gives, with a way to write. For a property that a person changes. */
-  bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T): WritableBinding<T>;
+  bind<T = unknown>(name: string, as?: (value: unknown, count: Count) => T, rows?: boolean): WritableBinding<T>;
   /**
    * A tracked getter for every rule of `@checks` that failed, in order. One of severity `error` makes a control invalid,
    * and the others are advice. A rule that cannot be resolved has failed. One that has no `severity` is not known yet,
