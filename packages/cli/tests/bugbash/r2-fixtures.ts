@@ -1,34 +1,23 @@
 // Fixtures of the round 2 bug bash tests (BB-030 on): a stack app whose
-// esbuild is the REAL one (this package's own install, copied in with its
-// platform binary), because these defects live in what esbuild does on its own
+// esbuild is the REAL one (this package's own install, check-fixtures.ts
+// installRealEsbuild), because these defects live in what esbuild does on its own
 // account: its Go resolver reads files no plugin sees, and its service child is
 // spawned in the working folder the module captured at load. The compiler is
 // the fast suite's stand-in (check-fixtures.ts); the real one runs in
 // scripts/e2e-table.mjs.
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { cpSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { BUILD_TS, FAKE_COMPILER } from '../check-fixtures.js';
+import { BUILD_TS, FAKE_COMPILER, installRealEsbuild } from '../check-fixtures.js';
 import { makeStack, tempDir, write } from '../fixtures.js';
 
 export const BIN = fileURLToPath(new URL('../../bin/forma.js', import.meta.url));
 export const POSIX = process.platform !== 'win32';
 const PKG = fileURLToPath(new URL('../..', import.meta.url));
 
-const OWN_ESBUILD = path.dirname(createRequire(import.meta.url).resolve('esbuild/package.json'));
-
-/** Copies this package's esbuild, and the platform package beside it, under `npmDir/node_modules`. */
-export function installRealEsbuild(npmDir: string): void {
-  const nm = path.join(npmDir, 'node_modules');
-  cpSync(OWN_ESBUILD, path.join(nm, 'esbuild'), { recursive: true });
-  const platforms = path.join(path.dirname(OWN_ESBUILD), '@esbuild');
-  if (existsSync(platforms)) {
-    for (const name of readdirSync(platforms)) cpSync(path.join(platforms, name), path.join(nm, '@esbuild', name), { recursive: true });
-  }
-}
+export { installRealEsbuild };
 
 /**
  * A stack app at `<temp>/app` (so a test can plant a file ABOVE the app root,

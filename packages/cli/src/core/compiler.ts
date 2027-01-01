@@ -45,7 +45,7 @@ interface CompilerDiagnostic {
   chain?: Array<{ component: string; file: string; line: number; column: number }>;
 }
 
-interface EsbuildMessage {
+export interface EsbuildMessage {
   id?: string;
   text?: string;
   pluginName?: string;
@@ -430,8 +430,8 @@ function esbuildSourceLine(file: string, line: number, quoted?: unknown): string
   return quoted;
 }
 
-/** A coded or uncoded error from esbuild's rejection, as a finding. */
-function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDiagnostic {
+/** A coded or uncoded error from esbuild's rejection, as a finding: of the page `entry.page`, whose entry file is `entry.entry`. */
+export function fromEsbuild(m: EsbuildMessage, entry: Pick<SsrEntry, 'page' | 'entry'>, npmDir: string): RawDiagnostic {
   const text = String(m.text ?? '');
   const coded = (typeof m.id === 'string' && /^BUILD-\d{3}$/.test(m.id) ? m.id : null) ?? LEADING_CODE.exec(text)?.[1] ?? null;
   let loc = m.location ?? null;
@@ -627,6 +627,67 @@ function fromEsbuildItself(m: EsbuildMessage): boolean {
   return m.pluginName === '';
 }
 
+/** How one build of the app's esbuild ended. */
+export type BuildEnd =
+  /** It did not settle by its deadline (BB-030): the service was given up. */
+  | { kind: 'stalled' }
+  /** The service could not start, or died (BB-031), and was given up: its errno, where one is known. */
+  | { kind: 'service'; errno?: string }
+  /** It stopped on the machine's state, not the sources': no file handle left (EMFILE, ENFILE) or a path too long for it (ENAMETOOLONG). */
+  | { kind: 'machine'; errno: string }
+  | { kind: 'built'; result: unknown }
+  /** esbuild, or a plugin, refused the sources. */
+  | { kind: 'refused'; messages: EsbuildMessage[] };
+
+/**
+ * One esbuild.build, bounded: what checkEntry and the bundle of the pages
+ * (bundle.ts) share. The build is raced with its deadline. One that passes it
+ * will never settle, and a service that is dead answers every later build the
+ * same way: the service is given up (a session starts a new one on its next
+ * call). `lateError` is EntryBounds'.
+ */
+export async function runBuild(esbuild: LoadedEsbuild, options: Record<string, unknown>, deadlineMs: number, lateError?: () => Promise<unknown>): Promise<BuildEnd> {
+  let thrown: unknown = null;
+  let result: unknown = null;
+  let stalled = false;
+  await quietly(async () => {
+    // The build's own promise: it settles here whatever happens, so a late
+    // rejection after the deadline is nobody's unhandled rejection.
+    const built = (async () => {
+      try {
+        result = await esbuild.build(options);
+      } catch (err) {
+        thrown = err;
+      }
+      return 'built' as const;
+    })();
+    let timer: NodeJS.Timeout | undefined;
+    const deadline = new Promise<'stalled'>((resolve) => {
+      timer = setTimeout(() => resolve('stalled'), deadlineMs);
+    });
+    try {
+      stalled = (await Promise.race([built, deadline])) === 'stalled';
+    } finally {
+      clearTimeout(timer);
+    }
+  });
+  if (stalled) {
+    // Stopping the service kills its child, the one blocked on the read.
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    return { kind: 'stalled' };
+  }
+  if (thrown === null) return { kind: 'built', result };
+  if (serviceFailure(thrown)) {
+    // Nothing here is a finding against the sources.
+    const errno = serviceErrno(thrown, await lateError?.());
+    await (esbuild.abandon ?? esbuild.stop)?.();
+    return { kind: 'service', ...(errno !== undefined ? { errno } : {}) };
+  }
+  const messages = thrownMessages(thrown);
+  const errno = messages.map((m) => machineState(String(m.text ?? ''))).find((e) => e !== undefined);
+  return errno !== undefined ? { kind: 'machine', errno } : { kind: 'refused', messages };
+}
+
 /**
  * One SSR entry through formaSsrPlugin inside esbuild.build, write:false.
  * Returns every finding, the earlier ones kept when the walk throws; but of a
@@ -670,80 +731,50 @@ export async function checkEntry(
     seen.add(k);
     found.push(d);
   };
-  let thrown: unknown = null;
-  let result: unknown = null;
-  let stalled = false;
-  await quietly(async () => {
-    // The build's own promise: it settles here whatever happens, so a late
-    // rejection after the deadline is nobody's unhandled rejection.
-    const built = (async () => {
-      try {
-        result = await esbuild.build({
-          absWorkingDir: npmDir,
-          entryPoints: [entry.entry],
-          bundle: true,
-          write: false,
-          packages: 'external',
-          outdir: outDir,
-          format: 'esm',
-          target: 'es2022',
-          jsx: 'transform',
-          jsxFactory: 'h',
-          jsxFragment: 'Fragment',
-          logLevel: 'silent',
-          // The guard first: esbuild asks onLoad callbacks in this order.
-          plugins: [guard, plugin],
-        });
-      } catch (err) {
-        thrown = err;
-      }
-      return 'built' as const;
-    })();
-    let timer: NodeJS.Timeout | undefined;
-    const deadline = new Promise<'stalled'>((resolve) => {
-      timer = setTimeout(() => resolve('stalled'), deadlineMs);
-    });
-    try {
-      stalled = (await Promise.race([built, deadline])) === 'stalled';
-    } finally {
-      clearTimeout(timer);
-    }
-  });
-  if (stalled) {
-    // Stopping the service kills its child, the one blocked on the read. What
-    // the page reported so far is dropped with it: a half-built page has no
-    // trustworthy findings.
-    await (esbuild.abandon ?? esbuild.stop)?.();
+  const end = await runBuild(
+    esbuild,
+    {
+      absWorkingDir: npmDir,
+      entryPoints: [entry.entry],
+      bundle: true,
+      write: false,
+      packages: 'external',
+      outdir: outDir,
+      format: 'esm',
+      target: 'es2022',
+      jsx: 'transform',
+      jsxFactory: 'h',
+      jsxFragment: 'Fragment',
+      logLevel: 'silent',
+      // The guard first: esbuild asks onLoad callbacks in this order.
+      plugins: [guard, plugin],
+    },
+    deadlineMs,
+    bounds.lateError,
+  );
+  if (end.kind === 'stalled') {
+    // What the page reported so far is dropped with the service: a half-built
+    // page has no trustworthy findings.
     bounds.onStalled?.(entry.page, deadlineMs);
     return [];
   }
-  if (thrown !== null && serviceFailure(thrown)) {
-    // The service is dead: every later build would get the same answer, so it
-    // is given up (a session starts a new one on its next call). Nothing here
-    // is a finding against the page.
-    const errno = serviceErrno(thrown, await bounds.lateError?.());
-    await (esbuild.abandon ?? esbuild.stop)?.();
-    if (noHandleLeft(errno)) {
+  if (end.kind === 'service') {
+    if (noHandleLeft(end.errno)) {
       // The machine's state, not the install's (D66f): the page is skipped
       // with BB-031's line, and nothing says npm ci.
-      bounds.onMachine?.(entry.page, errno);
+      bounds.onMachine?.(entry.page, end.errno);
       return [];
     }
     // The environment: the command refuses.
-    throw serviceRefusal(errno, npmDir, bounds.at);
+    throw serviceRefusal(end.errno, npmDir, bounds.at);
   }
-  if (thrown !== null) {
+  if (end.kind === 'machine') {
     // The machine's state, not the page's: the page is skipped with an info
     // line, as the types layer does with what it cannot run.
-    const errno = thrownMessages(thrown)
-      .map((m) => machineState(String(m.text ?? '')))
-      .find((e) => e !== undefined);
-    if (errno !== undefined) {
-      bounds.onMachine?.(entry.page, errno);
-      return [];
-    }
+    bounds.onMachine?.(entry.page, end.errno);
+    return [];
   }
-  const messages = thrown === null ? [] : thrownMessages(thrown);
+  const messages = end.kind === 'refused' ? end.messages : [];
   const own = messages.filter(fromEsbuildItself);
   if (own.length > 0) {
     for (const m of own) add(fromEsbuild(m, entry, npmDir));
@@ -760,7 +791,7 @@ export async function checkEntry(
       add(d);
     }
   }
-  if (thrown === null && entry.navigationOwner) for (const d of nonNativeIslands(compiler, result, entry)) add(d);
+  if (end.kind === 'built' && entry.navigationOwner) for (const d of nonNativeIslands(compiler, end.result, entry)) add(d);
   for (const odd of unread.values()) onUnread?.(entry.page, odd.file, odd.why);
   return found;
 }

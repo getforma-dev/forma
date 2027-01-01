@@ -2,8 +2,10 @@
 // @getforma/compiler that exports only `import` (as 3.2.0 does) with a
 // formaSsrPlugin that reports what comment markers in the entry say, and a CJS
 // esbuild whose build() drives plugins the way esbuild does (setup, onStart,
-// onEnd, a rejection carrying `errors`). The real packages run in the slow
-// suite (tests/slow/).
+// onEnd, a rejection carrying `errors`). It bundles nothing: the bundle of the
+// pages (FORMA-586) gets an answer without a metafile from it, and the tests of
+// what the build refuses install the real esbuild (installRealEsbuild). The
+// real packages run in the slow suite (tests/slow/).
 //
 // Markers in an entry file:
 //   // report: CODE LINE COL message   a diagnostic
@@ -12,8 +14,50 @@
 //   // pageerror: text                  a page-level onEnd error with no location
 //   // esbuild: LINE COL message       an uncoded esbuild error at that place
 
+import { copyFileSync, cpSync, existsSync, linkSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import { makeStack, write } from './fixtures.js';
+
+const OWN_ESBUILD = path.dirname(createRequire(import.meta.url).resolve('esbuild/package.json'));
+
+/** `from` at `to`, each file a hard link to its own (a copy where the file system gives none): the tests change neither. */
+function linkTree(from: string, to: string): void {
+  if (!statSync(from).isDirectory()) {
+    try {
+      linkSync(from, to);
+    } catch {
+      copyFileSync(from, to);
+    }
+    return;
+  }
+  mkdirSync(to, { recursive: true });
+  for (const name of readdirSync(from)) linkTree(path.join(from, name), path.join(to, name));
+}
+
+/**
+ * Puts the REAL esbuild under `npmDir/node_modules`, in place of a stand-in:
+ * this package's own install, its scripts copied and its program (10 MB, in
+ * the platform package beside it) hard-linked, so that an app costs no disk.
+ *
+ * The real esbuild bundles what a page imports (FORMA-586), and the fixtures
+ * install a Forma package as its package.json alone. Each of them gets an
+ * entry file here, a CommonJS module, from which every name can be imported:
+ * the app then builds as one with the real packages does.
+ */
+export function installRealEsbuild(npmDir: string): void {
+  const nm = path.join(npmDir, 'node_modules');
+  rmSync(path.join(nm, 'esbuild'), { recursive: true, force: true });
+  cpSync(OWN_ESBUILD, path.join(nm, 'esbuild'), { recursive: true });
+  const platforms = path.join(path.dirname(OWN_ESBUILD), '@esbuild');
+  rmSync(path.join(nm, '@esbuild'), { recursive: true, force: true });
+  if (existsSync(platforms)) linkTree(platforms, path.join(nm, '@esbuild'));
+  const forma = path.join(nm, '@getforma');
+  for (const name of existsSync(forma) ? readdirSync(forma) : []) {
+    const entry = path.join(forma, name, 'index.js');
+    if (name !== 'compiler' && !existsSync(entry) && existsSync(path.join(forma, name, 'package.json'))) write(entry, 'module.exports = {};\n');
+  }
+}
 
 export const FAKE_COMPILER = `
 import { readFileSync } from 'node:fs';
@@ -58,6 +102,9 @@ export const FAKE_ESBUILD = `
 const fs = require('fs');
 const path = require('path');
 exports.build = async (options) => {
+  // The bundle of the pages (src/core/bundle.ts) asks for a metafile. A stand-in
+  // has none to give: check then finds the files by its own walk, and judges nothing.
+  if (options.metafile) return { errors: [], warnings: [], outputFiles: [] };
   const starts = [];
   const ends = [];
   const api = { initialOptions: options, onStart: (f) => starts.push(f), onEnd: (f) => ends.push(f), onLoad() {}, onResolve() {} };

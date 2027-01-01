@@ -2,8 +2,8 @@
 // (BB-068; the main thread's side and the reasons are in compiler-host.ts).
 //
 // It answers one request at a time or several at once (an MCP session's calls
-// overlap), each with plain data. The engine is checkEntry, as on a caller's
-// own thread, over this thread's own sessionToolchain: the compiler and esbuild
+// overlap), each with plain data. The engines are checkEntry and bundlePages
+// (bundle.ts), as on a caller's own thread, over this thread's own sessionToolchain: the compiler and esbuild
 // are loaded once and kept, and one esbuild service serves every request, with
 // the holds counted as D57 and D65d rule. A build that never settles while this
 // thread stays free is abandoned here by checkEntry's own deadline; a thread
@@ -22,6 +22,7 @@
 
 import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
+import { bundlePages } from './bundle.js';
 import { checkEntry, errnoOf, noHandleLeft, transformVerdict, type LoadedCompiler } from './compiler.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
 import type { RunsIn } from './project.js';
@@ -106,6 +107,16 @@ async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<Wo
   }
 }
 
+async function bundle(req: Extract<WorkerRequest, { kind: 'bundle' }>): Promise<WorkerReply> {
+  const esbuild = await load(toolchain.esbuild(req.request.npmDir, req.at));
+  const since = caught.length;
+  try {
+    return { id: req.id, kind: 'bundle', bundled: plain(await bundlePages(esbuild, req.request, () => caughtSince(since))) };
+  } finally {
+    await esbuild.stop?.();
+  }
+}
+
 async function transform(req: Extract<WorkerRequest, { kind: 'transform' }>): Promise<WorkerReply> {
   const esbuild = await load(toolchain.esbuild(req.npmDir));
   try {
@@ -119,6 +130,7 @@ async function answer(req: WorkerRequest): Promise<WorkerReply> {
   try {
     if (req.kind === 'compiler') return await compilerFacts(req);
     if (req.kind === 'entry') return await entry(req);
+    if (req.kind === 'bundle') return await bundle(req);
     if (req.kind === 'transform') return await transform(req);
     await toolchain.close?.();
     return { id: req.id, kind: 'closed' };
