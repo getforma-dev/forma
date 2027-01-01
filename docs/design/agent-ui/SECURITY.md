@@ -321,7 +321,7 @@ Four rules hold for all of them.
 
 Four things are left to the page's own code, beside those of the paragraph above. A component written by hand that reads a list gives its length to `count`, and the rows that it will draw of it. Where each entry of the list is a row, it says so to `prop`, and a list that finds no room is then not resolved first. One that shows an object asks `RenderContext.text` for its text. One that works out a text for each row of a list, in `derive` or by hand, keeps it short: it is not counted. And a list that the application writes into the data itself is bounded by what is drawn of it, not by what is stored.
 
-A cap changes only together with its test, in one pull request. FORMA-533 puts the memory and log bounds in CI.
+A cap changes only together with its test, in one pull request. What a page costs itself, in bytes, writes and memory, is held too: [BUDGETS.md](BUDGETS.md).
 
 ## 7. Requirements
 

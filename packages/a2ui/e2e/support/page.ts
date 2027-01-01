@@ -73,10 +73,10 @@ export const test = base.extend<{ problems: string[]; mode: Mode; media: string;
 });
 export { expect } from './engine.js';
 
-/** The first of the two packages in this folder whose published files are older than their source. */
-export function staleIn(packages: string): string | undefined {
+/** The first of these packages in this folder whose published files are older than their source. */
+export function staleIn(packages: string, names = ['ag-ui', 'a2ui']): string | undefined {
   const newest = (folder: string): number => Math.max(...readdirSync(resolve(packages, folder), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => statSync(resolve(entry.parentPath, entry.name)).mtimeMs));
-  return ['ag-ui', 'a2ui'].find(name => newest(`${name}/src`) > newest(`${name}/dist`));
+  return names.find(name => newest(`${name}/src`) > newest(`${name}/dist`));
 }
 
 /** The tests that read the published files need them to be as new as the source. */
