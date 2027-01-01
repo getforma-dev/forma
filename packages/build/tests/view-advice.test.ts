@@ -30,8 +30,6 @@ function club(line: string, plain = false) {
   };
   for (const [file, name] of [[CATALOG, 'catalog.ts'], [VIEW, 'Goal.tsx']] as const) app.write(file, readFileSync(join(GUIDE, name), 'utf8').replaceAll('\r\n', '\n'));
   edit(CATALOG, '    note: [', "    thanks: [optional(string), 'A line of thanks.'],\n    givers: [optional(rows('id', { id: [string, 'The id.'], name: [string, 'The name.'], word: [optional(string), 'A word.'] })), 'Who gave.'],\n    note: [");
-  edit(CATALOG, 'optional, string', 'optional, rows, string');
-  edit(VIEW, '{ createShow, h }', '{ createList, createShow, h }');
   edit(VIEW, '      {props.note}\n', `      ${line}\n`);
   if (plain) {
     edit(CATALOG, "  derive: { step: when('unit', { euros: 5, hours: 1 }), filled: inPage(0) },\n", '');
