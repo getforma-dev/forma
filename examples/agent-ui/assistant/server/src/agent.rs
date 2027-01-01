@@ -20,7 +20,7 @@ use crate::Assistant;
 
 /// What a model is told that this application is for, when a model writes the second screen.
 #[cfg(feature = "model")]
-pub(crate) const ABOUT: &str = "You help a person look after their monthly subscriptions. When they ask what a year costs, draw a short summary: a List with a line for each of the subscriptions, what all of them cost, and a Button that says Done, with the event year_done. The names and the sums are placed for you.";
+pub(crate) const ABOUT: &str = "You help a person look after their monthly subscriptions. When they ask what a year costs, draw a short summary: a List with a line for each of the subscriptions, what all of them cost, and a Button that says Done, with the event year_done. The names and the sums are placed for you. The page has its title already, so begin headings with ##.";
 
 /// What a thread remembers: the subscriptions, and the one that the agent has asked about and not heard of yet.
 #[derive(Clone, Serialize, Deserialize)]
@@ -86,13 +86,14 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
         }
         turn.show().await?;
         let month: u64 = turn.state.plans.iter().map(|plan| plan.cents).sum();
-        return match (answer, asked) {
+        match (answer, asked) {
             (Some(true), Some(name)) => {
-                turn.say(format!("{name} is cancelled. You pay {} a month now.", money(month))).await
+                turn.say(format!("{name} is cancelled. You pay {} a month now.", money(month))).await?;
             }
-            (Some(false), Some(name)) => turn.say(format!("{name} stays.")).await,
-            _ => Ok(()),
-        };
+            (Some(false), Some(name)) => turn.say(format!("{name} stays.")).await?,
+            _ => {}
+        }
+        // And on: a sentence can come with the answer, from a page that did not know of the question when it was said.
     }
 
     let said = turn.said().map(str::to_lowercase).unwrap_or_default();

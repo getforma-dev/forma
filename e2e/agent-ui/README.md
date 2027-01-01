@@ -7,7 +7,7 @@ the official JSON Schema, the official client, and our own reader, `@getforma/ag
 
 ```bash
 npm ci --ignore-scripts
-npm run build -w packages/ag-ui -w packages/a2ui
+npm run build
 (cd e2e/agent-ui && npm ci --ignore-scripts)
 node --test e2e/agent-ui/*.test.mjs
 ```

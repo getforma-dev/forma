@@ -10,7 +10,7 @@ cd admin && npm ci && npm run build && cd ..
 cargo run
 ```
 
-Open [http://localhost:3000](http://localhost:3000). Move a slider and press **Split it**, or say
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Move a slider and press **Split it**, or say
 `94 for 3 with 20% tip`. The screen is in the HTML that the server sends, so it is there with scripts turned off too.
 The server listens on your machine alone, and `FORMA_PORT` picks another port.
 
@@ -51,9 +51,9 @@ What the agent does with one request is the function `reply`, and its rules for 
 ```
 
 Add `"by"` to the list, and `60 by 4` is a bill of 60 between four. For a second button, give it an action of its own on
-the screen, `Event::new("again")`, and ask in `reply` whether `turn.pressed("again").is_some()`. `Bill` is what the
-conversation remembers. It is the server's: `turn.show()` saves it and sends the page what changed, and no page can
-send one of its own.
+the screen, `Event::new("again")`, and ask at the start of `reply`, before `bill`: `let again = turn.pressed("again").is_some();`.
+`Bill` is what the conversation remembers. It is the server's: `turn.show()` saves it and sends the page what changed,
+and no page can send one of its own.
 
 ## Put a model in
 
@@ -67,8 +67,7 @@ zero data retention may not be able to use it, and `ANTHROPIC_MODEL` names anoth
 `claude-haiku-5-5`. `ANTHROPIC_BASE_URL` names another address than the API's own, such as a gateway of yours.
 `src/model.rs` is the call to the API. `forma-a2ui` tells the model what it may draw, checks every message that it
 writes, has a wrong answer corrected, and draws nothing that is not valid. The key is read from the environment and
-sent in one header, to that address alone. It is never logged and never stored. Without the feature nothing of this is
-compiled.
+sent in one header, to that address alone, and never logged or stored. Without the feature nothing of this is compiled.
 
 When the API does not answer, the page says only that the assistant could not finish. The reason is in the log of the
 server, by the line `tracing::warn!("{why}")` in `src/model.rs`.
@@ -77,6 +76,8 @@ server, by the line `tracing::warn!("{why}")` in `src/model.rs`.
 
 - **Everybody is one person.** `You` in `src/main.rs` stands in for your sign-in, so every visitor has the same
   bill. Give `owner_key` what your sign-in knows, and each person has a conversation of their own.
+- **`origin` in `src/main.rs` is the address that people open.** At another one the screen is drawn twice and what was
+  typed is lost. Any other name than it and this machine's own gets a 403, so no site can point its name here and read the bill.
 - **The conversations are in memory**, and are gone when the server stops. `MemoryThreadStore` is the line to change.
 - **With a model, whoever reaches the page spends your key.** Sign people in first, and give the endpoint a budget.
 - Commit both lockfiles, and build the page before the server: the binary embeds `admin/dist`.

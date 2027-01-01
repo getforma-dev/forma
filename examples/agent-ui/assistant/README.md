@@ -51,6 +51,10 @@ thread has it, and the page asks the server for the rest.
 | The second screen is written | It comes back whole, after the first one: it is the thread's and not in the document | The same |
 | The agent takes long | The run ends with the page that asked, and the sentence stands without an answer | It waits, as above, and then has the answer |
 
+A tab that was open before the question was asked knows of none. The first thing that a person says there brings the
+question, their words stay in the field, and the page says that the question comes first. A client that sends words together with the
+answer has both dealt with: `reply` settles the answer and goes on.
+
 [SSR.md, section 4.4](../../../docs/design/agent-ui/SSR.md) has the reasons, and
 [`examples.test.mjs`](../../../e2e/agent-ui/examples.test.mjs) holds every cell. With `STEP=1` the agent takes one
 step for each line that you type into the terminal of the server, so you can try each of them by hand.

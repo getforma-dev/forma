@@ -28,7 +28,7 @@ use crate::Board;
 
 /// What a model is told that this application is for, when a model stands in for the rules.
 #[cfg(feature = "model")]
-pub(crate) const ABOUT: &str = "You help the operator of a bicycle hire. The board with all stations is on the page already. Answer a question under it with a heading, a sentence, and the figure or the table that is about it. Put them one under the other in a Column, because the place is narrow. Each table stands in its order already, so give it no sort and no more, and draw no button.";
+pub(crate) const ABOUT: &str = "You help the operator of a bicycle hire. The board with all stations is on the page already. Answer a question under it with a heading, a sentence, and the figure or the table that is about it. Put them one under the other in a Column, because the place is narrow. Each table stands in its order already, so give it no sort and no more, and draw no button. The page has its title already, so begin headings with ##.";
 
 const COLUMNS: [(&str, &str); 4] =
     [("station", "Station"), ("rides", "Rides today"), ("bikes", "Bicycles"), ("free", "Free docks")];

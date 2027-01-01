@@ -3,8 +3,11 @@
 use std::convert::Infallible;
 use std::fmt::Display;
 
-use axum::extract::{FromRequestParts, State};
-use axum::http::{request::Parts, StatusCode};
+use axum::extract::{FromRequestParts, Request, State};
+use axum::http::uri::{Authority, Uri};
+use axum::http::{header::HOST, request::Parts, StatusCode};
+use axum::middleware::{from_fn_with_state, Next};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::basic;
@@ -94,6 +97,18 @@ async fn home(State(app): State<App>) -> Result<PageResponse, StatusCode> {
     page.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+/// Answers only to the names of this machine and to that of `origin`, so that no site can point a name of its own at this
+/// machine and read what is here.
+async fn known_host(State(origin): State<String>, request: Request, next: Next) -> Response {
+    let origin: Option<Uri> = origin.parse().ok();
+    let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()?.parse::<Authority>().ok());
+    let names = [Some("localhost"), Some("127.0.0.1"), Some("[::1]"), origin.as_ref().and_then(Uri::host)];
+    if host.is_some_and(|host| names.contains(&Some(host.host()))) {
+        return next.run(request).await;
+    }
+    StatusCode::FORBIDDEN.into_response()
+}
+
 /// Says why the server cannot start, and ends it.
 fn stop(why: impl Display) -> ! {
     eprintln!("\n  {why}\n");
@@ -154,7 +169,8 @@ async fn main() {
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/sw.js", get(sw::serve_sw::<Assets>))
         .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
-        .with_state(App { talk, page: page.clone() });
+        .with_state(App { talk, page: page.clone() })
+        .layer(from_fn_with_state(origin.clone(), known_host));
     // Printed only while this process owns the port.
     println!("FORMA_LISTENING {origin}");
     axum::serve(listener, routes).await.unwrap_or_else(|error| stop(error));

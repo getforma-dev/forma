@@ -39,6 +39,10 @@ In the script of the page it is one more catalog, and in the build one more name
   catalogs: [basicCatalog, dataCatalog],
 ```
 
+So a second catalog is named in three places: `catalogs` of the build, `Setup::catalogs` of the server, and `catalogs` of
+the page's script. When the log of the server says that a catalog "is not here", one of the last two lacks it. `REPLY_FAILED` lists
+those that both have.
+
 ## With a model
 
 ```bash

@@ -23,5 +23,9 @@ node examples/agent-ui/assistant/build.mjs
 cargo run --manifest-path examples/agent-ui/assistant/server/Cargo.toml
 ```
 
-The server prints the address it listens on, and `FORMA_PORT` picks the port. The second example is the same with
+Here the build prints warnings of esbuild about imports without an effect (`ignored-bare-import`), because the packages
+are links into this repository. Nothing is wrong, and an application that installs them has none.
+
+The server prints the address it listens on, and `FORMA_PORT` picks the port. It answers 403 under any other name than this
+machine's own ([`origin.rs`](agent-ui/origin.rs)), so that no site can point its name here and read what is on the page. The second example is the same with
 `board` in both lines. [`e2e/agent-ui/examples.test.mjs`](../e2e/agent-ui/examples.test.mjs) holds both in Chromium.

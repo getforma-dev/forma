@@ -47,19 +47,19 @@ h1 {
   }
 }
 
-/* The question of the agent, with the page's two buttons. */
+/* The question of the agent: a box while something stands in it. With `askPerson` its sentence for a screen reader is there
+   before it has words, so the place is never `:empty`, and it stays on the page. */
 #question {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
   align-items: center;
+}
+
+#question:has(button) {
   padding: 0.75rem;
   border: 1px solid var(--accent);
   border-radius: 0.75rem;
-}
-
-#question:empty {
-  display: none;
 }
 
 .talk,

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { BOARD_ANSWER, startModel } from './model-server.mjs';
-import { ROOT, run, serve, stopServers, targetDir } from './starter.mjs';
+import { ROOT, answersToItsNames, run, serve, stopServers, targetDir } from './starter.mjs';
 
 const EXAMPLES = join(ROOT, 'examples/agent-ui');
 let browser;
@@ -102,6 +102,14 @@ test('the assistant: with scripts off the first response shows the subscriptions
   const question = tab.page.locator('#question');
   assert.equal(await question.isVisible(), false);
   assert.equal(await question.getAttribute('aria-live'), 'polite');
+  // Nor with `askPerson`, whose empty sentence for a screen reader stands there from the start.
+  const box = child => question.evaluate((place, child) => {
+    place.append(document.createElement(child));
+    const { display, borderTopWidth, paddingTop } = getComputedStyle(place);
+    place.replaceChildren();
+    return [display, borderTopWidth, paddingTop];
+  }, child);
+  assert.deepEqual([await box('div'), await box('button')], [['flex', '0px', '0px'], ['flex', '1px', '12px']]);
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
   assert.equal(await question.isVisible(), true);
@@ -179,6 +187,51 @@ test('the assistant: a question that is open is there after a reload, after Back
   assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();
+});
+
+test('the assistant: a sentence in a tab that did not know of the question stays with the person, and one that comes with an answer is answered too', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant);
+  const person = await visitor(server);
+  const [first, silent] = [await person.open(), await person.open()];
+  await first.say('cancel the gym');
+  await first.says('#question', QUESTION);
+  // The other tab was open before that. The server asks it the question, and keeps nothing of what it said.
+  await silent.say('hello');
+  await silent.says('#question', QUESTION);
+  await silent.says('#notice', 'The assistant has a question. Answer it first.');
+  assert.deepEqual([await silent.page.locator('#words').inputValue(), await silent.said()], ['hello', []]);
+  await silent.press('No, keep it');
+  await silent.heard(1);
+  await silent.over();
+  assert.deepEqual([await silent.said(), await silent.notice()], [['Gym stays.'], '']);
+  await silent.page.locator('#words').press('Enter');
+  await silent.heard(3);
+  assert.deepEqual([(await silent.said()).slice(1).map(words => words.slice(0, 16)), await silent.page.locator('#words').inputValue()], [['hello', 'I can cancel a s'], '']);
+
+  // Another client than this package's sends the words with the answer, as the standard has it.
+  await silent.say('cancel the films');
+  await silent.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
+  await silent.page.route('**/agent', route => {
+    const body = route.request().postDataJSON();
+    assert.equal(body.resume.length, 1);
+    body.messages.push({ id: 'beside-the-answer', role: 'user', content: 'what does a year cost' });
+    return route.continue({ postData: JSON.stringify(body) });
+  }, { times: 1 });
+  await silent.press('Yes, cancel it');
+  await silent.page.getByRole('button', { name: 'Done' }).waitFor();
+  assert.equal((await silent.lines('plans'))[0], '4 subscriptions, 50.98 a month');
+  assert.match((await silent.said()).at(-1), /^Films is cancelled/);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('both answer to the names of this machine alone: under another one there is no page, no cookie and no run', { timeout: 900_000 }, async () => {
+  for (const binary of Object.values(binaries)) {
+    const server = await serve(binary);
+    await answersToItsNames(server);
+    await server.stop();
+  }
 });
 
 test('the assistant: a second screen is written piece by piece while the first stays, a second tab waits for it, and a reload brings it back whole or not at all', { timeout: 900_000 }, async () => {

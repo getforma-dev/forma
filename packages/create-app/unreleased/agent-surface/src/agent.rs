@@ -16,7 +16,7 @@ use crate::Agent;
 
 /// What a model is told that this application is for, when a model stands in for the rules.
 #[cfg(feature = "model")]
-pub const ABOUT: &str = "You help people split a bill between friends. Show the sums on a screen that they can change, and do the arithmetic yourself.";
+pub const ABOUT: &str = "You help people split a bill between friends. Show the sums on a screen that they can change, and do the arithmetic yourself. The page has its title already, so begin headings with ##.";
 
 /// What a thread remembers: the bill in cents, the tip in percent, and how many people share it. It is the
 /// server's, and no page sends it.

@@ -9,7 +9,7 @@ import { after, before, test } from 'node:test';
 import { chromium } from '@playwright/test';
 import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
 import { startModel } from './model-server.mjs';
-import { ROOT, STARTER, buildServer, run, serve, stopServers, takeStarter, targetDir } from './starter.mjs';
+import { ROOT, STARTER, answersToItsNames, buildServer, run, serve, stopServers, takeStarter, targetDir } from './starter.mjs';
 
 const NAME = 'bill-split';
 /** A key for the stand-in. It opens nothing anywhere. */
@@ -121,6 +121,18 @@ test('nothing in the first minute looks like a fault: the build of the page and 
   await server.stop();
 });
 
+test('the address of the README is the one that the page is drawn for, and under a name that is not this machine\'s there is nothing to read', { timeout: 900_000 }, async () => {
+  assert.match(readme(), /Open \[http:\/\/127\.0\.0\.1:3000\]\(http:\/\/127\.0\.0\.1:3000\)/);
+  assert.doesNotMatch(readme(), /localhost/);
+  const server = await serve(rules);
+  await answersToItsNames(server);
+  const person = await visit(server);
+  assert.match(await person.response.text(), new RegExp(`"mediaOrigins":\\["${server.origin}"\\]`));
+  assert.equal(new URL(server.origin).hostname, '127.0.0.1');
+  await person.context.close();
+  await server.stop();
+});
+
 test('a person changes a field and presses the button, then says a sentence, all by keyboard: the screen and the words follow, and stay after a reload', { timeout: 900_000 }, async () => {
   const server = await serve(rules);
   const person = await visit(server);
@@ -209,7 +221,8 @@ test('one edit each changes the name of the agent, a word, a component, a colour
   for (const call of ['Event::new("again")', 'turn.pressed("again").is_some()']) assert(readme().includes(call), call);
   edits.push(['"people", "split"]))?', '"people", "split", "again"]))?'],
     ['        .data("/amount"', '        .add("again", Button::new().child("again_label").action(Event::new("again")))?\n        .add("again_label", Text::new().text("Start again"))?\n        .data("/amount"'],
-    ['    // The one way from the state', '    if turn.pressed("again").is_some() {\n        turn.state = Bill::default();\n    }\n    // The one way from the state']);
+    ['    let bill = &mut turn.state;', `    ${readme().match(/at the start of `reply`, before `bill`: `(let again = [^`]+;)`/)[1]}\n    let bill = &mut turn.state;`],
+    ['    let heard = said', '    if again {\n        *bill = Bill::default();\n    }\n    let heard = said']);
   const change = (file, edits) => writeFileSync(file, edits.reduce((text, [from, to]) => {
     assert.equal(text.split(from).length, 2, `${from} is in ${file} once`);
     return text.replace(from, to);
@@ -521,6 +534,7 @@ test('npm run dev builds the inspector in, and its button shows what the agent s
       watch.once('exit', () => reject(new Error(`the build ended: ${printed}`)));
       setTimeout(() => reject(new Error(`the build did not finish: ${printed}`)), 120_000).unref();
     });
+    assert.doesNotMatch(printed, /BUILD-\d+|\bwarning\b|\bOVER\b|\berror:/i, 'nothing in it looks like a fault');
     const server = await serve(rules);
     const person = await visit(server);
     await person.page.waitForSelector('.talk button:enabled');

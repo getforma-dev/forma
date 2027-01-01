@@ -2,8 +2,10 @@
 // packed archives of this tree's packages and crates. Until the first release nothing of it is on a registry, so the
 // archives stand in for one, and `create-app` does not offer the starter: this copies the folder with that package's
 // own functions. FORMA-537 moves the folder, and then `create-app` and its scaffold gate do all of this.
+import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { request } from 'node:http';
 import { appendFileSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -107,6 +109,28 @@ export function buildServer(app, name, features = []) {
   const binary = join(app, `server-${builds += 1}`);
   copyFileSync(join(targetDir(), 'debug', name), binary);
   return binary;
+}
+
+/** What a server answers under the name that a request gives it, which is the page's address in a browser. */
+const asked = (server, host, { path = '/', method = 'GET' } = {}) => new Promise((resolve, reject) => {
+  const sent = request(`${server.origin}${path}`, { method, headers: { host, origin: `http://${host}`, 'content-type': 'application/json' } }, answer => {
+    let body = '';
+    answer.setEncoding('utf8').on('data', text => { body += text; }).on('end', () => resolve({ status: answer.statusCode, cookie: answer.headers['set-cookie'], body }));
+  });
+  sent.on('error', reject).end(method === 'POST' ? '{}' : undefined);
+});
+
+/** A site that has pointed its own name at this machine is of one origin with what it finds here. So only the names of this machine find anything. */
+export async function answersToItsNames(server) {
+  const { port } = new URL(server.origin);
+  for (const name of ['localhost', '127.0.0.1', '[::1]']) for (const host of [name, `${name}:${port}`]) {
+    const { status, body } = await asked(server, host);
+    assert.deepEqual([status, body.includes('data-forma-place')], [200, true], host);
+    assert.notEqual((await asked(server, host, { path: '/agent', method: 'POST' })).status, 403, host);
+  }
+  for (const host of ['evil.example', `evil.example:${port}`, `localhost.evil.example:${port}`, `127.0.0.1.evil.example:${port}`, `localhost@evil.example:${port}`]) {
+    for (const to of [{}, { path: '/agent', method: 'POST' }]) assert.deepEqual(await asked(server, host, to), { status: 403, cookie: undefined, body: '' }, host);
+  }
 }
 
 const started = new Set();

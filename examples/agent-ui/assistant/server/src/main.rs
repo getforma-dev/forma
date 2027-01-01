@@ -15,7 +15,7 @@ use std::fmt::Display;
 
 use axum::extract::State;
 use axum::http::StatusCode;
-use axum::middleware::from_fn;
+use axum::middleware::{from_fn, from_fn_with_state};
 use axum::routing::get;
 use axum::Router;
 use forma_a2ui::basic;
@@ -33,6 +33,8 @@ mod agent;
 #[cfg(feature = "model")]
 #[path = "../../../../../packages/create-app/unreleased/agent-surface/src/model.rs"]
 mod model;
+#[path = "../../../origin.rs"]
+mod origin;
 #[path = "../../../pace.rs"]
 mod pace;
 #[path = "../../../visitor.rs"]
@@ -133,7 +135,8 @@ async fn main() {
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/sw.js", get(sw::serve_sw::<Assets>))
         .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
-        .with_state(App { talk, page: page.clone() });
+        .with_state(App { talk, page: page.clone() })
+        .layer(from_fn_with_state(origin.clone(), origin::known_host));
     println!("FORMA_LISTENING {origin}");
     axum::serve(listener, routes).await.unwrap_or_else(|error| stop(error));
 }
