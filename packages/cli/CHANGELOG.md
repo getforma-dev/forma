@@ -33,6 +33,7 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma verify full` compiled a crate again in every run where the crate had a
   `build.rs` once, and `target/` was then copied from another checkout. It now
   compiles it once.
+- The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]
 
