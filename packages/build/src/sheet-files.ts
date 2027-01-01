@@ -6,6 +6,9 @@
  * names it there. That holds for a sheet that a page imports and for `cssEntries` alike. An address that is not relative,
  * `data:`, `https:`, `//host`, `/static/pin.png` or `#name`, stays word for word, and nothing is ever fetched.
  *
+ * Without a file, an address in a sheet that a page imports stops the build. In `cssEntries` it stays as it is written, with
+ * one warning for all: before 3.3 the build left every address there alone, and a server may answer it.
+ *
  * What a sheet names is published, and most sheets come with a package that nobody reads. So only pictures and fonts are
  * taken, and the sheet of a package gets files of installed packages alone, whatever path or link leads out of them.
  *
@@ -122,21 +125,21 @@ export class SheetFiles {
           unanswered.push(found);
           return { path, external: true };
         });
-        // The bundler takes `image-set("a.png" 1x)` as it is written. It means `image-set(url("a.png") 1x)`, which it reads.
         builder.onLoad({ filter: /\.css$/, namespace: 'file' }, ({ path }) => {
           const css = readFileSync(path, 'utf8');
           if (!/image-set\(/i.test(css)) return undefined;
-          const contents = withAddresses(css, ({ kind, value }) => (kind === 'image' ? `url(${cssString(value)})` : undefined));
-          // The class names of a module are the bundler's to change only where the one who bundles lets it.
-          return { contents, loader: path.endsWith('.module.css') ? builder.initialOptions.loader?.['.module.css'] ?? 'local-css' : 'css' };
+          return { contents: withUrls(css), loader: path.endsWith('.module.css') ? 'local-css' : 'css' };
         });
       },
     };
   }
 }
 
+/** The bundler takes `image-set("a.png" 1x)` as it is written. It means `image-set(url("a.png") 1x)`, which it reads. */
+export const withUrls = (css: string): string => withAddresses(css, ({ kind, value }) => (kind === 'image' ? `url(${cssString(value)})` : undefined));
+
 /** The file that a relative address leads to. `?v=4.7.0` and `#iefix` are no part of its name, and stay behind the new one. */
-function fileOf(address: string, sheet: string): { file: string; rest: string } {
+export function fileOf(address: string, sheet: string): { file: string; rest: string } {
   const [, path = '', rest = ''] = /^([^?#]*)([^]*)$/.exec(address) ?? [];
   return { file: resolve(dirname(realpathSync(sheet)), decoded(path)), rest };
 }
@@ -150,14 +153,31 @@ function decoded(path: string): string {
   }
 }
 
-/** The refusal for all of a build's addresses without a file, each with its sheet and line. */
-export function unansweredError(unanswered: readonly Unanswered[]): Error {
-  const lines = unanswered.map(({ sheet, address, reason }) => {
-    const css = readFileSync(sheet, 'utf8');
+/** One line for each address, with its sheet and the lines on which it stands there. */
+function linesOf(unanswered: readonly Unanswered[], more: (address: string) => string = () => ''): string {
+  const found = unanswered.map(({ sheet, address, reason }) => {
+    const css = readFileSync(sheet, 'utf8'), path = shownPath(realpathSync(sheet));
     const at = [...new Set(addressesIn(css).filter(({ value }) => value === address).map(({ start }) => lineAt(css, start)))];
-    return `${shownPath(realpathSync(sheet))}${at.length > 0 ? `:${at.join(', ')}` : ''}  ${address}: ${reason}`.replace(/[\u0000-\u001f\u007f]/g, '?'); // A package's sheet can say anything.
+    const text = `${path}${at.length > 0 ? `:${at.join(', ')}` : ''}  ${address}: ${reason}${more(address)}`.replace(/[\u0000-\u001f\u007f]/g, '?'); // A package's sheet can say anything.
+    return { path, line: at[0] ?? 0, text };
   });
-  return new Error(`@getforma/build: a style sheet names a file that the build cannot take
-  - ${[...new Set(lines)].join('\n  - ')}
-  A relative address is a file beside the sheet that says it. Correct the address, or put the file there. An address that your server answers itself begins with a slash, as in url(/static/pin.png).`);
+  // The bundler reads sheets side by side, so they come in any order.
+  found.sort((a, b) => (a.path === b.path ? a.line - b.line : a.path < b.path ? -1 : 1));
+  return [...new Set(found.map(({ text }) => text))].join('\n  - ');
 }
+
+/** The refusal for the sheets that pages import. */
+export const unansweredError = (unanswered: readonly Unanswered[]): Error => new Error(`@getforma/build: a style sheet names a file that the build cannot take
+  - ${linesOf(unanswered)}
+  A relative address is a file beside the sheet that says it. Correct the address, or put the file there. An address that your server answers itself begins with a slash, as in url(/static/pin.png).`);
+
+/** What a browser asks for when a sheet of the output says `address`. */
+function askedFor(address: string): string {
+  const server = 'http://localhost';
+  return URL.canParse(address, server + SERVED) ? new URL(address, server + SERVED).href.replace(server, '') : address;
+}
+
+/** The one warning for the addresses in `cssEntries` that stay as they are. */
+export const leftWarning = (left: readonly Unanswered[]): string => `cssEntries: the build has no file for these addresses, and leaves them as they are written
+  - ${linesOf(left, address => `. A browser will ask for ${askedFor(address)}`)}
+  Where your server answers what the browser asks for, write that in the sheet, with its slash in front, and the build says nothing of it. Where it does not, correct the address, or put the file there.`;
