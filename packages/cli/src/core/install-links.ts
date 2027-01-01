@@ -58,23 +58,35 @@ export function isOutside(root: string, dir: string): boolean {
   return rel.split(path.sep)[0] === '..' || path.isAbsolute(rel);
 }
 
-/** Whether `npmDir` has the place of a Stack app's npm folder: admin/, beside a Cargo.toml. */
-export function isAdmin(npmDir: string): boolean {
+function hasCargoToml(dir: string): boolean {
   try {
-    return path.basename(npmDir) === 'admin' && statSync(path.join(path.dirname(npmDir), 'Cargo.toml')).isFile();
+    return statSync(path.join(dir, 'Cargo.toml')).isFile();
   } catch {
     return false;
   }
 }
 
-/** Whether a Stack app's admin/ is a link that leads out of the app: to another checkout's, which no line may change (BB-292). */
+/** Whether `npmDir` has the place of a Stack app's npm folder: admin/, beside a Cargo.toml. */
+export function isAdmin(npmDir: string): boolean {
+  return path.basename(npmDir) === 'admin' && hasCargoToml(path.dirname(npmDir));
+}
+
+/**
+ * Whether a Stack app's admin/ is a link to another checkout's, which no line
+ * may change (BB-292): what it leads to stands in an app of its own, beside a
+ * Cargo.toml. A frontend/ beside the app's backend/ (BB-194) is the app's own,
+ * also where the Cargo.toml of a workspace is above both.
+ */
 export function adminLinked(npmDir: string): boolean {
   if (!isLink(npmDir) || !isAdmin(npmDir)) return false;
   try {
-    return isOutside(realpathSync.native(path.dirname(npmDir)), realpathSync.native(npmDir));
+    const root = realpathSync.native(path.dirname(npmDir));
+    const real = realpathSync.native(npmDir);
+    const holder = path.dirname(real);
+    return isOutside(root, real) && isOutside(holder, root) && hasCargoToml(holder);
   } catch {
     // It leads nowhere.
-    return true;
+    return false;
   }
 }
 

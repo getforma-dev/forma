@@ -474,7 +474,7 @@ function foreignLock(npmDir: string): string | null {
  * BB-289, BB-292: a command that installs in the app's npm folder, for a line
  * that forma prints. Through a linked node_modules, or a linked scope folder in
  * it, an install changes the other folder, so the links go first. Where admin/
- * itself leads out of the app there is no command: words stand in for it. Every
+ * itself is another checkout's there is no command: words stand in for it. Every
  * such line comes through here; a list of them only with its first.
  */
 export function ownInstall(npmDir: string, command: string): string {
@@ -569,8 +569,8 @@ export function npmFolderName(project: Project): string {
 
 /**
  * The app's own CLI as a command line for the folder the command ran in
- * (BB-171). In an admin/ that leads out of the app it would run for the
- * checkout that is there, so from outside that folder it starts by its path (BB-292).
+ * (BB-171). In an admin/ that is another checkout's it would run for that
+ * one, so from outside that folder it starts by its path (BB-292).
  */
 export function npxLine(project: Project, cwd: string, args: string): string {
   // From inside the real folder it is `..` alone.

@@ -25,8 +25,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where `node_modules/@getforma`, or another scope folder, is a link to another
   checkout's, each suggested install command first removes the link, and the
   message names it. The `npm install` and `npm i -D -E` that the CLI suggested
-  broke the other checkout's packages. Where `admin/` itself is a link to a folder
-  outside the app, the CLI says so and suggests no command that installs there.
+  broke the other checkout's packages. Where `admin/` itself is a link to another
+  checkout's, the CLI says so and suggests no command that installs there.
 - `forma verify full` compiled a crate again in every run where the crate had a
   `build.rs` once, and `target/` was then copied from another checkout. It now
   compiles it once.

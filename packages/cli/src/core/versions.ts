@@ -269,7 +269,7 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   if (old && npmIsOff && crates.length > 0) lines.push(addCli(project.npmDir, cliVersion));
   const pinned = npmIsOff ? [] : pinnedCrates(project, npm[0].version);
   const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
-  // In an admin/ that leads out of the app, cargo takes the checkout that is there for the workspace (BB-292).
+  // In an admin/ that is another checkout's, cargo takes that one for the workspace (BB-292).
   const linked = adminLinked(project.npmDir);
   const how = npmIsOff ? installHow(project.npmDir, `run the next lines in ${npmFolderName(project)}`) : `run the next lines in ${linked ? 'the app root' : npmFolderName(project)}`;
   return {
@@ -380,7 +380,7 @@ function everInstalled(npmDir: string): boolean {
 export function plugAndPlayStep(project: Project, alone = true): string | null {
   const has = (dir: string, ...names: string[]) => names.some((name) => isFile(path.join(dir, name)));
   const { npmDir } = project;
-  // A finished install in node_modules, or a lockfile of npm's or pnpm's: .pnp.cjs is a stray. In an admin/ that leads out of the app nothing is to be installed (BB-292).
+  // A finished install in node_modules, or a lockfile of npm's or pnpm's: .pnp.cjs is a stray. In an admin/ that is another checkout's nothing is to be installed (BB-292).
   if (adminLinked(npmDir) || has(path.join(npmDir, 'node_modules'), ...Object.values(INSTALL_RECORDS).flat()) || has(npmDir, 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml')) return null;
   const folder = npmFolderName(project);
   if (has(npmDir, '.pnp.cjs')) return `Set nodeLinker: node-modules in ${project.mode === 'stack' ? folder : ''}.yarnrc.yml, then run ${alone ? ownInstall(npmDir, 'yarn install') : 'yarn install'} in ${folder}`;

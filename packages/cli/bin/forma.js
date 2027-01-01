@@ -46,19 +46,25 @@ function isOutside(root, dir) {
   const rel = path.relative(root, dir);
   return rel.split(path.sep)[0] === ".." || path.isAbsolute(rel);
 }
-function isAdmin(npmDir) {
+function hasCargoToml(dir) {
   try {
-    return path.basename(npmDir) === "admin" && statSync(path.join(path.dirname(npmDir), "Cargo.toml")).isFile();
+    return statSync(path.join(dir, "Cargo.toml")).isFile();
   } catch {
     return false;
   }
 }
+function isAdmin(npmDir) {
+  return path.basename(npmDir) === "admin" && hasCargoToml(path.dirname(npmDir));
+}
 function adminLinked(npmDir) {
   if (!isLink(npmDir) || !isAdmin(npmDir)) return false;
   try {
-    return isOutside(realpathSync.native(path.dirname(npmDir)), realpathSync.native(npmDir));
+    const root = realpathSync.native(path.dirname(npmDir));
+    const real = realpathSync.native(npmDir);
+    const holder = path.dirname(real);
+    return isOutside(root, real) && isOutside(holder, root) && hasCargoToml(holder);
   } catch {
-    return true;
+    return false;
   }
 }
 var ADMIN_LINKED = "admin/ is a link to another folder, and an install there would change that folder, not this app";

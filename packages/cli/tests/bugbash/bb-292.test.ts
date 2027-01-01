@@ -17,10 +17,13 @@
 //   in admin/, takes the other checkout's workspace.
 // Once the scope link is gone, pnpm 12 says "Already up to date" and installs
 // nothing, unless it has --force. So the links go first, pnpm gets that flag,
-// and no line leads through a linked admin/.
+// and no line leads through an admin/ that is another checkout's: a link to a
+// folder that stands in an app of its own, beside a Cargo.toml. A frontend/
+// beside the app's backend/ (BB-194, BB-224) is the app's own, and its lines
+// stay, also where one Cargo.toml above holds both as a workspace.
 
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, cpSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -226,7 +229,7 @@ describe('BB-292: a scope folder in node_modules that is a link', () => {
   });
 });
 
-describe('BB-292: an admin/ that is a link to another folder', () => {
+describe("BB-292: an admin/ that is a link to another checkout's", () => {
   const SAYS = 'admin/ is a link to another folder';
   /** Words, and no command: what each of `next` has to be. */
   const words = (next: string[]) => {
@@ -309,11 +312,19 @@ describe('BB-292: an admin/ that is a link to another folder', () => {
     expect(readFileSync(path.join(main, 'AGENTS.md'), 'utf8')).toBe(before);
   }, 60_000);
 
-  it('guard: a link to a folder of the app itself keeps its lines', async () => {
-    const root = app({}, {});
-    renameSync(path.join(root, 'admin'), path.join(root, 'frontend'));
-    symlinkSync(path.join(root, 'frontend'), path.join(root, 'admin'), 'junction');
-    expect(existsSync(path.join(root, 'admin', 'package.json'))).toBe(true);
-    expect((await json(root, 'info')).next).toEqual(['cd admin && npm install']);
+  it.each([
+    ["a frontend/ beside the app's backend/, as in BB-224", 'repo/backend', 'repo/frontend', null],
+    ['the same in one cargo workspace', 'repo/backend', 'repo/frontend', 'repo'],
+    ['a folder of the app itself', 'repo', 'repo/frontend', null],
+    ['a folder of one of its crates', 'repo', 'repo/crates/web/ui', 'repo/crates/web'],
+  ])('control: a link to %s keeps its lines', async (_what, at, to, cargo) => {
+    const base = tempDir();
+    const root = makeStack(path.join(base, at), {}, null);
+    if (cargo !== null) write(path.join(base, cargo, 'Cargo.toml'), '[workspace]\nmembers = ["backend"]\n');
+    mkdirSync(path.dirname(path.join(base, to)), { recursive: true });
+    renameSync(path.join(root, 'admin'), path.join(base, to));
+    symlinkSync(path.join(base, to), path.join(root, 'admin'), 'junction');
+    expect(await json(root, 'info')).toMatchObject({ next: ['cd admin && npm install'], message: expect.not.stringContaining('link') });
+    expect(agents(root).next).toEqual([`npm --prefix admin i -D -E @getforma/cli@${CLI}`]);
   });
 });
