@@ -96,6 +96,34 @@ describe.skipIf(process.platform === 'win32')('BB-278: no stale crate of another
     expect(await verify(at)).toEqual({ clean: [], rust: [] });
   }, 240_000);
 
+  // BB-293: cargo clean -p leaves target/debug/build/<crate>-* of a crate that has no build script now, so each run found main's again.
+  it('crates that main compiled with a build.rs, which is deleted: one clean, and none in the next run', async () => {
+    const main = built();
+    const gone = ['crates/shop/build.rs', 'apart/build.rs'];
+    for (const file of gone) write(path.join(main, file), 'fn main() {}\n');
+    cargo(main, ['build']);
+    const shared = { ...env, CARGO_TARGET_DIR: path.join(realpathSync.native(tempDir()), 'shared') };
+    cargo(main, ['build'], shared);
+    for (const file of gone) rmSync(path.join(main, file));
+    expect(await verify(main)).toEqual({ clean: [], rust: [] });
+    for (const runEnv of [env, shared]) {
+      const at = feature(main, null);
+      rmSync(path.join(at, 'apps/bakery/build.rs'));
+      expect(await verify(at, runEnv)).toEqual({ clean: [expect.stringContaining('-p shop')], rust: [] });
+      expect(await verify(at, runEnv)).toEqual({ clean: [], rust: [] });
+    }
+    // Beside what main's build script left, main's library is found as before.
+    for (const [rel, name] of [['crates/shop/src/lib.rs', 'shop'], ['apart/src/lib.rs', 'apart']]) {
+      const at = feature(main, rel);
+      const now = new Date();
+      utimesSync(path.join(at, 'apps/bakery/src/main.rs'), now, now);
+      cargo(at, ['build', '--locked']);
+      const r = await verify(at);
+      expect(r.clean).toEqual([expect.stringContaining(`-p ${name}`)]);
+      expect(r.rust.join('\n')).toContain('E0308');
+    }
+  }, 300_000);
+
   it('two worktrees that build in turns into one CARGO_TARGET_DIR', async () => {
     const main = built();
     const at = feature(main, 'crates/shop/src/lib.rs');

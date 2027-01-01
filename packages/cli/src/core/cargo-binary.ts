@@ -41,6 +41,8 @@ export interface CargoPackage {
   bins: string[];
   /** The name of its library, where it has one (BB-278). */
   lib?: string;
+  /** Set where it has a build script (BB-293). */
+  script?: true;
 }
 
 export interface CargoMeta {
@@ -80,11 +82,13 @@ export function parseMetadata(stdout: string): CargoMeta | null {
     if (typeof pkg.name !== 'string' || typeof pkg.manifest_path !== 'string') continue;
     const bins: string[] = [];
     let lib: string | undefined;
+    let script = false;
     for (const t of Array.isArray(pkg.targets) ? pkg.targets.slice(0, META_BINS) : []) {
       const target = t as { name?: unknown; kind?: unknown } | null;
       if (!target || typeof target.name !== 'string' || !Array.isArray(target.kind)) continue;
       if (target.kind.includes('bin')) bins.push(target.name);
       else if (target.kind.some((kind) => LIB_KINDS.has(kind))) lib = target.name;
+      else if (target.kind.includes('custom-build')) script = true;
     }
     packages.push({
       name: pkg.name,
@@ -93,6 +97,7 @@ export function parseMetadata(stdout: string): CargoMeta | null {
       defaultRun: typeof pkg.default_run === 'string' && pkg.default_run !== '' ? pkg.default_run : null,
       bins,
       ...(lib !== undefined ? { lib } : {}),
+      ...(script ? { script } : {}),
     });
   }
   const members = Array.isArray(raw.workspace_default_members) ? raw.workspace_default_members.filter((m): m is string => typeof m === 'string') : null;
