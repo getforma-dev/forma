@@ -51,6 +51,11 @@ export interface EventFamily<S = unknown> {
   /** The events it checks and reduces. `'all'` is for a family that looks at every event, whoever reduces it. */
   readonly types: readonly EventType[] | 'all';
   init(): S;
+  /**
+   * For a family whose code comes to the page later: what it still has to fetch before it can read this event. The
+   * stream waits for it, and goes on with the event. If it rejects, the run settles as `rejected`.
+   */
+  load?(event: AgUiEvent): Promise<unknown> | undefined;
   /** Throws `ProtocolViolation` when the event breaks the family's order. Changes nothing. */
   check?(event: AgUiEvent, state: S): void;
   reduce(event: AgUiEvent, draft: Draft<S>): void;

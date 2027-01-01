@@ -61,10 +61,10 @@ routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
 ```
 
 With `codeSplitting` what few pages need is a file of its own, which a page asks for when it needs it: what reads the
-pattern of a rule, what writes a date, the icons, the document of a catalog, and the forms for what the agent asks,
-which come with its first question. The route then has about 66,300 bytes of agent UI code, gzip, where a route may
-have 68,500 by default. Without `codeSplitting` all of it is in the page's script, about 80,500 bytes, and the build
-stops (`BUILD-819`).
+pattern of a rule, what writes a date, the icons, the document of a catalog, the forms for what the agent asks,
+which come with its first question, and what runs the tools of the page, which comes with the first call of one. The
+route then has about 66,400 bytes of agent UI code, gzip, where a route may have 68,500 by default. Without
+`codeSplitting` all of it is in the page's script, about 80,600 bytes, and the build stops (`BUILD-819`).
 
 | Option | |
 |---|---|
@@ -77,7 +77,7 @@ stops (`BUILD-819`).
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is the one for all surfaces that `labelOf` gives none |
 | `labelOf` | `surfaceId => name` for surfaces that stand beside each other: `id => (id === 'plan' ? 'Your plan' : undefined)`. Where it gives nothing, the one label holds. **A server that draws the page says the same**, as `Options::label_of`. The page writes its own label over another one, in the same frame, so a person hears one name and then the other. That is also what happens when only one of the two sides says it |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
-| `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds |
+| `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds. What runs a tool is a file of its own, which the page asks for when the first call arrives: a page whose agent never calls one loads nothing of it |
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |
 
 `talk.say(words)`, `talk.answer(entries)` and `talk.send(asks, more)` are one door: one request at a time, and nothing
@@ -114,7 +114,7 @@ was typed.
 | While the agent works | The place has the attribute `data-forma-working` from a press, a sentence or an answer of this page until the agent is done with it, with the rounds of the page's tools, also when it failed. `basic.css` draws a line along the top of each frame in the place, after half a second, so that a fast answer shows nothing. Not while the page opens or waits for a run of another page: `waiting` says that in words. For somebody who hears the page there is nothing new: a press is confirmed by what comes back, and a page that wants a sentence writes one from `talk.client.store.status()`, as [the assistant of `examples/agent-ui`](../../examples/agent-ui/assistant/src/page.tsx) does |
 | Without a network | When a request did not leave the page and the browser says that it has no network, `tellPerson` says that, and that what was typed is still here: `offline` of its words. After this and every other sentence that is written without a network, `tellPerson` and `askPerson` offer no button to load the page, which would show the browser's error page and lose what was typed. A browser can say that it has a network when it has none, and the person then reads the sentence of `failed` |
 | `talk.dispose()` | Lets go of everything that `conversation` made: the open run, a wait, the surfaces. Nothing is sent after it. Call the function that `askPerson` or `askYesOrNo` gave as well, which takes the question away: it could not be answered any more |
-| Bytes | 1,980 gzip for `conversation` on a page that has the same parts by hand, 1,100 for `tellPerson`, 570 for `askYesOrNo`, 1,120 for `askPerson`, and 1,538 for `pageTools` on a page that has a tool registry already. With `createToolRegistry` and one tool it is about 4,200. So a page with a tool and `askPerson` or `askYesOrNo` has more than the 68,500 that a route may have by default, and the build stops (`BUILD-819`): raise `agentUi` in [`sizeBudgets`](../build/README.md#application-size-policy-forma-232). The forms themselves are about 5,000 more, in the file that comes with the first question. A page that does not import the entry pays nothing, and one that names no `askPerson` pays nothing for it |
+| Bytes | 1,980 gzip for `conversation` on a page that has the same parts by hand, 1,100 for `tellPerson`, 570 for `askYesOrNo`, 1,120 for `askPerson`, and about 1,300 for `pageTools` with `createToolRegistry` and one tool. What reads and runs a call of a tool is about 3,600 more, in a file that comes with the first call. The forms themselves are about 5,000 more, in the file that comes with the first question. So a page with a tool and `askPerson` has about 67,700 bytes, where a route may have 68,500 by default. A page that does not import the entry pays nothing, and one that names no `askPerson` pays nothing for it |
 
 The rest of this file is the parts, for a page that needs only some of them or wants one in its own hands.
 

@@ -192,12 +192,23 @@ Nothing runs by itself.
 
 The server has to allow the tool by its name, and says how its result must read.
 
+What reads a call from the stream and what runs it is a file of its own, about 3,600 bytes gzip, which a page asks for
+when the first event of a tool call arrives. A page whose agent never calls a tool loads nothing of it, and has about
+1,300 bytes for its tools from the start. The stream waits for the file at that first call: for the time of one
+request, once in a visit. When the file does not come, because the page is older than the deployment or the network is
+gone, the run settles as `rejected` after ten seconds at the most, the page hears why through `reportError`, and the
+next call asks for it again. Build with code splitting, as `codeSplitting: true` of `@getforma/build` does. Without it
+the file is a part of the page's script.
+
 - Never give one registry to two clients, also not one after the other. An answer that comes after the first client
   was disposed would go out with the next request of the second, on another thread.
 - Only a registered tool runs, at most once for a call, with arguments that fit its `parameters`.
 - `parameters` may use `type`, `enum`, `properties`, `required`, `additionalProperties`, `items`, `minItems`,
-  `minimum`, `maximum` and `pattern`. `register` throws for a keyword it could not check,
-  and for an `enum` of objects or lists.
+  `minimum`, `maximum` and `pattern`. In a build for development, which is what the condition `development` resolves
+  to, `register` throws for a keyword it could not check, and for an `enum` of objects or lists. A production build
+  reads `parameters` with the first call of the tool: that call and every later one is then answered as failed, the
+  page hears the keyword through `reportError`, and the tool never runs. A name that is taken, and a tool that has to
+  ask where there is no `consent`, make `register` throw in both.
 - A call that cannot run is answered with the reason. When a tool throws, the page hears the error through
   `reportError`, and the agent hears only that the tool failed. To tell the agent more, return it.
 - The results that wait for the next request may have 1 MiB together, as JSON. One that does not fit is answered as

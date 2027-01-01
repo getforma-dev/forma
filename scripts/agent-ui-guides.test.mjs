@@ -393,40 +393,32 @@ test('the sentences that the guides on models, on questions and on security quot
     quoted(template.replaceAll(/\{(\w+)\}/g, (_, name) => values[name]));
   }
   assert(agUi.includes(`"${quoted('the person did not allow it')}"`));
-  // The rounds of a page's tools, and the limit of the build that a page with a form and a tool passes.
+  // The rounds of a page's tools.
   const [, rounds] = /\bMAX_ROUNDS = (\d+);/.exec(a2ui);
   assert(a2ui.includes('code: "TOOL_ROUNDS"') && questions.includes('`TOOL_ROUNDS`'));
   assert.equal({ 8: 'eight' }[rounds], /stopped after (\w+) rounds/.exec(questions)[1]);
-  const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
-  assert(questions.includes(`${Number(ceiling.replaceAll('_', '')).toLocaleString('en-US')} bytes`), ceiling);
 });
 
-test('the page of the guide on questions is over the limit of the build, by as much as the guide says, and builds with the line that it gives', { timeout: 120_000 }, () => {
+test('the page of the guide on questions, with askPerson and a tool of its own, builds within the limit of the build', { timeout: 120_000 }, () => {
   const text = guide('questions.md');
-  const [, line] = /^`(sizeBudgets: .+,)`$/m.exec(text);
-  const [, says] = /The page of this guide has about ([\d,]+)\./.exec(text.replaceAll(/\s+/g, ' '));
+  // The guide names no limit and no way around one: what runs a tool comes to the page with the first call (FORMA-637).
+  assert(!/sizeBudgets|BUILD-819|higher limit/.test(text));
   const app = realpathSync(mkdtempSync(join(tmpdir(), 'forma-guide-')));
   try {
-    // The starter, with the script of the guide in place of its own.
+    // The starter, with the script of the guide in place of its own, and its build as it is.
     cpSync(join(ROOT, STARTER, 'admin'), app, { recursive: true });
-    for (const [file, code] of scriptsOf(text)) writeFileSync(join(app, 'src', file), code);
+    const scripts = [...scriptsOf(text)];
+    assert(scripts.some(([, code]) => code.includes('askPerson(')) && scripts.some(([, code]) => code.includes('pageTools(')), 'the page of the guide asks with forms and has a tool');
+    for (const [file, code] of scripts) writeFileSync(join(app, 'src', file), code);
     mkdirSync(join(app, 'node_modules/@getforma'), { recursive: true });
     for (const name of ['a2ui', 'ag-ui', 'build', 'core']) symlinkSync(join(ROOT, 'packages', name), join(app, 'node_modules/@getforma', name), 'junction');
-    const script = readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms');
-    const end = '\n});';
-    assert.equal(script.split(end).length, 2, 'one call of build, which ends the file');
-    const build = more => {
-      writeFileSync(join(app, 'build.ts'), script.replace(end, `\n  ${more}${end}`));
-      const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
-      return { status, said: stdout + stderr };
-    };
-    const over = build('');
-    assert.notEqual(over.status, 0);
-    const [, size] = /BUILD-819 [^\n]*agent UI code ([\d,]+) B against/.exec(over.said) ?? assert.fail(over.said);
-    const [measured, written] = [size, says].map(number => Number(number.replaceAll(',', '')));
-    assert(Math.abs(measured - written) <= 300, `the guide says about ${written} bytes, and it is ${measured}`);
-    const raised = build(line);
-    assert.equal(raised.status, 0, raised.said);
+    writeFileSync(join(app, 'build.ts'), readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms'));
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
+    assert.equal(status, 0, stdout + stderr);
+    const [{ agentUi }] = JSON.parse(readFileSync(join(app, 'dist/size-report.json'), 'utf8')).routes.filter(route => route.agentUi.gzip > 0);
+    const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
+    // With room: below 60,000 the page would not have its parts.
+    assert(agentUi.gzip > 60_000 && agentUi.gzip < Number(ceiling.replaceAll('_', '')) - 500, `${agentUi.gzip} bytes of agent UI code`);
   } finally {
     rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }

@@ -7,9 +7,9 @@ import { keepWithin, resolveLimits, type Limits } from './limits.js';
 import { createRunSequence } from './sequence.js';
 import { createSseDecoder } from './sse.js';
 import { openRunSignal, type RunSignal } from './stop.js';
-import { createRunStore, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
+import { createRunStore, lists, safely, writeTo, type EventFamily, type RunFailure, type RunStatus, type RunStore, type Settlement } from './store.js';
 import { startTimeouts, type Timeouts } from './timeout.js';
-import { buildInput, openStream, readChunks, type RunRequest } from './transport.js';
+import { buildInput, openStream, readChunks, untilAborted, type RunRequest } from './transport.js';
 import { versionWarning } from './version.js';
 
 /**
@@ -134,7 +134,7 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       safely(() => hooks.onEvent?.(event));
     };
 
-    const receive = (data: string) => {
+    const receive = (data: string): AgUiEvent[] => {
       let payload: unknown;
       try {
         payload = JSON.parse(data);
@@ -143,13 +143,13 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
       }
       for (const translate of middleware) {
         payload = translate(payload);
-        if (payload === null) return;
+        if (payload === null) return [];
       }
       const event = enforce(payload, limits.maxJsonDepth, writer.warn);
       const expanded = event ? expand(event) : [];
-      expanded.forEach(accept);
       // Nothing came of it but perhaps a warning.
       if (expanded.length === 0) writer.notify();
+      return expanded;
     };
 
     // Chunks that are queued arrive without a turn of the event loop, and then stop() and the timeouts could not work.
@@ -177,7 +177,20 @@ export function createAgUiClient(options: ClientOptions): AgUiClient {
         // Ended with an event left unread, which may have changed how the run ended.
         if (signal.aborted) return undefined;
         keepWithin(limits, 'maxResponseEvents', ++events);
-        receive(data);
+        for (const event of receive(data)) {
+          // A family may have a file to fetch before it can read the event. Only then is there an await for an event.
+          for (const family of families) {
+            const file = lists(family, event.type) && family.load?.(event);
+            if (file) {
+              // Whoever ended the run meanwhile decides how it settles. A file that did not come is reported, and rejects it.
+              await untilAborted(file, signal).catch((error: unknown) => { if (!signal.aborted) throw error; });
+              if (signal.aborted) return undefined;
+              // The page was slow, not the server.
+              timeouts.heard();
+            }
+          }
+          accept(event);
+        }
         if (isTurnDue()) await giveTurn();
       }
       if (isTurnDue()) await giveTurn();

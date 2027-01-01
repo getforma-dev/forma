@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D65, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D66, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -12,7 +12,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 3. **Names are the standards' own words**: `MessageProcessor`, `SurfaceModel`, `DataModel`, `ComponentModel`, `Catalog`, `ValidationConfig`, `RunAgentInput`, event families.
 4. **Files under `generated/` are written by `scripts/agent-ui-codegen/`** (FORMA-465, FORMA-475, FORMA-488) and never edited by hand. In an application, by `writeCatalog` (D23).
 5. **The signature blocks are the contract.** Bodies, private helpers and test files are the builder's.
-6. **No module-global mutable state.** Everything hangs off an object the application made. Two cells are the page's: what `basic/functions.ts` has of each file that it loads later, what reads a pattern and what writes a date, each written once (D57, D60).
+6. **No module-global mutable state.** Everything hangs off an object the application made. Three cells are the page's, each for a file that it loads later and each written once: what `basic/functions.ts` has of what reads a pattern and of what writes a date (D57, D60), and what `families/tools.ts` of `@getforma/ag-ui` has of what reads and runs a tool call (D66).
 
 ## 2. Packages and which way dependencies point
 
@@ -50,7 +50,7 @@ The working shape comes from the proof on the reference dashboard (FORMA-452). W
 
 **D1. The bridge imports types only.** A page that reads AG-UI without A2UI, or draws A2UI from another transport, loads one package. The bridge takes the client's store and events as arguments, so nothing but their types crosses.
 
-Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateWhenReady` and `hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), `./conversation` (`conversation`, which holds a page's conversation with an agent, with `tellPerson`, `askPerson`, `askYesOrNo` and `pageTools`: D55), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
+Entries. `@getforma/ag-ui`: `.` (the reader, the store and every event family, as named exports; under the condition `development` it is `development.ts`, which has what runs a tool from the start: D66), `./forma` (the store as signals), `./testing`. `@getforma/a2ui`: `./engine` (`engine/` only, no DOM), `.` (`engine/`, `renderer/`), `./basic` (18 components and 14 functions), `./basic.css` (their stylesheet, which a page links and no script imports), `./views.json` (their compiled views, which a build copies for a server and no page loads, D42), `./ag-ui` (the bridge), `./approvals` (the forms for what an agent asks, for a page that has such an agent), `./adopt` (`hydrateWhenReady` and `hydrateSurfaces`, for a page that arrives drawn: [SSR.md](SSR.md)), `./conversation` (`conversation`, which holds a page's conversation with an agent, with `tellPerson`, `askPerson`, `askYesOrNo` and `pageTools`: D55), and four that are never in a production page: `./define` (the vocabulary a catalog is declared in), `./build` (the generator, for Node), `./inspector` (the panel, D43) and `./testing`.
 
 **D54. Forma Data is a fifth package, built as an application builds a catalog (FORMA-604, decided on 2026-12-25).** The approved plan named four packages. `@getforma/a2ui-data` is the fifth: private and on the 0.x line like the others, with `@getforma/a2ui` and `@getforma/core` as its peers. Its entries are `.` (`dataCatalog`, `createDataCatalog`), `./data.css`, `./views.json` and `./catalog.json`. [DATA-CATALOG.md](DATA-CATALOG.md) is its design, and section 10 there says what is built.
 
@@ -84,7 +84,7 @@ Middleware runs before enforcement because the specification says so (`spec/vend
 
 **D3. Everything that belongs to one family of events is a module the page imports by name.** The entry is one file of named exports and the package has no side effects, so a bundler drops a family the page never names. A subpath per family would do the same with more entries to keep.
 
-Opt-in by import: `text()`, `steps()`, `activities()`, `state()`, `tools()` with `createToolRegistry`, `interrupts()`, `snapshots()`, `metadata()`, `usage()`. Everything else in section 3.2 is always in the client. `json-patch.ts` arrives with `activities()` or `state()`. A size test bundles a page that names only `text()` and `activities()` and fails if a string from `families/tools.ts` is in it (FORMA-470).
+Opt-in by import: `text()`, `steps()`, `activities()`, `state()`, `tools()` with `createToolRegistry`, `interrupts()`, `snapshots()`, `metadata()`, `usage()`. Everything else in section 3.2 is always in the client. `json-patch.ts` arrives with `activities()` or `state()`. A size test bundles a page that names only `text()` and `activities()` and fails if a string of the tools is in what it loads (FORMA-470). A page that names `tools()` has the family, the selectors and what its registry knows from the start, and loads what reads and runs a call with the first call of a stream (D66).
 
 ### 3.2 Modules
 
@@ -110,9 +110,11 @@ All paths are under `packages/ag-ui/src/`.
 | `families/steps.ts`, `families/activities.ts` | Steps; activity snapshots and deltas | `steps`, `selectSteps`, `activities`, `selectActivities` | FORMA-469 |
 | `json-patch.ts` | RFC 6902, refusing prototype keys, with the three caps on a patch. Enforcement has checked the shape of the operations. It copies only the containers on the way to a change. `state()` and `activities()` each keep the sizes of their documents for it | `applyPatch`, `DocumentSizes`; `equal` and `adopt`, which keep what says the same the same object, here and in `snapshots()` and `metadata()` | FORMA-469 lifts it; FORMA-473 completes it |
 | `families/state.ts` | State snapshots and deltas | `state`, `selectState` | FORMA-469 lifts it; FORMA-473 completes it |
-| `families/tools.ts` | Tool calls from start, arguments, end and result | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView`; `selectToolRecords` | FORMA-470; FORMA-518 adds the records |
-| `tools.ts` | The tools the page runs, the consent each one needs, and the record of both | `createToolRegistry`, `ToolRegistry`, `ToolRegistryOptions`, `ToolEffect`, `ConsentRequest`, `ToolRecord` | FORMA-470; FORMA-518 adds consent |
-| `parameters.ts` | A tool's `parameters` as a table for `check` | `readParameters` | FORMA-470 |
+| `families/tools.ts` | Tool calls, as a page has them from the start: the family that a client is given, the view of each call, the two answers of a call, and what the page has of the file that comes later, with what asks for it | `tools`, `selectToolCalls`, `selectPendingToolCalls`, `ToolCallView`; `selectToolRecords`; for the package, `later`, `take`, `load`, `resultOf`, `failedResult` | FORMA-470; FORMA-518 adds the records; FORMA-637 leaves here what a page needs before its first call (D66) |
+| `tools.ts` | The tools the page runs, as a page has them from the start: what it offers, the scopes, the answers that wait, and the calls that are answered | `createToolRegistry`, `ToolRegistry`, `ToolRegistryOptions`, `ToolEffect`, `ConsentRequest`, `ToolRecord`; for `development.ts`, `openRegistry` | FORMA-470; FORMA-518 adds consent; FORMA-637 |
+| `tool-calls.ts`, `tool-events.ts` | The file that comes with the first call: what reads the calls of a stream into the conversation and says which wait for the page; what checks a call, asks the person, runs the tool, answers and keeps the record. It imports nothing that runs but `parameters.ts`, and is handed what it uses of the page as a list | `open`, `Kit`, `Later`, `Calls`, `Known`, `Offered`; `readCalls` | FORMA-637, from the two files above |
+| `parameters.ts` | A tool's `parameters` as a table for `check`. It comes with `tool-calls.ts`, and imports nothing that runs | `readParameters` | FORMA-470 |
+| `development.ts` | The entry of a build for development: the package, with a `createToolRegistry` that has the file from the start, so that `register` says at once what is wrong with `parameters` | Every name of `index.ts` | FORMA-637 |
 | `families/interrupts.ts` | Pending interrupts and the resume entries; lets go of a question that another page answered; what a form shows | `interrupts`, `selectInterrupts`, `selectAnswerable`, `resume`, `PendingInterrupt` | FORMA-472, FORMA-474, FORMA-517 |
 | `families/snapshots.ts`, `families/metadata.ts`, `families/usage.ts` | Three files: message snapshots reconciled by id; metadata, last write wins; token usage per provider and model | `snapshots`, `metadata`, `usage`, `selectUsage`, `RunUsage`, `TokenCounts` | FORMA-471 |
 | `forma.ts` | A tracked getter over the store | `mirror` | FORMA-473 |
@@ -167,6 +169,7 @@ export interface EventFamily<S = unknown> {
   readonly name: string;
   readonly types: readonly EventType[] | 'all';
   init(): S;
+  load?(event: AgUiEvent): Promise<unknown> | undefined;   // what it has to fetch before it can read this event: the stream waits, and a rejection rejects the run (D66)
   check?(event: AgUiEvent, state: S): void;         // throws ProtocolViolation and changes nothing
   reduce(event: AgUiEvent, draft: Draft<S>): void;
   reset?(draft: Draft<S>, at: 'request' | 'run', notify: () => void): void;   // keep `notify` to tell subscribers of a change that no event brought
@@ -191,7 +194,7 @@ export type SequenceRule = 'first-event' | 'event-after-close' | 'nested-run'
 
 // families/state.ts, families/tools.ts, tools.ts
 export function state(): EventFamily;                         // offers the run state as `state`
-export function tools(registry?: ToolRegistry): EventFamily;  // offers definitions() as `tools` and results() as `messages`
+export function tools(registry?: ToolRegistry): EventFamily;  // offers definitions() as `tools` and results() as `messages`; the first event of a call brings the file that reads it (D66)
 export interface ToolCallView extends ToolCall {             // what the two selectors give
   readonly open: boolean;                   // its arguments are still arriving
   readonly args?: unknown;                  // read once, when they are complete
@@ -217,9 +220,9 @@ export interface ToolRecord {               // plain data that only the registry
   readonly scope?: string; readonly decidedAt?: number;
 }
 export interface ToolRegistry {
-  register(tool: Tool, run: (args: unknown) => unknown, effect: ToolEffect): void;   // throws if it has to ask and there is no `consent`
+  register(tool: Tool, run: (args: unknown) => unknown, effect: ToolEffect): void;   // throws if it has to ask and there is no `consent`; for `parameters` that cannot be checked it throws where the file is there, which is at once in a development build
   definitions(): Tool[];
-  run(call: ToolCallView): Promise<void>;   // at most once for a call; settles when the call has its answer, a refusal included
+  run(call: ToolCallView): Promise<void>;   // at most once for a call; settles when the call has its answer, a refusal included, and one that says that the file did not come
   results(): ToolMessage[];                 // each one waits until the run that carried it has started
   sent(messages: readonly Message[]): void; // called by tools(): the calls these messages answer are done with
   grant(name: string, scope: string): void; // this tool runs without asking, until withdraw(name)
@@ -2107,14 +2110,14 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 
 | Group | In the proof | Allowance, gzip | Built |
 |---|---|---|---|
-| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **14,055**, with every family but reasoning and subagents |
+| **`@getforma/ag-ui`** | **17,552 and 6,393**, with 14 event types enforced | **12,300** | **11,920**, with every family but reasoning and subagents. It was 14,055 until what reads and runs a tool call became a file that comes with the first call (FORMA-637, section 9.7) |
 | Transport, stop, timeouts, framing, limits, client | 4,695 | 2,400 | 3,103 |
 | Enforcement, its table for every event type, and the checker | 4,222. The generated table with `check.ts` is 8,576, and 2,470 gzip | 2,600 | 2,691 |
 | Sequence check, store, version, `text()`, `steps()`, `activities()` | 4,686 | 2,700 | 1,623 |
 | `chunks.ts` | new | 600 | 640 |
 | `json-patch.ts` | 3,635 | 1,500 | 827 |
 | `state()`, `snapshots()`, `metadata()`, `usage()`, `interrupts()`, `./forma` | new | 1,500 | 1,594 |
-| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 3,387: `families/tools.ts` 1,392, `tools.ts` 1,321, `parameters.ts` 630 |
+| `tools()`, the registry, consent, `parameters.ts` | new | 1,000 | 1,192 in the page: `families/tools.ts` and `tools.ts`. It was 3,387. `tool-calls.ts`, `tool-events.ts` and `parameters.ts` are 7,474 bytes minified and 3,597 gzip as the file that a page loads with the first call of a tool (section 9.7) |
 | **`@getforma/a2ui`, engine** | **13,240 and 4,602** | **12,800** | **16,913** |
 | JSON, pointer, data model | 4,081 | 1,600 | 1,617 |
 | Surface, component model, processor, catalog, the older keys | 6,702 | 3,000 | 3,391 |
@@ -2138,7 +2141,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 | **Total** | **38,506 and 13,309** | **68,500** | **66,485** |
 
 - `node scripts/agent-ui-size-where.mjs` prints the "Built" column, groups and rows, and with `--modules` every module. A compressor shares what repeats, so the rows of a group do not add up to the group. The five groups add up to 65,318, about 700 less than the page as the script cuts it, which is 28 bytes larger than the gate's. A module that no row names fails `scripts/agent-ui-size-where.test.mjs`: put a new module in a row there and here.
-- What a page loads later is not in its size. Five things are files of their own behind an `import()`: a catalog's document, the default icons, what reads a pattern (section 9.3), what writes a date, and the forms for an agent's questions on a page with `askPerson` (both section 9.4).
+- What a page loads later is not in its size. Six things are files of their own behind an `import()`: a catalog's document, the default icons, what reads a pattern (section 9.3), what writes a date, the forms for an agent's questions on a page with `askPerson` (both section 9.4), and what reads and runs the calls of a page's tools (section 9.7).
 - The bounds of FORMA-565 cost 1,831 bytes gzip on the page of the gate, most of them in the renderer.
 - The members of `RenderContext` that FORMA-488 added cost every page that draws, whether it uses them or not. With what only they reach: `checks` 305, `media` 270 with the address rule, `bind` 240.
 - A page that names only `text()`, `steps()` and `activities()` has its own line: 9,900 bytes gzip for `@getforma/ag-ui`. It was 9,800, the sum of the five rows it loads, while a page put these parts together itself. Since `conversation` is the way in (D55) they are in its measure, and this line is for the few pages that go without it. The proof's consumer, which does that much with 14 event types and no chunks, is 6,393. FORMA-470's size test holds the line: `packages/ag-ui/tests/size.test.ts`. Built: 9,805, which leaves 95.
@@ -2148,7 +2151,7 @@ The starting point is the proof's code, bundled and minified with `@getforma/cor
 - `./approvals` may add 4,850 bytes gzip to the page that has everything else, and adds 4,791 (its measure moves by about 30 with changes elsewhere, because the two share chunks) (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`). It was 4,700 and 4,610 until FORMA-632: the forms take what they use of the page as a list of 18 things, named once where it is made and once where it is taken, and that is the 194. It buys a page with `conversation` the forms as a file that comes later and shares none with it (section 9.4).
 - `@getforma/a2ui-data` may add 3,500 bytes gzip to the page that has everything else, and adds 3,339 (`ADDED_ENTRIES`, D54). Its stylesheet has a ratchet of its own: 2,724 gzip. What every catalog gained with it took 21 bytes of the reserve.
 - `./adopt` may add 2,100 bytes gzip to the page that has everything else, and adds 1,944 (`ADDED_ENTRIES`, [SSR.md](SSR.md) section 8): 1,572 as FORMA-511 built it, the two things of D50, and `hydrateWhenReady` (FORMA-616), which took 40. FORMA-534 changed nothing of it but one word, and the measure moved by 12 with the renderer around it. It moved by 39 when what writes a date left the page (FORMA-622): the two shared repeats, and a compressor counts those to whoever comes second. So it was 2,000 before, and its own code is what it was. FORMA-631 took 28 off it: what sets a selection again is shared with the renderer. A page that does not import it pays 191 bytes gzip for what makes the takeover possible, from the reserve. Each part measured alone: the late functions in the engine and in a binding 71, the kernel's second look at what a server left out 68, the frame that `mount.ts` takes in place of making one 44, the bridge's `served` 18, and the mark of a component without a view 12.
-- `./conversation` may add 4,900 bytes gzip to the page that has everything else, and adds 4,816 (`ADDED_ENTRIES`, D55). The mark on the place while a request is on its way and the sentence for a person without a network are 86 of it (FORMA-624), which every page with `conversation` and `tellPerson` has. It was 3,700 and 3,494 until `askPerson` (FORMA-632, section 9.4), which is 974: the function with the wait for its file, the file that does not come and the choice of a catalog, the list that the forms are handed, the words of the forms (382), and 39 for the one rule of the view and the focus that `askYesOrNo` now shares. Another 90 are the moment that the forms' sentence stands empty, so that it is read out, and the button that waits for a network. The forms themselves are not in it. Before that it was 2,800 and 2,792 until a review of the whole branch: a question that takes no press at once and says when its time is over, sentences and a question that come into view, the focus that goes to it and back, and the three options of the engine were 600 of the rest, and how long to wait, which `tellPerson` says (FORMA-615), the other 120. On a page that has the same parts by hand `conversation` alone is 1,870, `tellPerson` 1,100, `askYesOrNo` 570, `askPerson` 1,120, and `pageTools` 1,538 on a page that calls it. A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
+- `./conversation` may add 4,900 bytes gzip to the page that has everything else, and adds 4,816 (`ADDED_ENTRIES`, D55). The mark on the place while a request is on its way and the sentence for a person without a network are 86 of it (FORMA-624), which every page with `conversation` and `tellPerson` has. It was 3,700 and 3,494 until `askPerson` (FORMA-632, section 9.4), which is 974: the function with the wait for its file, the file that does not come and the choice of a catalog, the list that the forms are handed, the words of the forms (382), and 39 for the one rule of the view and the focus that `askYesOrNo` now shares. Another 90 are the moment that the forms' sentence stands empty, so that it is read out, and the button that waits for a network. The forms themselves are not in it. Before that it was 2,800 and 2,792 until a review of the whole branch: a question that takes no press at once and says when its time is over, sentences and a question that come into view, the focus that goes to it and back, and the three options of the engine were 600 of the rest, and how long to wait, which `tellPerson` says (FORMA-615), the other 120. On a page that has the same parts by hand `conversation` alone is 1,870, `tellPerson` 1,100, `askYesOrNo` 570, `askPerson` 1,120, and `pageTools` 1,264 on a page that calls it with one tool, since what runs a tool comes with the first call (it was 3,430: section 9.7). A page that does not import the entry pays nothing: the page of the gate is byte for byte what it was.
 
 ### 9.1 What the ceiling of 48,000 left
 
@@ -2271,7 +2274,7 @@ The cost if it is wrong is a fifth name in the inventories. A feature of `forma-
 | `basic/date.ts` 907 | A page that shows a date through `formatDate` | The date is missing for one request, and moves its line when it comes. On a served page it is missing until the takeover already | **Built by FORMA-622** (D60), when the reader of Markdown came into every page |
 | `renderer/dialog.ts` 1,214 | A page with a Modal, at the press that opens it. Every frame uses its box | A person waits at a press | No |
 | `basic/markdown.ts` 1,594, `basic/rich-text.ts` 407 | Only a page that names `richText`. Since FORMA-622 every page with the Basic Catalog, for two screens in three that a model draws | The text stands there with its marks, or not at all, and then changes | No: a sign that stands there first is the fault that D60 ends |
-| `ag-ui` `families/tools.ts` 1,404, `tools.ts` 1,335, `parameters.ts` 629 | Only a page that names `tools()`. It registers its tools before the first run | A call is an event of the stream, which is checked in order: the stream would stop for it | No: the size test of FORMA-470 holds that no other page has them |
+| `ag-ui` `families/tools.ts` 1,404, `tools.ts` 1,335, `parameters.ts` 629 | Only a page that names `tools()`. It registers its tools before the first run | A call is an event of the stream, which is checked in order: the stream stops for it | No, when this was written. **Built by FORMA-637** (D66, section 9.7), when a page with `askPerson` and a tool did not build: the stream waits for the file at the first call, which the conversation cannot go on without anyway |
 | `ag-ui` `json-patch.ts` 825, `families/interrupts.ts` 678 | Only a page that names `state()` or `interrupts()` | The same: the stream would stop at the first change of the state | No |
 | `bridge/index.ts` 2,560, `bridge/carriage.ts` 588 | Only a page that names the bridge, for the first event of its first run | The first surface comes later | No |
 | `basic/date-time-values.ts` 765 | A page with a DateTimeInput, when it is drawn and at each key | The field is empty for a moment, and a person can type into it | No |
@@ -2385,6 +2388,38 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 | **Until the first release a person takes the starter out of a clone with `e2e/agent-ui/take-starter.mjs`**, which is `takeStarter` of the starter's own test with a folder that the person names. FORMA-537 removes it | The quickstart's lines are then the ones that CI runs | Lines of shell in the guide that do the same by hand: fifteen of them, and nobody tests them |
 
 - Cost if wrong: a guide and its module are two texts, and a change to one fails the test until the other follows. That is the price of blocks that are shorter than what compiles.
+
+### 9.7 The tools of a page come with the first call (FORMA-637)
+
+**D66. What reads and runs the calls of a page's tools is a file of its own, which a page loads when the first call of a stream arrives. The stream waits for it there.** A page with `conversation`, `askPerson` and one tool of its own had 69,850 bytes of agent UI code with 6,000 characters of an application's own, and the build stops at 68,500. It has 67,724 now. Most visits never see a call of a tool.
+
+| Question | Decided |
+|---|---|
+| What is in the first load? | What a page needs before a call has come: the family that a client is given, with its name, its events and its first state; `selectToolCalls`, which shows the calls that a conversation holds, also those that a snapshot or an earlier visit brought; and of the registry its tools, the remembered scopes, the answers that wait and the calls that are answered. `register` says a name that is taken and a missing `consent` at once |
+| What comes later? | `tool-events.ts`, which reads the start, the arguments, the end and the result of a call into the conversation and says which calls wait for the page; `tool-calls.ts`, which checks a call against `parameters`, asks the person, runs the tool, answers and keeps the record; and `parameters.ts` |
+| When is the file asked for? | When the first event of a tool call arrives, whoever's tool it is: a family says so through `EventFamily.load`, and the client waits for what that gives before it reads the event. Once in a page. A call that is run by hand before that, such as one that a conversation held from an earlier visit, asks for it too |
+| Why does the stream wait? | The ticket asked only for the registry, and named 4,200 bytes for it. Measured, the registry with `parameters.ts` was 1,886 of the 3,430 that a page with a tool carried. The rest read the events, and a page with a tool was still over the limit without the registry. What reads an event has to be there when the event is read, in its order. The wait is the time of one request, once in a visit, and the call that caused it cannot be run before the file is there in any case |
+| What is said to the registry before the file is there? | It counts as if the file had been there. A call that was run by hand runs once. `closeConsent()` that is said while it waits, which a request that goes out says too, turns it down for good if it has to ask. `sent` answers it, and it never runs. `grant` and `withdraw` hold. `results()` and `records()` have nothing of it yet, and `definitions()` has every tool |
+| The file does not come: an old page after a new deployment, or no network | The browser says so, or ten seconds pass (`TOOLS_PATIENCE`). A run that waits settles as `rejected` with the kind `internal`, and `reportError` hears why. A conversation tells the person that it failed, with the button that loads the page again. A call that was run by hand is answered as failed, "the page could not load what runs its tools", and `reportError` hears why. The next call asks for the file again, and a file that comes late is still taken. Nobody waits without an end: `stop()` ends a run that waits |
+| `parameters` that cannot be checked | `register` throws where the file is there. That is at once in a build for development: the condition `development` resolves the package to `development.ts`, whose `createToolRegistry` has the file from the start. In a production build the first call of such a tool is answered as failed, `reportError` hears the keyword once, and the tool never runs. A flag in the source would not do: a bundler keeps a file that two sides import as a file that every page loads at once, also where one side's use is removed |
+| A test | The unit tests of `@getforma/ag-ui` start with the file loaded (`tests/tool-calls.ts`). `tests/tools/late-file.test.ts` starts from modules of its own and decides when it comes |
+
+- **The file imports nothing.** As in D57 and D60: what it uses of the page is one list of 16 things, which `take` of `families/tools.ts` hands to it, and a test holds that the file stands alone and that the page is one file beside it.
+- **One cell belongs to the page**, the third (rule 6 of section 1): what `families/tools.ts` has of the file. An `import()` answers a turn later also for a file that is there, and a stream cannot wait a turn at every call.
+- **`selectToolCalls` stays in the first load**, with what reads the arguments of a call: 224 bytes gzip. A conversation can hold calls that no event of this page brought, and a selector cannot wait for a file.
+- **What every client pays**: 65 bytes gzip for the wait, whether or not a family has a file. The page that names only `text()`, `steps()` and `activities()` stays under its line of 9,900.
+
+| Page, gzip, built by `@getforma/build` with `codeSplitting` | Before | Now |
+|---|---|---|
+| The README's conversation in one call, without a tool | 66,310 | 66,375 |
+| The same with `pageTools` and one tool | 69,740, and the build stops | 67,639 |
+| The same with 6,000 characters of an application's own | 69,850, and the build stops | 67,724 |
+| What the tools add to that page | 3,430 | 1,264: the family 723, `selectPendingToolCalls` 49, the registry 439, `pageTools` 53 |
+| The page of the ceiling, with every family | 66,485 | 64,382 |
+| The file that comes with the first call | | 7,474 bytes, 3,597 gzip |
+
+- **Not reached:** the build warns from 67,130 bytes, and the page with a tool and 6,000 characters is 594 over that. What the tools add was to be under 900, and is 1,264. The 364 between are `selectToolCalls` with the reader of arguments (224), the four things of `messages.ts` that the file is handed (about 90), and what the registry does for a call that is run by hand before the file is there.
+- **Cost if wrong:** a stream that stops for one request at the first call of a visit, and a run that fails where a call was answered as failed before, when the file does not come. Taking it back is the import in `families/tools.ts`: with a static import of `tool-calls.ts` a page has everything from the start, and `load` gives nothing.
 
 ## 10. Seams for tickets that own no module above
 

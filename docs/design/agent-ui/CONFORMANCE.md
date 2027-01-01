@@ -287,6 +287,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/listen.spec.ts` | no | The page of [A11Y-CHECK.md](A11Y-CHECK.md) | 1 |
 | `packages/a2ui/e2e/media.spec.ts` | yes | Image, Video and AudioPlayer: what is asked for, seen and heard | 3 |
 | `packages/a2ui/e2e/modal.spec.ts` | yes | The dialog of a surface | 4 |
+| `packages/a2ui/e2e/page-tools.spec.ts` | yes | What runs the tools of a page, a file that comes fast, slow and not at all. An engine may keep an import that failed, and the test takes either |  |
 | `packages/a2ui/e2e/pattern-file.spec.ts` | yes | What reads a pattern, a file that comes fast, slow and not at all |  |
 | `packages/a2ui/e2e/policy.spec.ts` | yes | AS-9: nothing that the policy of forma-server refuses |  |
 | `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |

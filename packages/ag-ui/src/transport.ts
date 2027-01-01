@@ -49,7 +49,7 @@ function isSameOrigin(url: string): boolean {
 }
 
 /** Settles as `promise` does, or rejects once `signal` aborts, whether or not the other side listens to it. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     if (signal.aborted) abort();

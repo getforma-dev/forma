@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- What reads and runs the calls of a page's tools is a file of its own, which a page loads with the first call of a stream (FORMA-637). A page with `tools()` and a registry has about 1,300 bytes gzip from the start, where it had 3,400. The stream waits for the file at the first call. When it does not come, the run settles as `rejected` and the next call asks again. A family can say what it still has to fetch before it reads an event: `EventFamily.load`. In a production build `register` no longer throws for `parameters` that cannot be checked: the first call of that tool is answered as failed, and the page hears the keyword. A build that resolves the condition `development` throws at `register`, as before.
 - `RunFailure.metadata`: what the agent said beside the message of `RUN_ERROR` (FORMA-615).
 - Start the package: AG-UI 1.0 for the browser, on the experimental 0.x line.
 - Types for every AG-UI 1.0 definition and the check tables for events, run input and capabilities, generated from the official schema (FORMA-465). The types are exported from the base entry.
