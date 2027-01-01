@@ -432,6 +432,89 @@ describe('FORMA-642: a style sheet that is left out for its mistake keeps only t
   });
 });
 
+describe('FORMA-642: an import by a pattern that matches nothing leaves the rest of its file to be judged', () => {
+  const PLAIN = { 'src/plain.js': 'export const plain = 1;\n' };
+  const NONE = 'Could not resolve import("./none/**/*.json")';
+  const WRONG = 'No matching export in "src/plain.js" for import "wrong"';
+  /** The errors as [line, column, text] of a page that is this text. */
+  const page = async (text: string, files: Record<string, string> = {}) => {
+    const given = app({ ...PLAIN, ...files, 'src/main.tsx': text });
+    const found = await bundled(given);
+    expect(found.inputs).not.toBeNull();
+    expect(found.errors.every((e) => e.file === given.at('src/main.tsx'))).toBe(true);
+    return found.errors.map((e) => [e.line, e.column, e.text]);
+  };
+
+  it('a wrong name in the same file: both in one run, and the file is not replaced', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import { wrong } from './plain.js';\nconst l = location.hash;\nimport(`./none/${l}.json`);\nconsole.log(wrong);\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/main.tsx', 3, NONE], ['src/main.tsx', 1, WRONG]]);
+    expect(names(given, found.replaced)).toEqual(['src/plain.js']);
+    expect(found).toMatchObject({ passes: 3 });
+    expect(found.inputs).not.toBeNull();
+  });
+
+  // TypeScript drops an import of which no name is used, with all that lies below it.
+  it('a name that only the pattern uses is still used', async () => {
+    expect(await page("import { wrong } from './plain.js';\nimport(`./none/${wrong}.json`);\n")).toEqual([[2, 8, NONE], [1, 10, WRONG]]);
+  });
+
+  /** Each argument is followed on its last line by an import of a name that is not there, whose place must be the one in the file. */
+  it.each([
+    ['a template', '`./none/${l}.json`', [NONE]],
+    ['a template over three lines', '`./none/${\n  l\n}.json`', [NONE]],
+    ['strings', "'./none/' + l + '.json'", [NONE]],
+    ['strings over three lines, with comments', "\n  './none/' + // the folder (\n  l /* and its file ) */ + '.json'", [NONE]],
+    ['brackets around its last part', "'./none/' + (l)", ['Could not resolve import("./none/**/*")']],
+    ['brackets around its first parts', "('./none/' + l) + '.json'", [NONE]],
+    ['a call at its end', "'./none/' + String((l))", ['Could not resolve import("./none/**/*")']],
+    ['a member at its end', "'../none/' + location.hash", ['Could not resolve import("../none/**/*")']],
+    ['a type', "('./none/' + (l as string)) as any", ['Could not resolve import("./none/**/*")']],
+    ['one of two', "l ? `./none/${l}.json` : `./gone/${l}.json`", [NONE, 'Could not resolve import("./gone/**/*.json")']],
+  ])('%s', async (_what, argument, refused) => {
+    const text = `const l: string = location.hash;\nconsole.log('件数é'); import(${argument}); import { wrong } from './plain.js'; console.log(wrong);\n`;
+    const found = await page(text);
+    const last = text.slice(0, text.indexOf('wrong')).split('\n');
+    expect(found.map(([, , words]) => words)).toEqual([...refused, WRONG]);
+    expect(found.at(-1)).toEqual([last.length, last.at(-1)!.length + 1, WRONG]);
+  });
+
+  it.each([
+    ['a byte order mark', '\uFEFFimport(`./none/${location.hash}.json`); ', 1],
+    ['lines that end in CRLF, and a line separator in a string', "const a = '\u2028';\r\nimport(`./none/${a}.json`); ", 3],
+  ])('after %s', async (_what, head, line) => {
+    const text = `${head}import { wrong } from './plain.js'; console.log(wrong);\n`;
+    const row = text.split(/\r\n|[\n\u2028]/)[line - 1];
+    expect(await page(text)).toEqual([[line, row.indexOf('`') + 1, NONE], [line, row.indexOf('wrong') + 1, WRONG]]);
+  });
+
+  it('a require() in a .js file, and two patterns in one file', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import './part.js';\n", 'src/part.js': "import { wrong } from './plain.js';\nrequire('./none/' + wrong + '.json');\nimport(`./none/${wrong}.json`);\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/part.js', 2, NONE.replace('import', 'require')], ['src/part.js', 3, NONE], ['src/part.js', 1, WRONG]]);
+  });
+
+  it.each([2, 12])('the same pattern in %i places of a file is one error, as in the build, and the passes end clean', async (places) => {
+    const found = await page(`import { wrong } from './plain.js';\n${'import(`./none/${wrong}.json`);\n'.repeat(places)}`);
+    expect(found[0]).toEqual([2, 8, NONE]);
+    // Each pass shows one more of them; where there are many, the whole file is left out as for any other mistake.
+    expect(found.slice(1)).toEqual(places === 2 ? [[1, 10, WRONG]] : []);
+  });
+
+  it('in a file of an installed package: what that file leads to is judged too', async () => {
+    const given = app({ 'src/main.tsx': "import 'pkg';\n", 'node_modules/pkg/index.js': "require('./none/' + globalThis.x + '.json');\nrequire('./deep');\n", 'node_modules/pkg/deep.js': "import { nope } from './data.js';\nconsole.log(nope);\n", 'node_modules/pkg/data.js': 'export const a = 1;\n' });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['node_modules/pkg/index.js', 1, NONE.replace('import', 'require')], ['node_modules/pkg/deep.js', 1, 'No matching export in "node_modules/pkg/data.js" for import "nope"']]);
+  });
+
+  it('a file that is imported as text too: the text is loaded as it is', async () => {
+    const given = app({ 'src/main.tsx': "import { a } from './part';\nimport code from './part.ts' with { type: 'text' };\nconsole.log(a, code);\n", 'src/part.ts': "export const a = 1;\nimport(`./none/${a}.json`);\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/part.ts', 2, NONE]]);
+    expect(found.inputs).not.toBeNull();
+  });
+});
+
 const NODE_MODULES = ['fs', 'os', 'path', 'net', 'tls', 'http', 'https', 'zlib', 'util', 'url', 'dns', 'vm', 'tty', 'dgram', 'cluster', 'crypto', 'stream', 'events', 'assert', 'child_process'];
 /** A page that imports a package whose file is one line of 3 MB, as a minified bundle is, with twenty modules of Node.js in it. */
 const ONE_LINE = {

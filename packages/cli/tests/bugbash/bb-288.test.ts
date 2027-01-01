@@ -492,6 +492,25 @@ describe('FORMA-642: one mistake is one finding, whatever the file with the mist
   });
 });
 
+describe('FORMA-642: an import by a pattern that matches nothing', () => {
+  const NONE = 'Could not resolve import("./none/**/*.json")';
+
+  it.each(DOORS)('%s: a wrong name of a package in the same file is found in the same run', async (_door, door) => {
+    const home = "import { wrong } from 'chart';\nconst name = location.hash;\nimport(`./none/${name}.json`);\nconsole.log(wrong);\n";
+    const files = { 'node_modules/chart/package.json': '{"name":"chart","version":"1.0.0","type":"module"}', 'node_modules/chart/index.js': 'export const chart = 1;\n' };
+    const root = lintApp(home, { files });
+    expect(await build(root)).toEqual({ errors: [NONE] });
+    // What the build says next, once the folder is there.
+    expect(await build(lintApp(home, { files: { ...files, 'src/home/none/a.json': '{}\n' } }))).toEqual({ errors: ['No matching export in "node_modules/chart/index.js" for import "wrong"'] });
+    const r = await check(root, door);
+    expect(r.found).toEqual([
+      ['CHECK-001', 'admin/src/home/app.tsx', 1, 10, 'No matching export in "admin/node_modules/chart/index.js" for import "wrong"'],
+      ['CHECK-001', 'admin/src/home/app.tsx', 3, 8, NONE],
+    ]);
+    expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
+  });
+});
+
 describe('FORMA-586: no bundle', () => {
   const layerOf = async (root: string, esbuild: LoadedEsbuild | null, deadlineMs?: number): Promise<LintLayer> => {
     const project = findProject(root);
