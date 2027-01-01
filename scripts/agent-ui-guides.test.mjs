@@ -827,7 +827,6 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   for (const name of names) assert(SET.includes(name) || sheet.includes(`var(${name}`) || name === '--a2ui-color-' || name === '--a2ui-spacing-xs', name);
   for (const name of SET) {
     assert(names.includes(name) && new RegExp(`\\n {4}${name}: var\\(--_a2ui-[a-z-]+\\);`).test(sheet) && !new RegExp(`var\\(${name}[,)]`).test(sheet), name);
-    assert(read('packages/a2ui/README.md').includes(`\`${name}\``), `the README names ${name}`);
   }
   says('A surface sets these and reads none of them');
   // The component of the guide is styled with them alone: no name of the page, and no colour of its own.

@@ -171,7 +171,7 @@ function fileProblems(citation) {
   const problems = [];
   let files = [];
   let named = false;
-  for (const [, file, name] of citation.matchAll(/`([^`]+\.(?:mjs|ts|rs))`|"([^"]+)"/g)) {
+  for (const [, file, name] of citation.matchAll(/`([^`]+\.(?:mjs|tsx?|rs))`|"([^"]+)"/g)) {
     if (file) {
       files = named ? [file] : [...files, file];
       named = false;
@@ -205,7 +205,7 @@ function citationProblems(citation, lists = pendingLists) {
     ...[...citation.matchAll(/\bcases? ((?:`[\w-]+`(?:, )?)+)/g)].flatMap(match => quoted(match[1]).map(name => [ADAPTER, name])),
     ...[...citation.matchAll(/`([\w/-]+\.yaml)` > ((?:`[\w-]+`(?:, )?)+)/g)].flatMap(match => quoted(match[2]).map(name => [match[1], name])),
   ];
-  const namesFile = /`[^`]+\.(?:mjs|ts|rs)`/.test(citation);
+  const namesFile = /`[^`]+\.(?:mjs|tsx?|rs)`/.test(citation);
   if (cases.length === 0 && !namesFile) return [`names no test: ${citation}`];
   return [...fileProblems(citation), ...cases.flatMap(([suite, name]) => caseProblems(suite, name, lists))];
 }
