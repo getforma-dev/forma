@@ -18,8 +18,8 @@ type NavigateOptions = { replace?: boolean; pop?: boolean; revalidate?: boolean 
 type Intent = { url: URL; opts: NavigateOptions };
 type Speculation = { controller: AbortController; promise: Promise<PreparedView | { redirect: string }>; claimed: boolean };
 function entryOf(value: unknown): Entry | null {
-  const item = value && typeof value === 'object' ? (value as any)[STATE] : null;
-  return item && typeof item.key === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(item.key) && Number.isSafeInteger(item.index) && item.index >= 0 ? { key: item.key, index: item.index } : null;
+  const item = (value as any)?.[STATE];
+  return typeof item?.key === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(item.key) && Number.isSafeInteger(item.index) && item.index >= 0 ? { key: item.key, index: item.index } : null;
 }
 function snapshot(value: LocationState): LocationState {
   return Object.freeze({ url: new URL(value.url), key: value.key, matches: Object.freeze(value.matches.map(m => Object.freeze({ id: m.id, params: Object.freeze(Object.assign(Object.create(null), m.params)) }))) });
@@ -30,17 +30,20 @@ export function createRouter(input: RouterOptions): Router {
   const options = Object.freeze({ ...input });
   const root = options.root, doc = root.ownerDocument, win = doc.defaultView!;
   if (!win || !root.isConnected || documents.has(doc)) throw new NavigationError('ROUTER_ROOT');
+  const history = win.history, started = win.performance.now();
+  // What the tab has been to its reader: 0 in view since the router started, 1 not seen yet, 2 seen and left.
+  let view: number | boolean = doc.visibilityState === 'hidden';
   const routes = defineRoutes(options.routes);
   const base = options.base ?? '/';
   if (!base.startsWith('/') || !base.endsWith('/') || base.includes('//') || /[?#%\\]/.test(base)) throw new NavigationError('ROUTER_BASE');
-  const origin = new URL(doc.location.href).origin;
+  const origin = doc.location.origin;
   const recoveryKey = options.recoveryKey ?? 'default';
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(recoveryKey)) throw new NavigationError('ROUTER_RECOVERY_KEY');
   const [value, setValue] = createSignal<LocationState>({ url: new URL(doc.location.href), key: '', matches: [] });
   const [pendingValue, setPending] = createSignal<string | undefined>(undefined);
   const [mutation, setMutation] = createSignal<'idle' | 'submitting' | 'revalidating' | 'uncertain'>('idle');
   const location = () => snapshot(value());
-  let closed = false, invalid = false, initialized = false, committing = false, generation = 0, mutationGeneration = 0;
+  let closed = false, invalid = false, initialized = false, committing = false, acted = false, generation = 0, mutationGeneration = 0;
   const open = () => !closed && !invalid;
   let active: AbortController | undefined, action: AbortController | undefined, transmitted = false;
   let intended: Intent | undefined;
@@ -50,7 +53,7 @@ export function createRouter(input: RouterOptions): Router {
     while (contextBarrier && open()) await (signal ? abortable(contextBarrier, signal) : contextBarrier);
   }
   let queued: { run: () => Promise<NavigationResult>; resolve: (r: NavigationResult) => void } | undefined;
-  let current = entryOf(win.history.state) ?? { key: win.crypto.randomUUID(), index: 0 };
+  let current = entryOf(history.state) ?? { key: win.crypto.randomUUID(), index: 0 };
   const historyWrites: number[] = [], scroll = new Map<string, [number, number]>();
   const guards = new Set<(next: URL, signal: AbortSignal) => boolean | Promise<boolean>>();
   const sessions = new Map<RouteAdapter, AdapterSession>();
@@ -59,8 +62,8 @@ export function createRouter(input: RouterOptions): Router {
   const initialMatches = matches(value().url) ?? [];
   const status = options.statusRegion ?? doc.createElement('p');
   const ownStatus = !options.statusRegion;
-  if (ownStatus) { status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('data-forma-router-status', ''); root.insertAdjacentElement('afterend', status); }
-  const oldRestoration = win.history.scrollRestoration; win.history.scrollRestoration = 'manual';
+  if (ownStatus) { status.setAttribute('role', 'status'); status.setAttribute('aria-live', 'polite'); status.setAttribute('data-forma-router-status', ''); root.after(status); }
+  const oldRestoration = history.scrollRestoration; history.scrollRestoration = 'manual';
   const unknownKey = 'forma-router:uncertain';
   let marker: string | null = null, uncertain = false;
   try { marker = win.sessionStorage.getItem(unknownKey); uncertain = marker !== null; } catch { /* POST persistence preflight refuses unavailable storage. */ }
@@ -72,16 +75,17 @@ export function createRouter(input: RouterOptions): Router {
     return url.href.length <= 8192 && ['http:', 'https:'].includes(url.protocol) && url.origin === origin && !url.username && !url.password && (outsideBase || base === '/' || url.pathname === base.slice(0, -1) || url.pathname.startsWith(base)) ? url : null;
   }
   function matches(url: URL) { return matchRoutes(routes, base === '/' ? url.pathname : '/' + url.pathname.slice(base.length)); }
+  const context = (url: URL, matched: NavigationContext['matches'], signal: AbortSignal, revalidate = false): NavigationContext => ({ url: new URL(url), matches: matched, signal, revalidate, location });
   function session(adapter: RouteAdapter) { let found = sessions.get(adapter); if (!found) { found = adapter.connect(root); if (!open()) { found.dispose(); throw new NavigationError('ROUTER_CANCELLED'); } sessions.set(adapter, found); } return found; }
   function state(entry: Entry) {
-    const original = win.history.state;
-    return { ...(original && typeof original === 'object' ? original : {}), [STATE]: { ...entry } };
+    const original = history.state;
+    return { ...(typeof original === 'object' ? original : {}), [STATE]: { ...entry } };
   }
   function putHistory(url: URL, replace: boolean, entry: Entry) {
-    win.history[replace ? 'replaceState' : 'pushState'](state(entry), '', url.href);
+    history[replace ? 'replaceState' : 'pushState'](state(entry), '', url.href);
     historyWrites.push(win.performance.now());
   }
-  try { putHistory(value().url, true, current); } catch (error) { if (ownStatus) status.remove(); win.history.scrollRestoration = oldRestoration; throw error; }
+  try { putHistory(value().url, true, current); } catch (error) { if (ownStatus) status.remove(); history.scrollRestoration = oldRestoration; throw error; }
   documents.add(doc);
   activeAdapter = initialMatches.at(-1)?.definition.adapter ?? options.adapter;
   setValue({ url: new URL(value().url), key: current.key, matches: initialMatches });
@@ -90,7 +94,7 @@ export function createRouter(input: RouterOptions): Router {
   const initialTimer = win.setTimeout(() => initialSignal.abort(new NavigationError('ROUTER_DEADLINE')), 15000);
   const ready = abortable(Promise.resolve().then(() => {
     initialSignal.signal.throwIfAborted();
-    return session(initialAdapter).initialize?.({ url: new URL(value().url), matches: initialMatches, signal: initialSignal.signal, revalidate: false, location });
+    return session(initialAdapter).initialize?.(context(value().url, initialMatches, initialSignal.signal));
   }), initialSignal.signal).then(() => { if (open()) { initialized = true; announce('Page ready'); } }).catch(error => {
     try { sessions.get(initialAdapter)?.dispose(); } catch (cleanupError) { report(cleanupError); }
     throw error;
@@ -101,15 +105,13 @@ export function createRouter(input: RouterOptions): Router {
       signal.throwIfAborted();
       const now = win.performance.now(); while (historyWrites.length && now - historyWrites[0] >= 10000) historyWrites.shift();
       if (historyWrites.length < 60) return;
-      await new Promise<void>((resolve, reject) => {
-        const abort = () => { win.clearTimeout(timer); signal.removeEventListener('abort', abort); reject(signal.reason); };
-        const timer = win.setTimeout(() => { signal.removeEventListener('abort', abort); resolve(); }, Math.ceil(10000 - (now - historyWrites[0])) + 5);
-        signal.addEventListener('abort', abort, { once: true });
-      });
+      let timer = 0;
+      await abortable(new Promise<void>(resolve => { timer = win.setTimeout(resolve, Math.ceil(10000 - (now - historyWrites[0])) + 5); }), signal).finally(() => win.clearTimeout(timer));
     }
   }
   function cancel() { const epoch = ++generation, previous = active, tasks = [...speculative.values()]; active = undefined; speculative.clear(); previous?.abort(); for (const item of tasks) item.controller.abort(); return epoch; }
-  function abandon(item: Speculation) { item.controller.abort(); void item.promise.then(view => { if (!('redirect' in view)) view.dispose(); }).catch(report); }
+  function discard(view: PreparedView | { redirect: string }) { if (!('redirect' in view)) try { view.dispose(); } catch (error) { report(error); } }
+  function abandon(item: Speculation) { item.controller.abort(); void item.promise.then(discard).catch(report); }
   function clearMarker(owned: string | null) { try { if (owned === null || win.sessionStorage.getItem(unknownKey) !== owned) return false; win.sessionStorage.removeItem(unknownKey); return true; } catch { return false; } }
   function uncertainOutcome() { uncertain = true; setMutation('uncertain'); announce(unknownMessage); }
   function revoke() {
@@ -123,25 +125,39 @@ export function createRouter(input: RouterOptions): Router {
     doc.querySelectorAll('script[data-island-state],script[data-forma-navigation]').forEach(n => n.remove());
     announce('Session changed. Refresh this page');
   }
-  function recover(url: URL, reason: string, replace = false): NavigationResult {
+  function recover(url: URL, reason: string, replace = false, traversal?: unknown): NavigationResult {
     if (closed) return { kind: 'cancelled', reason: 'disposed' };
-    // One bounded journal of opaque reason/route hashes. No private search/form data is stored.
-    const hash = (text: string) => { let n = 2166136261; for (let i = 0; i < text.length; i++) n = Math.imul(n ^ text.charCodeAt(i), 16777619); return (n >>> 0).toString(36); };
+    // One bounded journal of opaque reason/route hashes, against loops. No private search/form data is stored.
+    // It knows three kinds of causes. The reader's act in this Document (a trusted click or key press, a return to the
+    // tab) starts it anew and needs no storage. Back and Forward, and the first view of a document that
+    // started hidden (`traversal`), go however often their address was there before, but each takes a
+    // place, so that 32 without an act of the reader stop.
+    // Everything else goes once for each address and reason. Where storage fails or holds no journal,
+    // only the reader's act goes. The journal is the origin's own: its shape, its length and its 32
+    // places are checked, and what an entry holds is not.
+    const hash = (text: string) => { let n = 2166136261; for (const c of text) n = Math.imul(n ^ c.charCodeAt(0), 16777619); return (n >>> 0).toString(36); };
     const identity = hash(url.pathname) + ':' + hash(reason);
     try {
       const key = 'forma-router:recovery';
-      const raw = win.sessionStorage.getItem(key);
-      if (raw && raw.length > 4096) throw new Error();
-      const stored = raw ? JSON.parse(raw) : { build: recoveryKey, entries: [] };
-      if (!stored || typeof stored !== 'object' || typeof stored.build !== 'string' || !Array.isArray(stored.entries)) throw new Error();
-      const journal: unknown[] = stored.build === recoveryKey ? stored.entries : [];
-      if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || journal.includes(identity)) throw new Error();
+      let journal: unknown[] = [];
+      const raw = acted ? '' : win.sessionStorage.getItem(key);
+      if (raw) {
+        const stored = raw.length > 4096 || JSON.parse(raw);
+        if (typeof stored?.build !== 'string' || !Array.isArray(stored.entries)) throw 0;
+        if (stored.build === recoveryKey) journal = stored.entries;
+      }
+      if (journal.length >= 32 || !traversal && journal.includes(identity)) throw 0;
       win.sessionStorage.setItem(key, JSON.stringify({ build: recoveryKey, entries: [...journal, identity] }));
-    } catch { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; }
+    } catch { if (!acted) { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
+    // A recovery loads a document by GET. The document's own address with a fragment would be a
+    // move inside it, and reload() repeats a POST: the address steps aside first (the same
+    // path, one more "?"), and the GET takes its place in the same history entry.
+    const [here] = win.location.href.split('#');
+    if (url.href.startsWith(here + '#')) try { putHistory(new URL(here + '?'), true, current); replace = true; } catch { /* The GET is still asked for. */ }
     replace ? win.location.replace(url.href) : win.location.assign(url.href);
     return { kind: 'document-navigation', reason };
   }
-  function contextChanged(reason: string) { if (open()) { revoke(); recover(value().url, reason, true); } }
+  function contextChanged(reason: string, traversal?: unknown) { if (open()) { revoke(); recover(value().url, reason, true, traversal); } }
   function position(url: URL, pop: boolean, retainedFocus: Element | null, isCurrent: () => boolean) {
     const focus = doc.activeElement;
     if (!retainedFocus?.isConnected || retainedFocus === doc.body || !root.contains(retainedFocus) || focus !== retainedFocus) {
@@ -156,19 +172,19 @@ export function createRouter(input: RouterOptions): Router {
   let repair: { target: Entry; resolve: () => void; reject: () => void } | undefined;
   let repairing: Promise<void> | undefined;
   async function repairPop() {
-    const visible = entryOf(win.history.state);
+    const visible = entryOf(history.state);
     if (!visible || !scroll.has(visible.key) || visible.index === current.index) throw new NavigationError('ROUTER_HISTORY_FOREIGN', true);
     const promise = new Promise<void>((resolve, reject) => {
       const timer = win.setTimeout(() => { repair = undefined; reject(new NavigationError('ROUTER_HISTORY_REPAIR', true)); }, 15000);
       repair = { target: current, resolve() { win.clearTimeout(timer); resolve(); }, reject() { win.clearTimeout(timer); reject(new NavigationError('ROUTER_HISTORY_REPAIR', true)); } };
-      win.history.go(current.index - visible.index);
+      history.go(current.index - visible.index);
     });
     repairing = promise;
     try { await promise; } finally { if (repairing === promise) repairing = undefined; }
   }
   async function restoreCursor(signal?: AbortSignal) {
     if (repairing) await (signal ? abortable(repairing, signal) : repairing);
-    if (entryOf(win.history.state)?.key !== current.key) await (signal ? abortable(repairPop(), signal) : repairPop());
+    if (entryOf(history.state)?.key !== current.key) await (signal ? abortable(repairPop(), signal) : repairPop());
   }
   async function run(raw: string | URL, opts: NavigateOptions = {}): Promise<NavigationResult> {
     if (!open()) return { kind: 'cancelled', reason: 'disposed' };
@@ -184,14 +200,14 @@ export function createRouter(input: RouterOptions): Router {
     const isCurrent = () => open() && generation === mine && mutationAtStart === mutationGeneration && !controller.signal.aborted;
     const timeout = win.setTimeout(() => controller.abort(new NavigationError('ROUTER_DEADLINE')), 15000);
     let candidate: PreparedView | undefined, irreversible = false, preparingAdapter = activeAdapter, usedTaken = false;
-    const selected = opts.pop ? entryOf(win.history.state) : null;
+    const selected = opts.pop ? entryOf(history.state) : null;
     try {
       await abortable(ready, controller.signal);
       await verifiedContext(controller.signal);
       if (repairing) await abortable(repairing, controller.signal);
       if (opts.revalidate) await restoreCursor(controller.signal);
       if (!isCurrent()) return { kind: 'cancelled', reason: 'superseded' };
-      if (opts.pop && (!selected || !scroll.has(selected.key))) return recover(url, 'ROUTER_HISTORY_FOREIGN', true);
+      if (opts.pop && (!selected || !scroll.has(selected.key))) return recover(url, 'ROUTER_HISTORY_FOREIGN', true, selected);
       if (!opts.revalidate && url.href === value().url.href && !opts.pop) return { kind: 'cancelled', reason: 'unchanged' };
       for (const guard of guards) {
         const allowed = await abortable(Promise.resolve(guard(new URL(url), controller.signal)), controller.signal);
@@ -213,10 +229,9 @@ export function createRouter(input: RouterOptions): Router {
           if (!matched) return recover(target, 'ROUTER_NOT_CONFIGURED', !!opts.pop);
           adapter = matched.at(-1)?.definition.adapter ?? options.adapter;
           if (adapter !== activeAdapter && (adapter.kind !== 'browser' || activeAdapter.kind !== 'browser')) return recover(target, 'ROUTER_ADAPTER_BOUNDARY', !!opts.pop);
-          const context: NavigationContext = { url: new URL(target), matches: matched, signal: controller.signal, revalidate: !!opts.revalidate, location };
           preparingAdapter = adapter;
-          const preparation = taken && !usedTaken && target.href === url.href ? (usedTaken = true, taken.promise) : session(adapter).prepare(context);
-          const prepared = await abortable(preparation, controller.signal, item => { if (!('redirect' in item)) try { item.dispose(); } catch (error) { report(error); } });
+          const preparation = taken && !usedTaken && target.href === url.href ? (usedTaken = true, taken.promise) : session(adapter).prepare(context(target, matched, controller.signal, !!opts.revalidate));
+          const prepared = await abortable(preparation, controller.signal, discard);
           if ('redirect' in prepared) { const next = eligible(prepared.redirect); if (!next) throw new NavigationError('ROUTER_REDIRECT_URL'); target = next; continue; }
           candidate = prepared; break;
         }
@@ -230,7 +245,7 @@ export function createRouter(input: RouterOptions): Router {
       const retainedFocus = doc.activeElement;
       committing = true;
       try {
-        const visible = entryOf(win.history.state);
+        const visible = entryOf(history.state);
         if (!visible || !scroll.has(visible.key)) throw new NavigationError('ROUTER_HISTORY_FOREIGN', true);
         const nextEntry = opts.pop ? selected! : opts.revalidate ? current : { key: win.crypto.randomUUID(), index: visible.index + (opts.replace ? 0 : 1) };
         if (!opts.pop && !opts.revalidate) putHistory(target, !!opts.replace, nextEntry);
@@ -252,7 +267,7 @@ export function createRouter(input: RouterOptions): Router {
       } finally {
         committing = false;
         const next = queued; queued = undefined;
-        if (next) queueMicrotask(() => { void next.run().then(next.resolve); });
+        if (next) void Promise.resolve().then(() => next.run().then(next.resolve));
       }
       const activation = candidate?.activate() ?? Promise.resolve(); candidate = undefined;
       const committedLocation = location();
@@ -290,8 +305,8 @@ export function createRouter(input: RouterOptions): Router {
     const controller = new AbortController();
     const task: Speculation = { controller, claimed: false, promise: Promise.resolve().then(async () => {
       await abortable(ready, controller.signal); controller.signal.throwIfAborted();
-      const promise = session(adapter).prepare({ url: new URL(url), matches: matched, signal: controller.signal, revalidate: false, location });
-      return abortable(promise, controller.signal, view => { if (!('redirect' in view)) try { view.dispose(); } catch (error) { report(error); } });
+      const promise = session(adapter).prepare(context(url, matched, controller.signal));
+      return abortable(promise, controller.signal, discard);
     }) };
     speculative.set(url.href, task);
     const timer = win.setTimeout(() => controller.abort(), 15000);
@@ -414,12 +429,27 @@ export function createRouter(input: RouterOptions): Router {
     event.preventDefault(); void submit(event.target, event.submitter ?? undefined);
   }
   function pop() {
-    if (repair) { const pending = repair; repair = undefined; entryOf(win.history.state)?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
-    void run(win.location.href, { pop: true });
+    const entry = entryOf(history.state);
+    if (repair) { const pending = repair; repair = undefined; entry?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
+    // A move inside the page (a link to a fragment outside the root, location.hash by a script) fires
+    // popstate too, on an entry without a router's state at the router's address apart from the
+    // fragment: nothing is done.
+    if (entry || win.location.href.split('#')[0] !== value().url.href.split('#')[0]) void run(win.location.href, { pop: true });
   }
   function foreground() {
-    if (!open() || doc.visibilityState === 'hidden') return;
-    if (!options.checkContext) { if (activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK'); return; }
+    if (closed) return;
+    if (doc.visibilityState === 'hidden') { view ||= 2; return; }
+    // Time does not tell a return: some browsers report visible by themselves. A return is visible in
+    // a document that was seen and then left, after the router's first second (then the document has
+    // just come from the server). It is the reader's act. The first view of a document that started
+    // hidden is none, but it is no loop either: it takes a place like Back and Forward (`was` is
+    // true then, 2 at a return, and 0 where the document was in view all along). Both take a fresh
+    // document where there is no checkContext. A document that was in view all along is left alone,
+    // and so is a page that was emptied: where its reload was refused, it waits for a refresh.
+    const was = win.performance.now() - started >= 1000 && view;
+    view = 0;
+    if ((was as number) > 1) acted = true;
+    if (invalid || !options.checkContext) { if (was && activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK', was); return; }
     const controller = new AbortController(), previous = contextCheck; contextCheck = controller;
     const epoch = cancel(); previous?.abort();
     if (!open() || contextCheck !== controller) return;
@@ -427,16 +457,19 @@ export function createRouter(input: RouterOptions): Router {
     if (!open() || contextCheck !== controller) return;
     const timer = win.setTimeout(() => controller.abort(), 15000);
     const check = abortable(Promise.resolve().then(() => { controller.signal.throwIfAborted(); return options.checkContext!(controller.signal); }), controller.signal).then(async valid => {
-      if (!valid && contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK');
+      if (!valid && contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK', was);
       else if (valid && contextCheck === controller && open()) await restoreCursor(controller.signal);
-    }).catch(() => { if (contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK'); }).finally(() => { win.clearTimeout(timer); if (contextCheck === controller) contextCheck = undefined; if (contextBarrier === check) contextBarrier = undefined; });
+    }).catch(() => { if (contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK', was); }).finally(() => { win.clearTimeout(timer); if (contextCheck === controller) contextCheck = undefined; if (contextBarrier === check) contextBarrier = undefined; });
     contextBarrier = check;
   }
-  function pageShow(event: PageTransitionEvent) { if (event.persisted) contextChanged('ROUTER_BFCACHE'); }
+  function pageShow(event: PageTransitionEvent) { if (event.persisted) contextChanged('ROUTER_BFCACHE', true); }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
-  doc.addEventListener('click', click); doc.addEventListener('submit', formEvent); doc.addEventListener('visibilitychange', foreground);
-  win.addEventListener('popstate', pop); win.addEventListener('pageshow', pageShow);
+  // The reader's click or key press is marked in the capture phase at the window: before the event's
+  // own handlers, which are what asks for a reload, and whatever stops its propagation further in.
+  const act = (event: Event) => { if (event.isTrusted) acted = true; };
+  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[win, 'click', act, true], [win, 'keydown', act, true], [doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
+  for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
   scroll.set(current.key, [win.scrollX, win.scrollY]);
   return {
     location, pending: () => pendingValue() === undefined ? undefined : new URL(pendingValue()!), mutation, ready,
@@ -460,9 +493,8 @@ export function createRouter(input: RouterOptions): Router {
       queued?.resolve({ kind: 'cancelled', reason: 'disposed' }); queued = undefined;
       for (const item of sessions.values()) try { item.dispose(); } catch (error) { report(error); }
       sessions.clear(); guards.clear(); scroll.clear(); channel?.close();
-      doc.removeEventListener('click', click); doc.removeEventListener('submit', formEvent); doc.removeEventListener('visibilitychange', foreground);
-      win.removeEventListener('popstate', pop); win.removeEventListener('pageshow', pageShow);
-      win.history.scrollRestoration = oldRestoration; if (ownStatus) status.remove(); documents.delete(doc);
+      for (const [target, type, listener, capture] of listeners) target.removeEventListener(type, listener, capture);
+      history.scrollRestoration = oldRestoration; if (ownStatus) status.remove(); documents.delete(doc);
     },
   };
 }
