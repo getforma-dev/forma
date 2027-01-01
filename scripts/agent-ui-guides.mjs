@@ -97,6 +97,16 @@ export function headingsOf(text) {
   });
 }
 
+/** What stands under the heading with this address, with the headings below it. Without an address it is the whole text. */
+export function sectionOf(text, slug) {
+  if (slug === undefined) return text;
+  const headings = headingsOf(text);
+  const at = headings.findIndex(heading => heading.slug === slug);
+  if (at < 0) throw new Error(`there is no heading #${slug}`);
+  const next = headings.slice(at + 1).find(({ depth }) => depth <= headings[at].depth);
+  return text.split('\n').slice(headings[at].line - 1, next && next.line - 1).join('\n');
+}
+
 /** The links of a text, outside of its blocks and its code. @returns {{ words: string, href: string, line: number }[]} */
 export function linksOf(text) {
   return proseOf(text).split('\n').flatMap((line, at) => [...line.matchAll(/\[([^\]]*)\]\(([^)\s]*)\)/g)].map(([, words, href]) => ({ words, href, line: at + 1 })));

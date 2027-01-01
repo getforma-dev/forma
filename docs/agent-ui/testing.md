@@ -97,11 +97,29 @@ component as an agent would. [`goal.test.ts`](../../e2e/agent-ui/guides/componen
 | `screen.write(path, value)`, `screen.send(...messages)` | The agent changes the data, or speaks again. Both wait until the page is ready |
 | `screen.data(path)`, `screen.actions()` | What the page holds, and what it would tell the agent, the oldest first |
 | `screen.reports()`, `screen.dispose()` | What the page reported. And what takes the surface away at the end of a test |
+| `screen.tree()` | Every component with what became of it, also those that wait or failed |
+| `openScreen(catalogs, options)` | A page without a surface, for messages that you `send` yourself, as they came or piece by piece. `drawSurface` takes the same `options` after the surface: those of `MessageProcessor` and `renderSurfaces`, such as `locale`, `now` and `mediaOrigins`, and `host`, the element to draw in |
 | `servedPlace(name, options)` | For a test of your whole page: the place as a server writes it, with the thread and the label. The page asks its agent for the screen. With `{ screen: false }` the thread has nothing to ask for |
 
 **What the page reports as an error fails the test**, with the code, the component and the place. That can be a
 setting that the catalog does not have, a component that never came, or a view that threw. So a test that only draws a
-screen says already that a page would take it. A value of the wrong type in the data is a warning, as on the page.
+screen says already that a page would take it. An error that comes after a press is thrown by the next call of the
+screen, or by `dispose()`. For a test that expects an error, `screen.reports()` gives everything that was reported,
+and then none of it is thrown. A value of the wrong type in the data is a warning, as on the page: end a test with
+`expect(screen.reports()).toEqual([])` to be sure that there was none.
+
+**Take every surface away after its test.** A surface has timers, and in Node they outlive the document of the test
+file. One that goes off then fails the whole run, on a slow machine only, with `document is not defined`.
+
+| The surface came from | Take it away with |
+|---|---|
+| `drawSurface`, `openScreen` or `drawRecording` | `screen.dispose()` |
+| `conversation`, in a page that the test opens | `talk.dispose()` |
+| `renderSurfaces` | `dispose()` of what it returned |
+
+`@getforma/a2ui/testing` and `@getforma/ag-ui/testing` have nothing for a page, and the production build of a page
+that imports one of them says so. `drawSurface` also runs in a browser: bundle a script that puts it on
+`globalThis`, and call it from `page.evaluate` of Playwright.
 
 ## The page against an agent that the test writes down
 
@@ -204,6 +222,10 @@ it('the page waits for an agent that thinks, and not for one that is gone', asyn
 `agent.requests` has each request as the page sent it, and a request that has no answer fails the test and names
 itself. The sentences that a person reads are those of
 [the table of outcomes](conversation.md#what-became-of-it-the-outcomes).
+
+`drawSurface` waits for the file that reads a pattern or writes a date. A whole page draws as a real one does, and
+nothing in it waits. If its surface has a rule or a value with a pattern, load that file before the page:
+`await basicCatalog.functions.regex?.load?.()`. For a date it is `formatDate` in the same way.
 
 ## A run that was recorded
 
@@ -428,6 +450,7 @@ Then export the run, and make it the test of the section above.
 
 ## Where to go from here
 
-- [Test a page by hand](by-hand-page.md#test-a-page-by-hand) has the rest of the two kits, a scripted agent under
-  Playwright, and [what an exported file holds](by-hand-page.md#see-what-travelled) before you commit one.
+- [Test a page by hand](by-hand-page.md#test-a-page-by-hand) has the rest of the scripted agent: a question, answers
+  that come later, and Playwright. Before you commit an exported file, read
+  [what it holds](by-hand-page.md#see-what-travelled).
 - [The index](README.md#the-guides) lists the other guides.

@@ -61,8 +61,8 @@ export const talk = conversation({
 takeover.
 
 The build needs what the starter's `admin/build.ts` has: `ssr: true`, `catalogs`, which brings the compiled
-components to the server, and the script as an entry of its own with `ssr: false`, named for the route after the
-page's.
+components to the server, out of `@getforma/a2ui/views.json`, and the script as an entry of its own with
+`ssr: false`, named for the route after the page's.
 
 ## A place in the markup
 
@@ -132,7 +132,7 @@ development the console says which of them differs, with what each side has.
 
 | The server, in `Setup` | The page, to `conversation` | When only one says it, or they differ |
 |---|---|---|
-| `options.time_zone` | Nothing. The page takes the server's | Only a page that names another one draws the surface again |
+| `options.time_zone` | Nothing. The page takes the server's. `timeZone` names one for a page that no server drew | Only a page that names another one draws the surface again |
 | `options.media_origins` | `mediaOrigins` | The page draws the surface again. The order of the list does not matter |
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
 | `options.messages` | `messages` | The same file of words on both sides, for [a page in another language](look.md#in-another-language). With other words the page draws again a surface that shows one of the two sentences which a server writes |

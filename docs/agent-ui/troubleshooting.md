@@ -58,9 +58,12 @@ person loses the focus and what they typed before the script ran.
 
 ## A request that the server refuses
 
-The server answers such a request with an HTTP status and a code, and no run starts. On the page the outcome is
-`failed`, or `busy` for the three that mean "not now", with the code and the status. These are the codes of
-`forma-ag-ui` and `forma-a2ui`. A code of your own sign-in or proxy reads as its status alone.
+The server answers such a request with an HTTP status and a code, and no run starts. On the page the outcome has
+both. It is `busy` for `THREAD_BUSY`, `TOO_MANY_RUNS` and `TOO_MANY_REQUESTS`, and `failed` for every other code. A
+page that is still opening waits and asks again after those three. After any other code it does not ask again: the
+outcome is `behind`, or `missing` when a surface that the server drew is not live.
+
+These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-in or proxy reads as its status alone.
 
 ### Who asks, and from where
 
@@ -76,7 +79,7 @@ The server answers such a request with an HTTP status and a code, and no run sta
 | Code | Status | What it means | What to do |
 |---|---|---|---|
 | `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that opens waits and asks again. By hand, ask again and wait longer each time, up to five seconds |
-| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The same |
+| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that was opening has `behind`, and does not ask again by itself: it has to be loaded again |
 | `TOO_MANY_REQUESTS` | 429 | The person made more requests than the server takes in a minute. | The answer says when the next one is taken, in `Retry-After`, and `tellPerson` reads it out. The endpoint sets how many a person may make |
 | `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. | Wait for one of them to end |
 | `BUDGET_SPENT` | 429 | The person has used what the server allows for now. | The budget of the endpoint is yours to set: [What it may cost](security.md#what-it-may-cost) |
@@ -128,16 +131,16 @@ A page of the packages does not cause these. They are for a client of your own, 
 ## A run that ends with an error
 
 The run began, and the agent may have done a part of what was asked. The outcome on the page is `failed`, with the
-code, and the person reads `The assistant could not finish. Look at the page before you try again.` A code of your
-own agent stands here too: whatever `reply` returns as an error ends the run with `REPLY_FAILED`, and the reason
-goes to your log and to no page.
+code. The person reads `The assistant could not finish. Look at the page before you try again.`, and after
+`STATE_NOT_KEPT` and `TOO_LARGE` the sentence that the row of each has. A code of your own agent stands here too:
+whatever `reply` returns as an error ends the run with `REPLY_FAILED`, and the reason goes to your log and to no page.
 
 | Code | What it means | What to do |
 |---|---|---|
 | `REPLY_FAILED` | The code of the agent gave an error. The server's log has the reason. | Read `failed` in your log. The same code says that the page lacks a catalog that the screen needs: the log then lists the catalogs that both sides have |
 | `STATE_NOT_SHOWN` | The agent changed the state of the thread and did not show it, so it was not saved. The server's log says the same. | End every path of `reply` that changes `turn.state` with `turn.show().await?` |
-| `STATE_NOT_KEPT` | The state does not read back from the JSON that it was written as, so it was not saved and nothing was sent | Give a member that is left out when it is empty a `default`, and keep numbers that are not finite out of the state. It comes as `failed` or as `refused`, as `TOO_LARGE` does |
-| `TOO_LARGE` | The state, or a surface with all of its data, is larger than a page reads. The server kept what it had before. | Show fewer rows, and keep what is large in your database and not in the state. It comes as `failed` when `reply` passed the error of `turn.show()` on, and as `refused` when it went on after it |
+| `STATE_NOT_KEPT` | The state does not read back from the JSON that it was written as, so it was not saved and nothing was sent | Give a member that is left out when it is empty a `default`, and keep numbers that are not finite out of the state. It comes as `failed` or as `refused`, as `TOO_LARGE` does, and the person reads `That cannot be done from this page right now.` |
+| `TOO_LARGE` | The state, or a surface with all of its data, is larger than a page reads. The server kept what it had before. | Show fewer rows, and keep what is large in your database and not in the state. It comes as `failed` when `reply` passed the error of `turn.show()` on, and as `refused` when it went on after it. The person reads `That is more than fits here. Nothing was changed.` |
 | `THREAD_NOT_SAVED` | The run ended, and the server did not keep it. | Look at your `ThreadStore`. The person may have seen an answer that the thread does not have |
 | `RUN_TOO_LARGE` | The run would have sent more than a page reads of one response, so the server ended it. The page and the thread have what came until then. | Send less in one run: fewer rows, or a surface in place of many messages |
 | `RUN_ABANDONED` | The code of the agent ended without closing the run. | A bug in the agent, or a panic. By hand, end every run with `finish` or `fail` |

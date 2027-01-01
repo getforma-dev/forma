@@ -214,17 +214,33 @@ await run(); // the first paint
 | Changes only | While `bridge.trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint, and so it is now and then after many changes. A surface of more than 50,000 JSON values is painted in full every time. A full paint costs what a person had typed, unless the surface returns its data |
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
-| What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
+| What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
 | An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | An option of the bridge, and off. Turn it on only for an agent that you know takes catalogs from a page |
 
 `bridge.statuses()` has the activities that stand in place of a surface: `building`, `retrying` or `failed`. It is
 tracked, and `renderStatuses(bridge.statuses, element, { messages })` of `@getforma/a2ui` draws one sentence for them.
-It also holds what the agent gave up earlier in the conversation, and an entry that did not change is the same
-object. So a page that wants one line for the last question keeps the list from before each question, and gives
-`renderStatuses` a function that leaves those entries out. That also hides an activity that failed before and fails
-again without `building` or a new paint in between: its entry did not change.
+It also holds what the agent gave up earlier in the conversation, so the sentence about it stays beside what is right
+now. A page that wants one line for the last question leaves out what was there before it:
+
+```ts
+// statuses.ts
+import { createSignal } from '@getforma/core';
+import { renderStatuses } from '@getforma/a2ui';
+import type { SurfaceStatus } from '@getforma/a2ui/ag-ui';
+import { bridge } from './page.js';
+
+const [earlier, setEarlier] = createSignal<readonly SurfaceStatus[]>([]);
+// An entry that did not change is the same object, so `includes` finds it.
+renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(status)), document.querySelector('main')!);
+
+/** Call it before each question of the person. */
+export const startQuestion = () => setEarlier(bridge.statuses());
+```
+
+That also hides an activity that failed before and fails again without `building` or a new paint in between: its
+entry did not change.
 
 The status stands at the end of the element that you give it. Surfaces that come later into the same element go
 before it, and the questions of the agent stand after it. If you add elements of your own to that element, give the
@@ -408,7 +424,8 @@ that is not enough, it does not do the thing, and says so.
 
 ### A dialog of your own
 
-A page that draws nothing of the package answers with entries of its own:
+A page that draws nothing of the package answers with entries of its own, which
+`resume(client.store, entries)` makes into the request:
 
 ```ts
 // decide.ts
@@ -650,20 +667,16 @@ addEventListener('popstate', ({ state }) => {
 ## Test a page by hand
 
 [Testing](testing.md) has the two kits: `scriptAgent` of `@getforma/ag-ui/testing`, an agent that a test writes
-down, and `drawSurface` and `paint` of `@getforma/a2ui/testing`. A page by hand is tested as the page there: the
-test gives it the agent in place of `fetch`, imports the script of the page, and does what a person does. So export
-what a test has to take away, as `page.ts` exports its `views`.
+down, and `drawSurface` and `paint` of `@getforma/a2ui/testing`, with what holds for every test that draws. A page by
+hand is tested as the page there: the test gives it the agent in place of `fetch`, imports the script of the page,
+and does what a person does. Its surfaces are taken away by `dispose()` of what `renderSurfaces` returned, so export
+that, as `page.ts` exports its `views`. Two things of the scripted agent matter more here, where the page reads the
+runs itself:
 
 | | |
 |---|---|
 | A question | The start and the end of a run are added to a list of steps. End the list with a `RUN_FINISHED` of your own for a question, or with a `RUN_ERROR`. A list that begins with `RUN_STARTED` goes out as it stands, so you can leave the end out |
 | In place of a list | `async function* (request) { ... }` sends each step when it is ready, and `() => { throw new TypeError('offline'); }` is no connection. `agent.answer(...)` adds answers later, and `agent.open` says how many connections the page still reads |
-| A pattern, a date | Such a page draws as a real one does, and nothing in it waits for a file. If a surface has a rule or a value with a pattern, load what reads one before the page: `await basicCatalog.functions.regex?.load?.()`. For a date it is `formatDate` in the same way |
-| Every surface goes | A surface has timers, and in Node they outlive the document of the test file. `screen.dispose()` takes away what `drawSurface`, `openScreen` or `drawRecording` drew, and `dispose()` of what `renderSurfaces` returned the rest |
-| What the page reports | An error fails the test. One that comes after a press is thrown by the next call of the screen, or by `dispose()`. `screen.reports()` gives everything that was reported, and then none of it is thrown: end a test with `expect(screen.reports()).toEqual([])` to be sure that there was no warning either |
-| `openScreen(catalogs, options)` | A page without a surface, for messages that you `send` yourself. `options` are those of `MessageProcessor` and `renderSurfaces`, such as `locale`, `now` and `mediaOrigins`, and `host`, the element to draw in. `screen.tree()` gives every component with what became of it |
-| A production build | Names neither entry: each has nothing for a page, and the build of a page that imports one says so |
-| In a browser | `drawSurface` runs there too: bundle a script that puts it on `globalThis`, and call it from `page.evaluate` of Playwright |
 
 The scripted agent answers for Playwright too. `route.fulfill` takes a whole answer and no stream, so the page gets
 it at once. Keep `pause`, `cut` and `hang` for tests in Node:

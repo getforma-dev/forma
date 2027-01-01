@@ -153,11 +153,12 @@ after(async () => {
 });
 
 test('the commands of the quickstart, in an empty folder outside of the repository, end in the page that it describes', { timeout: 1_800_000 }, async () => {
-  assert.equal(commands.length, 4, 'the clone, the starter, the first run, and the model');
-  const [clone, take, run] = commands;
+  assert.equal(commands.length, 5, 'the clone, the starter, the archives for an application of your own, the first run, and the model');
+  const [clone, take, , run] = commands;
 
-  // The clone is the one block that is not run: this tree stands in for what it makes. Its lines are held to the tree.
-  assert.deepEqual(commands.map(({ attributes }) => Object.keys(attributes)), [['not-run'], [], [], []]);
+  // The clone is not run: this tree stands in for what it makes. Its lines are held to the tree. The archives for an
+  // application of your own are packed by scripts/agent-ui-guides.test.mjs.
+  assert.deepEqual(commands.map(({ attributes }) => Object.keys(attributes)), [['not-run'], [], ['not-run'], [], []]);
   const [first, ...rest] = clone.code.trim().split('\n');
   const { repository } = JSON.parse(readFileSync(join(ROOT, 'packages/a2ui/package.json'), 'utf8'));
   assert.equal(first, `git clone ${repository.url.replace(/^git\+/, '')}`);
@@ -382,7 +383,7 @@ const last = body => body.messages.at(-1).content.map(block => block.text ?? '')
 
 test('the model of the quickstart: the command as it stands, what is sent with it and what never is', { timeout: 1_800_000 }, async () => {
   assert(app, 'the first test has taken the starter');
-  const [, , , { code }] = commands;
+  const { code } = commands.at(-1);
   const [, key, command] = /^ANTHROPIC_API_KEY=(\S+) (cargo run --features model)\n$/.exec(code) ?? [];
   assert(command, 'the block is the key and the command');
   const sentence = says('Ana had no wine, so she pays 12 less');

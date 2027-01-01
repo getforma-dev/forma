@@ -2,6 +2,7 @@
 // the settings of a strict one and against the source, and they do what the text says.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import * as core from '@getforma/core';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as agUi from '../../../ag-ui/src/index.js';
@@ -11,7 +12,7 @@ import * as adopt from '../../src/adopt.js';
 import * as bridging from '../../src/ag-ui.js';
 import * as basic from '../../src/basic.js';
 import * as a2ui from '../../src/index.js';
-import { append, components, create, data, label, snapshot, type Fields } from './support.js';
+import { append, components, create, data, label, snapshot, status, type Fields } from './support.js';
 
 // With forward slashes, as the compiler names every file, on Windows too.
 const at = (file: string): string => resolve(__dirname, file).replaceAll('\\', '/');
@@ -107,7 +108,7 @@ interface Page {
 function open(code: string, body = '<main></main>'): Promise<Page> {
   const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, '').replace(/^export (?=(?:const|async function|function) )/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
   document.body.innerHTML = body;
-  const names = { ...agUi, ...adopt, ...a2ui, ...basic, ...bridging } as Fields;
+  const names = { createSignal: core.createSignal, ...agUi, ...adopt, ...a2ui, ...basic, ...bridging } as Fields;
   const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
   const start = new Function(...used, `return (async () => { ${outputText}; return { run, processor, bridge }; })();`) as (...values: unknown[]) => Promise<Page>;
   return start(...used.map(name => names[name]));
@@ -166,6 +167,64 @@ it('the page with a bridge paints, takes changes, sends a press once and undoes'
   await run({ paint: true, shows: { n: 2 } }, { state: { n: 1 } });
   expect(model.get('/')).toEqual({ n: 1 });
   expect(requests[2]).toMatchObject({ state: { n: 1 }, forwardedProps: { forma: { paint: { version: 1 }, surface: { version: 1, surfaceId: 's', shows: { n: 2 } } } } });
+});
+
+it('the lines for one status line compile beside that page, and say what failed until the next question', async () => {
+  const statuses = script('statuses.ts');
+  expect(errorsOf({ 'page.ts': CODE, 'statuses.ts': statuses })).toEqual([]);
+  expect(errorsOf({ 'page.ts': CODE, 'statuses.ts': statuses.replace('setEarlier(bridge.statuses())', 'setEarlier(bridge.status())') }).join()).toMatch(/'status' does not exist/);
+
+  const building = status({ status: 'building' }, 'b');
+  vi.stubGlobal('fetch', scriptAgent([status({ status: 'failed' })], [], [building, { ...painted(1), messageId: 'b' }]).fetch);
+  // The function of the script is called by the page, before each question.
+  const { run } = await open(`${CODE}\n${lines('statuses.ts')}\nglobalThis.startQuestion = startQuestion;`);
+  const { startQuestion } = globalThis as unknown as { startQuestion(): void };
+  const says = (): string => document.querySelector('.a2ui-status-text')!.textContent ?? '';
+  // What failed in the first paint is said, and stays while nothing else is asked.
+  expect(says()).not.toBe('');
+  await run();
+  expect(says()).not.toBe('');
+  startQuestion();
+  expect(says()).toBe('');
+  const seen: string[] = [];
+  const watch = new MutationObserver(() => seen.push(says()));
+  watch.observe(document.querySelector('.a2ui-status-text')!, { childList: true, characterData: true, subtree: true });
+  await run();
+  watch.disconnect();
+  // The surface is there, and the old failure does not come back.
+  expect([says(), document.querySelector('main')!.textContent]).toEqual(['', expect.stringContaining('1')]);
+  delete (globalThis as { startQuestion?: unknown }).startQuestion;
+}, 60_000);
+
+it('what a person typed after a press that was not sent may be taken by the answer to the one before, as the row says', async () => {
+  const row = GUIDE.split('\n').find(line => line.startsWith('| What a person types meanwhile |')) ?? '';
+  expect(row).toContain('the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open.');
+  const form = [
+    { id: 'root', component: 'Column', children: ['name', 'add'] }, { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/name' } },
+    { id: 'add', component: 'Button', child: 'add_label', action: { event: { name: 'add', context: { name: { '@path': '/name' } } } } }, label('add_label', 'Add'),
+  ];
+  /** Types two things, with a press after the first, which the agent answers by emptying the field. Gives what the field holds when the person has left it. */
+  const typed = async (isPressedAgain: boolean): Promise<string> => {
+    let answer: () => void = () => {};
+    const waits = new Promise<void>(resolve => { answer = resolve; });
+    vi.stubGlobal('fetch', scriptAgent([snapshot([create('s', { sendDataModel: true, components: form, dataModel: { name: '' } })])], async function* () { await waits; yield append([data('/name', '')]); } as Answer).fetch);
+    const { processor } = await open(CODE);
+    const field = document.querySelector('input')!;
+    const press = document.querySelector<HTMLButtonElement>('main button')!;
+    const type = (words: string): void => { field.focus(); field.value = words; field.dispatchEvent(new Event('input', { bubbles: true })); };
+    type('Eggs');
+    press.click();
+    type('Milk');
+    if (isPressedAgain) press.click();
+    answer();
+    const { dataModel } = processor.surface('s')!;
+    await vi.waitFor(() => expect(dataModel.get('/name')).toBe(''));
+    // They leave the field. What is theirs goes into the data then, and what was sent gives way to the agent's value.
+    field.blur();
+    await vi.waitFor(() => expect(dataModel.get('/name')).toBe(field.value));
+    return field.value;
+  };
+  expect([await typed(false), await typed(true)]).toEqual(['Milk', '']);
 });
 
 describe('the page that arrives drawn while a run is open', () => {

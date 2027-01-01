@@ -560,6 +560,41 @@ call that can hang.
 A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
 `There is no network connection. What you typed is still here.` They press again when the network is back.
 
+## The rest of `conversation`
+
+Most pages need none of this. Here a part of a page opens the conversation itself and closes it again, no server
+wrote into its place, and each request carries a header:
+
+```ts
+// panel.ts
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
+
+/** Opens the conversation of a thread in `panel`. `close` takes all of it away. */
+export function openPacking(panel: Element, threadId: string, token: string) {
+  const talk = conversation({
+    url: '/agent',
+    catalogs: [basicCatalog],
+    place: panel.querySelector('.screen'),
+    threadId,
+    label: 'Packing list',
+    fetch: (url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } }),
+    tell: tellPerson(panel.querySelector('.notice')!),
+  });
+  const stopAsking = askPerson(talk, panel.querySelector('.question')!);
+  return { talk, close() { stopAsking(); talk.dispose(); } };
+}
+```
+
+| | |
+|---|---|
+| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's: `open(&owner, "name").await` of your `Conversations` names the thread and gives its id, and the agent's route takes no other |
+| `fetch` | A `fetch` of your own, as for the header above. Every request of the conversation goes through it |
+| `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `busy`. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
+| `talk.dispose()` | Lets go of everything that `conversation` made: an open run, a wait, the surfaces, the listeners. Nothing is sent after it. A question is not among these: `askPerson` and `askYesOrNo` each return the function that takes theirs away |
+| `talk.send(asks, more)` | One request through the same door as `talk.say`, with the same outcomes. `talk.send({ paint: true })` asks for the screen as it is, without a run of the agent. `asks` is what [the bridge](by-hand-page.md#the-bridge-and-its-requests) takes, and `more` are members of the request itself |
+| `talk.threadId`, `talk.messages` | The id that every request names, empty when the page has none. And the words that the conversation was given as `messages`, which `askPerson` draws its forms with |
+
 ## What the page never sends, and never gets
 
 - **The state.** A request carries none, and one that carries one all the same is not read. No response has it

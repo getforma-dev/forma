@@ -41,14 +41,26 @@ That makes two folders. `tip-calculator` is your application. `archives` beside 
 the clone, packed as a registry will have them. Your application names them by their path, so leave `archives` where
 it is.
 
-An application of your own installs the same files, and commits them: `npm install` with the path of each archive of
-`archives/npm` that it needs. `@getforma/a2ui` and `@getforma/ag-ui` are two, `@getforma/a2ui-data` is a third for
-tables and figures, and `@getforma/core` 3.2 or later stands beside them. A page that a server draws, and a catalog
-of your own, need `catalogs` in the build, which the released `@getforma/build` does not have: install the archives
-of the build and of the compiler too, from the same commit. npm cannot install one folder of a git repository, so a
-git address does not work here. Whoever wants `@getforma/ag-ui` alone packs it in the clone: `npm ci` needs the whole
-repository, `npm run build -w packages/ag-ui` is enough of a build, and `npm pack -w packages/ag-ui` writes the
-archive.
+An application of your own installs the same files, and commits them. It does not need the starter: these lines pack
+them from the clone. Begin in the folder that holds `forma`, and write the name of your application for `my-app`:
+
+```bash not-run="the last line asks the registry, and a test runs the ones before it"
+mkdir -p my-app/vendor
+cd forma
+npm pack --pack-destination ../my-app/vendor -w packages/ag-ui -w packages/a2ui
+cd ../my-app
+npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
+```
+
+`@getforma/a2ui` and `@getforma/ag-ui` are two, `@getforma/a2ui-data` is a third for tables and figures, and
+`@getforma/core` 3.2 or later stands beside them. A page that a server draws, and a catalog of your own, need
+`catalogs` in the build, which the released `@getforma/build` does not have: install the archives of the build and of
+the compiler too, from the same commit. They are `-w packages/build -w packages/compiler` in the line that packs, and
+go in with `npm install --save-dev`. Whoever took the starter has all of them in `archives/npm` already.
+
+npm cannot install one folder of a git repository, so a git address does not work here. Whoever wants
+`@getforma/ag-ui` alone packs that one: `npm ci` needs the whole repository, and `npm run build -w packages/ag-ui` is
+enough of a build.
 
 With the first release this section becomes one command of `create-app`, `archives` goes, and Node 22 or later is
 enough.

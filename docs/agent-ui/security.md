@@ -289,7 +289,9 @@ the address letter for letter, so a scheme may come in capitals.
 
 An e-mail may name recipients, a subject and a text, and nothing else. The page reads the subject and the text and
 encodes them anew, because [some mail programs](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) would read a comma or
-a quote as the start of another field, such as a file to add.
+a quote as the start of another field, such as a file to add. Whoever writes the address still writes a percent sign
+in both as `%25` and an `&` as `%26`, as in `mailto:desk@shop.example?subject=50%25 off for Tom %26 Ann`. With the
+bare sign in its place the press opens nothing, or a text that says something else.
 
 ## Tools and questions
 

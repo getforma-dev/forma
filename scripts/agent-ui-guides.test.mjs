@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import ts from 'typescript';
-import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, slugOf } from './agent-ui-guides.mjs';
+import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, sectionOf, slugOf } from './agent-ui-guides.mjs';
 
 /** The guides of the plan, in the order of the index. One that is not written yet stands there without a link. */
 const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'by-hand-page'];
@@ -17,6 +17,7 @@ const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables'
 const NOT_RUN = [
   ['components.md', 'the file is written by the build script of an application'],
   ['quickstart.md', 'the test runs in the clone that these lines make'],
+  ['quickstart.md', 'the last line asks the registry, and a test runs the ones before it'],
 ];
 /** The example of a guide: the files that its blocks are a part of, as an application has them. */
 const exampleOf = name => `e2e/agent-ui/guides/${name.replace(/\.md$/, '')}/`;
@@ -365,6 +366,80 @@ test('the README of each package is its page: under 150 lines, what it is and is
   // And the quickstart says what that link promises: the archives, for an application of one's own.
   const before = guide('quickstart.md').split('### Before the first release')[1].split('\n## ')[0].replaceAll(/\s+/g, ' ');
   for (const words of ['An application of your own installs the same files', '`archives/npm`', '`@getforma/a2ui-data` is a third', 'the archives of the build and of the compiler too']) assert(before.includes(words), `the quickstart says: ${words}`);
+});
+
+/** What the first cell of a row names, as a guide would name it: `talk.say(words)` is `say`, and an entry is its whole name. */
+const namesOf = row => [...row.split(' | ')[0].matchAll(/`([^`]+)`/g)].map(([, name]) => (name.startsWith('@') ? name : /^(?:talk\.)?(\w+)/.exec(name)[1]));
+/** The names of a row that none of the sections names which the row links as their explanation. A row without a link says all there is. */
+function notExplained(from, row) {
+  const targets = linksOf(row.split(' | ').at(-1)).map(({ href }) => href);
+  const sections = targets.map(href => {
+    const [file, slug] = href.split('#');
+    return sectionOf(read(join(from, '..', file).replaceAll('\\', '/')).replaceAll('\r\n', '\n'), slug);
+  }).join('\n');
+  return targets.length === 0 ? [] : namesOf(row).filter(name => !new RegExp(`(?<![\\w/-])${name.replaceAll('.', '\\.')}(?![\\w/-])`).test(sections));
+}
+
+test('a row of a README links a section that names the thing, so nobody is sent to a page that does not speak of it', () => {
+  let named = 0;
+  for (const name of PACKAGES) {
+    const file = `packages/${name}/README.md`;
+    const rows = read(file).replaceAll('\r\n', '\n').split('\n').filter(line => line.startsWith('| `'));
+    for (const row of rows) {
+      assert.deepEqual(notExplained(file, row), [], `${file}: ${row.slice(0, 80)}`);
+      assert.doesNotMatch(row, /\| The same \|$/, `${file}: a row says itself where it is explained`);
+      named += namesOf(row).length;
+    }
+  }
+  assert(named >= 70, `${named} names were looked for`);
+  // And it would say so: a heading that is there, over words on something else.
+  const wrong = '| `talk.opened`, `talk.say(words)` | Settles | [The names](../../docs/agent-ui/look.md#the-names) |';
+  assert.deepEqual(notExplained('packages/a2ui/README.md', wrong), ['opened', 'say']);
+  assert.equal(sectionOf('# A\n\n## B\n\nb\n\n### C\n\nc\n\n## D\n\nd\n', 'b'), '## B\n\nb\n\n### C\n\nc\n');
+});
+
+test('the first page of a README that draws a screen brings the stylesheets that arrange it, and says which build it speaks of', () => {
+  const firstOf = name => blocksOf(sectionOf(read(`packages/${name}/README.md`).replaceAll('\r\n', '\n'), 'the-smallest-that-works')).find(({ language }) => language === 'ts').code;
+  for (const name of ['a2ui', 'a2ui-data']) assert.match(firstOf(name), /^import '@getforma\/a2ui\/basic\.css';$/m, name);
+  assert(firstOf('a2ui-data').indexOf('a2ui/basic.css') < firstOf('a2ui-data').indexOf('a2ui-data/data.css'), 'the sheet of the second catalog comes after it');
+  for (const file of ['a2ui/dist/basic.css', 'a2ui-data/dist/data.css']) assert(existsSync(join(ROOT, 'packages', file)), file);
+  const smallest = sectionOf(read('packages/a2ui/README.md').replaceAll('\r\n', '\n'), 'the-smallest-that-works');
+  assert(smallest.includes('[`@getforma/build`](../build/README.md)') && smallest.indexOf('@getforma/build') < smallest.indexOf('codeSplitting'), 'the build is named and linked before what it needs');
+});
+
+test('the lines of the quickstart for an application of your own pack the archives that they install', () => {
+  const { code } = blocksOf(guide('quickstart.md')).find(({ code }) => code.includes('npm pack'));
+  const lines = code.trim().split('\n');
+  const install = lines.pop();
+  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'forma-own-')));
+  try {
+    // This tree stands in for the clone. npm goes by where a folder really is, so it is told the whole path.
+    symlinkSync(ROOT, join(outside, 'forma'), 'junction');
+    assert.equal(lines.filter(line => line.includes(' --pack-destination ../')).length, 1);
+    execFileSync('sh', ['-ec', lines.join('\n').replace(' --pack-destination ../', () => ` --pack-destination "${outside}/"`)], { cwd: outside, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    const [, app] = /^mkdir -p ([\w-]+)\/vendor$/.exec(lines[0]);
+    assert.equal(lines.at(-1), `cd ../${app}`, 'the install is run in the application');
+    assert.deepEqual([...install.matchAll(/ \.\/vendor\/(\S+)/g)].map(([, file]) => file).sort(), readdirSync(join(outside, app, 'vendor')).sort());
+  } finally {
+    rmSync(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+  assert.match(install, /^npm install @getforma\/core /);
+  // The packages that the text names for the same line, and the first release of core that serves.
+  const section = sectionOf(guide('quickstart.md'), 'before-the-first-release');
+  for (const name of ['ag-ui', 'build', 'compiler']) assert(section.includes(`-w packages/${name}`) && existsSync(join(ROOT, 'packages', name, 'package.json')), name);
+});
+
+test('testing.md has what holds for every test that draws: each call of a screen, and why a surface is taken away', () => {
+  const text = guide('testing.md');
+  const [, screen] = /export interface TestScreen \{\n([\s\S]*?)\n\}/.exec(read('packages/a2ui/src/testing/screen.ts'));
+  const calls = [...screen.matchAll(/^ {2}(\w+)\(/gm)].map(([, name]) => name);
+  assert(calls.length >= 8 && calls.includes('tree'), calls.join());
+  const component = sectionOf(text, 'a-component-by-itself');
+  assert.deepEqual(calls.filter(name => !component.includes(`screen.${name}(`)), []);
+  // Who meets it searches for the words of the error.
+  assert(component.includes('`document is not defined`') && /timers[^.]*outlive the document/.test(component.replaceAll(/\s+/g, ' ')));
+  // The page for work by hand has none of it a second time.
+  assert.doesNotMatch(sectionOf(guide('by-hand-page.md'), 'test-a-page-by-hand'), /screen\.|openScreen/);
 });
 
 /** The files of a folder of sources, each by its path from the root of the repository. */

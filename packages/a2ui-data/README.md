@@ -45,6 +45,10 @@ surface.add("root", shown)?;
 surface.data("/app/depots", table.placed())?;
 ```
 
+`Table` is of the module `forma_a2ui::data`, `Dataset`, `Column` and `Order` are of `forma_a2ui::dataset`, `path` is
+of `forma_a2ui::typed`, and `Surface` is of `forma_a2ui` itself. `catalogs` is made from the document
+`forma_a2ui::data::CATALOG`, as
+[Three places for a second catalog](../../docs/agent-ui/tables.md#three-places-for-a-second-catalog) has it, and
 `records` is what your query returned. The page then shows this, and a server that draws the first HTML writes the
 same table with scripts off:
 

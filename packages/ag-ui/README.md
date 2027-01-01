@@ -47,11 +47,11 @@ why: the request failed, the stream was cut, or the agent reported an error.
 |---|---|---|
 | `createAgUiClient`, with `run`, `stop`, `dispose` and `limits` | One client serves one thread. `run` gives the status of the run and its `failure`, and rejects only while a run is open | [The client and its store](../../docs/agent-ui/by-hand-page.md#the-client-and-its-store) |
 | `text`, `steps`, `activities`, `tools`, `interrupts`, `state`, `snapshots`, `metadata`, `usage` | The families of events. A page names the ones that it reads, and a bundler leaves the others out | [The families of events](../../docs/agent-ui/by-hand-page.md#the-families-of-events) |
-| `selectMessages`, `selectSteps`, `selectActivities`, `selectState`, `selectUsage` | What the store holds, for reading. An object that did not change is the same object | The same |
+| `selectMessages`, `selectSteps`, `selectActivities`, `selectState`, `selectUsage` | What the store holds, for reading. An object that did not change is the same object | [The families of events](../../docs/agent-ui/by-hand-page.md#the-families-of-events) |
 | `createToolRegistry`, `selectToolCalls`, `selectPendingToolCalls`, `selectToolRecords` | Tools that the page runs for the agent, with the consent of the person and a record of each call | [A tool of the page](../../docs/agent-ui/questions.md#a-tool-of-the-page), [every rule](../../docs/agent-ui/by-hand-page.md#tools-of-the-page) |
 | `resume`, `selectInterrupts`, `selectAnswerable` | What the agent stopped to ask, and the request that answers it | [A dialog of your own](../../docs/agent-ui/by-hand-page.md#a-dialog-of-your-own) |
-| `createRunStore` | An empty store, as a client makes one: for a test of what draws a store | [The client and its store](../../docs/agent-ui/by-hand-page.md#the-client-and-its-store) |
-| `AG_UI_PROTOCOL_VERSION`, and the types | The version that it speaks, and a type for each event, message and part of a request of the standard | [The profile](../../docs/design/agent-ui/PROFILE.md) |
+| `createRunStore` | An empty store, as a client makes one: for a test of what draws a store | |
+| `AG_UI_PROTOCOL_VERSION`, and the types | The version that it speaks, and a type for each event, message and part of a request of the standard | |
 
 [A chat in words, with a tool and a question](../../docs/agent-ui/by-hand-page.md#a-chat-in-words-with-a-tool-and-a-question)
 is a whole page with this package alone, and [Troubleshooting](../../docs/agent-ui/troubleshooting.md) has every code

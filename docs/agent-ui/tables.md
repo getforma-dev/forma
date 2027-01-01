@@ -67,7 +67,7 @@ let catalogs = &[basic::CATALOG, data::CATALOG];
 
 | In `build.ts` | What it does |
 |---|---|
-| `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs to the server, which draws the first HTML with them |
+| `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs, such as `@getforma/a2ui-data/views.json`, to the server, which draws the first HTML with them |
 
 **The look.** `data.css` is the look of the two components. It reads the same properties of your page as `basic.css`,
 and has to come after it. There are two ways, and one of them is for both sheets:
@@ -316,8 +316,9 @@ A figure is `{ "value": 2898, "previous": 2750, "period": "the week before", "go
 
 A component is written as `{"id": "root", "component": "Table", "title": "Bread this week", "data": {"@path":
 "/app/breads"}}`, and in a surface of the Basic Catalog it names its own catalog as `"@catalogId"`, with the id
-`https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. The builders of the crate write that, and so does the kit
-for a model. Both components take a `weight`, their share of a Row.
+`https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. The document at that address is
+`@getforma/a2ui-data/catalog.json`. The builders of the crate write the id, and so does the kit for a model. Both
+components take a `weight`, their share of a Row.
 
 A number keeps up to 15 digits, and whole numbers are exact up to 2^53. A currency is rounded to its own decimals,
 as `€0.05` for 0.0467, and only an amount that would then read 0 is written in full. Where the rest matters, give the
