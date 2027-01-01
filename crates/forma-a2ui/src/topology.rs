@@ -25,11 +25,20 @@ pub(crate) const MAX_COMPONENTS: usize = 10_000;
 /// The nodes a surface draws, with every row of every list counted.
 pub(crate) const MAX_NODES: i64 = 10_000;
 
-/// How many lists one component may stand in the rows of, by different ways from the root, and still have them named.
+/// How many members of the data one component may stand in the rows of, by different ways from the root, and still
+/// have them named, and how long the name of one may be.
+#[cfg(all(feature = "conversation", feature = "agent"))]
 const MAX_WAYS: usize = 8;
+#[cfg(all(feature = "conversation", feature = "agent"))]
+const MAX_MEMBER: usize = 64;
+
+/// The members of the data in whose lists a component is drawn: see [`Tree::rows_of`].
+#[cfg(all(feature = "conversation", feature = "agent"))]
+pub(crate) type Rows = BTreeSet<Option<String>>;
 
 /// What [`Tree::rows_of`] found of the components above, so that a surface is walked once.
-pub(crate) type Ways = HashMap<String, Option<BTreeSet<Vec<String>>>>;
+#[cfg(all(feature = "conversation", feature = "agent"))]
+pub(crate) type Ways = HashMap<String, Option<Rows>>;
 
 /// Why the tree refuses a message, or what a run left open. The words are the browser engine's.
 #[derive(Debug)]
@@ -213,38 +222,49 @@ impl Tree {
         })
     }
 
-    /// The lists in whose rows a component stands, one for each way from the root: the pointer to the list, without
-    /// the places of the rows above it, and `""` for a way through no list. A path without a first slash in the
-    /// component goes on from a row of that list. `None` when there are more than [`MAX_WAYS`], or the tree is not whole.
-    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<BTreeSet<Vec<String>>> {
+    /// Where the rows are that a component is drawn for, one for each way from the root: the member of the data that
+    /// holds the list, which is the first name of its pointer, and `None` for a way through no list. A path without a
+    /// first slash in the component goes on from such a row, so it stays in that member, or starts at the top.
+    ///
+    /// Only the member is kept, and no pointer: one answer may nest long lists, with very many components in their
+    /// rows. `None` when there are more than [`MAX_WAYS`], when a name is longer than [`MAX_MEMBER`], for a list that
+    /// is the whole data, and when the tree is not whole: then nobody can say.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<Rows> {
         self.ways(id, known, 0)
     }
 
-    fn ways(&self, id: &str, known: &mut Ways, depth: usize) -> Option<BTreeSet<Vec<String>>> {
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    fn ways(&self, id: &str, known: &mut Ways, depth: usize) -> Option<Rows> {
         if let Some(ways) = known.get(id) {
             return ways.clone();
         }
         if id == ROOT {
-            return Some(BTreeSet::from([Vec::new()]));
+            return Some(Rows::from([None]));
         }
-        let mut ways = BTreeSet::new();
         // A tree that was judged is no deeper than the cap. One that is has no answer.
         let holders = self.parents.get(id).filter(|_| depth <= MAX_DEPTH)?;
+        let mut ways = Some(Rows::new());
         for holder in holders.keys() {
             let around = self.ways(holder, known, depth + 1)?;
             let children = self.placed.get(holder).map(|placed| &placed.children);
-            for child in children
-                .into_iter()
-                .flatten()
-                .filter(|child| child.id == id)
-            {
-                ways.extend(around.iter().map(|item| match &child.list {
-                    Some(list) => list.inside(item),
-                    None => item.clone(),
-                }));
+            let named = children.into_iter().flatten();
+            for child in named.filter(|child| child.id == id) {
+                let Some(list) = &child.list else {
+                    ways.iter_mut()
+                        .for_each(|ways| ways.extend(around.iter().cloned()));
+                    continue;
+                };
+                for row in &around {
+                    let member = list.inside(row.as_slice()).into_iter().next();
+                    match (member.filter(|name| name.len() <= MAX_MEMBER), &mut ways) {
+                        (Some(member), Some(ways)) => drop(ways.insert(Some(member))),
+                        _ => ways = None,
+                    }
+                }
             }
         }
-        let ways = Some(ways).filter(|ways| ways.len() <= MAX_WAYS);
+        let ways = ways.filter(|ways| ways.len() <= MAX_WAYS);
         known.insert(id.to_owned(), ways.clone());
         ways
     }

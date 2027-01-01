@@ -923,6 +923,8 @@ async fn went(server: &Server, tab: &mut SurfacePage, surface_id: &str) -> Strin
 
 const BOTH_NAMED: &str = r#"user: The person pressed "go". It also brought "lit", "x", from the application's data, which you are not shown."#;
 const X_NAMED: &str = r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "x", from the application's data, which you are not shown."#;
+/// What a page brought that does not have the thread's last run, where the thread's own button reads no record.
+const X_STALE: &str = r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "x" from a page that may show an older screen, so you are not told it. Ask the person to send it again."#;
 
 #[tokio::test]
 async fn a_page_with_an_older_screen_of_a_model_tells_what_the_model_wrote_out_and_names_the_rest()
@@ -935,7 +937,7 @@ async fn a_page_with_an_older_screen_of_a_model_tells_what_the_model_wrote_out_a
     // In another tab the model binds the same button to its own data. The first one still shows the record there.
     let mut new = server.tab(&[]).await;
     new.run(new.saying("draw")).await.unwrap();
-    assert_eq!(went(&server, &mut old, "answer").await, X_NAMED);
+    assert_eq!(went(&server, &mut old, "answer").await, X_STALE);
     // The press brought the page the thread's last run, and from there on it is told.
     let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by hand"}."#;
     assert_eq!(went(&server, &mut old, "answer").await, told);
@@ -954,9 +956,9 @@ async fn a_page_that_shows_the_applications_screen_where_a_model_drew_since_tell
     server.app().make(None);
     let mut new = server.tab(&[]).await;
     new.run(new.saying("draw the desk")).await.unwrap();
-    assert_eq!(went(&server, &mut old, "desk").await, X_NAMED);
+    assert_eq!(went(&server, &mut old, "desk").await, X_STALE);
     let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by the model"}."#;
-    assert_eq!(went(&server, &mut new, "desk").await, X_NAMED);
+    assert_eq!(went(&server, &mut new, "desk").await, X_STALE);
     assert_eq!(went(&server, &mut new, "desk").await, told);
 }
 

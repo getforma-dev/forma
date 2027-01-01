@@ -509,6 +509,12 @@ impl PageSurfaces {
         self.issued.sends_data_model(surface_id) == Some(true)
     }
 
+    /// What the surfaces offer, to read.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn offers(&self) -> &IssuedActions {
+        &self.issued
+    }
+
     /// What the surfaces offer: for [`IssuedActions::take_once`], and for a surface that something else sends.
     pub fn issued(&mut self) -> &mut IssuedActions {
         &mut self.issued

@@ -9,7 +9,10 @@ use serde_json::{json, Map, Value};
 
 use crate::catalog::Catalog;
 use crate::check::{actions, holds_binding, judge_answer, Problem, Scope};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::conversation::reads::Writes;
 use crate::surface::{message, typed, Surface};
+#[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::topology::Ways;
 use crate::types::{ActionMessage, RendererToAgentMessage};
 use crate::validate::SurfaceState;
@@ -62,11 +65,12 @@ struct IssuedAction {
     user_message: Option<Value>,
     /// As it was sent, with its bindings and calls.
     context: Map<String, Value>,
-    /// The lists in whose rows the component stands, each as a JSON Pointer, and `""` where it stands in none: a path
-    /// of the context without a first slash goes on from a row of one of them. `None` where nobody can say, and in
-    /// what an older release kept.
+    /// One letter for each entry of the context, in the order of their names: what the entry reads, as it was
+    /// decided from the surface when the action was offered (AS-29, `conversation::reads`). Nothing else of the
+    /// surface is kept. Absent for a context without entries, in what an older release kept, and in what a build
+    /// without a conversation and a model kit offers.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    rows: Option<Vec<String>>,
+    marks: Option<String>,
 }
 
 /// An offer that a press fits, as the server wrote it: for whoever has to know where an entry of the context came from,
@@ -76,8 +80,8 @@ struct IssuedAction {
 pub(crate) struct Offered {
     /// The context with its bindings and calls.
     pub(crate) context: Map<String, Value>,
-    /// See `IssuedAction::rows`.
-    pub(crate) rows: Option<Vec<String>>,
+    /// See `IssuedAction::marks`.
+    pub(crate) marks: Option<String>,
 }
 
 /// One press of one button. A retry of it has the same time, and a new press another.
@@ -109,7 +113,10 @@ impl IssuedActions {
 
     fn offer(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {
         let mut offered = Vec::new();
+        #[cfg(all(feature = "conversation", feature = "agent"))]
         let mut ways = Ways::new();
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        let writes = Writes::of(state, &mut ways);
         for (component_id, component, catalog) in state.drawn() {
             let scope = Scope::new(std::slice::from_ref(catalog), Some(catalog.id()));
             for path in actions(component, &scope) {
@@ -119,6 +126,12 @@ impl IssuedActions {
                     continue;
                 };
                 let context = event.and_then(|event| event.get("context")?.as_object());
+                let context = context.cloned().unwrap_or_default();
+                #[cfg(all(feature = "conversation", feature = "agent"))]
+                let marks =
+                    writes.marks(&context, state.rows_of(&component_id, &mut ways).as_ref());
+                #[cfg(not(all(feature = "conversation", feature = "agent")))]
+                let marks = None;
                 offered.push(IssuedAction {
                     component_id: component_id.clone(),
                     component: component["component"]
@@ -129,8 +142,8 @@ impl IssuedActions {
                     path,
                     name: name.clone(),
                     user_message: event.and_then(|event| event.get("userMessage").cloned()),
-                    context: context.cloned().unwrap_or_default(),
-                    rows: state.rows_of(&component_id, &mut ways),
+                    context,
+                    marks,
                 });
             }
         }
@@ -361,7 +374,7 @@ pub(crate) fn decode_offered(
     let (action, offers) = decode(action, issued, catalogs)?;
     let offered = offers.into_iter().map(|offer| Offered {
         context: offer.context.clone(),
-        rows: offer.rows.clone(),
+        marks: offer.marks.clone(),
     });
     Ok((action, offered.collect()))
 }

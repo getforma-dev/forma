@@ -12,8 +12,10 @@ use crate::catalog::Catalog;
 use crate::check::{judge, nested_calls, operation, Newer, Problem, Scope};
 use crate::data_model::{Data, Refused};
 use crate::evaluator::Reference;
-use crate::pointer::{self, join};
-use crate::topology::{Fault, Placed, Tree, Ways};
+use crate::pointer;
+use crate::topology::{Fault, Placed, Tree};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::topology::{Rows, Ways};
 use crate::types::ErrorCode;
 use crate::PROTOCOL_VERSION;
 
@@ -124,14 +126,10 @@ impl SurfaceState {
         self.tree.drawn()
     }
 
-    /// The lists in whose rows a component stands, each as a JSON Pointer: see [`Tree::rows_of`].
-    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<Vec<String>> {
-        let ways = self.tree.rows_of(id, known)?.into_iter();
-        let pointer = |way: Vec<String>| {
-            way.iter()
-                .fold(String::new(), |path, name| join(&path, name))
-        };
-        Some(ways.map(pointer).collect())
+    /// The members of the data in whose lists a component is drawn: see [`Tree::rows_of`].
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<Rows> {
+        self.tree.rows_of(id, known)
     }
 
     /// Whether it has a component that its root does not reach. A page does not draw it.
