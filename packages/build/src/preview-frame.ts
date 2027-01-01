@@ -227,7 +227,7 @@ async function bundledCores(config: BuildConfig, shared: esbuild.BuildOptions): 
             return undefined;
           });
         },
-      }],
+      }, ...(shared.plugins ?? [])],
     });
     return { outfile: entry.outfile, loaded };
   }));

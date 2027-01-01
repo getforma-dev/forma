@@ -70,7 +70,7 @@ export function validateNavigationProduct(group: NavigationGroup, result: BuildR
   // The one file beside the script: the sheet of what the owners import, which runs nothing.
   const sheet = basename(navigationFilename(group), '.js') + '.css';
   if (scripts.length !== 1 || basename(scripts[0].path) !== navigationFilename(group)
-    || !result.metafile || Object.values(result.metafile.outputs).some(output => output.imports.length > 0)
+    || !result.metafile || Object.entries(result.metafile.outputs).some(([file, output]) => !file.endsWith('.css') && output.imports.length > 0)
     || result.outputFiles?.some(file => !file.path.endsWith('.js') && !file.path.endsWith('.ir') && basename(file.path) !== sheet)) {
     throw new Error('BUILD-827 navigation bootstrap must contain its entire executable graph with no external imports or separate assets');
   }

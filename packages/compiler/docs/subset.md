@@ -1391,3 +1391,36 @@ await build({
 ```text
 BUILD-827 navigationGroups: requires production SSR without watch or codeSplitting
 ```
+
+### BUILD-828 — Cascade layer of an imported sheet that loses to the application's (warning)
+
+**Why.** A sheet that a page imports has rules in a cascade layer, and it is linked before the application's sheets, so the layer is named first. Of two layers the one that is named first loses, so each layer of the application wins over it, a reset too: a library's buttons lose their edges and their space. No sheet of the route states an order that has the layer together with one of the application's and that the browser follows.
+
+**Fix.** Write the lines that the warning gives: an `@layer` statement with the order of all the layers, which has to come before the sheet of the library. With `tailwind: true` it is the first line of the one file that Tailwind reads, which then imports the library's sheet; otherwise it is a small `layers.css` that the page imports first. Where the layer is meant to lose to all of them, name it first in that statement.
+
+**Build result.** Nonfatal: the build goes on. One warning for each route and layer.
+
+[Layer order tests](../../build/tests/layer-order.test.ts).
+
+#### Example
+
+**Input.** A page of an application with Tailwind imports the sheet of a library, whose rules are in the layer `lib`.
+
+```ts
+// src/app.ts, whose route also has src/styles/main.css, built with tailwind: true
+import 'lib/lib.css';
+```
+
+**Message.**
+
+```text
+BUILD-828 warning: on / the layer lib of node_modules/lib/lib.css loses to layers of the application: theme, base, components, utilities. The page's own sheet names it first, and of two layers the one that is named first loses, whatever its rules are.
+   To say the order, write as the first line of src/styles/main.css:
+      @layer properties, theme, base, lib, components, utilities;
+   and behind its last @import:
+      @import "lib/lib.css";
+   Then take this line out of src/app.ts:
+      import 'lib/lib.css';
+   If lib is meant to lose to all of them, write it first in that line:
+      @layer lib, properties, theme, base, components, utilities;
+```

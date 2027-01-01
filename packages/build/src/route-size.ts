@@ -89,6 +89,7 @@ import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } fro
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { IDENTITY_BANNER_HEAD } from './identity.js';
+import type { SheetFiles } from './sheet-files.js';
 import type { RouteManifest } from './types.js';
 import type { SizeBudgetEvaluation } from './size-budgets.js';
 
@@ -200,6 +201,11 @@ export interface RouteSize extends ByteSizes {
   application: ByteSizes;
   /** The service worker the route registers: `sw.js` for a route with JavaScript, zero for one without. */
   worker: ByteSizes;
+  /**
+   * The pictures and fonts that the route's sheets name (sheet-files.ts), and their bytes as written. In no other
+   * figure: a browser loads one when something on the page needs it. Absent where the sheets name none.
+   */
+  sheetFiles?: { count: number; raw: number };
   /** All the JavaScript the route ships: `files` and `worker`. The class's JavaScript ceiling is measured on `javascript.gzip`. */
   javascript: ByteSizes;
   ceilings: RouteCeilings;
@@ -410,6 +416,8 @@ export interface RouteSizeContext {
   canvases?: ReadonlySet<string>;
   /** The generated `sw.js`, which a route with JavaScript registers. */
   worker?: ByteSizes;
+  /** The files that sheets name, which the route's `css` is asked for. */
+  sheetFiles?: SheetFiles;
 }
 
 /**
@@ -419,7 +427,7 @@ export interface RouteSizeContext {
  * where the files are.
  */
 export function routeSizes(
-  routes: Record<string, Pick<RouteManifest, 'js' | 'modulepreload'>>,
+  routes: Record<string, Pick<RouteManifest, 'js' | 'modulepreload'> & { css?: string[] }>,
   metafiles: readonly Metafile[],
   assets: Record<string, string>,
   distDir: string,
@@ -472,7 +480,9 @@ export function routeSizes(
     const routeClass = context.classes[route];
     if (!routeClass) throw new Error(`BUILD-819 route ${route} was given no class, so its ceilings cannot be chosen`);
     const files = [...new Set([...mapping.js, ...(mapping.modulepreload ?? [])])].map(measure);
-    return assembleRoute(route, routeClass, context.canvases?.has(route) === true, files, context.worker);
+    const size = assembleRoute(route, routeClass, context.canvases?.has(route) === true, files, context.worker);
+    const named = context.sheetFiles?.files.size ? context.sheetFiles.namedIn((mapping.css ?? []).map(file => readFileSync(join(distDir, file), 'utf8')).join('')) : [];
+    return named.length === 0 ? size : { ...size, sheetFiles: { count: named.length, raw: named.reduce((total, file) => total + statSync(join(distDir, file)).size, 0) } };
   });
 }
 
@@ -510,6 +520,9 @@ const time = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).to
 
 const classOf = (size: RouteSize): string => `${CLASS_LABEL[size.class]}${size.canvas && size.class !== 'no-interactive-region' && size.class !== 'navigation-group' ? ', canvas' : ''}`;
 
+const sheetFilesLine = ({ sheetFiles }: RouteSize): string[] => (sheetFiles
+  ? [`      pictures and fonts that its sheets name: ${sheetFiles.count}, ${bytes(sheetFiles.raw)} B in all; not counted, a browser loads those that the page shows`] : []);
+
 /** The report as the build prints it: one line per route, then the worker, the frame document and the times. */
 export function formatSizeReport(report: SizeReport): string[] {
   const { routes } = report;
@@ -530,7 +543,7 @@ export function formatSizeReport(report: SizeReport): string[] {
     const route = size.route.padEnd(routeWidth);
     const kind = classOf(size).padEnd(classWidth);
     if (size.files.length === 0) {
-      lines.push(`   ${route}  ${kind}  no JavaScript`);
+      lines.push(`   ${route}  ${kind}  no JavaScript`, ...sheetFilesLine(size));
       continue;
     }
     const over: string[] = [];
@@ -546,6 +559,7 @@ export function formatSizeReport(report: SizeReport): string[] {
         `  (Brotli: Forma ${bytes(size.forma.brotli)}, JavaScript ${bytes(size.javascript.brotli)})` +
         `  ${size.files.map((file) => file.file).join(' ')}` +
         (over.length > 0 ? `  OVER: ${over.join(', ')}` : ''),
+      ...sheetFilesLine(size),
     );
     if (size.budget) for (const metric of SIZE_METRICS) {
       const rule = size.budget.metrics[metric];

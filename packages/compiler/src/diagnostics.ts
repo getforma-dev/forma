@@ -338,6 +338,11 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
     'The navigation group has ambiguous or isolated owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.',
     'Use distinct native owner entries that are not isolated, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.'),
 
+  entry('BUILD-828', 'Cascade layer of an imported sheet that loses to the application\'s (warning)',
+    "A sheet that a page imports has rules in a cascade layer, and it is linked before the application's sheets, so the layer is named first. Of two layers the one that is named first loses, so each layer of the application wins over it, a reset too: a library's buttons lose their edges and their space. No sheet of the route states an order that has the layer together with one of the application's and that the browser follows.",
+    "Write the lines that the warning gives: an `@layer` statement with the order of all the layers, which has to come before the sheet of the library. With `tailwind: true` it is the first line of the one file that Tailwind reads, which then imports the library's sheet; otherwise it is a small `layers.css` that the page imports first. Where the layer is meant to lose to all of them, name it first in that statement.",
+    false),
+
   // ── 9xx: the compiler's own deprecated entry points ──────────────────────
 ]);
 
