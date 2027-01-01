@@ -35,7 +35,7 @@ body {
 ```
 
 The screen of the agent now stands on paper, in the font of the page. Its main button is green with white words.
-On a dark page the button is pale green, and its words are black: the colour of the words is worked out from the
+On a dark page the button is pale green, and its words are black. The colour of the words is worked out from the
 colour under them, so you set one and not two.
 
 The build joins two stylesheets into one, in `cssEntries` of `admin/build.ts`: `basic.css` of the package first,
@@ -50,7 +50,8 @@ renderers. It reads each of them first, and the five only where you did not set 
 |---|---|---|
 | `--a2ui-color-background`, `--a2ui-color-on-background` | The surface and its text. Set both | `--bg` and `--fg` |
 | `--a2ui-color-primary`, `--a2ui-color-on-primary` | A main button, a chosen option, the open tab, and the words on them | `--accent`, and white or black |
-| `--a2ui-color-secondary`, `--a2ui-color-surface`, `--a2ui-color-input` | An ordinary button, a Card, a field. Each has an `on-` name for its text | Tints of the text colour |
+| `--a2ui-color-secondary`, `--a2ui-color-surface` | An ordinary button, and a Card. Each has an `on-` name for its text | Tints of the text colour |
+| `--a2ui-color-input`, `--a2ui-color-on-input` | A field, and the text in it | The background of the surface, and its text colour |
 | `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner | `--border` for a line that divides, 1 pixel, and half a rem |
 | `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a rule that failed, the ring of the focus | `--muted`, a red, and the text colour |
 | `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | Half a rem |
@@ -70,8 +71,8 @@ The desk wants square corners, less air between the parts, and headings in a ser
 ```
 
 Space is how dense a screen is: with a smaller base the same form is shorter, and nothing in it is smaller. Text has
-no name for its size because it has the size of your page, and a person who made their text larger has a larger
-surface too: a button grows with its words, and is never lower than 24 pixels.
+no name for its size because it has the size of your page. A person who made their text larger has a larger surface
+too: a button grows with its words, and is never lower than 24 pixels.
 
 ## Dark and light
 
@@ -135,12 +136,13 @@ And the list in `admin/build.ts`:
 +  cssEntries: [{ input: ['src/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], outfile: 'app.css' }],
 ```
 
-No rule of `basic.css` matches anything outside of a surface, so it changes nothing of your page.
+`basic.css` matches only what the package draws: a surface, and the questions and the status that the package can put
+beside one. It changes nothing else of your page.
 
 ### A component of your own
 
 A view of yours has your class names, and `basic.css` knows nothing of them. Style it with the names of your page.
-This is the bar of the `Goal` of [Components](components.md):
+This is the `Goal` of [Components](components.md), with its bar, its field and its button:
 
 ```css
 /* src/app.css */
@@ -153,28 +155,36 @@ This is the bar of the `Goal` of [Components](components.md):
 .goal-bar rect {
   fill: var(--accent);
 }
+
+.goal-give button,
+.goal-give input {
+  min-block-size: 24px;
+  font: inherit;
+}
 ```
+
+The last rule is for a finger. Without it a browser draws the button in its own small font, and lower than 24 pixels.
 
 ## What moves, and what holds still
 
 | What | How it moves | For a person who asked for less motion |
 |---|---|---|
-| The room that is kept for a part that has not come | It breathes, once in 1.6 seconds | It holds still |
+| The room that is kept for a part that has not come | It breathes, once in about three seconds | It holds still |
 | A line along the top of a frame, while a request of the page is on its way | It comes after half a second, so a fast answer shows nothing, and breathes | It comes, and holds still |
 | A button, a tab or an option under the pointer | Its colour changes in an eighth of a second | At once |
 | A part that arrives | It appears in its place, and what is there is not drawn again | The same |
 
 Nothing slides, and nothing fades in. The line along the top is
-`[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after`: give it `display: none` and write a rule of your
-own for `[data-forma-working]` if your page shows work in another way.
+`[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after`. If your page shows work in another way, give it
+`display: none` and write a rule of your own for `[data-forma-working]`.
 
 ## A telephone, large text, and the other ways to read a page
 
 | Where | What a surface does |
 |---|---|
 | A narrow window | Nothing in a Row is narrower than its longest word. Where its parts have a `weight`, what does not fit side by side goes to the next line. A Row without one scrolls sideways |
-| Large text | Every size is in the unit of the text, so a surface grows with it. What a person presses is at least 24 pixels high |
-| Right to left | Space and direction are logical: with `dir="rtl"` on your page a surface is mirrored, and needs no second file |
+| Large text | Every size is in the unit of the text, so a surface grows with it. What a person presses in one of the 18 components is at least 24 pixels high. In a component of your own, that is [your rule](#a-component-of-your-own) |
+| Right to left | Space and direction are logical: with `dir="rtl"` on your page a surface is mirrored |
 | A forced palette, as in the high-contrast modes of Windows | Backgrounds are gone, so lines and system colours carry every state: the focus, a chosen tab, a button that is off |
 | Print | `basic.css` has no rule for print. A surface prints as it stands on the screen, so a dark page prints dark |
 
@@ -195,29 +205,43 @@ For print, write the rule yourself. The desk prints its screens on white, and ke
 
 ## What a person hears
 
-A person who does not see the page finds the surface by its frame: it is a region with your label as its name,
-and the only one that an agent's screen adds to the page. What is inside has its names from the agent and its roles
-from the components: a field is a field with its label, its hint and its error, a Tabs is a list of tabs, and a
-button that an agent turned off says why.
+A person who does not see the page finds the surface by its frame. It is a region with your label as its name, and the
+only one that an agent's screen adds to the page. What is inside has its names from the agent and its roles from the
+components. A field is a field with its label, its hint and its error, and a Tabs is a list of tabs. A button that an
+agent turned off says why.
 
 | When | What is said |
 |---|---|
 | The agent puts something new on a screen | `Front desk: new content`, with your label. Once, when it has been quiet for a second |
 | It goes on changing the screen | Nothing for five seconds after an announcement. An agent that never pauses is heard once in 30 seconds |
-| Many small changes come in a row | The first, and then what the screen says when it is quiet. Fifty updates are one or two announcements, of 1,000 characters at most |
+| A text or a number changes in its place, such as a total | Nothing, unless the agent made that component a live region |
+| Many small changes come in a row in a live region | The first, and then what the region says when it is quiet. Fifty updates are one or two announcements, of 1,000 characters at most |
 | A person types while the agent answers | Nothing talks over their letters |
 | A part could not be drawn | The sentence under the surface, `Part of this could not be shown.` |
+
+**The result of a press.** A person presses a button, the total changes, and nothing is said. So make the component
+with the result a live region, with one line of its builder:
+
+```rust
+/// The total. Whoever does not see the page hears each new one.
+fn total() -> Text {
+    Text::new().text(path("/total")).accessibility(Accessibility::new().live(Live::Polite))
+}
+```
+
+`Accessibility` and `Live` are of `forma_a2ui::typed`. Do it for the one line that answers the press, and not for a
+whole screen: everything that changes in a live region is read out.
 
 **Headings.** A `Text` draws a heading for a `#` in its Markdown. Your page has the first heading, so tell a model
 to begin with `##`, and begin there yourself.
 
 **The focus.** When the agent paints a screen again, a person stays in the control that they were in, with the
 cursor where it was. If that control comes a little later, the page waits five seconds for it. If it does not come
-back, the focus rests on the nearest part around it that is still there, or on the frame, and never on another
-control: the next key that the person presses would go to the wrong one.
+back, the focus rests on the nearest part around it that is still there, or on the frame. It never goes to another
+control, because the next key that the person presses would be for the wrong one.
 
-**The keyboard.** Everything that can be pressed can be reached with the Tab key and used with the keys that its
-kind has: the arrows in a Tabs and on a Slider, the space key on a CheckBox, Escape in a dialog, which then gives
+**The keyboard.** Everything that can be pressed can be reached with the Tab key, and used with the keys that its kind
+has. These are the arrows in a Tabs and on a Slider, and the space key on a CheckBox. Escape closes a dialog, and gives
 the focus back to what opened it.
 
 **An agent can add** a label, a description, a live region or `hidden` to any component, with `accessibility` of
@@ -234,8 +258,24 @@ reader. Four things it cannot know:
   page two labels.
 - **Your own components.** Name each control with a `label`, and put `data-control` on the element that a person
   uses.
-- **What it sounds like.** No test hears a page. [The check with a screen reader](../design/agent-ui/A11Y-CHECK.md)
-  takes one person twenty minutes, and says what to listen for at each step.
+- **What it sounds like.** No test hears a page, so listen to yours once, as below.
+
+### Listen to your page
+
+On a Mac, Command and F5 turns VoiceOver on and off. VO below is Control and Option together. Look away from the
+screen, and write down where you had to look.
+
+1. **Find the surface.** Press VO and U, and choose Landmarks with the arrow keys. Your label is in the list.
+2. **Go through the fields with the Tab key.** Each says its label, and then its hint or its error. While you type you
+   hear your letters, and nothing else.
+3. **Press a button and wait.** You hear what came of it. If you hear nothing, the component with the result is no live
+   region. The next Tab goes on from where you were.
+4. **Open a dialog, if you have one.** You hear its name. Tab stays inside, and Escape brings you back to the button
+   that opened it.
+5. **Do the same with each component of your own.** Every control says what it is for.
+
+The package has a check of its own, for its components and before a release:
+[Listening to a surface](../design/agent-ui/A11Y-CHECK.md).
 
 ## While a screen arrives, and when a part cannot be drawn
 

@@ -5,12 +5,12 @@ has how to build the packages from a clone.
 
 Everything between a person and your agent can be tested with no model, no key, no server and no browser. This page
 tests the tool shed of a street, where neighbours borrow a drill or a saw: first a screen by itself, then the page
-against an agent that the test writes down, then the agent on the server against a page that is a struct, and last a
-model that answers from a file. At the end you know what each kind of test can find, and how to read the inspector
-when one of them fails.
+against an agent that the test writes down. Then come the agent on the server against a page that is a struct, and a
+model that answers from a file. The last section is on the inspector, for when one of them fails.
 
-You have read [A conversation](conversation.md). The tests of the page run in Vitest, with `vitest` and `happy-dom`
-as packages for development, and those of the server are tests of Cargo.
+You have read [A conversation](conversation.md). The tests of the page run in Vitest, and those of the server are tests
+of Cargo. In `admin`, `npm install --save-dev vitest@4 vite@7 happy-dom@21` installs what the first need, in the
+versions that hold this page.
 
 ## The smallest that works
 
@@ -87,23 +87,23 @@ The same call tests a component of your own: give `drawSurface` the catalog of t
 component as an agent would. [`goal.test.ts`](../../e2e/agent-ui/guides/components/goal.test.ts) does that for the
 `Goal` of [Components](components.md).
 
-| | |
+| Call | What it is for |
 |---|---|
 | `drawSurface(catalogs, surface)` | One whole surface. The first catalog is the one that a component means when it names none |
 | `screen.element(id)` | What a person sees of one component. Of several with one id: `element('row', { index: 1 })` |
 | `screen.write(path, value)`, `screen.send(...messages)` | The agent changes the data, or speaks again. Both wait until the page is ready |
 | `screen.data(path)`, `screen.actions()` | What the page holds, and what it would tell the agent, the oldest first |
-| `screen.reports()`, `screen.dispose()` | What the page reported. And what takes the surface away: it has timers, and one that outlives its test fails another |
+| `screen.reports()`, `screen.dispose()` | What the page reported. And what takes the surface away at the end of a test |
 
-**What the page reports as an error fails the test**, with the code, the component and the place: a setting that the
-catalog does not have, a component that never came, a view that threw. So a test that only draws a screen says
-already that a page would take it. A value of the wrong type in the data is a warning, as on the page.
+**What the page reports as an error fails the test**, with the code, the component and the place. That can be a
+setting that the catalog does not have, a component that never came, or a view that threw. So a test that only draws a
+screen says already that a page would take it. A value of the wrong type in the data is a warning, as on the page.
 
 ## The page against an agent that the test writes down
 
 `scriptAgent` of `@getforma/ag-ui/testing` is an agent that a test writes down: one answer for each request of the
 page, over the real stream. For this the page needs one change. A script that talks as soon as it is loaded can be
-loaded once in a file of tests, so put the call into a function, and let the entry of the page call it:
+loaded once in a file of tests. So put the call into a function, and let the entry of the page call it:
 
 ```ts
 // src/talk.ts
@@ -204,8 +204,8 @@ itself. The sentences that a person reads are those of
 ## A run that was recorded
 
 *Export to a file* of [the inspector](#the-inspector) writes what a page sent and got. Such a file becomes a test in
-two ways. `drawRecording` draws the page as it was at the end of the file, and `recordedAnswers` gives the runs of the
-file to a scripted agent, after the two requests of a page that opens, so that your whole page gets them again:
+two ways. `drawRecording` draws the page as it was at the end of the file. `recordedAnswers` gives the runs of the file
+to a scripted agent, after the two requests of a page that opens. So your whole page gets them again:
 
 ```ts
 // tests/recorded.test.ts
@@ -245,8 +245,27 @@ replay still draws the same components. Each run ends as it did: also one that w
 ## The agent against a page that is a struct
 
 On the server, a page for a test is a struct, `SurfacePage`. It sends what the page's package sends, to your router
-and without a socket, and holds what a page would show. It comes with the feature `testing` of `forma-a2ui`, which
-belongs under `[dev-dependencies]`. A page opens as the script of a real one does:
+and without a socket, and holds what a page would show. One line under `[dev-dependencies]` of `Cargo.toml` brings it:
+`forma-a2ui = { version = "=0.1.0", features = ["testing"] }`. The server carries the page that was built, so run
+`npm run build` in `admin` first. In the module with the tests, two names are new:
+
+```rust
+use forma_a2ui::testing::SurfacePage;
+use forma_ag_ui::testing::TestPage;
+```
+
+`src/main.rs` of the starter makes the page and its conversation in one function, `app`. `main` gives it the address
+that it listens at, and a test gives it one of its own:
+
+```rust
+/// The conversations of the shed, as `main` makes them.
+fn shed() -> Conversations<Shed> {
+    app("https://shed.example").talk
+}
+```
+
+In an application that was not made from the starter, move the lines of `main` that bind the page and that fill the
+`Setup` into such a function. A page of a test opens as the script of a real one does:
 
 ```rust
 /// A page for a test, on the thread `shelf` of one person. It does what the script of a page does when it opens.
@@ -265,7 +284,6 @@ async fn tab(talk: &Conversations<Shed>) -> SurfacePage {
 }
 ```
 
-`shed()` gives the `Conversations` of the application: make them in one function that `main` and the tests call.
 A second page on the same thread is a second tab. Then a test says what a person does, and looks at the page:
 
 ```rust
@@ -280,16 +298,17 @@ async fn what_a_person_types_and_presses_is_out_and_the_agent_says_so() {
 }
 ```
 
-| | |
+| Call | What it is for |
 |---|---|
 | `page.write(surface, path, value)` | The person types or chooses: the data at a path changes |
-| `page.pressing(surface, component)` | The request of a press, with its context worked out from the data. `raising(surface, component, setting, row)` is for a component with several actions, and for one in a row of a list |
+| `page.pressing(surface, component)` | The request of a press, with its context worked out from the data |
+| `page.raising("shelf", "tool", "borrow", "/tools/1")` | The same for one in a row of a list, or with several actions: the surface, the component, the setting of the action, and the path of the row. Outside of a list the path is `/` |
 | `page.saying(words)`, `page.run(request)` | The request of a sentence. And what sends a request: it gives the events of the answer, or the refusal with its status and code |
 | `page.surface(id)`, `page.last_words()` | The components and the data of a surface, and what the agent said last |
 
-**A breach of the protocol fails the test**, whatever the test is about: an event that the standard does not allow
-at its place, a surface that is not whole when its run has ended, a message that a page would refuse. A press that
-no person could make fails it too. How a component looks, and which field writes which place in the data, is for
+**A breach of the protocol fails the test**, whatever the test is about. That is an event that the standard does not
+allow at its place, a surface that is not whole when its run has ended, or a message that a page would refuse. A press
+that no person could make fails it too. How a component looks, and which field writes which place in the data, is for
 the tests of the page above.
 
 ## A model that answers from a file
@@ -337,9 +356,9 @@ async fn a_wrong_answer_of_the_model_goes_back_once_and_the_second_one_is_drawn(
 That says that your agent handles what a model can answer. It does not say how well a real model draws with your
 catalog and your instructions. For that, measure, and keep the answers:
 
-1. **Write the requests first**, as a person would type them, and for each what it is owed: the words and figures
-   that a person has to find on the screen, the controls by their names, what a press sends, and what must not be
-   there. The lists are written before the first answer.
+1. **Write the requests first**, as a person would type them, and for each a list of what it is owed. That is the words
+   and figures that a person has to find on the screen, and the controls by their names. It is also what a press sends,
+   and what must not be there. The lists are written before the first answer.
 2. **Record the answers** of the models that you consider, several runs of each request, with the kit as your
    application has it.
 3. **Replay them in a test.** Each answer goes through the checks of the kit and is drawn by the server, and the
@@ -381,13 +400,13 @@ Then export the run, and make it the test of the section above.
 
 ## What does not work yet
 
-- **Three things are written by hand in a test, and have no call of their own**: the place of a page with its
-  `template`, as in `shelf.ts`, the three lines with which `tab` asks for the screen, and the code of a refusal, which
-  is read from the events of a run.
+- **Three things are written by hand in a test, and have no call of their own.** They are the place of a page with its
+  `template`, as in `shelf.ts`, and the three lines with which `tab` asks for the screen. The third is the code of a
+  refusal, which is read from the events of a run.
 - **No recording is replayed against your server here.** `TestPage::replay` of `forma-ag-ui` takes a file of the
   inspector: [its README](../../crates/forma-ag-ui/README.md#test-your-handler) has how.
-- **What a screen reader says is not tested by any of this.** [How it looks](look.md#what-is-yours-to-check) has the
-  check that a person does.
+- **What a screen reader says is not tested by any of this.** [Listen to your page](look.md#listen-to-your-page)
+  has the check that a person does.
 
 ## Where to go from here
 

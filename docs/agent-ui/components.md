@@ -54,8 +54,8 @@ export function Goal(props: GoalProps) {
 }
 ```
 
-The build is told of the catalog in `admin/build.ts`. An application with a catalog of its own has the Basic Catalog
-already, so the file stands in place of that name:
+The build is told of the catalog in `admin/build.ts`. It adds the Basic Catalog to every list, so you name only your
+own file:
 
 ```diff
 -  catalogs: ['@getforma/a2ui/basic'],
@@ -73,16 +73,49 @@ editor knows them after the first build. The page gets the catalog in `admin/src
 +  catalogs: [basicCatalog, club],
 ```
 
-An agent can now write `{ "id": "roof", "component": "Goal", "label": "A new roof", "raised": 1250, "target": 5000 }`,
-and a person sees **A new roof**, and under it `1250 of 5000 euros`.
-[On the server](#on-the-server) has the third place where the catalog is named, and the lines that draw this.
+The server gets it in `src/main.rs`, as the document that the build writes:
+
+```diff
+ mod agent;
++/// The document of the club's catalog, as the build of the page writes it.
++const CLUB: &str = include_str!("../admin/src/catalogs/club/generated/catalog.json");
+@@
+-        catalogs: &[basic::CATALOG],
++        catalogs: &[basic::CATALOG, CLUB],
+```
+
+Now an agent can write the component. To see it at once, put it above the bill of the starter, in `src/agent.rs`. If
+your list has the `hint` of the quickstart in it, leave it there:
+
+```diff
+-        .add("root", Column::new().children(["each", "sum", "line", "amount", "tip", "people", "split"]))?
++        .add("root", Column::new().children(["roof", "each", "sum", "line", "amount", "tip", "people", "split"]))?
++        .component("roof", "Goal", json!({
++            "@catalogId": "https://example.com/catalogs/club/v1/catalog.json",
++            "label": "A new roof",
++            "raised": 1250,
++            "target": 5000,
++        }))?
+```
+
+Build the page, and then the server, which carries what that build wrote:
+
+```bash
+cd admin && npm run build && cd ..
+cargo run
+```
+
+Load the page. Above the bill a person sees **A new roof**, and under it `1250 of 5000 euros`. After each change on
+this page, the same two lines show what it did.
 
 | In the two files | What it is for |
 |---|---|
 | `defineComponent({ description, props })` | One component. `description` is what a model reads about it |
-| `label: [bound(string), '...']` | A setting is a pair: what it holds, and a sentence for the model. Without the sentence it does not compile |
-| `bound(string)` | The agent writes the text, or the path of a place in the data, and the view follows that place. `target` is not bound: the agent writes a number and nothing else |
-| `catalogId`, `components: { Goal }` | An address that carries the version of the catalog, from which nothing is fetched. And the name that an agent writes, which is the name of the view's file |
+| `label: [bound(string), '...']` | A setting is a pair: what it holds, and a sentence for the model. Without the sentence the build stops |
+| `bound(string)` | The agent writes the text, or the path of a place in the data, and the view follows that place |
+| `target: [number, '...']` | Not bound: the agent writes a number and nothing else |
+| `catalogId` | The name of the catalog, which carries its version. It looks like an address, and nothing is fetched from it |
+| `components: { Goal }` | The name that an agent writes, and that the view's file has |
 | `props: GoalProps` | A type that the build wrote. A bound setting is `undefined` while its place in the data is empty |
 | `{() => props.label}` | A function, so that the text follows the setting. A setting that is read without one is read once |
 
@@ -140,21 +173,31 @@ Then the view gets a field and a button, and the two functions, in `admin/src/ca
 +};
 ```
 
-A person types `20` and presses **Give**. The data has 20 at the place that the agent bound `amount` to, and the
-agent gets the event `give` with `{ "amount": 20 }`.
+The field and the button are there when the agent gives `give`. In `src/agent.rs` the component gets two settings more:
 
-| In a handler | |
-|---|---|
-| `input`, `click` | The event that it hears, anywhere in the markup of this component. There are six: `click`, `change`, `input`, `focusout`, `keydown` and `close` |
-| `set('amount', value)` | Writes the place in the data that the agent bound the setting to. Where the agent wrote a value and no path, there is no place, and nothing happens |
-| `raise('give', 'once')` | Runs what the agent put into the setting `give`. With `'once'` a double click is one press |
-| `event`, `props`, `key` | The event of the browser, the settings as they are now, and the key of the row that was touched: the nearest `data-key` in the markup |
-| `action('give', { amount: 'amount' })` | Gives the event its name, and says that it brings the value of the setting `amount`. A model is told both, and so are the builders of the server |
-| `props.give`, `props.amount as number` | Whether the agent gave the setting: `createShow` of `@getforma/core` draws the field and the button only then. And a bound setting that may still be nothing, for an attribute that takes a number |
-| `data-control` | Marks the element that a person uses, where that is not the element of the component. A label that an agent gives the component goes there |
+```diff
+             "target": 5000,
++            "amount": { "@path": "/gift" },
++            "give": { "event": { "name": "give", "context": { "amount": { "@path": "/gift" } } } },
+```
 
-Handlers write only what is bound and raise only what is declared: `set('label', ...)` compiles, and
-`set('target', ...)` and `raise('take')` do not.
+A person types `20` and presses **Give**. The data has 20 at `/gift`, the place that the agent bound `amount` to, and
+the agent gets the event `give` with `{ "amount": 20 }`.
+
+`input` and `click` hear those events anywhere in the markup of this component. There are six: `click`, `change`,
+`input`, `focusout`, `keydown` and `close`. `set` writes the place in the data that the agent bound the setting to.
+`raise` runs what the agent put into `give`, and with `'once'` a double click is one press. A handler also gets `props`,
+the settings as they are now, and `key`, the nearest `data-key` in the markup, for a view with rows.
+
+`createShow` draws the field and the button only when the agent gave `give`. `data-control` marks the element that a
+person uses, and a label that an agent gives the component goes there.
+
+If the agent wrote a value for `amount` and no path, there is no such place. Then what was typed is lost, and a page
+that was built with `npm run dev` reports a warning.
+
+Handlers write only what is bound and raise only what is declared: `set('label', ...)` is right, and
+`set('target', ...)` and `raise('take')` are mistakes. Your editor marks them, and `npm run check` in `admin` refuses
+them. The build does not check types, so it takes both without a word.
 
 ## A value that is worked out
 
@@ -206,12 +249,13 @@ Above the line there is now a bar that is a quarter full, and the arrows of the 
 
 | Rule | What it gives | Who works it out |
 |---|---|---|
-| `when('unit', { euros: 5, hours: 1 })` | One value for each value of a setting | The page and the server, from the catalog. So `step` is in the first HTML, because a rule is data |
-| `keyIn('selected')` | For each row of a list: whether its key is what the setting holds, or is in the list that it holds. Its name has the list in it, as in `'rows.current'` | The page and the server |
-| `inPage(0)` | Whatever a function of yours returns. The view's file exports it under `derive` | The page alone. The server writes the value in the brackets, so the bar is empty in the first HTML until the script of the page has run |
+| `when('unit', { euros: 5, hours: 1 })` | One value for each value of a setting | The page and the server. So `step` is in the first HTML |
+| `keyIn('selected')` | For each row of a list, whether the setting holds its key. Its name has the list in it, as in `'rows.current'` | The page and the server |
+| `inPage(0)` | What a function of yours returns, which the view's file exports under `derive` | The page alone |
 
 Take a rule where one fits. A function is for what no rule can say, such as a sum or a text in the language of the
-page. Its third argument has that language and the time zone.
+page. The server does not run it, and writes the value in the brackets of `inPage`. So the bar is empty in the first
+HTML until the script of the page has run.
 
 The view itself works nothing out. The server draws it too, and runs no script of yours, so a view reads settings
 and no more: `hidden={() => !props.give}` stops the build with `BUILD-610`. What is worked out is a rule or a
@@ -223,27 +267,27 @@ function of `derive`, and what is there or not is a `createShow`.
 drew into its markup, with `{props.note}`. It can be of any catalog that the page has, such as a `Text` of the Basic
 Catalog. `children` takes a list of ids, or one component for each item of a list in the data, and the view places
 `{props.children}`. `allowedParents` and `allowedChildren` of `defineComponent` name what a component may stand in
-and hold, and a model is told. The two files as they are now stand in
+and hold, and a model is told.
+
+In a list, one component is drawn for each row, and the agent has to know which one was pressed. Give the component a
+setting for that, bind it to the id in the row, and let the action bring it. So `action('give', { amount: 'amount' })`
+becomes `action('give', { amount: 'amount', fund: 'fund' })`, and the agent binds `fund` to `path("id")`.
+
+The two files as they are now stand in
 [`e2e/agent-ui/guides/components`](../../e2e/agent-ui/guides/components/src/catalogs/club/catalog.ts).
 
 ## On the server
 
-The build wrote five files into `generated`: the catalog as a document of the standard (`catalog.json`), `types.ts`
-for your views, `page.ts` for the script of the page, the rules of `derive` for the server (`server.json`) and the
-text for a model (`instructions.md`). Commit them. It also compiled each view for the server.
+The build wrote five files into `generated`. `catalog.json` is the catalog as a document of the standard, and
+`server.json` has the rules of `derive` for the server. `types.ts` is for your views, `page.ts` for the script of the
+page, and `instructions.md` for a model. Commit them. The build also compiled each view for the server.
 
-The server names the document beside the one of the Basic Catalog, in the `Setup` of `src/main.rs`. `CLUB` is its
-text: `include_str!("../admin/src/catalogs/club/generated/catalog.json")`.
+Of the list in `src/main.rs`, the first catalog is that of every surface. A component of another one names its own,
+which is the `@catalogId` in the JSON above. A server whose list has a catalog that the build did not name does not
+start, and says which views are missing.
 
-```rust
-Conversations::new(Club, Setup { catalogs: &[basic::CATALOG, CLUB], ..setup })
-```
-
-The first catalog of the list is that of every surface, and a component of another one says so by itself. A server
-whose list has a catalog that the build did not name does not start, and says which views are missing.
-
-A screen could write the component as JSON. With builders the compiler checks it. They are written when the server
-is built, by a file `build.rs` beside `Cargo.toml`:
+JSON is checked when the screen is made. With builders the compiler checks it, and they write the `@catalogId`
+themselves. They are written when the server is built, by a file `build.rs` beside `Cargo.toml`:
 
 ```rust
 fn main() -> std::io::Result<()> {
@@ -252,8 +296,8 @@ fn main() -> std::io::Result<()> {
 }
 ```
 
-`Cargo.toml` gets the crate once more for that script, under `[build-dependencies]`, with its feature `build`.
-And `src/agent.rs` brings the file in:
+`Cargo.toml` gets the crate once more for that script: `forma-a2ui = { version = "=0.1.0", features = ["build"] }`
+under `[build-dependencies]`. And `src/agent.rs` brings the file in:
 
 ```rust not-run="the file is written by the build script of an application"
 mod club {
@@ -280,15 +324,16 @@ fn fund(raised: u64, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>>
 }
 ```
 
-A setting that the catalog does not have is no method, and a required one that was forgotten does not compile
-either: without `.target(5000)` the compiler says that `Goal` is no component yet. `GoalGive::new()` is the event that
-the catalog declared. It binds its `amount` to the place that the setting `amount` is bound to, so nobody writes that
-path twice. `path` is of `forma_a2ui::typed`.
+A setting that the catalog does not have is no method. A required one that was forgotten does not compile either:
+without `.target(5000)` the compiler says that `Goal` is no component yet. `GoalGive::new()` is the event that the
+catalog declared. It binds its `amount` to the place that the setting `amount` is bound to, so nobody writes that
+path twice. A choice is an enum with the name of the component and of the setting: `.unit(GoalUnit::Hours)`. `path` is
+of `forma_a2ui::typed`.
 
-`reply` takes the press as any other, with `turn.pressed("give")`. The catalog says that `amount` is a number, and
-the conversation holds a press to that: a text in its place is refused before `reply` is called. Which number is a
-gift is still yours to say. The whole agent is
-[`components.rs`](../../crates/forma-a2ui/tests/guides/components.rs), where tests run the Rust of this page.
+`reply` takes the press as any other, with `turn.pressed("give")`. The catalog says that `amount` is a number, and the
+conversation holds a press to that: a text in its place is refused before `reply` is called. Which number is a gift is
+still yours to say. The whole agent is [`components.rs`](../../crates/forma-a2ui/tests/guides/components.rs), where
+tests run the Rust of this page.
 
 ## What a model reads
 
@@ -336,9 +381,10 @@ export const basic = createBasicCatalog({ components: { Text: { impl: plainText 
 ```
 
 `plainText` shows a text as it is written, where the Text of the package reads Markdown. Tell the server the same,
-with `plain: &["Text"]` in the `Options` of its `Setup`, or it writes headings into the first HTML and the page draws
-the surface again without them. A whole component of your own in place of one of the 18 is written against the layer
-below: [the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way).
+with `plain: &["Text"]` in the `Options` of its `Setup`. Without that it writes headings into the first HTML, and the
+page draws the surface again without them. A whole component of your own in place of one of the 18 is written against
+the layer below:
+[the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way).
 
 ## Versions of a catalog
 
@@ -355,12 +401,12 @@ carries its version, and a change is a new id.
 |---|---|
 | A setting, a choice, a type, a default, a sentence, a component, `allowedParents` | Yes. All of it is in the document |
 | The markup of a view, its stylesheet, a handler | No. But a page draws with the views that it was built with, and the server with those of its own build: release both together |
-| `derive`, `state` | No. They are in `server.json` and in the script of the page, and not in the document |
+| `derive` | No. It is in `server.json` and in the script of the page, and not in the document |
 
-Two commands of `@getforma/cli` read the folder. `forma catalog check` writes nothing, and finds generated files
-that are out of date, a published catalog that changed, and a file in `published` that was edited or deleted since
-the last commit. It is made for CI. `forma catalog diff` compares the last release with what you have now. After a
-new choice and a better sentence it says, among other lines:
+Two commands of `@getforma/cli` read the folder. `forma catalog check` is made for CI, and writes nothing. It finds
+generated files that are out of date, and a published catalog that changed. It also finds a file in `published` that
+was edited or deleted since the last commit. `forma catalog diff` compares the last release with what you have now.
+After a new choice and a better sentence it says, among other lines:
 
 ```text
 for a page and for a model:
@@ -373,19 +419,25 @@ an older page may refuse what a server with the newer document sends
 ### An older page and a newer server
 
 After a release with `v2`, a tab that was opened before still has the page of `v1`. It names its catalogs in every
-request, and the server draws only with catalogs that both have. So it cannot draw the goal for that page. A press
-or a sentence there ends with an error, and nothing is changed. The person reads
-`The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again,
-and then has the page of `v2` with the thread as it was. Your log has `REPLY_FAILED`, with the ids that both sides
-name. A page that has no catalog at all in common with the server is refused with `A2UI_CATALOG_MISMATCH`, and its
-person reads `This page is out of date.`, with the same button.
+request, and the server draws only with catalogs that both have. So it cannot draw the goal for that page, and a press
+or a sentence there ends with an error. The person reads
+`The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again.
+Then they have the page of `v2`, with the thread as it was. Your log has `REPLY_FAILED`, with the ids that both sides
+name.
+
+**The thread is as it was, but `reply` has run.** What it wrote to a database of yours before `turn.show()` is done,
+and a person who tries again does it twice. Where that matters, begin `reply` with `turn.show().await?`. On such a page
+the run ends there, before anything is done.
+
+A page that has no catalog at all in common with the server is refused before `reply`, with `A2UI_CATALOG_MISMATCH`.
+Its person reads `This page is out of date.`, with the same button.
 
 ## What does not work yet
 
 - **A server draws with one version of a catalog.** Nothing builds the views and the builders of `published/v1.json`
   beside those of `v2`, so a page of the version before has to be loaded again, as above.
-- **`forma catalog check` and `diff` stop at a `build.ts` that names `'@getforma/a2ui/basic'`**, as the starter's
-  does before the change at the top of this page. With your own file in its place they work.
+- **`forma catalog check` and `diff` stop at a `build.ts` that names `'@getforma/a2ui/basic'`**, also beside your own
+  file. That is why the change at the top of this page takes the name out. The build itself takes both.
 - **A view that the server cannot draw stops the build.** Change the view, or declare the component with
   `browserOnly: true`: the server then leaves its place empty, and the page draws it.
 
