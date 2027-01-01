@@ -3,8 +3,10 @@
 Optional client navigation for Forma: ranked routes, persistent layouts, owned
 cleanup, browser history and progressively enhanced typed Rust actions.
 
-The router is part of **Forma 3.2.0**. Use one coordinated package set; do not
-mix a 3.2 router with 3.1 core, which lacks the `/navigation` entry.
+The router is part of **Forma 3.2**. Router 3.2.1 is a repair of this one
+package for apps of Forma 3.2.0, and works with the other 3.2 packages that the
+app has. Do not mix a 3.2 router with 3.1 core, which lacks the `/navigation`
+entry.
 Start with the [routing guide](../../docs/ROUTING.md) for rendering choices and a
 connected application, or the [3.2 upgrade guide](../../docs/UPGRADING-3.2.md).
 
@@ -23,10 +25,31 @@ explains the supported combinations and current native-group build constraints.
 
 ## Install
 
-For an existing browser application with the matching 3.2 toolchain:
+If your app of Forma 3.2.0 has the router, install the repair in the frontend
+directory (`admin/` in a starter project). Apps made from the `native-router`
+and the `dashboard` starter have the router.
 
 ```sh
-npm install --save-exact @getforma/core@3.2.0 @getforma/router@3.2.0
+npm install --save-exact @getforma/router@3.2.1
+```
+
+Router 3.2.1 repairs what readers of such an app met with 3.2.0:
+
+- A page that Rust rendered went blank when its reader came back to the tab a
+  second time, with "Recovery stopped. Refresh this page". Where the address has
+  a fragment, such as `/about#team`, the first return was enough.
+- After a reload, Back could show one page under the address of another.
+- A link to an address of the app outside its routes worked once in a tab.
+
+Leave the other Forma packages and the Rust crates as they are. Run
+`npm run build` in `admin/`, then build the server again and deploy both
+together. With the Forma CLI installed, you can also run `forma verify full`
+from the app root to build the app and test its routes.
+
+To add the router to a browser application with the matching 3.2 toolchain:
+
+```sh
+npm install --save-exact @getforma/core@3.2.0 @getforma/router@3.2.1
 ```
 
 Native applications also coordinate compiler, build and Rust crate versions;
@@ -196,7 +219,9 @@ even during pending Back/Forward. An imperative destination outside the base
 returns `failed/ROUTER_URL`; an ordinary out-of-base anchor stays native. `location()` and `pending()` return defensive
 URL snapshots. PUSH/REPLACE reserve fallible history work before disposal. POP
 never pushes; blocked known entries are repaired with their actual traversal
-delta. Foreign/evicted entries use document recovery. Same-URL navigation is
+delta. Foreign/evicted entries use document recovery; a pop onto an entry
+without router state that differs from the committed address only in the
+fragment is a move inside the page and is left to the browser. Same-URL navigation is
 `cancelled/unchanged`; `revalidate()` performs a GET without creating a visit.
 Hash-only navigation preserves owners. Switching native/generated adapters takes
 a document boundary, preventing a browser mount over native owners.
@@ -255,7 +280,11 @@ private owners. It revokes immediately and starts one bounded document GET.
 `contextChannel` optionally broadcasts that invalidation across same-origin tabs.
 `checkContext(signal)` performs a fresh no-store foreground check. While held,
 enhanced requests/transmission wait; false/timeout revokes. Without it, native
-foregrounding takes a fresh document boundary. Persisted pageshow always revokes.
+foregrounding takes a fresh document boundary: at a return to the tab, which is
+a document that was seen, left and shown again, and at the first view of a
+document that started hidden. A document that stayed in view takes none, whatever
+the browser reports, and in the router's first second none is taken: then the
+document has just come from the server. Persisted pageshow always revokes.
 No router can instantly observe an arbitrary server-side revocation.
 
 `prefetch(url)` is off unless `canPrefetch(url)` explicitly attests a safe GET.
@@ -269,9 +298,19 @@ scroll records, 32 automatic recovery keys per public build identity and 60
 history writes per 10s. Error codes contain no private query/form values. Storage
 failure or an exhausted recovery journal stops automatic recovery visibly.
 
+The journal knows three kinds of causes. The reader's act in a document starts
+the count anew and needs no storage: a trusted click or key press, and a return
+to the tab after the router's first second. Back and Forward (a pop onto an
+entry that a router wrote, and persisted pageshow) and the first view of a
+document that started hidden get their document however often an address was
+there before, but each takes one of the 32 places. Everything else gets one
+automatic document GET for each address and reason. A page whose reload was
+refused stays empty with its message until it is refreshed.
+
 Document GET boundaries include unsupported routes/profile/adapter switches,
 unknown history positions, build/policy/assets/context mismatch, 401/403, invalid
 native responses, failed adoption after history commit and BFCache restoration.
-They can lose in-memory page/layout state. A fallback is never counted as a
+Each is a GET of the address with its fragment, also where that is the
+document's own address. They can lose in-memory page/layout state. A fallback is never counted as a
 passing smooth native transition. Public exports and source tests are described
 in [implementation and evidence](../../docs/design/router/README.md).

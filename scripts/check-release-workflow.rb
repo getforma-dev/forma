@@ -5,6 +5,7 @@
 # a gate. The first-party publish helper has separate tests; no dependency code is installed.
 require 'yaml'
 require 'json'
+require 'digest'
 
 WORKFLOW = '.github/workflows/release.yml'
 # The contract file states which tickets gate which milestone; the scripts refuse a
@@ -83,13 +84,31 @@ def action(step)
   step.fetch('uses', '').split('@').first.to_s
 end
 
+# FORMA-671. This branch admits exactly two additional jobs on one tag.
+# Pin every field of each parsed job, including the action revisions, trigger
+# condition, artifact source, reviewed tarball digest and literal commands.
+# A separate review is required for any change to these one-time jobs.
+ROUTER_JOBS = {
+  'router-qualify' => 'd6d113d5fd5d1d75464a9373609be67500d7b604e7cf158947c2ef647a3ca970',
+  'router-publish' => '2e2b2cbd98da22ecd7752decf869e1152754bcc29b6ba397747d66c37a39464f'
+}.freeze
+RUNTIME_IF = "startsWith(github.ref, 'refs/tags/v')".freeze
+
 def violations(doc)
   out = []
   return ['W0 workflow must be a mapping'] unless doc.is_a?(Hash)
-  out << 'T1 only v* tag pushes may trigger releases' unless doc['on'] == { 'push' => { 'tags' => ['v*'] } }
+  out << 'T1 only runtime and router-v3.2.1 tag pushes may trigger releases' unless doc['on'] == { 'push' => { 'tags' => ['v*', 'router-v3.2.1'] } }
   out << 'T2 publishing must never cancel another run' unless doc.dig('concurrency', 'cancel-in-progress') == false
   jobs = doc.fetch('jobs', {})
-  return out + ['J1 exact seven-job release pipeline required'] unless jobs.is_a?(Hash) && jobs.keys.sort == NEEDS.keys.sort
+  return out + ['J1 require seven runtime and two router jobs'] unless jobs.is_a?(Hash) && jobs.keys.sort == (NEEDS.keys + ROUTER_JOBS.keys).sort
+  out << 'C1 inherited settings differ' unless (doc.keys - %w[name on concurrency env jobs]).empty? &&
+    doc['env'] == { 'CARGO_TERM_COLOR' => 'always', 'CARGO_INCREMENTAL' => 0, 'CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS' => 'fallback' }
+  ROUTER_JOBS.each do |name, digest|
+    out << "C2 #{name} differs from its reviewed definition" unless Digest::SHA256.hexdigest(JSON.generate(jobs[name])) == digest
+  end
+  # Apply every original runtime check below to all seven coordinated jobs.
+  jobs = jobs.reject { |name, _| ROUTER_JOBS.key?(name) }
+  out << 'J5 coordinated pipeline requires the runtime tag condition' unless jobs['check']['if'] == RUNTIME_IF
   out << 'P1 top-level permissions are forbidden' if doc.key?('permissions')
   [doc, *jobs.values].each do |holder|
     shell = holder.dig('defaults', 'run', 'shell')
@@ -111,7 +130,7 @@ def violations(doc)
     if name == 'engines'
       out << 'B1 all three engines must run from this tagged commit without inputs or secrets' unless job['uses'] == './.github/workflows/e2e-engines.yml' && (job.keys - %w[needs permissions uses]).empty?
     end
-    out << "E2 #{name} cannot skip a gate" if job.key?('if') && !PUBLISH.key?(name)
+    out << "E2 #{name} cannot skip a gate" if job.key?('if') && !PUBLISH.key?(name) && !(name == 'check' && job['if'] == RUNTIME_IF)
     steps(job).each do |step|
       # Only this exact diagnostic upload may run after failure. The failed verify
       # job still blocks every downstream publisher; its success record is not run.
@@ -377,6 +396,14 @@ if ARGV.include?('--self-test') && errors.empty?
     errors << "self-test failed to reject final waiver #{name}" if contract_violations(seeded).empty?
   end
   seeds = [
+    ['wildcard router tag', 'T1', ->(d) { d['on']['push']['tags'][1] = 'router-v*' }],
+    ['missing runtime guard', 'J5', ->(d) { d['jobs']['check'].delete('if') }],
+    ['permissive runtime guard', 'E2', ->(d) { d['jobs']['check']['if'] = 'true' }],
+    ['additional inherited settings', 'C1', ->(d) { d['env']['EXTRA'] = 'yes' }],
+    ['no qualification', 'C2', ->(d) { d['jobs']['router-publish'].delete('needs') }],
+    ['different publish command', 'C2', ->(d) { d['jobs']['router-publish']['steps'].last['run'] = 'npm publish' }],
+    ['no exact push check', 'C2', ->(d) { d['jobs']['router-qualify']['steps'].delete_at(2) }],
+    ['no protected environment', 'C2', ->(d) { d['jobs']['router-publish'].delete('environment') }],
     ['branch trigger', 'T1', ->(d) { d['on']['push']['branches'] = ['main'] }],
     ['dispatch trigger', 'T1', ->(d) { d['on']['workflow_dispatch'] = nil }],
     ['cancelling release', 'T2', ->(d) { d['concurrency']['cancel-in-progress'] = true }],
