@@ -14,7 +14,7 @@
     always get their fresh page, also where sessionStorage cannot be used.
   - Back and Forward get their page however often an address was there before.
     Each takes one of the guard's 32 places, so a script that goes Back and
-    Forward by itself is stopped after at most 32 reloads.
+    Forward by itself is stopped when the 32 places are taken.
   - Everything else is counted as before. A page that reloads by itself is
     stopped at the second time, and a page that was stopped stays empty with
     its message until it is refreshed.
