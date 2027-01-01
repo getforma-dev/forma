@@ -190,7 +190,7 @@ async fn a_page_that_is_sent_its_thread_again_keeps_what_a_person_typed_where_th
     let file = include_str!("../../../packages/a2ui/tests/fixtures/second-tab.json");
     let file: Value = serde_json::from_str(file).expect("JSON");
     let steps = file["steps"].as_array().expect("steps");
-    assert_eq!(steps.len(), 7);
+    assert_eq!(steps.len(), 10);
     let events = |step: &Value| step["events"].as_array().expect("events").clone();
     let mut page = stepping(steps.iter().map(events).collect());
     let text = |value: &Value| value.as_str().expect("a text").to_owned();
@@ -236,7 +236,7 @@ async fn a_page_that_is_sent_its_thread_again_keeps_what_a_person_typed_where_th
         }
     }
     // The steps are about what stays, so most of them find something that a person typed.
-    assert_eq!(kept_what_was_typed, 9);
+    assert_eq!(kept_what_was_typed, 11);
 }
 
 fn screen(components: Value, data: Value) -> Value {

@@ -371,13 +371,10 @@ impl SurfacePage {
                     let messages = event.content.get(OPERATIONS);
                     let says_the_same = messages.is_some()
                         && before.and_then(|before| before.get(OPERATIONS)) == messages;
-                    // What a person typed into a surface that nobody has touched stays (2.3).
-                    let stays = says_the_same && is_restated(event) && self.has_surfaces_of(id);
+                    let is_same = says_the_same && is_restated(event);
                     self.hold(id, event.content.clone());
-                    if !stays {
-                        // A content without messages, such as a status, takes the place of the surface too.
-                        self.draw(id, &event.content, &BTreeMap::new());
-                    }
+                    // A content without messages, such as a status, takes the place of the surface too.
+                    self.draw(id, &event.content, &BTreeMap::new(), is_same);
                     painted = Some(id.clone());
                 }
                 Event::ActivityDelta(event) if event.activity_type == ACTIVITY => {
@@ -452,7 +449,7 @@ impl SurfacePage {
             self.hold(id, content.clone());
             match before {
                 Some(before) if before == *content => self.inherit(id, content, &heirs),
-                _ => self.draw(id, content, &heirs),
+                _ => self.draw(id, content, &heirs, false),
             }
         }
         live.last().map(|(id, _)| id.clone())
@@ -503,24 +500,29 @@ impl SurfacePage {
             .map(|(activity, _)| activity.as_str())
     }
 
-    /// Whether every surface that the activity makes is on the page, and is its own.
-    fn has_surfaces_of(&self, activity: &str) -> bool {
-        let made = self.content(activity).map(|it| created_by(messages_of(it)));
-        let is_here =
-            |id: &String| self.shown.surface(id).is_some() && self.owner(id) == Some(activity);
-        made.is_some_and(|made| made.iter().all(is_here))
-    }
-
     /// Draws an activity from its start, but for the surfaces that a later activity of the conversation makes too.
-    fn draw(&mut self, activity: &str, content: &Content, heirs: &BTreeMap<String, String>) {
+    ///
+    /// `is_same`: the page has drawn these very messages for this activity, and the agent has touched nothing since.
+    /// So each surface that is still there, and still the activity's, stays as it is, with what a person typed (2.3).
+    /// One that is gone, or that another activity drew since, is made anew beside them.
+    fn draw(
+        &mut self,
+        activity: &str,
+        content: &Content,
+        heirs: &BTreeMap<String, String>,
+        is_same: bool,
+    ) {
         let messages = messages_of(content);
         let created = created_by(messages);
         let is_its = |message: &&Value| {
             let surface = target_of(message).unwrap_or_default();
+            if is_same && self.owner(surface) == Some(activity) {
+                return false;
+            }
             !created.contains(surface) || heirs.get(surface).is_none_or(|heir| heir == activity)
         };
         let messages: Vec<&Value> = messages.iter().filter(is_its).collect();
-        self.paint(activity, &messages, true);
+        self.paint(activity, &messages, !is_same);
         if content.get(LEFT_BEHIND) == Some(&Value::Bool(true)) {
             for id in self.owned.get(activity).into_iter().flatten() {
                 // What is not reached now is no mistake. The end of the run still finds what did not come.
@@ -586,7 +588,7 @@ impl SurfacePage {
         let made = surface_of(added, "createSurface");
         let is_anothers = |id: &String| self.owner(id).is_some_and(|owner| owner != activity);
         if made.as_ref().is_some_and(is_anothers) {
-            self.draw(activity, &content, &BTreeMap::new());
+            self.draw(activity, &content, &BTreeMap::new(), false);
         } else {
             self.apply(activity, added);
         }
