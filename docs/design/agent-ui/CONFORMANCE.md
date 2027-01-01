@@ -265,6 +265,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/approval.spec.ts` | yes | The form for a question of the agent | 1 |
 | `packages/a2ui/e2e/ask-person.spec.ts` | yes | `askPerson`: the forms as a file that comes at once, late and not at all, and a page that is never asked |  |
 | `packages/a2ui/e2e/bounds.spec.ts` | no | What a row of a template multiplies | 1 |
+| `packages/a2ui/e2e/budgets.spec.ts` | no | What one change writes, and what many leave in memory ([BUDGETS.md](BUDGETS.md)) | 10 |
 | `packages/a2ui/e2e/button.spec.ts` | yes | Button | 1 |
 | `packages/a2ui/e2e/check-box.spec.ts` | yes | CheckBox | 1 |
 | `packages/a2ui/e2e/choice-picker.spec.ts` | yes | ChoicePicker | 1 |
@@ -328,7 +329,8 @@ A test ends early in Firefox and WebKit, and counts as skipped, where it needs s
 
 | Why | Where | In |
 |---|---|---|
-| It asks Chrome's own protocol: what a screen reader is told, an input method in the middle of a word, a collection of memory now, a slower processor. `chromeSession` in `e2e/support/engine.ts` is the one place | Every file with a number above, but for the next three rows | Firefox, WebKit |
+| It asks Chrome's own protocol: what a screen reader is told, an input method in the middle of a word, a collection of memory now, a slower processor. `chromeSession` in `e2e/support/engine.ts` is the one place | Every file with a number above, but for the next four rows | Firefox, WebKit |
+| It holds numbers that were measured in Chromium: writes, which are the same in every engine, and memory, which only Chrome's protocol gives | `budgets.spec.ts` | Firefox, WebKit |
 | It starts a Chrome of its own, because only Chrome's protocol opens a tab behind another one | `hidden-tab.spec.ts` | Firefox, WebKit |
 | It holds Chrome to its own way with a picture without an address, and it reads the count of what moves on a page, which only Chromium keeps | `server-parity.spec.ts`, two tests | Firefox, WebKit |
 | WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it | `style.spec.ts` > "in a forced palette the new parts keep their edges and their words, and lose only the drawn sign" | WebKit |
