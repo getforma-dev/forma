@@ -200,6 +200,10 @@ for (const [engine, launcher] of Object.entries({chromium,firefox,webkit})) {
   await scenario('foreground context check and persisted pageshow each use a fresh document boundary', ['RT-S05','RT-H03'], async(page,context)=>{
     await open(page);await context.request.post(origin+'/__native/context');await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);await remember(page);
+    // FORMA-658: the second return to the tab is the reader's again, not a loop. It gets its fresh
+    // document for the same address and reason. (In a Document's first second a return is counted.)
+    await context.request.post(origin+'/__native/context');await page.waitForFunction(()=>performance.now()>=1000);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);await remember(page);
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);
     assert.equal(await page.locator('#route-title').innerText(),'Native route A');
   });
@@ -246,6 +250,12 @@ for (const [engine, launcher] of Object.entries({chromium,firefox,webkit})) {
       const value=await page.evaluate(async()=>{const root=document.querySelector('[data-forma-router-root]'),layout=document.querySelector('#native-layout');const result=await window.__native.router.navigate('/native/b');return {kind:result.kind,code:result.code,upgrades:window.__upgrades,same:layout===root.querySelector('#native-layout')};});assert.equal(value.upgrades,0);assert.equal(value.same,true);
       if(index===0){assert.equal(value.kind,'document-navigation');await requested;assert.equal(documents,1);release();await page.waitForURL('**/native/b');await page.waitForLoadState('load');await ready(page);}else{assert.equal(value.kind,'failed');assert.equal(value.code,'ROUTER_RECOVERY_LIMIT');assert.equal(documents,0);release();}
       await page.unroute('**/native/b');
+    }
+    // FORMA-658: what the reader does is no loop. A link of the group to an address in no route leaves at every click.
+    for(let turn=0;turn<2;turn++){
+      await open(page);await page.evaluate(()=>{const link=document.createElement('a');link.id='out-of-group';link.href='/native/elsewhere';link.textContent='Out of the group';document.querySelector('[data-forma-router-root]').append(link);});
+      // The server has no such page. What counts is that the browser asks for the document, by GET, at each click.
+      const asked=page.waitForRequest(request=>request.isNavigationRequest()&&request.url()===origin+'/native/elsewhere');await page.locator('#out-of-group').click();assert.equal((await asked).method(),'GET');
     }
   });
   await scenario('typed404 and GET redirect preserve status semantics and one final history entry', ['RT-X01','RT-H04'], async(page,context)=>{
