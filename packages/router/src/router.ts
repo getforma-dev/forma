@@ -18,8 +18,8 @@ type NavigateOptions = { replace?: boolean; pop?: boolean; revalidate?: boolean 
 type Intent = { url: URL; opts: NavigateOptions };
 type Speculation = { controller: AbortController; promise: Promise<PreparedView | { redirect: string }>; claimed: boolean };
 function entryOf(value: unknown): Entry | null {
-  const item = value && typeof value === 'object' ? (value as any)[STATE] : null;
-  return item && typeof item.key === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(item.key) && Number.isSafeInteger(item.index) && item.index >= 0 ? { key: item.key, index: item.index } : null;
+  const item = (value as any)?.[STATE];
+  return typeof item?.key === 'string' && /^[A-Za-z0-9-]{1,80}$/.test(item.key) && Number.isSafeInteger(item.index) && item.index >= 0 ? { key: item.key, index: item.index } : null;
 }
 function snapshot(value: LocationState): LocationState {
   return Object.freeze({ url: new URL(value.url), key: value.key, matches: Object.freeze(value.matches.map(m => Object.freeze({ id: m.id, params: Object.freeze(Object.assign(Object.create(null), m.params)) }))) });
@@ -34,7 +34,7 @@ export function createRouter(input: RouterOptions): Router {
   const routes = defineRoutes(options.routes);
   const base = options.base ?? '/';
   if (!base.startsWith('/') || !base.endsWith('/') || base.includes('//') || /[?#%\\]/.test(base)) throw new NavigationError('ROUTER_BASE');
-  const origin = new URL(doc.location.href).origin;
+  const origin = doc.location.origin;
   const recoveryKey = options.recoveryKey ?? 'default';
   if (!/^[A-Za-z0-9_.-]{1,128}$/.test(recoveryKey)) throw new NavigationError('ROUTER_RECOVERY_KEY');
   const [value, setValue] = createSignal<LocationState>({ url: new URL(doc.location.href), key: '', matches: [] });
@@ -77,7 +77,7 @@ export function createRouter(input: RouterOptions): Router {
   function session(adapter: RouteAdapter) { let found = sessions.get(adapter); if (!found) { found = adapter.connect(root); if (!open()) { found.dispose(); throw new NavigationError('ROUTER_CANCELLED'); } sessions.set(adapter, found); } return found; }
   function state(entry: Entry) {
     const original = history.state;
-    return { ...(original && typeof original === 'object' ? original : {}), [STATE]: { ...entry } };
+    return { ...(typeof original === 'object' ? original : {}), [STATE]: { ...entry } };
   }
   function putHistory(url: URL, replace: boolean, entry: Entry) {
     history[replace ? 'replaceState' : 'pushState'](state(entry), '', url.href);
