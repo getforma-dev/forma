@@ -416,7 +416,6 @@ export function createRouter(input: RouterOptions): Router {
     }
   }
   function click(event: MouseEvent) {
-    if (event.isTrusted) acted = true;
     if (!initialized || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const anchor = event.composedPath().find(n => n instanceof win.HTMLAnchorElement) as HTMLAnchorElement | undefined;
     if (!anchor || !root.contains(anchor) || anchor.hasAttribute('download') || anchor.hasAttribute('data-no-router') || (anchor.target && anchor.target !== '_self')) return;
@@ -465,8 +464,10 @@ export function createRouter(input: RouterOptions): Router {
   function pageShow(event: PageTransitionEvent) { if (event.persisted) contextChanged('ROUTER_BFCACHE', true); }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
-  const listeners: [EventTarget, string, (event: any) => void][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
-  for (const [target, type, listener] of listeners) target.addEventListener(type, listener);
+  // The reader's click is marked in the capture phase at the window: before the click's own handlers,
+  // which are what asks for a reload, and whatever stops its propagation further in.
+  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'click', event => { if (event.isTrusted) acted = true; }, true], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
+  for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
   scroll.set(current.key, [win.scrollX, win.scrollY]);
   return {
     location, pending: () => pendingValue() === undefined ? undefined : new URL(pendingValue()!), mutation, ready,
@@ -490,7 +491,7 @@ export function createRouter(input: RouterOptions): Router {
       queued?.resolve({ kind: 'cancelled', reason: 'disposed' }); queued = undefined;
       for (const item of sessions.values()) try { item.dispose(); } catch (error) { report(error); }
       sessions.clear(); guards.clear(); scroll.clear(); channel?.close();
-      for (const [target, type, listener] of listeners) target.removeEventListener(type, listener);
+      for (const [target, type, listener, capture] of listeners) target.removeEventListener(type, listener, capture);
       history.scrollRestoration = oldRestoration; if (ownStatus) status.remove(); documents.delete(doc);
     },
   };
