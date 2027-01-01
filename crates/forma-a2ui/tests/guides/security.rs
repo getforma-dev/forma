@@ -1,7 +1,6 @@
 //! The Rust of `docs/agent-ui/security.md`, word for word, and tests that hold what the guide says of it.
 
 use std::future::Future;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -261,13 +260,16 @@ impl Conversation for Desk {
 
 /// Stands for your ledger: what each person may still start today.
 struct Ledger {
-    left: AtomicU32,
+    left: Mutex<u32>,
 }
 
 impl Ledger {
     /// Takes one run off what this person has left, and says whether there was one.
     async fn take_one(&self, _owner: &str) -> bool {
-        self.left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok()
+        let mut left = self.left.lock().unwrap();
+        let has_one = *left > 0;
+        *left -= u32::from(has_one);
+        has_one
     }
 }
 
@@ -306,7 +308,7 @@ struct Served {
 impl Served {
     fn start(runs: u32) -> Self {
         let talk = crate::kit::with_setup(&crate::kit::page(), |setup| {
-            Conversations::new(Desk::default(), in_the_open(setup, Ledger { left: AtomicU32::new(runs) }))
+            Conversations::new(Desk::default(), in_the_open(setup, Ledger { left: Mutex::new(runs) }))
         });
         let talk = talk.expect("it starts");
         let router = Router::new().route("/agent", talk.agent());

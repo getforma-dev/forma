@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { isOwnWordForMissingMedia, test as base } from './engine.js';
+import { isOwnWord, test as base } from './engine.js';
 import { formaClientPlugin } from '@getforma/compiler';
 import { build } from 'esbuild';
 import type { Rig } from '../pages/rig.js';
@@ -45,7 +45,7 @@ function script(name: string, mode: Mode): Promise<string> {
 export async function open(page: Page, name: string, problems: string[], mode: Mode = 'production', media = ''): Promise<void> {
   const body = await script(name, mode);
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
-  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWordForMissingMedia(message)) problems.push(`console: ${message.text()}`); });
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWord(message)) problems.push(`console: ${message.text()}`); });
   // For the windows that the page opens too.
   await page.context().route('**/*', route => {
     const { origin, pathname, protocol } = new URL(route.request().url());

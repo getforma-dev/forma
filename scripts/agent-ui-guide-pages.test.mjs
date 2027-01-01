@@ -44,7 +44,9 @@ function built(code, limit) {
       entryPoints: [{ entry: 'src/list.tsx', outfile: 'list.js' }, { entry: '${OUT}/assistant.ts', outfile: 'assistant.js', ssr: false }],
       cssEntries: [{ input: 'src/app.css', outfile: 'app.css' }], routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } },
       ${limit === undefined ? '' : `sizeBudgets: { version: 1, defaults: { agentUi: { error: ${limit} } } },`} });`;
-  const printed = execFileSync(process.execPath, ['--input-type=module', '-e', build], { cwd: APPLICATION, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  // A limit of its own is what an application may set, and the policy of this repository's own checks does not listen to one.
+  const env = { ...process.env, ...(limit !== undefined && { FORMA_SIZE_POLICY: 'application' }) };
+  const printed = execFileSync(process.execPath, ['--input-type=module', '-e', build], { cwd: APPLICATION, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   const [route] = JSON.parse(readFileSync(join(APPLICATION, OUT, 'dist/size-report.json'), 'utf8')).routes;
   return { route, printed };
 }
