@@ -602,10 +602,18 @@ test("the component of 'components.md', built up as the guide builds it: each st
   const built = await written(shown);
   assert.deepEqual(Object.keys(built.manifest.catalogs[catalogId].views), ['Goal']);
   assert.match(readFileSync(join(optional, 'generated/types.ts'), 'utf8'), new RegExp(`\\n {2}${rule.split(':')[0]}: boolean;`));
-  await assert.rejects(written(wrong), /BUILD-615/);
-  // And the ways that the message of that code names stop the build too, as troubleshooting.md says of them.
-  assert(flat(guide('troubleshooting.md')).includes('The message names three other ways, and a view of a catalog can use none of them: each stops the build with `BUILD-610`'));
-  for (const named of [`${wrong} !== ''`, `${wrong} !== undefined`, wrong.replace('props', '!!props')]) await assert.rejects(written(named), /BUILD-610/, named);
+  const refusal = await written(wrong).then(() => assert.fail('a text was taken as a condition'), ({ message }) => flat(message));
+  assert.match(refusal, /BUILD-615/);
+  // And each comparison that the message of that code names stops the build too, as troubleshooting.md says of them.
+  // They are read from the message, so one that it names later is tried as well.
+  const row = guide('troubleshooting.md').split('\n').find(line => line.startsWith('| `BUILD-615` |'));
+  assert(row.includes('The comparisons that the message names do not help in a view of a catalog: each stops the build with `BUILD-610`.'));
+  const [, advice] = /Compare explicitly so the condition is a boolean: (.+?) Or mark the component browserOnly/.exec(refusal);
+  const compared = [...advice.matchAll(/`([^`]+)`/g)].map(([, form]) => (form === '!!x' ? `() => !!props.${setting}` : form.replace(/\w+\(\)(?= )/, `props.${setting}`)));
+  assert.deepEqual(compared, [`${wrong} > 0`, `${wrong} !== ''`, `${wrong} !== null`, `() => !!props.${setting}`]);
+  for (const condition of compared) await assert.rejects(written(condition), /BUILD-610/, condition);
+  // What else the message offers, the row offers too.
+  assert(row.includes('Or declare the component with `browserOnly: true`'));
 });
 
 test("the component of 'components.md' and the test of 'testing.md' in the application of the quickstart: what a person sees after each step, and what refuses a mistake", { timeout: 1_800_000 }, async () => {

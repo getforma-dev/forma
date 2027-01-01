@@ -44,6 +44,10 @@ test('the tables of the page are what the script prints', async () => {
     const [, title] = /> "(.+)"$/.exec(test);
     const [, line] = /toBeLessThanOrEqual\(([\d_]+)\)/.exec(held.split(`it('${title}'`)[1].split('\n  it(')[0]);
     assert.equal(budget, `${Number(line.replaceAll('_', '')).toLocaleString('en-US')} B`, what);
+    // And it names the page that is measured: every function with which that one is made, but for what only reads them.
+    const [, names] = /page\(`([^`]+)`\)/.exec(held.split(`it('${title}'`)[1]);
+    const made = names.replace('${DRAWS}', /const DRAWS = '([^']+)';/.exec(held)[1]).split(', ').filter(name => !name.startsWith('select'));
+    assert.deepEqual([...what.matchAll(/`(\w+)\(\)`/g)].map(([, name]) => name).sort(), made.sort(), what);
     assert.ok(tableIn(page, 'bytes').includes(`| ${what} | ${budget} |`), what);
     assert.equal(other('bytes', `| ${what} | ${budget} |`, `| ${what} | 1 B |`), 1);
   }

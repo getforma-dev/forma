@@ -346,7 +346,7 @@ same where `outcome.afterTool` is there.
 
 | The outcome after a tool | What the person reads |
 |---|---|
-| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and `NOT_FINISHED`. So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code `TOOL_ROUNDS`, and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again |
+| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and `NOT_FINISHED`. So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code `TOOL_ROUNDS`, and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again, but not while there is no network |
 | `cut` and `asked`, a person who is signed out, `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`, `BUDGET_SPENT` and `STATE_UNREADABLE`, and a code that has your own sentence in `codes` | What they read without a tool |
 
 ## The record: who approved what
@@ -459,7 +459,7 @@ the first such catalog of the conversation, or the one that you name as `{ catal
 
 ## What does not work yet
 
-- **The forms take a part of JSON Schema.** No `pattern`, no object in an object, no list of free text.
+- **The forms take a part of JSON Schema**: [what a form is made of](#what-a-form-is-made-of).
 - **The consent of a tool is yours to draw.** The package has a registry and no dialog.
 - **A question does not end by itself.** After its time it still waits for the no of a page.
 

@@ -94,7 +94,7 @@ const INPUTS = [
 const AG_UI = 'packages/ag-ui/tests/size.test.ts';
 const AG_UI_LINES = [
   ['A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()`', 'text(), steps() and activities() together stay under the line of the byte plan'],
-  ['What the tools and a registry add to such a page before the first call of a tool', 'what a page with tools and a registry carries from the start stays under its line'],
+  ['What the tools and a registry add to a page with `text()`, `activities()`, `snapshots()` and `interrupts()`, before the first call of a tool', 'what a page with tools and a registry carries from the start stays under its line'],
 ];
 export async function agUiLines(text = read(AG_UI)) {
   const [, draws] = /const DRAWS = '([^']+)';/.exec(text) ?? [];

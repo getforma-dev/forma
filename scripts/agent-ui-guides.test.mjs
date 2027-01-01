@@ -287,17 +287,24 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(toldAfter)[1], 'questions.md');
     // Its table has two rows: the outcomes whose sentence is replaced, with that sentence, and what holds all the same.
     const [changed, same] = toldAfter.split('\n').filter(line => /^\| `/.test(line)).map(line => line.slice(2, -2).split(' | '));
-    assert.deepEqual([changed[1], same[1]], [`\`${stopped}\`, with the button that loads the page again`, 'What they read without a tool']);
+    assert.deepEqual([changed[1], same[1]], [`\`${stopped}\`, with the button that loads the page again, but not while there is no network`, 'What they read without a tool']);
     for (const outcome of [{ kind: 'failed' }, { kind: 'failed', status: 503 }, { kind: 'busy' }, { kind: 'busy', result: { status: 'rejected', failure: { kind: 'http', retryAfter: 30 } } }, { kind: 'failed', code: 'TOOL_ROUNDS' }]) {
       assert.deepEqual(reads({ ...outcome, afterTool: true }), [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
       assert.notDeepEqual(reads(outcome), [stopped, true], `before any tool: ${JSON.stringify(outcome)}`);
     }
+    browser.onLine = false;
+    assert.deepEqual(reads({ kind: 'failed', afterTool: true }), [stopped, false], 'after a tool, without a network');
+    browser.onLine = true;
+    // What the first sentence of that row names, a kind or a code, is what the page replaces, and all of it.
+    const named = new Set([...changed[0].split('. ')[0].matchAll(/`(\w+)`/g)].map(([, name]) => name));
+    const replacedBy = ({ kind, code }) => [kind, code].filter(name => named.has(name));
     // So it is for every row of the table, but for what holds whatever ran before, which the guide names by its codes.
     const [holds, own] = same[0].split(', and a code that has your own sentence in ');
     const held = [...holds.matchAll(/`(\w+)`/g)].map(([, name]) => name);
     assert(holds.includes('a person who is signed out') && own === '`codes`');
     const isHeld = ({ kind, code = '' }) => held.includes(kind) || held.includes(code) || code === 'NO_OWNER';
     let replaced = 0;
+    const met = new Set();
     const after = rows.map(([, kind, code, , from]) => ({ kind, ...(code && { code }), ...((statuses.get(code) ?? from) && { status: Number(statuses.get(code) ?? from) }) }));
     for (const outcome of [...after, ...['BUDGET_SPENT', 'STATE_UNREADABLE', 'A2UI_CATALOG_MISMATCH', 'TOO_COMPLEX', 'TOO_LARGE', 'STATE_NOT_KEPT'].map(code => ({ kind: 'failed', code }))]) {
       // No request with the results ends as these: they are for a page that opens, or that is not whole. And an answer that is fine says nothing.
@@ -305,8 +312,13 @@ test('the sentence that the guide gives for each outcome, and whether a button s
       const before = reads(outcome);
       assert.deepEqual(reads({ ...outcome, afterTool: true }), isHeld(outcome) ? before : [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
       if (isHeld(outcome)) assert.doesNotMatch(before[0], /Try again|Ask again|Nothing was|not done/);
-      else replaced += 1;
+      else {
+        replaced += 1;
+        assert.notDeepEqual(replacedBy(outcome), [], `the first row names ${JSON.stringify(outcome)}`);
+        for (const name of replacedBy(outcome)) met.add(name);
+      }
     }
+    assert.deepEqual([...named].filter(name => !met.has(name)), [], 'the first row names nothing that keeps its sentence');
     assert(replaced >= 10 && held.length >= 6, `${replaced} are replaced, ${held.length} hold`);
     assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
     // So the guide gives a sentence to every code with which its agent refuses.
