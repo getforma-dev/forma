@@ -40,7 +40,8 @@ const says = words => { assert(flat(QUICKSTART).includes(flat(words)), `the quic
 /** The environment of a person: no key of whoever runs the tests, and the build folder of this lane. */
 function environment(more = {}) {
   const { ANTHROPIC_API_KEY: _key, ANTHROPIC_BASE_URL: _url, ANTHROPIC_MODEL: _model, ...own } = process.env;
-  return { ...own, CARGO_TARGET_DIR: targetDir(), FORMA_PORT: '0', ...more };
+  // What a program prints is compared, so it prints no colours, as CI asks for.
+  return { ...own, CARGO_TARGET_DIR: targetDir(), CARGO_TERM_COLOR: 'never', FORMA_PORT: '0', ...more };
 }
 
 /** Runs lines of a block in a shell, as they stand in the guide, and gives what they printed on both streams. */

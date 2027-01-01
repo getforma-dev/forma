@@ -18,17 +18,20 @@ export const test = base.extend({
 });
 export { expect } from '@playwright/test';
 
-/** What Firefox and WebKit write to the console by themselves when a film or a sound is not there, or is none. */
-const MISSING_MEDIA: Record<string, (text: string, address: string) => boolean> = {
-  firefox: text => /Load of media resource \S+ failed\.|Cannot play media\. No decoders for requested formats/.test(text),
+/**
+ * What Firefox and WebKit write to the console by themselves: when a film or a sound is not there, or is none. And what
+ * Firefox says now and then of the host of a test, whose pages go on to others: that it takes it for a tracker.
+ */
+const OWN_WORDS: Record<string, (text: string, address: string) => boolean> = {
+  firefox: text => /Load of media resource \S+ failed\.|Cannot play media\. No decoders for requested formats|has been classified as a bounce tracker\./.test(text),
   // WebKit has one sentence for whatever is not there, a stylesheet too, so the address says what it was.
   webkit: (text, address) => /^Failed to load resource: the server responded with a status of 404 \(Not Found\)$/.test(text) && /^[^?#]+\.(?:mp[34]|wav|ogg)(?:[?#]|$)/.test(address),
 };
 /**
- * Whether a line of the console is such a word of the browser, which a test that leaves media out must not count as a
- * problem of the page. In Chromium no line is one: there a test that leaves something out takes the line away itself.
+ * Whether a line of the console is such a word of the browser, which a test must not count as a problem of the page. In
+ * Chromium no line is one: there a test that leaves a film out takes the line away itself.
  */
-export const isOwnWordForMissingMedia = (message: ConsoleMessage): boolean => MISSING_MEDIA[message.page()?.context().browser()?.browserType().name() ?? '']?.(message.text(), message.location().url) ?? false;
+export const isOwnWord = (message: ConsoleMessage): boolean => OWN_WORDS[message.page()?.context().browser()?.browserType().name() ?? '']?.(message.text(), message.location().url) ?? false;
 
 /**
  * The keys that put the caret at the start and at the end of a line in a field. On macOS the Home and End keys move no

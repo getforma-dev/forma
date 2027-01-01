@@ -491,13 +491,11 @@ impl ThreadStore for Filling {
         over: Option<u64>,
         thread: &'a Thread,
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
-        let taken = |room: usize| room.checked_sub(1);
-        let room = self
-            .room
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, taken);
-        if room.is_err() {
+        let left = self.room.load(Ordering::Relaxed);
+        if left == 0 {
             return Box::pin(async { Err(StoreError::Failed("the disk is full".into())) });
         }
+        self.room.store(left - 1, Ordering::Relaxed);
         self.threads.save(owner, id, over, thread)
     }
     fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
