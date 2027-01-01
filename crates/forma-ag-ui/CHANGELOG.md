@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- The README is the page of the crate (FORMA-529): what it is, the smallest agent whole with what one sees of it, and a table of its features and names. The documentation of the crate begins with the same program. What the README taught is in the guides of `docs/agent-ui`, and what is built without a conversation, with the record, the store and the tests of a handler, is `docs/agent-ui/by-hand-server.md`.
 - `TestPage::reloading()` gives the request of `reload()`, for a page that says more with it: `SurfacePage` of `forma-a2ui` adds what a page says of its surfaces (FORMA-653).
 - The end of a run that only asked an open question again has `metadata.forma.askedAgain`, so a page can tell that nothing of its request was kept (FORMA-597). Such a run is not the thread's last one for a page that did not follow the run before it: that page may still lack what the run brought.
 - A run that is full takes an activity as a whole, and no change of one: the page may lack the change before it (FORMA-598).

@@ -89,6 +89,8 @@ mount(() => Home(), '#app');
 `places` of your `Setup` lists the names, and the first is the conversation's own: every surface of `screen` stands
 there unless it says otherwise. When your server starts, it renders the page once with every place filled. A place
 that the markup does not have stops the server there, with `RENDER-106` and the name, and no request finds it out.
+An island may stand beside a place. The page's own entry is then sent too, and with `codeSplitting: true` in the
+build the two share one copy of `@getforma/core`. Without it each has its own, and the build stops.
 
 Into its own place `serve` writes three things:
 

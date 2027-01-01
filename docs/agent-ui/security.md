@@ -120,7 +120,8 @@ agent's route over TLS, as the rest of your application.
 A thread belongs to the owner that the page's handler named in `serve`. Give each thing its own name, such as
 `"order-17"`, and check in that handler that this person may see order 17: the name is yours to give. Keep the
 threads in a `ThreadStore` over your database, let old ones expire, and delete those of a person when they ask: the
-store has a call for one thread and one for all of an owner.
+store has a call for one thread and one for all of an owner, and
+[by hand](by-hand-server.md#a-lost-connection-a-reload-a-second-tab) says what becomes of a run that is open then.
 
 ### What a press may do
 
@@ -251,7 +252,9 @@ Trusted Types policy for a surface has a mistake elsewhere.
 
 `failed` is where the conversation says what went wrong, with a code and the words of the error. So read it, and keep
 it where keys and paths may stand. It hears of what fails in a run, and not of a task that outlives one: such a task
-logs its own errors, as [the payment](#what-a-press-may-do) does, and those lines belong in the same place. The lines of
+logs its own errors, as [the payment](#what-a-press-may-do) does, and those lines belong in the same place. `reply`
+runs on a task of its own: the current span of `tracing`, and what your middleware has set for a request, are not
+there. What a line of your log needs of the request, your `Owner` carries. The lines of
 [the model kit](models.md#the-log-of-an-attempt) and of [the record](questions.md#the-record-who-approved-what) have
 no word that a person said. What you log yourself is yours to keep clean: no prompt, no answer of a model, no state.
 

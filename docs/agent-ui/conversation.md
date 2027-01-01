@@ -631,6 +631,8 @@ export function openPacking(panel: Element, threadId: string, token: string) {
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
   second screen, and a table of what a person sees after a reload in each moment.
 - Every option of `conversation` has a row in
-  [the README of the package](../../packages/a2ui/README.md#what-it-exports), with the guide that explains it.
-  [A page without `conversation`](by-hand-page.md) has the parts below it, and
-  [`Conversation` on the server](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait) the other half.
+  [the README of the package](../../packages/a2ui/README.md#what-it-exports), with the guide that explains it. On the
+  server the documentation of the crate has every member of `Setup`, of `Options` and of a `Turn`:
+  `cargo doc -p forma-a2ui --features conversation --open` in your clone.
+- [A page without `conversation`](by-hand-page.md) and [an agent without `Conversation`](by-hand-server.md) have the
+  layers below, for an application that has outgrown a part of this.

@@ -184,7 +184,8 @@ function buildPage(name, page, options) {
 
 test('the page of the README of @getforma/a2ui and the drawn page for work by hand can grow, beside an island too, with the one line that both READMEs ask for', () => {
   const [line] = GUIDE.match(/codeSplitting: true/);
-  assert.equal(readText('crates/forma-a2ui/README.md').match(/codeSplitting: true/)?.[0], line);
+  // The server's side asks for the same line in the guide on a conversation, where the README of the crate did.
+  assert.equal(readText('docs/agent-ui/conversation.md').match(/codeSplitting: true/)?.[0], line);
   mkdirSync(README, { recursive: true });
   writeFileSync(new URL('island.tsx', README), readText('e2e/agent-ui/served-page/src/list.tsx')
     .replace('import { h, mount }', 'import { activateIslands, createSignal, h, mount }')

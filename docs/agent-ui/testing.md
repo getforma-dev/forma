@@ -351,8 +351,9 @@ async fn a_second_tab_cannot_borrow_what_the_first_one_has() {
 
 **A breach of the protocol fails the test**, whatever the test is about. That is an event that the standard does not
 allow at its place, a surface that is not whole when its run has ended, or a message that a page would refuse. A press
-that no person could make fails it too. How a component looks, and which field writes which place in the data, is for
-the tests of the page above.
+that no person could make fails it too, and so does one whose context needs a function that only a browser works out,
+such as `formatDate`. How a component looks, and which field writes which place in the data, is for the tests of the
+page above.
 
 ## A model that answers from a file
 
@@ -444,7 +445,7 @@ Then export the run, and make it the test of the section above.
 ## What does not work yet
 
 - **No recording is replayed against your server here.** `TestPage::replay` of `forma-ag-ui` takes a file of the
-  inspector: [its README](../../crates/forma-ag-ui/README.md#test-your-handler) has how.
+  inspector: [Test such a handler](by-hand-server.md#test-such-a-handler) has how.
 - **What a screen reader says is not tested by any of this.** [Listen to your page](look.md#listen-to-your-page)
   has the check that a person does.
 

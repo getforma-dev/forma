@@ -12,7 +12,7 @@ import ts from 'typescript';
 import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, sectionOf, slugOf } from './agent-ui-guides.mjs';
 
 /** The guides of the plan, in the order of the index. One that is not written yet stands there without a link. */
-const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'by-hand-page'];
+const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'by-hand-page', 'by-hand-server'];
 /** The blocks that no test runs, each with the reason that its fence gives. A new one is a decision: add it here. */
 const NOT_RUN = [
   ['components.md', 'the file is written by the build script of an application'],
@@ -151,7 +151,8 @@ test('every block of code is held by a test that is there, and the ones that no 
     }
     const has = language => blocks.some(block => block.language === language && block.attributes['not-run'] === undefined);
     if (has('rust')) {
-      const listed = new Map([...read(HELD_BY.rust).matchAll(/guide!\("([\w.-]+)", "(\w+\.rs)"\)/g)].map(([, guide, module]) => [guide, module]));
+      // A guide may name a second file, of a test of `forma-ag-ui`, for what it shows of that crate alone.
+      const listed = new Map([...read(HELD_BY.rust).matchAll(/guide!\("([\w.-]+)", "(\w+\.rs)"[,)]/g)].map(([, guide, module]) => [guide, module]));
       assert(listed.has(name), `${name} has Rust, so ${HELD_BY.rust} lists it`);
       assert(existsSync(join(ROOT, 'crates/forma-a2ui/tests/guides', listed.get(name))), listed.get(name));
     }

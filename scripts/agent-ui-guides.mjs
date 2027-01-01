@@ -5,7 +5,7 @@
 // | Fence | Held by |
 // |---|---|
 // | `ts`, `tsx` | `scripts/agent-ui-guides.test.mjs` compiles it against the built packages, with the settings of the starter. The first line names its file, as in `// assistant.ts`, and blocks of one name are one file, in their order |
-// | `rust` | A module of `crates/forma-a2ui/tests/guides/` has it word for word, where it is compiled and run. `main.rs` there lists each guide with its module |
+// | `rust` | A module of `crates/forma-a2ui/tests/guides/` has it word for word, where it is compiled and run. `main.rs` there lists each guide with its module, and with a test of `forma-ag-ui` beside it where a guide shows that crate alone |
 // | `bash`, `diff` | `e2e/agent-ui/guides.test.mjs` runs the commands in a folder outside of the repository, and makes the change |
 // | `css` | `e2e/agent-ui/guides.test.mjs` has a browser draw with it. The first line names its file, as in `/* app.css */`, and blocks of one name are one file |
 // | `text` | No code: a picture in words, or what a program printed |

@@ -1133,18 +1133,13 @@ const WATERED: &str = r#"{"components": [
 ]}"#;
 
 #[tokio::test]
-async fn the_sentence_that_the_readme_gives_for_a_press_is_the_one_that_a_model_is_told() {
+async fn a_press_is_told_to_a_model_as_one_sentence_that_names_what_it_brought_of_the_records() {
     let server = Server::start(Desk::new([WATERED]));
     let mut tab = server.tab(&[]).await;
     tab.run(tab.saying("draw")).await.unwrap();
     let says = pressed(&server, &mut tab, "done", "/app/plants/0").await;
     let sentence = r#"The person pressed "watered" with {"how":"today"}. It also brought "name", from the application's data, which you are not shown."#;
     assert_eq!(says, format!("user: {sentence}"));
-    let readme = include_str!("../README.md");
-    assert!(
-        readme.contains(&format!("`{sentence}`")),
-        "the README quotes the sentence"
-    );
 }
 
 #[tokio::test]

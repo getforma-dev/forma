@@ -79,6 +79,10 @@ tower = { version = "0.5", features = ["util"] }
 rust-embed = "8"
 
 [[test]]
+name = "readme"
+required-features = ["basic"]
+
+[[test]]
 name = "agui"
 required-features = ["agui"]
 

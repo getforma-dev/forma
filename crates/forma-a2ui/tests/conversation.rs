@@ -182,8 +182,7 @@ impl Shop {
     }
 }
 
-/// The section "Ask for more than a yes" of the README. What it imports is what the README imports: beside that
-/// there is only what an application has from the section before, so a name that the README forgets does not compile.
+/// A question that asks for more than a yes, and the answer to it in the next run, as an application writes both.
 mod more_than_a_yes {
     use super::{json, Shop, Turn};
 
@@ -2116,7 +2115,7 @@ async fn an_application_that_has_outgrown_the_route_writes_its_own_handler_and_k
 }
 
 #[tokio::test]
-async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run_as_the_readme_reads_it() {
+async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run() {
     let server = shop();
     let mut page = server.tab("ann", "week").await;
     for name in ["Milk", "Eggs", "Tea"] {
@@ -2129,87 +2128,6 @@ async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run_as_the_readme
     let answer = page.answering(&ResumeEntryStatus::Resolved, Some(&entered));
     page.run(answer).await.unwrap();
     assert_eq!(rows(&page), ["Milk", "Eggs"]);
-
-    let words = |text: &str| {
-        text.split_whitespace()
-            .collect::<String>()
-            .replace(",)", ")")
-    };
-    let (own, readme) = (
-        include_str!("conversation.rs"),
-        include_str!("../README.md"),
-    );
-    let section = readme.split("## Ask for more than a yes").nth(1).unwrap();
-    let section = section.split("\n## ").next().unwrap();
-    let blocks = section.split("```rust\n").skip(1);
-    let blocks: Vec<&str> = blocks.filter_map(|it| it.split("```").next()).collect();
-    assert_eq!(blocks.len(), 3);
-    // All that the lines need, and not a part of it.
-    let imports = own.split("use super::{json, Shop, Turn};").nth(1).unwrap();
-    let imports = imports.split("pub(crate) fn").next().unwrap();
-    assert_eq!(words(blocks[0]), words(imports));
-    for block in &blocks[1..] {
-        assert!(words(own).contains(&words(block)), "not here:\n{block}");
-    }
-}
-
-/// The lines of the README are from the example, which `e2e/agent-ui/served.test.mjs` runs in a browser.
-#[test]
-fn the_readme_shows_the_application_of_the_example() {
-    let read = |name: &str| {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
-        std::fs::read_to_string(path).expect("the file is there")
-    };
-    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let example = "../../e2e/agent-ui/served-page/server/src";
-    let example = [
-        read(&format!("{example}/main.rs")),
-        read(&format!("{example}/agent.rs")),
-    ];
-    let example = words(&example.join("\n"));
-    let readme = read("README.md");
-    let section = readme.split("## A conversation, in one trait").nth(1);
-    let section = section
-        .and_then(|it| it.split("\n## ").next())
-        .expect("a section");
-    let blocks: Vec<&str> = section
-        .split("```rust\n")
-        .skip(1)
-        .filter_map(|part| part.split("```").next())
-        .collect();
-    assert_eq!(blocks.len(), 6);
-    for block in blocks {
-        assert!(
-            example.contains(&words(block)),
-            "not in the example:\n{block}"
-        );
-    }
-    // The first screen of the README has the names that a reader needs to write both halves.
-    let first = readme
-        .split("## Build a surface")
-        .next()
-        .expect("the beginning");
-    for name in [
-        "type Owner",
-        "type State",
-        "screen",
-        "reply",
-        "failed",
-        "turn.show()",
-        "turn.said()",
-        "turn.pressed(",
-        "turn.refused()",
-        "turn.ask(",
-        "serve(&visitor",
-        "Setup {",
-        "talk.agent()",
-        "THREAD_NOT_YOURS",
-        "`()`",
-        ".send_data_model()",
-        "No page gets it",
-    ] {
-        assert!(first.contains(name), "{name}");
-    }
 }
 
 #[tokio::test]

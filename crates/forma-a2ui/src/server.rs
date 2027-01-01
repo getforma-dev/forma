@@ -202,7 +202,7 @@ impl std::error::Error for OtherLanguage {}
 /// | A place the page does not have | The render fails with `RENDER-106`, which names the place. No page is sent with a surface left out |
 /// | A surface that could not be written | There is no [`SurfaceHtml`] then. Send the page without it: the page finds an empty place, and asks for the surface with its first request |
 /// | The script of the page | The page needs one, and no island: an entry of its own with `ssr: false`, named after the page's in the build. Without a script the surface is shown and never becomes live |
-/// | The size of the page | The build needs `codeSplitting: true`. Without it the script of such a page is over the limit, and the build stops with `BUILD-819`. The README of this crate says what an island beside the surface adds |
+/// | The size of the page | The build needs `codeSplitting: true`. Without it the script of such a page is over the limit, and the build stops with `BUILD-819`. The guide on the first response (`docs/agent-ui/first-response.md`) says what an island beside the surface adds |
 /// | Native navigation | A page that is reached without a full load gets its place empty, because the answer to a navigation may hold no script, no style and no media. The page draws the surface there, from a request to the agent. No navigation loads a script, so the one script of the group has to bundle what draws: `@getforma/a2ui`, the catalog's entry (`@getforma/a2ui/basic` or your own `generated/page`), `@getforma/a2ui/adopt` and `@getforma/a2ui/ag-ui`. A handler that knows it answers a navigation need not draw at all |
 ///
 /// # Errors

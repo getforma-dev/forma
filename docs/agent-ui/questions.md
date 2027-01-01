@@ -59,6 +59,7 @@ Rust on this page.
 | A double click | No question takes a press for half a second after it came, so the second click never answers it |
 | A page that is loaded again | Has the question again, with its buttons |
 | An id | Is used once on a thread. The id of the run is in it for that reason |
+| The same answer a second time | A page that did not hear of the run which took its answer sends it again. It is then in `turn.input.repeated_answers()`, and not in `answers()` a second time. What `show` saved says whether that run did its work |
 
 ## A question with fields
 
@@ -411,8 +412,8 @@ run.ended          success
 | What is not in it | No text of a question, no answer, no argument and no state. Of each the line has the size, as in `"message": {"bytes": 41}` |
 | A log that cannot be written | Stops no run. What is lost is counted, and `audit.lost()` gives the sum |
 
-[The README of `forma-ag-ui`](../../crates/forma-ag-ui/README.md#who-approved-this-and-what-did-it-cost) has every
-event, how to keep the words where you must, and a record in a database.
+[The record, and where it goes](by-hand-server.md#the-record-and-where-it-goes) has every event, how to keep the
+words where you must, and a record in a database.
 
 ## What does not work yet
 
