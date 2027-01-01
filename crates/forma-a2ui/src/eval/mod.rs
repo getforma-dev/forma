@@ -44,6 +44,8 @@ mod view;
 pub use budget::Budget;
 pub use checks::{evaluate_checks, CheckResult, CheckResults, UNCHECKED};
 pub use functions::COMPUTED;
+#[cfg(feature = "ssr")]
+pub(crate) use functions::NO_ADDRESS;
 #[doc(hidden)]
 pub use template::{parse_template, Part};
 pub(crate) use value::is_longer;

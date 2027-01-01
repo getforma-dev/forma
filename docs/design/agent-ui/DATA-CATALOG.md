@@ -410,8 +410,8 @@ The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/cor
 
 | Part | Estimate of section 5 | Measured |
 |---|---|---|
-| `@getforma/a2ui-data`, added to a page that has `@getforma/a2ui` and the Basic Catalog | 2,060 for the catalog, `Table` and `Figure` | 3,373. The allowance is 3,500 (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`) |
-| `data.css`, linked | 1,300 | 2,724. The rules for the three ways of a value, for where a number stands, for paper and for the shade of a box that scrolls are what the estimate did not have |
+| `@getforma/a2ui-data`, added to a page that has `@getforma/a2ui` and the Basic Catalog | 2,060 for the catalog, `Table` and `Figure` | 3,373 when it was built. The allowance is 3,500 (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`), and [BUDGETS.md](BUDGETS.md#1-bytes) has what it is today |
+| `data.css`, linked | 1,300 | 2,724 when it was built, and its line in `scripts/agent-ui-size.json` since. The rules for the three ways of a value, for where a number stands, for paper and for the shade of a box that scrolls are what the estimate did not have |
 | A page that does not use the package | 60 at most, for what every catalog gains | 21: the language and the time zone for a function of `derive`. The rule on a nested list, the words and the build cost a page nothing |
 
 **What the package had to work around.** Each is something that every application with a catalog of its own meets.

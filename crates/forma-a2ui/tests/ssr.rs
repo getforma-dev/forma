@@ -23,7 +23,8 @@ use forma_a2ui::{decode_action, ActionError, Surface, ValidationConfig, Validato
 use serde_json::{json, Value};
 
 use support::{
-    block_of, block_text, element, keys_of, page, tags_of, tree_of, words_of, Stage, BASIC, REPORTS,
+    basic_document, block_of, block_text, element, json_of, keys_of, page, tags_of, tree_of,
+    views_of, words_of, Stage, BASIC, REPORTS,
 };
 
 fn text(id: &'static str, words: &str) -> (&'static str, &'static str, Value) {
@@ -737,6 +738,97 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
 }
 
 #[test]
+fn the_sentences_that_a_server_writes_by_itself_are_in_the_words_of_the_application() {
+    let no_address = json!({ "@call": "email", "args": { "value": "nobody" } });
+    // A template that comes from the data and calls what no catalog has: the rule cannot be worked out.
+    let unknown = json!({ "@call": "formatString", "args": { "value": { "@path": "/typed" } } });
+    let checked = |rule: Value| json!({ "label": "ת", "value": true, "@checks": [rule] });
+    let components = [
+        (
+            "root",
+            "Column",
+            json!({ "children": ["mail", "broken", "own"] }),
+        ),
+        (
+            "mail",
+            "CheckBox",
+            checked(json!({ "condition": no_address })),
+        ),
+        (
+            "broken",
+            "CheckBox",
+            checked(json!({ "condition": unknown })),
+        ),
+        (
+            "own",
+            "CheckBox",
+            checked(json!({ "condition": unknown, "message": "של הסוכן." })),
+        ),
+    ];
+    let data = json!({ "typed": "${secret_of_ada(value: 1)}" });
+
+    // Without words they are the English sentences of the list that a translation starts from.
+    let list = json_of("packages/a2ui/messages.json");
+    let english = [
+        list["email"].as_str().expect("email"),
+        list["unchecked"].as_str().expect("unchecked"),
+    ];
+    let stage = Stage::new();
+    let html = stage.draw(&components, data.clone());
+    let read = words_of(tree_of(&html));
+    assert!(
+        read.contains(english[0]) && read.contains(english[1]) && read.contains("של הסוכן."),
+        "{read}"
+    );
+
+    // With the file that the page gives as `messages`: the two that a server writes, and no English word.
+    let words = r#"{ "lang": "he", "email": "נא להזין כתובת דואר.", "unchecked": "לא ניתן לבדוק.", "close": "סגור", "icons": { "home": "בית" } }"#;
+    let translated = Stage {
+        catalogs: stage.catalogs.clone(),
+        views: Stage::new()
+            .views
+            .into_iter()
+            .map(|views| views.messages(words).expect("the words"))
+            .collect(),
+    };
+    let html = translated.draw(&components, data.clone());
+    let read = words_of(tree_of(&html));
+    for said in ["נא להזין כתובת דואר.", "לא ניתן לבדוק.", "של הסוכן."]
+    {
+        assert!(read.contains(said), "{said}: {read}");
+    }
+    assert!(
+        !read.chars().any(|letter| letter.is_ascii_alphabetic()),
+        "an English word: {read}"
+    );
+
+    // A file that leaves the two out leaves them in English, and names that a server does not write are the page's.
+    let partly = Stage {
+        catalogs: stage.catalogs.clone(),
+        views: Stage::new()
+            .views
+            .into_iter()
+            .map(|views| views.messages(r#"{ "close": 7 }"#).expect("the words"))
+            .collect(),
+    };
+    assert_eq!(
+        partly.draw(&components, data.clone()),
+        stage.draw(&components, data)
+    );
+    // What is no list of words stops the start, and says why.
+    for (text, why) in [
+        ("[]", "no JSON object"),
+        ("{", "no JSON"),
+        (r#"{ "email": 5 }"#, r#""email" that is no text"#),
+        (r#"{ "unchecked": null }"#, r#""unchecked" that is no text"#),
+    ] {
+        let (_, views) = views_of(&basic_document());
+        let refused = views.messages(text).expect_err(text);
+        assert!(refused.contains(why), "{text}: {refused}");
+    }
+}
+
+#[test]
 fn an_address_outside_the_list_is_left_out() {
     let stage = Stage::new();
     let picture = |id: &'static str, url: Value| (id, "Image", json!({ "url": url }));
@@ -1249,63 +1341,6 @@ fn a_press_on_a_served_button_is_taken_and_one_that_was_never_served_is_refused(
         decode_action(&press("send_order"), third.issued(), &stage.catalogs).err(),
         Some(ActionError::NotIssued)
     );
-}
-
-/// Each line of the README stands in this test, so it compiles and does what it says.
-#[test]
-fn the_example_of_the_readme_runs() -> Result<(), Box<dyn std::error::Error>> {
-    use std::sync::Arc;
-
-    use forma_a2ui::ssr::{Page, Views};
-
-    let document = support::basic_document();
-    let catalog = Arc::new(forma_a2ui::Catalog::from_json(&document)?);
-    let (server, modules) = support::built(BASIC);
-    let mut surface = Surface::new("orders", &[Arc::clone(&catalog)])
-        .map_err(|problems| problems[0].to_string())?;
-    surface
-        .component("root", "Text", json!({ "text": "3 orders" }))
-        .map_err(|problems| problems[0].to_string())?;
-    let mut document = String::from("<main>");
-
-    #[rustfmt::skip]
-    let views = [Views::new(Arc::clone(&catalog), &server, modules).map_err(|errors| errors[0].to_string())?];
-    let page = Page {
-        locale: "en".to_owned(),
-        time_zone: None,
-        media_origins: vec!["https://shop.example".to_owned()],
-        label: "Assistant".to_owned(),
-        address: Some("https://shop.example/orders".to_owned()),
-    };
-    let html = render(&surface, &views, &page)?;
-    document.push_str(html.as_str());
-    assert!(
-        document.starts_with(r#"<main><section class="a2ui-surface" data-a2ui-surface="orders""#)
-    );
-    assert!(document.contains("3 orders"));
-
-    let readme = std::fs::read_to_string(support::root().join("crates/forma-a2ui/README.md"))?;
-    let (_, section) = readme
-        .split_once("## Write a surface into the first response")
-        .ok_or("the section")?;
-    let (_, code) = section.split_once("```rust\n").ok_or("its example")?;
-    let (code, _) = code.split_once("```").ok_or("its end")?;
-    let here = include_str!("ssr.rs");
-    let lines = code.lines().map(|line| match line.split_once("   // ") {
-        Some((line, _)) => line.trim(),
-        None => line.trim(),
-    });
-    let lines: Vec<&str> = lines
-        .filter(|line| !line.is_empty() && !line.starts_with("use ") && !line.starts_with("// "))
-        .collect();
-    assert_eq!(lines.len(), 10);
-    for line in lines {
-        assert!(
-            here.lines().any(|known| known.trim() == line),
-            "not in this test: {line}"
-        );
-    }
-    Ok(())
 }
 
 // ---------------------------------------------------------------------------

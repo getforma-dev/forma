@@ -22,7 +22,8 @@ string or a pending checklist does not authorize publication.
 
 ## The 3.2.N CLI bridge line
 
-3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
+3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler](#compiler-321-exception) and
+[router](#router-321-exception) exceptions are separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
 and source tags for 3.2.1 to 3.2.7. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
@@ -132,8 +133,8 @@ From 3.3.0 the coordinated set is nine packages.
   5. He revokes the token and deletes `NPM_BOOTSTRAP_TOKEN` from the
      environment. Record only the token's ID, expiry and the removal receipts.
 - **Runtime fixes.** The next coordinated release is 3.3.0. Main already
-  carries unreleased features. Except for the compiler release below, runtime
-  fixes ship with the next coordinated release. Never use a 3.2.N version with
+  carries unreleased features. Except for the compiler and router releases below,
+  runtime fixes ship with the next coordinated release. Never use a 3.2.N version with
   `release-set.mjs version`.
 - **3.3.0.** From 3.3.0 the coordinated set is nine packages: the eight above
   plus `@getforma/cli`. `release-set.mjs` must then pack the CLI with `packCli`.
@@ -162,7 +163,7 @@ packs, records, audits or publishes them. Until their first release they are
   the 3.2 profiles do not contain the files.
 - **Gates.** `npm run check` builds and tests the five with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
-  archives. In CI they have a job of their own, `check-agent-ui`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
+  archives. In CI they have two jobs of their own, `check-agent-ui` and, for what runs in a browser, `check-agent-ui-pages`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
   `scripts/agent-ui-size.json` and `@getforma/ag-ui` and `@getforma/a2ui` together to 68,500 B gzip. What
   `@getforma/a2ui-data` may add to that has a limit of its own there. To accept
@@ -228,6 +229,56 @@ The following controls applied to that release only.
 3. Verify the registry bytes, provenance and source revision, then repeat the
    consumer checks from the public registry. Attach `compiler-release-record.json`
    to the compiler's GitHub release and verify registry reconciliation. Keep the
+   coordinated framework release marked latest on GitHub. Remove the one-time
+   environment entry after success and retain tag protection. Never move the tag.
+
+## Router 3.2.1 exception
+
+On January 1, 2027, the maintainer asked to prepare one release from
+`maintenance/router-3.2`, based on `v3.2.0`, with the commits of [#351](https://github.com/getforma-dev/forma/pull/351)
+that repair `packages/router`. This exception covers only
+`@getforma/router@3.2.1`. The CLI, [compiler 3.2.1](#compiler-321-exception),
+the other npm packages and the Rust crates keep their existing releases. The
+coordinated workflow, qualification requirements and historical decisions still
+apply to their own releases.
+
+The [router release](https://github.com/getforma-dev/forma/releases/tag/router-v3.2.1)
+records the published archive and workflow.
+
+- Publication authorized on: TO BE FILLED (date)
+- Maintenance checks of the tagged commit: TO BE FILLED (run)
+- Published on: TO BE FILLED (date), by TO BE FILLED (run)
+
+With router 3.2.0 a page that Rust renders goes blank when its reader comes back
+to the tab a second time, with "Recovery stopped. Refresh this page". In every
+app with the router a link to an address outside the routes works once in a tab,
+and Back after a reload can show one page under the address of another. Install
+[`@getforma/router@3.2.1`](https://www.npmjs.com/package/@getforma/router/v/3.2.1)
+in `admin/` with `npm install --save-exact`, build the app again and run
+`forma verify full` from the app root. The original starter lock keeps 3.2.0, so
+`npm ci` alone does not bring the repair.
+
+The following controls apply to that release only.
+
+1. Independently review both the dedicated release changes and the one-package
+   [registry verification](release/REGISTRY-RECONCILIATION.md). Require green
+   CI on the exact maintenance revision and on the main reconciliation change.
+   Rebuild the package from locked sources and hold the size contract of the
+   navigation group with the core of 3.2.0. Verify the SHA-256 against the
+   reviewed artifact and test it in the two published starters that have the
+   router, `native-router` and `dashboard`, on Linux, macOS and Windows with
+   Node 22 and 24. A real browser must show the faults with the published 3.2.0
+   and none of them with the new archive.
+2. Protect the exact `router-v3.2.1` tag with the admin-only rule before
+   adding it to the `npm-publish` environment. After release authorization,
+   tag the tested maintenance commit once. The tagged `release.yml` permits
+   only the router jobs for this tag. It must recheck the revision and
+   qualification, rebuild the same archive and publish through npm trusted
+   publishing with provenance. Never use `v3.2.1`, the compiler's tag or a CLI
+   tag for this.
+3. Verify the registry bytes, provenance and source revision, then repeat the
+   consumer checks from the public registry. Attach `router-release-record.json`
+   to the router's GitHub release and verify registry reconciliation. Keep the
    coordinated framework release marked latest on GitHub. Remove the one-time
    environment entry after success and retain tag protection. Never move the tag.
 
@@ -396,7 +447,7 @@ the immutable release record's original zero-credit statement.
 
 Only tag pushes trigger release.yml. `check` requires the latest readable,
 successful main-push CI run for the exact commit, including the executed R17
-command in both of its jobs (`check` and `check-agent-ui`) and release workflow probes. A skipped required job, failed run, missing
+command in all three of its jobs (`check`, `check-agent-ui` and `check-agent-ui-pages`) and release workflow probes. A skipped required job, failed run, missing
 run or API failure refuses the release. It does not silently wait forever;
 rerun after CI completes if the tag arrived first.
 

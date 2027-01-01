@@ -105,7 +105,7 @@ pub(crate) async fn reply(
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();
-    let typed = pressed.and_then(|add| add.context.get("name")?.as_str());
+    let typed = pressed.as_ref().map(|add| add.text("name"));
     let said = turn.said().filter(|words| *words != CLEAR);
     let name = typed
         .or(said)

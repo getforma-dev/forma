@@ -85,10 +85,11 @@ export function validateResolvedSizeBudgets(config: BuildConfig): void {
 }
 /**
  * Where a warning begins, to say in time that a route grows towards its limit: at nine tenths of it, and for agent UI
- * code at 98 %, because a page that only holds a conversation is above nine tenths by itself.
+ * code at 99.5 %. A page that holds a conversation is above nine tenths by itself, and with a question, a table and a
+ * tool of the page, each as the guides teach it, above 98 %: a warning there names nothing that its author can change.
  */
 function shareOf(metric: SizeMetric, limit: number): number {
-  return Math.floor(limit * (metric === 'agentUi' ? 98 : 90) / 100);
+  return Math.floor(limit * (metric === 'agentUi' ? 995 : 900) / 1000);
 }
 /**
  * The early warning of a ceiling. None for Forma's code on a route with agent UI code: its ceiling is what an island

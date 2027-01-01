@@ -22,7 +22,7 @@ export interface Slowly {
   bytes: number;
   /** The connection is lost before the end. */
   isCut?: boolean;
-  /** The person asked something new, and the page has one line for the last question, as in the README. */
+  /** The person asked something new, and the page has one line for the last question, as the page for work by hand says. */
   isQuestion?: boolean;
 }
 

@@ -1,0 +1,9 @@
+// The script of a page that only the tests of an application have: `drawSurface` in a browser.
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { drawSurface, type TestScreen } from '@getforma/a2ui/testing';
+
+declare global {
+  var drawn: TestScreen;
+  var draw: (surface: Parameters<typeof drawSurface>[1]) => Promise<void>;
+}
+globalThis.draw = async surface => { globalThis.drawn = await drawSurface(basicCatalog, surface); };

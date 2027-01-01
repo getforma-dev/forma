@@ -126,7 +126,7 @@ describe('a recording', () => {
     expect(shown(again(set.record()))).toEqual(shown(set.processor));
   });
 
-  it('keeps the last ten thousand of each, and still begins where the first kept one found the page', () => {
+  it('keeps the last ten thousand of each, and still begins where the first kept one found the page', async () => {
     const set = watched();
     set.processor.processMessages([create('s', { dataModel: { n: -1 } }), surface('stays', 'old')]);
     const most = MAX_STEPS * 1.2;
@@ -142,6 +142,15 @@ describe('a recording', () => {
     expect(shown(again(recording))).toEqual(shown(set.processor));
     expect(set.log.steps.find(items[7]!.seq)).toBe(items[7]);
     expect(set.log.steps.find(items[0]!.seq - 1)).toBeUndefined();
+
+    // And of the events, which no one response may have so many of.
+    const half = Array.from({ length: MAX_EVENTS * 0.6 }, (_, value) => ({ type: 'CUSTOM', name: 'n', value }));
+    for (const part of [half, half]) expect((await set.run(part)).status).toBe('finished');
+    const { events } = set.log;
+    expect(events.items.length).toBeGreaterThanOrEqual(MAX_EVENTS);
+    expect(events.items.length).toBeLessThanOrEqual(MAX_EVENTS * 1.1);
+    expect(events.items.length + events.dropped).toBe(2 * (half.length + 2));
+    expect(events.items.at(-1)!.type).toBe('RUN_FINISHED');
   });
 
   it('holds so many characters and no more, however long one message is', () => {

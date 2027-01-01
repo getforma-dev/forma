@@ -162,6 +162,8 @@ async fn main() -> io::Result<()> {
     let port = std::env::var("PORT").unwrap_or_else(|_| "0".to_owned());
     let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{port}")).await?;
     let origin = format!("http://{}", listener.local_addr()?);
+    // As a browser writes it: without the port that `http` has by itself.
+    let origin = origin.strip_suffix(":80").unwrap_or(&origin).to_owned();
     let app = start(&origin)?;
     if std::env::var_os("STEP").is_some() {
         agent::step_at_each_line(&app.talk.app().steps);

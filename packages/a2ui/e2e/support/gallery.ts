@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 // @ts-expect-error The gallery's files are plain modules for Node, without types.
 import { fileAt } from '../../gallery/files.mjs';
-import { isOwnWordForMissingMedia } from './engine.js';
+import { isOwnWord } from './engine.js';
 
 export const GALLERY = 'https://gallery.test';
 
@@ -38,7 +38,7 @@ export async function openGallery(page: Page, name: string, settings = '', answe
   const problems: string[] = [];
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
   // A file that is meant to be missing is said by the browser, and is no problem of the page.
-  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !/the server responded with a status of 404/.test(message.text()) && !isOwnWordForMissingMedia(message)) problems.push(`console: ${message.text()}`); });
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !/the server responded with a status of 404/.test(message.text()) && !isOwnWord(message)) problems.push(`console: ${message.text()}`); });
   await page.context().route('**/*', async route => {
     const { origin, pathname, protocol } = new URL(route.request().url());
     // WebKit asks the test for the signs on its own player, which it holds as blobs of the page.

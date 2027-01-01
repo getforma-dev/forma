@@ -751,10 +751,9 @@ fn what_is_placed_is_what_the_catalog_declares_for_a_table_and_a_figure() {
     assert!(wrong.is_err());
 }
 
-/// The example of the crate's README: its lines run here, and each of them stands there.
+/// A table with a share, an order, a time and a source, and a figure with the number before: what each is placed as.
 #[test]
-fn the_example_of_the_readme_gives_what_it_says() -> Result<(), DatasetError> {
-    let readme = include_str!("../README.md");
+fn a_table_and_a_figure_are_placed_with_what_was_said_of_them() -> Result<(), DatasetError> {
     let records = [
         json!({ "depot": "Northgate", "parcels": 12840, "revenue": 51360.5 }),
         json!({ "depot": "Harbour", "parcels": 9870, "revenue": null }),
@@ -778,20 +777,5 @@ fn the_example_of_the_readme_gives_what_it_says() -> Result<(), DatasetError> {
         .good(Good::Up);
     let placed = json!({ "value": 48210, "previous": 45310, "period": "week 49", "good": "up" });
     assert_eq!(figure.placed(), placed);
-    for line in [
-        r#"    json!({ "depot": "Northgate", "parcels": 12840, "revenue": 51360.5 }),"#,
-        r#"    json!({ "depot": "Harbour", "parcels": 9870, "revenue": null }),"#,
-        r#"let columns = [Column::text("depot", "Depot"), Column::number("parcels", "Parcels"), Column::number("revenue", "Revenue").unit("EUR")];"#,
-        "let table = Dataset::from_records(columns, &records)?",
-        r#"    .share_of("parcels", "Share")?"#,
-        r#"    .sorted_by("parcels", Order::Descending)?"#,
-        r#"    .as_of("2026-12-14T06:00:00Z")?"#,
-        r#"assert_eq!(table.placed()["rows"][0]["cells"], json!([{ "value": 56.5 }, { "value": 12840 }, { "value": 51360.5 }]));"#,
-        r#"assert_eq!(table.placed()["rows"][1]["cells"][2], json!({}));"#,
-        r#"let figure = Figure::new(48210)?.previous(45310)?.period("week 49").good(Good::Up);"#,
-        r#"assert_eq!(figure.placed(), json!({ "value": 48210, "previous": 45310, "period": "week 49", "good": "up" }));"#,
-    ] {
-        assert!(readme.contains(line), "the README has no line {line:?}");
-    }
     Ok(())
 }

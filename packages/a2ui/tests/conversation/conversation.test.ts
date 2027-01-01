@@ -217,6 +217,38 @@ describe('the cases that one call has to carry', () => {
     talk.dispose();
   });
 
+  it('an agent that needs longer than five minutes says so once, and the page ends a request that takes longer with `cut`', async () => {
+    const slow = (): Answer => [{ type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' }, hang] as ScriptStep[];
+    const { place, told } = page(marked(), slow(), slow());
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, limits: { responseTimeoutMs: 80 }, tell: outcome => told.push(outcome) });
+    await talk.opened;
+    const began = performance.now();
+    const outcome = await talk.say('Milk');
+    expect([outcome.kind, outcome.result?.status, outcome.result?.failure?.limit]).toEqual(['cut', 'truncated', 'responseTimeoutMs']);
+    expect(performance.now() - began).toBeLessThan(2_000);
+    talk.dispose();
+    // Without it the client's own five minutes hold: the same agent is still heard after that time.
+    const unhurried = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+    const late = unhurried.say('Milk');
+    expect(await Promise.race([late, new Promise(resolve => setTimeout(resolve, 300, 'still open'))])).toBe('still open');
+    unhurried.dispose();
+    expect((await late).kind).toBe('cut');
+    // A number that would remove the cap is the developer's mistake, and is said where the client says it.
+    expect(() => conversation({ url: '/agent', catalogs: [basicCatalog], place, limits: { responseTimeoutMs: 0 }, tell: () => undefined })).toThrow(RangeError);
+  });
+
+  it('gives the label that its surfaces have: the one of the page, or else the one that the server wrote into the place', () => {
+    const labelled = (markup: string, label?: string) => {
+      const { place } = page(markup);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, ...(label !== undefined && { label }), tell: () => undefined });
+      talk.dispose();
+      return talk.label;
+    };
+    expect(labelled(marked().replace('data-label="Assistant"', 'data-label="Front desk"'))).toBe('Front desk');
+    expect(labelled(marked().replace('data-label="Assistant"', 'data-label="Front desk"'), 'Shelf')).toBe('Shelf');
+    expect(labelled(marked().replace(' data-label="Assistant"', ''))).toBeUndefined();
+  });
+
   it('8. an application that has outgrown it takes the parts in hand, and they are the ones that the conversation uses', async () => {
     const { agent, asked, place } = page(marked(), steps(LIST), steps(snapshot([surface('Nothing', 'shopping')], 'a2ui-surface-shopping')), EMPTY);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
@@ -337,6 +369,8 @@ describe('what must not happen to a person', () => {
       expect(agent.requests).toEqual([]);
       comes();
       expect((await talk.opened).kind).toBe('done');
+      // Told, so that the sentence for that press goes: whichever way the page opened, the last thing it heard is `done`.
+      expect(kinds()).toEqual(['busy', 'done']);
       expect(talk.surfaces.view('order')?.element.isConnected).toBe(true);
       expect(talk.surfaces.served).toHaveLength(1);
       expect(asked()).toEqual(before);
@@ -344,9 +378,31 @@ describe('what must not happen to a person', () => {
       expect((await talk.say('Eggs')).kind).toBe('done');
       // The bridge knows what the server painted, so the same screen from the first run leaves the nodes.
       expect(place!.querySelector('input')).toBe(input);
-      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'sent', 'done']);
+      expect(kinds()).toEqual(['busy', 'done', 'sent', 'done']);
       talk.dispose();
     }
+    // What a person reads of it: that the assistant is still answering, until the page is ready, and not a moment longer.
+    const reads = page(drawn().replace('</main>', '<p id="notice" role="status"></p></main>'));
+    const file = waits();
+    const ready = conversation({ url: '/agent', catalogs: [basicCatalog], place: reads.place, hydrate: file.hydrate, tell: tellPerson(reads.notice) });
+    await ready.say('hello');
+    expect(reads.notice.textContent).toBe('The assistant is still answering. Try again in a moment.');
+    file.comes();
+    await ready.opened;
+    expect(reads.notice.textContent).toBe('');
+    ready.dispose();
+    // A file that did not come is told while the page takes over, and that sentence stays: it is still so.
+    const lacks = page(drawn().replace('</main>', '<p id="notice" role="status"></p></main>'));
+    const hydrate = async (...of: Parameters<typeof hydrateSurfaces>) => {
+      // As `hydrateWhenReady`, which has asked for the file and waited for it in vain.
+      await Promise.resolve();
+      of[0].report({ code: 'EXPRESSION_ERROR', level: 'error', origin: 'message', surfaceId: 'order', message: 'Function "regex" could not be loaded.', isFileMissing: true });
+      return hydrateSurfaces(...of);
+    };
+    const without = conversation({ url: '/agent', catalogs: [basicCatalog], place: lacks.place, hydrate, tell: tellPerson(lacks.notice) });
+    expect((await without.opened).kind).toBe('missing');
+    expect(lacks.notice.textContent).toBe('This cannot be used right now.Load the page again');
+    without.dispose();
     // The page went away meanwhile: nothing is sent, and what is drawn after all goes too.
     const gone = page(drawn(MORE), EMPTY, EMPTY);
     const late = waits();
@@ -379,6 +435,77 @@ describe('what must not happen to a person', () => {
     expect((await talk.send({ action: { ...PRESS, surfaceId: 'order' } })).kind).toBe('done');
     expect(place!.querySelector('[data-a2ui-surface="order"]')).toBeNull();
     expect(place!.querySelector('[data-a2ui-surface="receipt"]')?.textContent).toContain('Thank you');
+    talk.dispose();
+  });
+
+  it('the words of the page go to its surfaces and to the forms of askPerson, and a build for development says which names are left in English', async () => {
+    const { askPerson } = await import('../../src/conversation.js');
+    const list = JSON.parse((await import('node:fs')).readFileSync((await import('node:path')).resolve(import.meta.dirname, '../../messages.json'), 'utf8')) as Record<string, string>;
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // A surface whose only component never comes: the page says so under it, in its own words.
+    const half = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['missing'] }] })], 'a2ui-surface-shopping');
+    const asks = steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'q1', reason: 'input', message: 'כמה?', responseSchema: { type: 'object', properties: { count: { type: 'integer', title: 'כמות' } }, required: ['count'] } }] } });
+    const { place, notice } = page(marked(), steps(half), asks);
+    const words = { lang: 'he', incomplete: 'חלק חסר.', failed: 'לא ניתן להציג.', send: 'שלח', decline: 'דחה', asked: '{label} מחכה.', question: '{label}: {number}/{all}', needed: 'חובה.' };
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, messages: words, tell: tellPerson(notice) });
+    expect(talk.messages).toBe(words);
+    // The developer hears once which names the page leaves in English, and where every name stands.
+    expect(warned).toHaveBeenCalledTimes(1);
+    const [[line]] = warned.mock.calls as [[string]];
+    expect(line).toMatch(/^\[forma\] conversation: `messages` has no "icons", "label", "building", /);
+    expect(line).toContain('`messages.json` of @getforma/a2ui lists every name');
+    for (const name of Object.keys(words)) if (name !== 'lang') expect(line, name).not.toContain(`"${name}"`);
+    for (const name of Object.keys(list)) if (!(name in words)) expect(line, name).toContain(`"${name}"`);
+
+    await talk.say('Milk');
+    const said = place!.querySelector('.a2ui-surface-notice');
+    expect([said?.textContent, said?.getAttribute('lang')]).toEqual([words.incomplete, 'he']);
+
+    // The forms of a question are drawn with the same words, without a second mention of them.
+    const question = document.querySelector<HTMLElement>('#question')!;
+    const stop = askPerson(talk, question);
+    await talk.say('How many?');
+    await vi.waitFor(() => expect(question.querySelector('button')).not.toBeNull(), { timeout: 5_000 });
+    const buttons = [...question.querySelectorAll('button')].map(button => button.textContent);
+    expect(buttons).toEqual(expect.arrayContaining([words.send, words.decline]));
+    expect(question.textContent).toContain('Assistant מחכה.');
+    expect(question.textContent).not.toMatch(/Send|Decline|waiting for your answer/);
+    stop();
+    talk.dispose();
+
+    // Words that are whole, and a page that gives none, are told nothing.
+    warned.mockClear();
+    const whole = { ...list };
+    for (const messages of [whole, undefined]) conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, ...(messages && { messages }), tell: () => undefined }).dispose();
+    expect(warned).not.toHaveBeenCalled();
+    // An icon without a word is a name too: the member alone is no translation of it.
+    const { home, ...others } = list.icons as unknown as Record<string, string>;
+    for (const [icons, says] of [[others, 'has no "icons.home". '], [{ home }, 'has no "icons.accountCircle", "icons.add", '], [{}, 'has no "icons". ']] as const) {
+      conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, messages: { ...list, icons: icons as Record<string, string> }, tell: () => undefined }).dispose();
+      expect(warned.mock.lastCall?.[0]).toContain(`\`messages\` ${says}`);
+    }
+    warned.mockRestore();
+  });
+
+  it('a page of another release reads that it is out of date, and what was typed stays in its field', async () => {
+    const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
+    const screen = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft: '' }, sendDataModel: true })], 'a2ui-surface-shopping');
+    // The server has been released since, with another version of a catalog: it refuses a press, a sentence and an answer.
+    const stale = (): Response => refuse(422, 'A2UI_CATALOG_MISMATCH');
+    const { agent, place, notice } = page(marked(), steps(screen), stale, stale);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    await talk.say('Milk');
+    const input = place!.querySelector('input')!;
+    input.value = 'Eggs';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const ask of [() => talk.send({ action: PRESS }), () => talk.say('And tea')]) {
+      expect(await ask()).toMatchObject({ kind: 'failed', code: 'A2UI_CATALOG_MISMATCH', status: 422 });
+      expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['This page is out of date.', 'Load the page again']);
+      expect([place!.querySelector('input'), input.value, talk.processor.surface('shopping')?.dataModel.get('/draft')]).toEqual([input, 'Eggs', 'Eggs']);
+    }
+    // The sentence that was refused is not in the conversation: it is the person's still.
+    expect(selectMessages(talk.client.store).map(({ content }) => content)).not.toContain('And tea');
+    expect(agent.requests).toHaveLength(3);
     talk.dispose();
   });
 
@@ -443,10 +570,89 @@ describe('what must not happen to a person', () => {
     const loop = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place="list"]'), tools: pageTools(registry2), tell: outcome => told.push(outcome) });
     const before = agent.requests.length;
     const outcome = await loop.say('Go on');
-    expect([outcome.kind, outcome.code]).toEqual(['failed', 'TOOL_ROUNDS']);
+    expect([outcome.kind, outcome.code, 'result' in outcome, outcome.afterTool]).toEqual(['failed', 'TOOL_ROUNDS', false, true]);
     expect(agent.requests.length - before).toBe(9);
     talk.dispose();
     loop.dispose();
+  });
+
+  it('after a tool of the page nobody is told to try again: an agent that is down, one that is busy, one that names a time, a network that is gone, and eight rounds', async () => {
+    const LOOK = 'The assistant could not finish. Look at the page before you try again.';
+    const called = (id: string) => [...message(`m-${id}`, 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: id, toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: id, delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: id })];
+    const later = (): Response => new Response(JSON.stringify({ error: 'Too many requests.', code: 'TOO_MANY_REQUESTS' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '42' } });
+    let n = 0;
+    const again: Answer = () => called(`again-${n += 1}`);
+    /** What the agent does with the results, what the outcome is, and what a person read of the same before any tool ran. */
+    const ends: [name: string, answers: (Answer | Response)[], kind: string, failure: string | undefined, code: string | undefined, before: string][] = [
+      ['down', [() => refuse(503, 'STORE_FAILED')], 'failed', 'http', 'STORE_FAILED', 'The assistant did not get that. Try again.Load the page again'],
+      ['busy', [() => refuse(409, 'THREAD_BUSY')], 'busy', 'http', 'THREAD_BUSY', 'The assistant is still answering. Try again in a moment.'],
+      ['a time', [later()], 'busy', 'http', 'TOO_MANY_REQUESTS', 'Not right now. Try again in 42 seconds.'],
+      ['lost', [], 'failed', 'network', undefined, 'The assistant did not get that. Try again.'],
+      // What a tool gave is too much for a request, or for the thread. That nothing was changed is true of the results alone.
+      ['too long', [() => refuse(413, 'BODY_TOO_LARGE')], 'failed', 'http', 'BODY_TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
+      ['too complex', [() => refuse(422, 'TOO_COMPLEX')], 'failed', 'http', 'TOO_COMPLEX', 'That is more than fits here. Nothing was changed.'],
+      ['too large', [steps({ type: 'RUN_ERROR', message: 'No.', code: 'TOO_LARGE' })], 'failed', 'run-error', 'TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
+      ['not kept', [steps({ type: 'RUN_ERROR', message: 'No.', code: 'STATE_NOT_KEPT' })], 'failed', 'run-error', 'STATE_NOT_KEPT', 'That cannot be done from this page right now.Load the page again'],
+      ['400', [() => refuse(400, 'INVALID_INPUT')], 'failed', 'http', 'INVALID_INPUT', 'That cannot be done from this page right now.Load the page again'],
+      ['404', [() => refuse(404, 'NOT_FOUND')], 'failed', 'http', 'NOT_FOUND', 'That cannot be done from this page right now.Load the page again'],
+      ['refused', [steps({ type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } })], 'refused', undefined, 'LIST_FULL', 'That was not done.'],
+      ['unfinished', [steps({ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } })], 'done', undefined, 'NOT_FINISHED', 'The assistant did not finish its last answer. Ask again.'],
+      ['rounds', Array.from({ length: 8 }, () => again), 'failed', undefined, 'TOOL_ROUNDS', ''],
+    ];
+    for (const [name, answers, kind, failure, code, before] of ends) {
+      const { agent, asked, place, notice } = page(marked(), called('c1'), ...answers as Answer[]);
+      const sent: typeof fetch = (url, init) => (name === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
+      const registry = createToolRegistry();
+      const seats = vi.fn(() => '4');
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, seats, 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: tellPerson(notice) });
+      const outcome = await talk.say('Book a table');
+      // By its kind nothing tells it from a request that never came to the agent. The mark does.
+      expect([outcome.kind, outcome.result?.failure?.kind, outcome.code, outcome.afterTool], name).toEqual([kind, failure, code, true]);
+      // The agent had the words, and had answered them, and the tool has run.
+      expect(asked().slice(0, 2), name).toEqual(name === 'lost' ? ['words'] : ['words', 'results']);
+      expect(agent.requests[0]?.messages.at(-1)?.content).toBe('Book a table');
+      expect(selectMessages(talk.client.store).map(({ content }) => content)).toContain('Your table is booked.');
+      expect(seats.mock.calls.length, name).toBe(name === 'rounds' ? 9 : 1);
+      expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent], name).toEqual([LOOK, 'Load the page again']);
+      expect(notice.textContent, name).not.toMatch(/Try again|Ask again|did not get|Nothing was|not done/);
+      talk.dispose();
+
+      // The same end of the first request, before any tool: the agent has nothing, and the sentences are as they were.
+      if (name === 'rounds') continue;
+      const plain = page(marked(), ...(name === 'a time' ? [later()] : answers) as Answer[]);
+      const first = conversation({ url: '/agent', catalogs: [basicCatalog], place: plain.place, ...(name === 'lost' && { fetch: () => Promise.reject(new TypeError('Failed to fetch')) }), tools: pageTools(registry), tell: tellPerson(plain.notice) });
+      const early = await first.say('Book a table');
+      expect([early.kind, 'afterTool' in early, plain.notice.textContent], name).toEqual([kind, false, before]);
+      first.dispose();
+    }
+    // What holds whatever ran before is said after a tool as it is without one.
+    const holds: [answer: Answer, says: string][] = [
+      [() => refuse(401, 'NO_OWNER'), 'You are signed out. Sign in to go on.'], [() => refuse(403, 'THREAD_NOT_YOURS'), 'This page is out of date.Load the page again'],
+      [() => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.'], [() => refuse(500, 'STATE_UNREADABLE'), 'What was saved here cannot be read right now.'],
+      [[...message('m8', 'And'), cut], 'The connection was lost. Look at the page before you try again.Load the page again'], [ASKS, 'The assistant has a question. Answer it first.'],
+    ];
+    for (const [answer, says] of holds) {
+      const { place, notice } = page(marked(), called('c8'), answer);
+      const registry = createToolRegistry();
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+      let outcome = await talk.say('Book a table');
+      expect(outcome.afterTool, says).toBe(true);
+      // A question is no refusal: it is what is said next that has to wait.
+      if (answer === ASKS) { expect(notice.textContent).toBe(''); outcome = await talk.say('More'); }
+      expect(notice.textContent, outcome.code).toBe(says);
+      talk.dispose();
+    }
+    // An answer after a tool has the mark too, and nothing is said of it.
+    const { place, notice } = page(marked(), called('c9'), message('m9', 'Four seats are free.'));
+    const registry = createToolRegistry();
+    registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+    expect(await talk.say('Book a table')).toMatchObject({ kind: 'done', afterTool: true });
+    expect(notice.textContent).toBe('');
+    expect('afterTool' in await talk.say('Thanks')).toBe(false);
+    talk.dispose();
   });
 
   it('dispose ends a wait for a run of another page, and nothing is sent after it', async () => {
@@ -634,7 +840,7 @@ describe('what the person is told', () => {
     tell({ kind: 'refused', code: 'NOT_ON_SUNDAYS' });
     expect([status.textContent, status.childNodes.length]).toEqual(['That was not done.', 1]);
     // A code that is a member of every object is nobody's sentence.
-    tell({ kind: 'failed', code: 'constructor' });
+    tell({ kind: 'failed', status: 500, code: 'constructor' });
     expect(status.textContent).toBe('The assistant did not get that. Try again.Load the page again');
     tell({ kind: 'done' });
     expect(status.childNodes).toHaveLength(0);
@@ -672,8 +878,108 @@ describe('what the person is told', () => {
     // it twice. Whatever its code is, unless that has a sentence of its own.
     const result = { status: 'failed', failure: { kind: 'run-error', message: '' } } as const;
     for (const code of ['REPLY_FAILED', 'STATE_NOT_SHOWN', 'THREAD_NOT_SAVED', 'RUN_ABANDONED', 'A_CODE_OF_SOME_AGENT']) expect(said({ kind: 'failed', code, result }), code).toBe('The assistant could not finish. Look at the page before you try again.');
+    // So may one whose answer the page could not read to the end, whatever the page found. Where nothing came of the agent, it did not get it.
+    const ended = (kind: 'internal' | 'malformed' | 'protocol' | 'limit' | 'network' | 'http'): Outcome => ({ kind: 'failed', result: { status: 'rejected', failure: { kind, message: '' } } });
+    for (const kind of ['internal', 'malformed', 'protocol', 'limit'] as const) expect(said(ended(kind)), kind).toBe('The assistant could not finish. Look at the page before you try again.');
+    for (const kind of ['network', 'http'] as const) expect(said(ended(kind)), kind).toBe('The assistant did not get that. Try again.');
     expect(said({ kind: 'failed', code: 'TOO_LARGE', result })).toBe('That is more than fits here. Nothing was changed.');
     expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
+  });
+
+  it('tells whoever is signed out so, whatever way the application signs people in, and a sentence of the application for the code goes first', () => {
+    document.body.innerHTML = '<p role="status"></p>';
+    const status = document.querySelector('p')!;
+    const tell = tellPerson(status, { codes: { SESSION_OVER: 'Your session is over. Sign in on the start page.' } });
+    const said = (outcome: Outcome): string => { tell(outcome); return status.textContent ?? ''; };
+    const SIGNED_OUT = 'You are signed out. Sign in to go on.';
+    // The sign-in of the application answers 401 itself: without a body, with a code of its own, with a code of the crates.
+    expect(said({ kind: 'failed', status: 401 })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'UNAUTHENTICATED' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'NO_OWNER' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'THREAD_NOT_YOURS' })).toBe(SIGNED_OUT);
+    // Or it sent the request to its page, which the reader says by a code of its own, whatever the status of that page.
+    expect(said({ kind: 'failed', status: 200, code: 'REDIRECTED' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 403, code: 'REDIRECTED' })).toBe(SIGNED_OUT);
+    // To load the page again would lose what was typed, so nothing offers it.
+    expect(status.childNodes).toHaveLength(1);
+    // What the application says of its own code stands.
+    expect(said({ kind: 'failed', status: 401, code: 'SESSION_OVER' })).toBe('Your session is over. Sign in on the start page.');
+    // Nothing else reads as signed out: another refusal, and an answer that is no stream and was not redirected.
+    expect(said({ kind: 'failed', status: 403 })).toBe('That cannot be done from this page right now.Load the page again');
+    expect(said({ kind: 'failed', status: 200 })).toBe('The assistant did not get that. Try again.Load the page again');
+  });
+
+  it('takes two sentences away when they are not true any more, each only while it is the one that stands there', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const online = vi.spyOn(navigator, 'onLine', 'get');
+    try {
+      document.body.innerHTML = '<p role="status"></p>';
+      const status = document.querySelector('p')!;
+      const tell = tellPerson(status);
+      const OFFLINE = 'There is no network connection. What you typed is still here.';
+      const waits = (seconds: number): Outcome => ({ kind: 'busy', status: 429, code: 'TOO_MANY_REQUESTS', result: { status: 'rejected', failure: { kind: 'http', message: '', status: 429, code: 'TOO_MANY_REQUESTS', retryAfter: seconds } } });
+      // No network: the sentence stands for as long as the browser says so, and goes when it says that the network is back.
+      online.mockReturnValue(false);
+      tell({ kind: 'failed' });
+      expect(status.textContent).toBe(OFFLINE);
+      vi.advanceTimersByTime(600_000);
+      expect(status.textContent).toBe(OFFLINE);
+      online.mockReturnValue(true);
+      dispatchEvent(new Event('online'));
+      expect(status.childNodes).toHaveLength(0);
+      // Another sentence that came meanwhile is not the network's to take.
+      online.mockReturnValue(false);
+      tell({ kind: 'failed' });
+      tell({ kind: 'asked' });
+      online.mockReturnValue(true);
+      dispatchEvent(new Event('online'));
+      expect(status.textContent).toBe('The assistant has a question. Answer it first.');
+
+      // How long to wait: gone when that time is over, and not before.
+      tell(waits(2));
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(1_900);
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(200);
+      expect(status.childNodes).toHaveLength(0);
+      // One second is said as two, and stands for two.
+      tell(waits(1));
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(1_900);
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(200);
+      expect(status.childNodes).toHaveLength(0);
+      // The time of an earlier sentence ends nothing that was said since: another sentence, or the same one anew.
+      tell(waits(2));
+      tell({ kind: 'cut' });
+      vi.advanceTimersByTime(5_000);
+      expect(status.textContent).toBe('The connection was lost. Look at the page before you try again.Load the page again');
+      tell(waits(2));
+      vi.advanceTimersByTime(1_500);
+      tell(waits(2));
+      vi.advanceTimersByTime(1_500);
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(600);
+      expect(status.childNodes).toHaveLength(0);
+      // A sentence of the application for the code says no time, so it has none that could end.
+      const own = tellPerson(status, { codes: { TOO_MANY_REQUESTS: 'Slow down.' } });
+      own(waits(2));
+      vi.advanceTimersByTime(60_000);
+      expect(status.textContent).toBe('Slow down.');
+    } finally {
+      online.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('offers to load the page after an answer to a question that is not open any more: the screen may be the one from before that answer', () => {
+    document.body.innerHTML = '<p role="status"></p>';
+    const status = document.querySelector('p')!;
+    const tell = tellPerson(status);
+    for (const code of ['INTERRUPT_ANSWERED', 'INTERRUPT_NOT_PENDING', 'INTERRUPT_EXPIRED']) {
+      tell({ kind: 'failed', status: 409, code });
+      expect([status.firstChild?.nodeValue, status.querySelector('button')?.textContent], code).toEqual(['This question is not open any more.', 'Load the page again']);
+    }
   });
 
   it('brings what became of a press into view, also the same sentence again, and leaves a page that opens and waits where it is', () => {
@@ -705,6 +1011,26 @@ describe('a yes or a no', () => {
     return { ...its, question, shown, talk, stop, press };
   }
   const answersOf = (requests: readonly { resume?: unknown }[]) => requests.flatMap(({ resume }) => (resume === undefined ? [] : [resume]));
+
+  it('names an element that the page gave no name with the label of the conversation, and leaves a name of the page alone', async () => {
+    const named = async (markup: string, words?: Parameters<typeof askYesOrNo>[2]) => {
+      const { place } = page(markup, EMPTY);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+      const question = document.querySelector('#question')!;
+      const stop = askYesOrNo(talk, question, words);
+      await talk.opened;
+      stop();
+      talk.dispose();
+      return question.getAttribute('aria-label');
+    };
+    const desk = marked(MORE).replace('data-label="Assistant"', 'data-label="Front desk"');
+    expect(await named(desk)).toBe('Front desk');
+    expect(await named(desk, { label: 'A question of the desk' })).toBe('A question of the desk');
+    expect(await named(desk.replace('role="group"', 'role="group" aria-label="The assistant asks"'))).toBe('The assistant asks');
+    // Beside `aria-labelledby` it says nothing: a browser takes the name from there.
+    expect(await named(desk.replace('role="group"', 'role="group" aria-labelledby="notice"'))).toBe('Front desk');
+    expect(await named(marked(MORE).replace(' data-label="Assistant"', ''))).toBeNull();
+  });
 
   it('takes no press for half a second after a question came, so a double click never answers the next one', async () => {
     const { agent, question, press, talk } = await open(asks('q1', 'Sort the list?'), asks('q2', 'Delete every list?'), EMPTY);
@@ -748,7 +1074,7 @@ describe('a yes or a no', () => {
       // An application that answers by itself hears why, and the person no "try again".
       const outcome = await talk.answer([{ interruptId: 'q1', status: 'resolved' }]);
       expect([outcome.kind, outcome.code]).toEqual(['failed', 'INTERRUPT_EXPIRED']);
-      expect(document.querySelector('#notice')!.textContent).toBe('This question is not open any more.');
+      expect(document.querySelector('#notice')!.textContent).toBe('This question is not open any more.Load the page again');
     } finally {
       now.mockRestore();
       talk.dispose();
@@ -913,7 +1239,8 @@ describe('what the page is told and lets the application decide', () => {
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
     expect(await talk.say('Milk')).toMatchObject({ kind: 'done', code: 'NOT_FINISHED' });
     expect(asked()).toEqual(['words', 'results']);
-    expect(notice.textContent).toBe('The assistant did not finish its last answer. Ask again.');
+    // Not to ask again: the tool has run.
+    expect(notice.textContent).toBe('The assistant could not finish. Look at the page before you try again.Load the page again');
     // Once: the next request says nothing of it.
     expect((await talk.say('Eggs')).code).toBeUndefined();
     expect(notice.textContent).toBe('');

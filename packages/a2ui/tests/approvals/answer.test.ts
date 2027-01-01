@@ -5,10 +5,14 @@ import { h } from '@getforma/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBasicCatalog } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
-import { cut, refuse } from '../../../ag-ui/src/testing.js';
+import { cut, refuse, type Answer } from '../../../ag-ui/src/testing.js';
 import { APPROVED, BROKEN, DONE, ask, held, object, openPage, told, type Asked } from './support.js';
 
 afterEach(() => { document.body.replaceChildren(); vi.useRealTimers(); vi.restoreAllMocks(); });
+
+/** The two sentences for an answer that did not come to its end: the agent may have it, or the server took nothing of it. */
+const UNSURE = 'It is not certain that your answer arrived. Look at the page before you send it again.';
+const UNTAKEN = 'Your answer was not taken.';
 
 it('a yes to a question without a schema is resolved without a payload, and a no is cancelled', async () => {
   for (const [press, entry] of [['Approve', { interruptId: 'i', status: 'resolved' }], ['Decline', { interruptId: 'i', status: 'cancelled' }]] as const) {
@@ -18,8 +22,8 @@ it('a yes to a question without a schema is resolved without a payload, and a no
     page.answer([DONE]);
     page.press(press);
     await vi.waitFor(() => expect(page.sent()).toEqual([entry]));
-    await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
-    expect(page.frames()).toEqual([]);
+    // The run is over before anybody could read that the answer was sent.
+    await vi.waitFor(() => expect([page.sentence(), page.frames()]).toEqual(['', []]));
   }
 });
 
@@ -42,10 +46,42 @@ it('the entries go out as the schema has them, and the form is gone once the run
   expect(page.sent()).toEqual([{ interruptId: 'i', status: 'resolved', payload: { name: 'Ada', seats: 2, window: false, meal: 'fish', days: [2] } }]);
   finish([DONE]);
   await vi.waitFor(() => expect(page.client.store.status()).toBe('finished'));
-  // It stays for a person who comes to it later. The next question takes its place.
-  expect(page.sentence()).toBe('Your answer was sent.');
+  // What came of it is on the page now, and the sentence goes. The next question takes its place.
+  await vi.waitFor(() => expect(page.sentence()).toBe(''));
   await page.asks({ id: 'j', message: 'And back?' });
   expect(page.sentence()).toBe('Reports assistant is waiting for your answer.');
+});
+
+it('that the answer was sent is said while the agent works on it, and then goes without a word, unless the agent asks again or failed', async () => {
+  const ends: [end: ScriptStep, says: string, added: string[]][] = [
+    [DONE, '', []],
+    [ask({ id: 'j', message: 'And the copy?' }), 'Reports assistant is waiting for your answer.', ['Reports assistant is waiting for your answer.']],
+    [BROKEN, UNSURE, ['Reports assistant is waiting for your answer.', UNSURE]],
+  ];
+  for (const [end, says, added] of ends) {
+    const page = openPage();
+    await page.asks({ id: 'i', message: 'Delete the spring report?' });
+    let finish!: (events: object[]) => void;
+    page.answer(held(new Promise(resolve => { finish = resolve; })));
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+    // However long the agent works.
+    await new Promise(resolve => setTimeout(resolve, 400));
+    expect(page.sentence()).toBe('Your answer was sent.');
+    const sentence = page.host.querySelector('.a2ui-questions-text')!;
+    // What a screen reader is given to say: every text that comes into the sentence, and no name or role of it that changes.
+    const heard: unknown[] = [];
+    new MutationObserver(records => heard.push(...records.flatMap(({ type, addedNodes }) => (type === 'childList' ? [...addedNodes].map(({ textContent }) => textContent) : [type])))).observe(sentence, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['role', 'aria-label', 'aria-live', 'hidden'] });
+    sentence.focus();
+    finish([end]);
+    await vi.waitFor(() => expect(page.sentence()).toBe(says));
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect([page.sentence(), heard.filter(each => !added.includes(String(each)))]).toEqual([says, []]);
+    expect(page.frames()).toHaveLength(end === DONE ? 0 : 1);
+    // The sentence is empty and on the page, so whoever was there still is.
+    if (end === DONE) expect([heard, document.activeElement === sentence, sentence.isConnected]).toEqual([[], true, true]);
+    page.dispose();
+  }
 });
 
 it('an entry that does not fit is not sent, and the field says why until it is right', async () => {
@@ -93,7 +129,7 @@ it('no button looks as if it did nothing when a form comes or changes, only whil
   page.answer(async () => { await new Promise(resolve => setTimeout(resolve, 50)); return [DONE]; });
   page.press('Approve', 1);
   expect(states()).toEqual(['true', 'true', 'true']);
-  await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+  await vi.waitFor(() => expect([page.sentence(), page.frames()]).toEqual(['', []]));
 });
 
 it('a field that nobody touched is marked after a press, as a choice is, and right again when it is answered', async () => {
@@ -150,14 +186,21 @@ it('the second click of a double click does not answer the question that comes n
 });
 
 it('when the run fails the form stands again with what was entered, before and after the run has begun', async () => {
-  for (const reply of [undefined, () => refuse(503, 'BUSY'), [BROKEN]] as const) {
+  // It says that the answer was not taken only where the server refused the request before any run.
+  const replies: [reply: Answer | undefined, says: string][] = [
+    // The agent may have the answer: no script answers, the server is down after it took the request, the run broke off, or failed.
+    [undefined, UNSURE], [() => refuse(503, 'BUSY'), UNSURE], [() => refuse(500, ''), UNSURE], [[cut], UNSURE], [[BROKEN], UNSURE],
+    // The server understood the request and took nothing of it.
+    ...[400, 401, 403, 404, 409, 422, 429, 499].map((status): [Answer, string] => [() => refuse(status, 'A_CODE'), UNTAKEN]),
+  ];
+  for (const [reply, says] of replies) {
     const page = openPage();
     await page.asks({ id: 'i', message: 'Book it?', responseSchema: object({ name: { type: 'string' }, window: { type: 'boolean' } }, ['name', 'window']) });
     page.type(0, 'Ada');
     page.pick(1, 'Yes');
     if (reply) page.answer(reply);
     page.press('Send');
-    await vi.waitFor(() => expect(page.sentence()).toBe('This did not work. You can send your answer again.'));
+    await vi.waitFor(() => expect(page.sentence()).toBe(says));
     expect(page.frames()).toHaveLength(1);
     expect(page.field(0).querySelector('input')?.value).toBe('Ada');
     const first = page.sent();
@@ -191,7 +234,7 @@ it('several questions are sent together, each with its own answer, and one that 
   page.answer([BROKEN], [DONE]);
   page.press('Decline', 0);
   const all = [{ interruptId: 'i', status: 'cancelled' }, { interruptId: 'j', status: 'cancelled' }, { interruptId: 'k', status: 'resolved', payload: { name: 'Ada' } }];
-  await vi.waitFor(() => expect(page.sentence()).toContain('did not work'));
+  await vi.waitFor(() => expect(page.sentence()).toBe(UNSURE));
   expect(page.sent()).toEqual(all);
   await page.settle();
   // Only the last answer is asked for again.
@@ -399,9 +442,10 @@ it('an answer callback that throws, or starts no run, leaves the form as it was'
   let answer = (): Promise<undefined> => Promise.reject(new Error('a defect of the page'));
   const page = openPage({ answer: () => answer() });
   await page.asks({ id: 'i', message: 'Delete it?' });
-  for (let turn = 0; turn < 2; turn += 1) {
+  // Neither sent the answer, as far as the forms know: a run that was started says what came of it.
+  for (const says of [UNTAKEN, UNTAKEN]) {
     page.press('Approve');
-    await vi.waitFor(() => expect(page.sentence()).toContain('did not work'));
+    await vi.waitFor(() => expect(page.sentence()).toBe(says));
     await page.settle();
     expect(page.presses()).toEqual(['Approve', 'Decline']);
     answer = () => Promise.resolve(undefined);
@@ -414,7 +458,7 @@ it('a message that the page sends otherwise takes a form away whose answer broke
   await page.asks({ id: 'i', message: 'Delete it?' });
   page.answer([BROKEN], [DONE]);
   page.press('Approve');
-  await vi.waitFor(() => expect(page.sentence()).toContain('did not work'));
+  await vi.waitFor(() => expect(page.sentence()).toBe(UNSURE));
   await page.run();
   expect([page.frames(), page.sentence()]).toEqual([[], '']);
 });
@@ -485,13 +529,13 @@ it('an answer that a run had is not late, whether the time ends during that run 
     await vi.waitFor(() => expect(page.client.store.status()).toBe('running'));
     if (isDuring) await vi.advanceTimersByTimeAsync(7_000);
     end([BROKEN]);
-    await vi.waitFor(() => expect(page.sentence()).toBe('This did not work. You can send your answer again.'));
+    await vi.waitFor(() => expect(page.sentence()).toBe(UNSURE));
     if (!isDuring) await vi.advanceTimersByTimeAsync(11 * 60_000);
     await page.settle();
     // What was entered is there too, so the same answer goes out.
     expect([page.presses(), page.host.textContent?.includes('The time to answer this is over.')]).toEqual([['Send', 'Decline'], false]);
     page.press('Send');
-    await vi.waitFor(() => expect(page.sentence()).toBe('Your answer was sent.'));
+    await vi.waitFor(() => expect([page.sentence(), page.frames()]).toEqual(['', []]));
     expect(page.requests.slice(1).map(({ resume }) => resume)).toEqual(Array(2).fill([{ interruptId: 'i', status: 'resolved', payload: { why: 'It is old' } }]));
     document.body.replaceChildren();
     vi.setSystemTime(NOW);

@@ -15,6 +15,7 @@ With both, a Forma app can show a screen that an agent composed from the app's o
 | [CONFORMANCE.md](CONFORMANCE.md), [`conformance.json`](conformance.json) | Every upstream test suite, who runs it, and the answer for each case (FORMA-455) |
 | [BRIDGE.md](BRIDGE.md) | How every A2UI message travels inside AG-UI, in both directions (FORMA-461) |
 | [SECURITY.md](SECURITY.md) | The threat model, the requirements AS-n and every cap, each tied to a test (FORMA-460) |
+| [BUDGETS.md](BUDGETS.md) | What a page may cost: bytes, writes, memory and logs, each with its number today, where it is held, and what to do when a change is over it (FORMA-533) |
 | [A11Y-CHECK.md](A11Y-CHECK.md) | What a person listens for with a screen reader, step by step, in twenty minutes (FORMA-495) |
 | [SSR.md](SSR.md) | What the first HTML of a surface holds, how the page takes it over, and what FORMA-508 to FORMA-513 build (FORMA-507) |
 | [GATEWAY.md](GATEWAY.md) | How a remote agent joins an application through its own server: one run step by step, who holds the thread, what the agent may ask for and learn, and the tickets that would build it (FORMA-521) |

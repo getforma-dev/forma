@@ -87,7 +87,8 @@ impl Settings {
     }
 
     /// As they stand on a surface: what is of the surface's own catalog does not name it.
-    pub(crate) fn on(self, catalog_id: &str, own: Option<&str>) -> Value {
+    pub(crate) fn on(mut self, catalog_id: &str, own: Option<&str>) -> Value {
+        place_key(&mut self.0);
         let mut whole = Value::Object(self.0);
         if let Some(own) = own {
             leave_out(&mut whole, own);
@@ -163,6 +164,43 @@ impl Path {
     /// The list at this path, with each item drawn as the component `component_id`: the standard's template.
     pub fn each(self, component_id: impl Into<String>) -> Children {
         Children(json!({ "componentId": component_id.into(), "path": self.0 }))
+    }
+}
+
+/// Where a template carries the key of its rows until the component that holds it is put on a surface.
+const KEY: &str = "dev_getforma_key";
+
+impl Children {
+    /// Says which member of a row tells it from the others, as a path from the row: `path("/orders").each("order").key("id")`.
+    /// A page then keeps what a person is doing in a row when the list changes its order. Without it rows are matched
+    /// by their place.
+    ///
+    /// The hint is Forma's addition to the standard, and it stands on the component that holds the template, in its
+    /// `@metadata`: the builder of that component writes it there. Children that are a list of ids have no rows, and
+    /// stay as they are.
+    #[must_use]
+    pub fn key(mut self, member: impl Into<String>) -> Self {
+        if let Some(template) = self.0.as_object_mut() {
+            template.insert(
+                KEY.to_owned(),
+                json!({ "version": 1, "path": member.into() }),
+            );
+        }
+        self
+    }
+}
+
+/// Puts the key of a template's rows where a page reads it: into the metadata of the component that holds the template.
+fn place_key(settings: &mut Map<String, Value>) {
+    let templates = settings.values_mut().filter_map(Value::as_object_mut);
+    let keys: Vec<Value> = templates
+        .filter_map(|template| template.remove(KEY))
+        .collect();
+    if let Some(key) = keys.into_iter().next() {
+        settings.insert(
+            "@metadata".to_owned(),
+            json!({ "extensions": { KEY: key } }),
+        );
     }
 }
 

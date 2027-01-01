@@ -246,6 +246,12 @@ test.describe('a rule that failed', () => {
     await page.getByLabel('One').click();
     await page.getByLabel('Two').click();
     expect([await invalid(page), await lines(page)]).toEqual([null, ['', '', 'We need this.']]);
+    // To type and take it back is one, once they leave.
+    await page.getByLabel('One').pressSequentially('A');
+    await page.keyboard.press('Backspace');
+    expect(await invalid(page)).toBe(null);
+    await page.getByLabel('Two').click();
+    expect([await invalid(page), await lines(page)]).toEqual(['true', ['We need this.', '', '']]);
     await draw(page, { one: 'nobody' }, field({ '@checks': [EMAIL] }));
     expect(await page.evaluate(() => { const own = globalThis.stage.find('.a2ui-text-field'); return [own.querySelector('input')!.getAttribute('aria-invalid'), ...[...own.querySelectorAll('p')].map(({ textContent }) => textContent)]; })).toEqual(['true', 'That is no address.', '', '']);
   });

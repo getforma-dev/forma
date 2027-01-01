@@ -1,0 +1,32 @@
+{
+  "measured": {
+    "on": "2027-01-01",
+    "with": "Chromium 156.0.8078.4, darwin 25.1.0 arm64"
+  },
+  "counts": {
+    "text": 1,
+    "row": 1,
+    "cell": 2,
+    "added": 1,
+    "addedWithoutKey": 51,
+    "check": 2,
+    "painted": 1,
+    "messages": 401,
+    "log": 201,
+    "characters": 60251
+  },
+  "memory": {
+    "changes": {
+      "budget": 5500,
+      "runs": [4256, 4272, 4296, 4272, 4272, 4272, 4232, 4272, 4272, 4232]
+    },
+    "surfaces": {
+      "budget": 1000,
+      "runs": [0, 0, 12, 0, 0, 0, 12, 0, 0, 0]
+    },
+    "turns": {
+      "budget": 226800,
+      "runs": [181280, 181280, 181224, 181248, 181288, 181320, 181208, 181280, 181224, 181280]
+    }
+  }
+}

@@ -25,30 +25,22 @@ fn app() -> Router {
     server::router(server::Clock::Every(Duration::ZERO)).expect("the example starts")
 }
 
-/// The test of the README, and that it is.
-#[rustfmt::skip] // as the README has it
-mod readme {
-    use super::*;
+/// The test that `docs/agent-ui/by-hand-server.md` shows for its own handler, against the example server.
+#[tokio::test]
+async fn what_a_person_types_and_presses_is_on_the_list() {
+    let page = TestPage::new(app(), "/agent")
+        .header("cookie", "visitor=ada")
+        .with_state(json!({}));
+    let mut page = SurfacePage::new(page, vec![basic()]);
 
-    #[tokio::test]
-    async fn what_a_person_types_and_presses_is_on_the_list() {
-        let page = TestPage::new(app(), "/agent").header("cookie", "visitor=ada").with_state(json!({}));
-        let mut page = SurfacePage::new(page, vec![basic()]);
-
-        page.run(page.saying("milk")).await.unwrap();
-        page.write("shopping", "/draft", "bread");
-        page.run(page.pressing("shopping", "add")).await.unwrap();
-        assert_eq!(page.surface("shopping").data()["items"], json!([{"name": "milk"}, {"name": "bread"}]));
-        assert_eq!(page.last_words(), "bread is on the list.");
-    }
-
-    #[test]
-    fn the_readme_has_this_test() {
-        let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-        let section = include_str!("../README.md").split("## Test a handler that draws").nth(1);
-        let test = section.and_then(|it| it.split("```rust\n").nth(1)?.split("```").next());
-        assert!(words(include_str!("testing.rs")).contains(&words(test.expect("a test"))));
-    }
+    page.run(page.saying("milk")).await.unwrap();
+    page.write("shopping", "/draft", "bread");
+    page.run(page.pressing("shopping", "add")).await.unwrap();
+    assert_eq!(
+        page.surface("shopping").data()["items"],
+        json!([{"name": "milk"}, {"name": "bread"}])
+    );
+    assert_eq!(page.last_words(), "bread is on the list.");
 }
 
 /// The page of a visitor of the shopping list.

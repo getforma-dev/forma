@@ -14,7 +14,7 @@ import { NEVER_COPY, applicationName, replacePlaceholders, restoreGitignores } f
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const STARTER = join(ROOT, 'packages/create-app/unreleased/agent-surface');
-const PACKAGES = ['core', 'compiler', 'build', 'ag-ui', 'a2ui'];
+const PACKAGES = ['core', 'compiler', 'build', 'ag-ui', 'a2ui', 'a2ui-data'];
 const CRATES = ['forma-ir-derive', 'forma-ir', 'forma-server', 'forma-ag-ui', 'forma-a2ui'];
 /** The lock of a template that `create-app` offers: every tool that builds the starter's page builds that one too. */
 const NPM_LOCK = join(ROOT, 'packages/create-app/templates/minimal/admin/package-lock.json');
@@ -77,13 +77,14 @@ function installPage(admin, archives) {
 }
 
 /**
- * The starter as an application named `name`, in a new folder outside of the repository, installed from the archives.
+ * The starter as an application named `name`, in a folder outside of the repository, installed from the archives.
+ * `into` is that folder, for a person who names one (`take-starter.mjs`). Without it the folder is a new one.
  * @returns {{ app: string, seconds: Record<string, number> }}
  */
-export function takeStarter(name) {
+export function takeStarter(name, into = mkdtempSync(join(tmpdir(), 'forma-starter-'))) {
   const seconds = {};
   const timed = (what, work) => { const start = Date.now(); const result = work(); seconds[what] = Math.round((Date.now() - start) / 1000); return result; };
-  const outside = realpathSync(mkdtempSync(join(tmpdir(), 'forma-starter-')));
+  const outside = realpathSync(into);
   if (outside.startsWith(realpathSync(ROOT))) throw new Error('the folder for the starter is inside the repository');
   const { archives, crates } = timed('pack', () => pack(join(outside, 'archives')));
 
@@ -137,6 +138,30 @@ export async function answersToItsNames(server) {
   for (const host of ['evil.example', `evil.example:${port}`, `localhost.evil.example:${port}`, `127.0.0.1.evil.example:${port}`, `localhost@evil.example:${port}`]) {
     for (const to of [{}, { path: '/agent', method: 'POST' }]) assert.deepEqual(await asked(server, host, to), { status: 403, cookie: undefined, to: undefined, body: '' }, host);
   }
+}
+
+/**
+ * Puts a Row of eight buttons without a weight into the first surface of the page, as the renderer draws one, and gives
+ * for each width of the window how wide the page is and whether the row scrolls in itself. The row is gone after that.
+ */
+export async function wideRow(page, widths) {
+  const before = page.viewportSize();
+  await page.evaluate(() => {
+    const row = Object.assign(document.createElement('div'), { id: 'wide-row', className: 'a2ui-row' });
+    for (let at = 0; at < 8; at += 1) row.append(Object.assign(document.createElement('button'), { className: 'a2ui-button', textContent: 'Take a place' }));
+    document.querySelector('.a2ui-surface-content > *').append(row);
+  });
+  const found = [];
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 844 });
+    found.push(await page.evaluate(() => {
+      const row = document.querySelector('#wide-row');
+      return [document.documentElement.scrollWidth, row.scrollWidth > row.clientWidth];
+    }));
+  }
+  await page.evaluate(() => document.querySelector('#wide-row').remove());
+  await page.setViewportSize(before);
+  return found;
 }
 
 const started = new Set();

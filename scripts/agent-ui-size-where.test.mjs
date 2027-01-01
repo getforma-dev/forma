@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { measureEntries } from './agent-ui-size.mjs';
 import { ROWS, groupOf, leftOut, pageParts, report, rowOf } from './agent-ui-size-where.mjs';
 
@@ -45,6 +46,13 @@ test('the report has a line for each group, measured as a whole, with its rows b
     assert(rows.every(row => row.gzip <= gzip) && rows.reduce((sum, row) => sum + row.gzip, 0) !== gzip, `${key} is not measured as a whole`);
   }
   assert(checked >= 4, 'four groups have several rows');
+});
+
+test('where the byte plan speaks of this script it gives no size: that would be one of today, which BUDGETS.md has', () => {
+  const plan = readFileSync(new URL('../docs/design/agent-ui/ARCHITECTURE.md', import.meta.url), 'utf8').split('\n## 9. ')[1].split('\n## ')[0];
+  const notes = plan.split('\n').filter(line => line.startsWith('- `node scripts/agent-ui-size-where.mjs` prints'));
+  assert.equal(notes.length, 1);
+  assert.doesNotMatch(notes[0], /\d,\d{3}|\d+ (?:B|bytes)\b/);
 });
 
 test('a page that loads a part later does not count it, and a module without a row is shown', async () => {

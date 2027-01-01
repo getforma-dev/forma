@@ -48,10 +48,12 @@ impl Default for Limits {
     }
 }
 
-/// Asked before each run, when everything else has passed and nothing is saved.
+/// Asked before each run, when everything else of the endpoint has passed and nothing is saved.
 ///
 /// This is where an application looks at its own ledger. The crate knows no
-/// prices, and its own limits count in the memory of one process.
+/// prices, and its own limits count in the memory of one process. What stands
+/// on the endpoint may still refuse the request after this, as a `Conversation`
+/// of `forma-a2ui` does for a thread of somebody else: that request was counted.
 ///
 /// ```
 /// use forma_ag_ui::{BoxFuture, RunBudget};

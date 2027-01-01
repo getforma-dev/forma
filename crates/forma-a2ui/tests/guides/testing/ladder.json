@@ -1,0 +1,5 @@
+{"components": [
+  {"id": "root", "component": "Column", "children": ["title", "where"]},
+  {"id": "title", "component": "Text", "text": "## The ladder"},
+  {"id": "where", "component": "Text", "text": "It is on the shelf. Nobody has it."}
+]}

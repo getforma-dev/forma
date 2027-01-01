@@ -1,4 +1,4 @@
-// How the pages of this lane open their thread, as the README of @getforma/a2ui has it.
+// How the pages of this lane open their thread, as docs/agent-ui/by-hand-page.md has it.
 const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
 
 /** Asks for the thread until the server gives it. A run of another tab may be open for as long as its agent takes, and a test has a limit. */

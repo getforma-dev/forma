@@ -1,4 +1,4 @@
-// A page with an agent, as the README has it, that a test can mount the inspector beside. The test is the agent.
+// A page with an agent, as the page for work by hand has it, that a test can mount the inspector beside. The test is the agent.
 import { activities, createAgUiClient, selectMessages, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '@getforma/ag-ui';
 import { cut, refuse, scriptAgent, type ScriptStep } from '@getforma/ag-ui/testing';
 import { createSurfaceBridge } from '../../src/ag-ui.js';

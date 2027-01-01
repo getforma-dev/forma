@@ -30,11 +30,17 @@ export interface BuildEntry {
 }
 
 export interface CssEntry {
-  /** Glob or array of CSS files to concatenate */
+  /** A CSS file, or several to join in their order. With `tailwind`, one file. */
   input: string | string[];
-  /** Output file path (relative to outputDir) */
+  /**
+   * Output file path (relative to outputDir). Not `<entry>.page.css`, which is the name of the sheet that an entry
+   * brings with what it imports: the build refuses that before it writes anything.
+   */
   outfile: string;
-  /** If true, run @tailwindcss/cli on the first input file */
+  /**
+   * If true, run @tailwindcss/cli on the input. Tailwind reads one file, so more than one input is refused before
+   * anything is written: name one, and `@import` the others in it.
+   */
   tailwind?: boolean;
 }
 
@@ -43,7 +49,11 @@ export interface RouteMapping {
    * static SSR removes its browser output; additional entries must be Browser
    * (`ssr: false`). They are the scripts of the page, with or without an island. */
   js: string[];
-  /** Base names (without extension) of CSS files for this route */
+  /**
+   * Base names (without extension) of the `cssEntries` files for this route. A sheet that one of the route's entries
+   * imports (`import './widget.css'`, in the page or in anything it imports) needs no name here: the manifest links
+   * it first, in the order of `js`, and these after it.
+   */
   css: string[];
   /** Font file names for this route (optional, defaults to all fonts in outputDir) */
   fonts?: string[];
@@ -84,7 +94,7 @@ export interface BuildConfig {
   entryPoints: BuildEntry[];
   /** Route-to-asset mapping for manifest generation */
   routes: Record<string, RouteMapping>;
-  /** CSS entries to generate (tailwind and/or concatenation) */
+  /** CSS entries to generate (tailwind and/or concatenation): the application's own sheets, which routes name in `css`. */
   cssEntries?: CssEntry[];
   /**
    * Output directory for all built assets. The build replaces it whole, so it
@@ -238,6 +248,7 @@ export interface RouteManifest {
   js: string[];
   /** Static ESM dependencies only; dynamic import() chunks are intentionally excluded. */
   modulepreload?: string[];
+  /** In the order to link them: the sheets of what the route's entries import, then those of `cssEntries`. */
   css: string[];
   fonts: string[];
   total_size_br: number;

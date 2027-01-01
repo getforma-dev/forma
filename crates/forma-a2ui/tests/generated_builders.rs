@@ -170,6 +170,56 @@ fn a_pattern_that_no_page_runs_does_not_get_into_a_surface() {
 }
 
 #[test]
+fn a_list_says_which_member_tells_its_rows_apart_and_the_hint_stands_on_the_component_that_holds_them(
+) -> Result<(), Vec<Problem>> {
+    use basic::{Column, List, Text};
+
+    let catalogs = [catalog(0)];
+    let mut built = Surface::new("s", &catalogs)?;
+    built
+        .add("root", Column::new().children(["orders", "plain"]))?
+        .add(
+            "orders",
+            List::new().children(path("/orders").each("order").key("id")),
+        )?
+        .add("plain", List::new().children(path("/orders").each("order")))?
+        .add("order", Text::new().text(path("name")))?
+        .data("/orders", json!([{ "id": "b", "name": "Bread" }]))?;
+    let mut by_hand = Surface::new("s", &catalogs)?;
+    by_hand
+        .component("root", "Column", json!({ "children": ["orders", "plain"] }))?
+        .component(
+            "orders",
+            "List",
+            json!({
+                "children": { "path": "/orders", "componentId": "order" },
+                "@metadata": { "extensions": { "dev_getforma_key": { "version": 1, "path": "id" } } }
+            }),
+        )?
+        .component("plain", "List", json!({ "children": { "path": "/orders", "componentId": "order" } }))?
+        .component("order", "Text", json!({ "text": { "@path": "name" } }))?
+        .data("/orders", json!([{ "id": "b", "name": "Bread" }]))?;
+    assert_eq!(json!(built.paint()?), json!(by_hand.paint()?));
+    let painted = json!(built.paint()?).to_string();
+    assert_eq!(painted.matches("dev_getforma_key").count(), 1, "{painted}");
+    // Children that are ids have no rows: nothing is written for them.
+    let mut ids = Surface::new("s", &catalogs)?;
+    let children = forma_a2ui::typed::Children::from(vec!["order"]).key("id");
+    ids.add("root", Column::new().children(children))?
+        .add("order", Text::new().text("One"))?;
+    assert!(!json!(ids.paint()?).to_string().contains("dev_getforma_key"));
+    // The hint is the component's. A template that is written into JSON by hand does not carry it to a page.
+    let raw = Value::from(path("/orders").each("order").key("id"));
+    let mut wrong = Surface::new("s", &catalogs)?;
+    let refused = wrong.component("root", "List", json!({ "children": raw }));
+    assert!(
+        refused.is_err(),
+        "a key inside the template is no part of the standard's template"
+    );
+    Ok(())
+}
+
+#[test]
 fn a_surface_of_builders_is_the_one_written_by_hand() -> Result<(), Vec<Problem>> {
     use basic::{call, Button, Column, DateTimeInput, List, Slider, Text, TextField, TextVariant};
 

@@ -9,6 +9,68 @@
 //! `axum` feature, `RunRequest` is the extractor that does all of it.
 //!
 //! With the `testing` feature, `testing::TestPage` runs a handler in a test, as a page would.
+//!
+//! The smallest agent, with the `axum` feature. The README of the crate has the request that it answers, and what
+//! one sees then. `examples/run_server.rs` has a route for each way a run can go.
+//!
+//! ```no_run
+//! # #[cfg(feature = "axum")]
+//! # mod smallest {
+//! use axum::extract::FromRequestParts;
+//! use axum::http::{request::Parts, StatusCode};
+//! use axum::{routing::post, Router};
+//! use forma_ag_ui::{MemoryThreadStore, Owner, Rejection, RunEndpoint, RunRequest, RunStream};
+//!
+//! /// Your sign-in. Threads and limits are kept by what it gives as the key.
+//! struct Session {
+//!     user_id: String,
+//! }
+//!
+//! impl<S: Sync> FromRequestParts<S> for Session {
+//!     type Rejection = StatusCode;
+//!
+//!     async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, StatusCode> {
+//!         // Read your session here, and never a header that a page may set as it likes.
+//!         Ok(Self { user_id: "ada".to_owned() })
+//!     }
+//! }
+//!
+//! impl Owner for Session {
+//!     fn owner_key(&self) -> String {
+//!         self.user_id.clone()
+//!     }
+//! }
+//!
+//! /// The agent: one request is one run, and its events are the response.
+//! async fn agent(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+//!     request
+//!         .respond(|input, mut run| async move {
+//!             let id = format!("{}/answer", input.run_id());
+//!             if run.text(id, "Two changes went out today.").await.is_ok() {
+//!                 let _ = run.complete().await;
+//!             }
+//!         })
+//!         .await
+//! }
+//!
+//! fn app() -> Router {
+//!     let endpoint = RunEndpoint::new(MemoryThreadStore::new());
+//!     Router::new().route("/agent", post(agent)).with_state(endpoint)
+//! }
+//!
+//! #[tokio::main]
+//! async fn main() -> std::io::Result<()> {
+//!     let listener = tokio::net::TcpListener::bind("127.0.0.1:3000").await?;
+//!     axum::serve(listener, app()).await
+//! }
+//! # pub fn run() -> std::io::Result<()> { main() }
+//! # }
+//! # fn main() -> std::io::Result<()> {
+//! #     #[cfg(feature = "axum")]
+//! #     smallest::run()?;
+//! #     Ok(())
+//! # }
+//! ```
 #![forbid(unsafe_code)]
 
 mod audit;

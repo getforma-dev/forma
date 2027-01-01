@@ -1,0 +1,14 @@
+// The test of an application that draws on its stage, with Playwright.
+import { expect, test } from '@playwright/test';
+import type {} from './stage.js';
+
+test('a total follows the data, and nothing is sent', async ({ page }) => {
+  await page.goto('/stage.html');
+  await page.evaluate(() => draw({
+    components: [{ id: 'root', component: 'Text', text: { '@path': '/total' } }], dataModel: { total: '4 orders' },
+  }));
+  await expect(page.getByText('4 orders')).toBeVisible();
+  await page.evaluate(() => drawn.write('/total', '5 orders'));
+  await expect(page.getByText('5 orders')).toBeVisible();
+  expect(await page.evaluate(() => drawn.actions())).toEqual([]);
+});

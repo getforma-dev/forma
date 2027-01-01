@@ -164,14 +164,29 @@ describe('a person without a network', () => {
     own.dispose();
   });
 
-  it('with a browser that says it has a network, reads what they read before, with the button', async () => {
+  it('is not told that nothing was sent when the agent had begun and the page could not read the rest', async () => {
+    // The agent has done something, and then sends what no page can read.
+    const { place, notice } = page(marked(), [{ type: 'RUN_STARTED', threadId: 'list.1f', runId: 'r' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'nobody', delta: 'x' }]);
+    online(false);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    const { kind, result } = await talk.say('Book a table');
+    expect([kind, result?.status, result?.failure?.kind]).toEqual(['failed', 'rejected', 'protocol']);
+    expect([notice.textContent, notice.querySelector('button')]).toEqual(['The assistant could not finish. Look at the page before you try again.', null]);
+    talk.dispose();
+  });
+
+  it('with a browser that says it has a network, reads that the agent did not get it, and is offered no button: no server answered, and loading the page would lose what was typed', async () => {
     const { place, notice } = page(marked());
     vi.stubGlobal('fetch', lost);
     online(true);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
-    await talk.say('Milk');
-    expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['The assistant did not get that. Try again.', 'Load the page again']);
+    const { kind, status } = await talk.say('Milk');
+    expect([kind, status]).toEqual(['failed', undefined]);
+    expect([notice.textContent, notice.querySelector('button')]).toEqual(['The assistant did not get that. Try again.', null]);
     talk.dispose();
+    // A server that answered is there, also with an error: the page can be loaded from it.
+    tellPerson(notice)({ kind: 'failed', status: 503 });
+    expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['The assistant did not get that. Try again.', 'Load the page again']);
   });
 
   it('is offered no button that would load the page after anything else either, and is again when the network is back', () => {
@@ -199,7 +214,8 @@ describe('a person without a network', () => {
       [{ kind: 'failed', status: 503 }, 'The assistant did not get that. Try again.'],
       [{ kind: 'failed', status: 403 }, 'That cannot be done from this page right now.'],
       [{ kind: 'failed', code: 'REPLY_FAILED', result: { status: 'failed' } }, 'The assistant could not finish. Look at the page before you try again.'],
-      [{ kind: 'failed', code: 'TOOL_ROUNDS' }, 'The assistant did not get that. Try again.'],
+      [{ kind: 'failed', code: 'TOOL_ROUNDS', afterTool: true }, 'The assistant could not finish. Look at the page before you try again.'],
+      [{ kind: 'failed', afterTool: true }, 'The assistant could not finish. Look at the page before you try again.'],
       [{ kind: 'cut' }, 'The connection was lost. Look at the page before you try again.'],
       [{ kind: 'busy' }, 'The assistant is still answering. Try again in a moment.'],
       [{ kind: 'failed' }, 'There is no network connection. What you typed is still here.'],

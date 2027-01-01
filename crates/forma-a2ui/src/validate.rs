@@ -14,6 +14,8 @@ use crate::data_model::{Data, Refused};
 use crate::evaluator::Reference;
 use crate::pointer;
 use crate::topology::{Fault, Placed, Tree};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::topology::{Rows, Ways};
 use crate::types::ErrorCode;
 use crate::PROTOCOL_VERSION;
 
@@ -119,9 +121,22 @@ impl SurfaceState {
         self.data.value()
     }
 
+    /// A component as it was sent last, with its catalog.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn placed(&self, id: &str) -> Option<(&Value, &Arc<Catalog>)> {
+        let placed = self.tree.component(id)?;
+        Some((&placed.component, placed.catalog()))
+    }
+
     /// What a page draws of it: each component with its id and its catalog.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
         self.tree.drawn()
+    }
+
+    /// The members of the data in whose lists a component is drawn: see [`Tree::rows_of`].
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<Rows> {
+        self.tree.rows_of(id, known)
     }
 
     /// Whether it has a component that its root does not reach. A page does not draw it.

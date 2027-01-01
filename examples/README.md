@@ -5,7 +5,7 @@ that uses it in a browser.
 
 | Open | For | It shows |
 |---|---|---|
-| [`agent-ui/assistant`](agent-ui/assistant/README.md) | An agent that talks with a person | Words and screens side by side, a question before what cannot be undone, a second screen that is written piece by piece, and an agent that takes long |
+| [`agent-ui/assistant`](agent-ui/assistant/README.md) | An agent that talks with a person | Words and screens side by side, a question before what cannot be undone, a form for a day and a reason, a second screen that is written piece by piece, and an agent that takes long |
 | [`agent-ui/board`](agent-ui/board/README.md) | An agent that shows numbers of your own | Figures and a table from records in the application's store, sorting by a press, more rows by a press, and a thread that remembers nothing |
 
 Both draw the first response on the server, work by rules without a key, and take a model in place of the rules the

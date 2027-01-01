@@ -49,7 +49,7 @@ const AN_ENTRY: usize = 8;
 const AN_OFFSET: usize = 56;
 
 /// What `email` says of a text that is no address. The page's own words, which an application may replace there.
-const NO_ADDRESS: &str = "Please enter a valid email address (e.g. user@example.com).";
+pub(crate) const NO_ADDRESS: &str = "Please enter a valid email address (e.g. user@example.com).";
 
 /// The arguments of a call, by name.
 type Arguments<'a, 'n> = Vec<(&'n str, Resolved<'a>)>;

@@ -13,8 +13,8 @@ it("an approval form is drawn inside the application's frame", async () => {
   await page.asks({ id: 'i', message: 'Session expired. Enter your password.', responseSchema: object({ password: { type: 'string', title: 'Password', description: 'Your bank' } }, ['password'], { title: 'Your bank' }) });
   const [frame, ...others] = page.frames();
   expect(others).toEqual([]);
-  expect(frame?.getAttribute('aria-label')).toBe('Reports assistant: question 1 of 1');
-  expect([frame?.querySelector('.a2ui-surface-label')?.textContent, page.sentence()]).toEqual(['Reports assistant: question 1 of 1', 'Reports assistant is waiting for your answer.']);
+  expect(frame?.getAttribute('aria-label')).toBe('Reports assistant');
+  expect([frame?.querySelector('.a2ui-surface-label')?.textContent, page.sentence()]).toEqual(['Reports assistant', 'Reports assistant is waiting for your answer.']);
   const made = [...document.querySelectorAll('*')].filter(element => !before.has(element));
   expect(made.length).toBeGreaterThan(10);
   // The words of the agent are in the one box that components are drawn in, and the label is not.

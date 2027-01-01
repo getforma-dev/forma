@@ -49,7 +49,7 @@ function isSameOrigin(url: string): boolean {
 }
 
 /** Settles as `promise` does, or rejects once `signal` aborts, whether or not the other side listens to it. */
-function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+export function untilAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
     const abort = () => reject(signal.reason);
     if (signal.aborted) abort();
@@ -79,6 +79,10 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   const failure: RunFailure = {
     kind: 'http', status: response.status,
     message: response.ok ? 'the response is not text/event-stream' : `HTTP ${response.status}`,
+    // The answer is of another address than the one that was asked: the page of a sign-in, usually, or its 401 or 403.
+    // Not from 404 on: then that address is the agent's own route, which has moved, and is not there, takes no POST,
+    // or is busy or down. A code of the server's own stands.
+    ...(response.redirected && response.status < 404 && { code: 'REDIRECTED' }),
   };
   // A number of seconds, or a date, which HTTP always writes in GMT. No more than 23 days, because a timer waits hardly longer
   // and one that is set for more goes at once.

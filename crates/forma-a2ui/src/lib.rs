@@ -19,6 +19,53 @@
 //! A [`Surface`] is built from components and data and becomes a message. [`diff`] says what to send when it
 //! changes, and [`decode_action`] reads what a person did on it.
 //!
+//! The smallest screen, with the `basic` feature. The README of the crate has the two lines that it prints.
+//!
+//! ```
+//! # #[cfg(feature = "basic")]
+//! # mod smallest {
+//! use std::sync::Arc;
+//!
+//! use forma_a2ui::basic::{Button, Column, Text, CATALOG};
+//! use forma_a2ui::typed::Event;
+//! use forma_a2ui::{diff, Catalog, Difference, Problem, Surface};
+//! use serde_json::json;
+//!
+//! /// The screen for a number of orders: a line, and a button under it.
+//! fn screen(orders: u32, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
+//!     let mut surface = Surface::new("orders", catalogs)?;
+//!     surface
+//!         .add("root", Column::new().children(["total", "send"]))?
+//!         .add("total", Text::new().text(format!("{orders} orders")))?
+//!         .add("send", Button::new().child("label").action(Event::new("send_orders")))?
+//!         .add("label", Text::new().text("Send"))?;
+//!     Ok(surface)
+//! }
+//!
+//! fn main() -> Result<(), Vec<Problem>> {
+//!     // Once, when the server starts: the catalog that the page draws with.
+//!     let document = serde_json::from_str(CATALOG).expect("the document is JSON");
+//!     let catalogs = [Arc::new(Catalog::from_json(&document).expect("a catalog"))];
+//!
+//!     // For a page that shows nothing yet: the whole screen, as one message.
+//!     let shown = screen(3, &catalogs)?;
+//!     println!("{}", json!(shown.paint()?));
+//!     // For a page that shows it: what changed, and nothing else.
+//!     if let Difference::Changes(messages) = diff(&shown, &screen(4, &catalogs)?)? {
+//!         println!("{}", json!(messages));
+//!     }
+//!     Ok(())
+//! }
+//! # pub fn run() -> Result<(), Vec<Problem>> { main() }
+//! # }
+//! # fn main() {
+//! #     #[cfg(feature = "basic")]
+//! #     smallest::run().expect("the screen is right");
+//! # }
+//! ```
+//!
+//! Without a builder, [`check_message`] says of any message why a page would refuse it:
+//!
 //! ```
 //! use std::sync::Arc;
 //!

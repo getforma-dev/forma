@@ -84,6 +84,26 @@ release record, a competing `v3.2.1` claim or changed bytes fail reconciliation.
 This record covers only inventory. It grants no qualification, performance
 baseline or soak credit and leaves the historical exemptions unchanged.
 
+## Router 3.2.1 maintenance release
+
+Only the stable `router-v3.2.1` release in `getforma-dev/forma` may record
+`@getforma/router@3.2.1`. The conditions are the ones of the compiler release
+above, and the same code checks them. The sole uploaded asset must be
+`router-release-record.json` (at most 4,096 bytes), and its record differs in
+these fields only.
+
+- `tag` is `router-v3.2.1`, `commit` is the commit of that tag and `run` is its
+  publication run.
+- `packages` contains one entry. Its `registry` is `npm`, `name` is
+  `@getforma/router`, `version` is `3.2.1`, `file` is
+  `getforma-router-3.2.1.tgz` and `sha256` must equal the reviewed archive
+  digest pinned in `scripts/registry-reconcile.mjs`.
+
+After the publication run succeeds, run the weekly workflow and check
+`verifiedArchives` for the router entry with source kind `router-patch`. This
+record also covers only inventory. The router's `baseline` stays empty, and the
+placeholder `0.0.0-stage` below keeps its own receipt.
+
 ## Inventory-only publication recovery
 
 A finite, audited recovery plan may bind an earlier publication to a later normal
