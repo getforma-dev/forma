@@ -30,7 +30,7 @@ import { CliRefusal } from './codes.js';
 import type { CatalogueEntry, CatalogueLookup, RawDiagnostic } from './render.js';
 import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
-import { outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
+import { esbuildFolder, outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
 import { projectText } from './render.js';
 import { shownVersion, versionInText } from './versions.js';
 
@@ -143,13 +143,12 @@ function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?
 }
 
 /**
- * Resolves `node_modules/<name>`'s entry file and checks that its real path lies
- * under the real path of `npmDir/node_modules`; refuses with CLI-002 otherwise.
- * Returns null when the package is not installed.
+ * Resolves `node_modules/<name>`'s entry file, or that of `pkgDir`, and checks
+ * that its real path lies under the real path of `npmDir/node_modules`; refuses
+ * with CLI-002 otherwise. Returns null when the package is not installed.
  */
-export function resolveInstalled(npmDir: string, name: string, allowMain: boolean, at?: RunsIn): { file: string; version: string } | null {
+export function resolveInstalled(npmDir: string, name: string, allowMain: boolean, at?: RunsIn, pkgDir: string = path.join(npmDir, 'node_modules', ...name.split('/'))): { file: string; version: string } | null {
   const nodeModules = path.join(npmDir, 'node_modules');
-  const pkgDir = path.join(nodeModules, ...name.split('/'));
   if (!existsSync(path.join(pkgDir, 'package.json'))) return null;
   const pkg = readPackageJson(pkgDir);
   if (!pkg) throw reinstall(npmDir, at, `${name} in node_modules has an unreadable package.json`);
@@ -332,9 +331,9 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   }
 }
 
-/** The app's own esbuild, from its node_modules (a direct devDependency of every template). */
+/** The app's own esbuild: the one that its build loads (esbuildFolder). */
 export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEsbuild> {
-  const found = resolveInstalled(npmDir, 'esbuild', true, at);
+  const found = resolveInstalled(npmDir, 'esbuild', true, at, esbuildFolder(npmDir));
   if (!found) throw reinstall(npmDir, at, 'esbuild is not installed beside @getforma/compiler', { dir: npmDir, untrusted_fields: ['dir'] });
   const mod = (await importInstalled(found, 'esbuild', npmDir, at)) as Record<string, unknown> & { default?: Record<string, unknown> };
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;

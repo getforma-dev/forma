@@ -33,6 +33,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma verify full` compiled a crate again in every run where the crate had a
   `build.rs` once, and `target/` was then copied from another checkout. It now
   compiles it once.
+- `forma check` bundles the pages with the esbuild that the app's build loads.
+  Where the app or another package, such as vite 4, brings an older esbuild than
+  `@getforma/build` needs, npm keeps two copies, and the check reported
+  `CHECK-001` for an app that builds.
 - The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]
