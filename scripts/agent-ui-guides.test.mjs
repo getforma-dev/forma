@@ -2,18 +2,23 @@
 // is held by a test, and its TypeScript compiles against the built packages. `agent-ui-guides.mjs` says which test
 // holds which block. A new guide is a new file, and this file needs no line for it.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import test from 'node:test';
 import ts from 'typescript';
-import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, slugOf } from './agent-ui-guides.mjs';
+import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, slugOf } from './agent-ui-guides.mjs';
 
 /** The guides of the plan, in the order of the index. One that is not written yet stands there without a link. */
 const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting'];
 /** The blocks that no test runs, each with the reason that its fence gives. A new one is a decision: add it here. */
 const NOT_RUN = [
+  ['components.md', 'the file is written by the build script of an application'],
   ['quickstart.md', 'the test runs in the clone that these lines make'],
 ];
+/** The example of a guide: the files that its blocks are a part of, as an application has them. */
+const exampleOf = name => `e2e/agent-ui/guides/${name.replace(/\.md$/, '')}/`;
 const STARTER = 'packages/create-app/unreleased/agent-surface';
 const read = file => readFileSync(join(ROOT, file), 'utf8');
 
@@ -101,25 +106,37 @@ test('every block of code is held by a test that is there, and the ones that no 
       assert(listed.has(name), `${name} has Rust, so ${HELD_BY.rust} lists it`);
       assert(existsSync(join(ROOT, 'crates/forma-a2ui/tests/guides', listed.get(name))), listed.get(name));
     }
-    if (has('bash') || has('diff')) assert(read(HELD_BY.bash).includes(`'${name}'`), `${name} has commands or changes, so ${HELD_BY.bash} runs them`);
+    if (has('bash') || has('diff') || has('css')) assert(read(HELD_BY.bash).includes(`'${name}'`), `${name} has commands, changes or a stylesheet, so ${HELD_BY.bash} runs them`);
   }
   assert.deepEqual(notRun, NOT_RUN);
 });
 
-/** What the compiler says of these files, with the settings of the starter's own `tsconfig.json`. */
-function compile(files) {
+/**
+ * What the compiler says of these files, with the settings of the starter's own `tsconfig.json`. A file that they
+ * import and that no block shows is taken from `under`, the example of the guide: what a build wrote, or a fixture.
+ */
+function compile(files, under) {
   const folder = `${ROOT}${FOLDER}/compiled/`;
   const { compilerOptions } = JSON.parse(read(`${STARTER}/admin/tsconfig.json`));
   const { options, errors } = ts.convertCompilerOptionsFromJson({ ...compilerOptions, outDir: undefined, rootDir: undefined, noEmit: true, types: [] }, folder);
   assert.deepEqual(errors, []);
   const sources = new Map([...files].map(([name, code]) => [folder + name, code]));
   const host = ts.createCompilerHost(options);
-  const { fileExists, readFile, getSourceFile } = host;
-  host.fileExists = file => sources.has(file) || fileExists(file);
-  host.readFile = file => sources.get(file) ?? readFile(file);
-  host.getSourceFile = (file, ...rest) => (sources.has(file) ? ts.createSourceFile(file, sources.get(file), options.target, true) : getSourceFile(file, ...rest));
+  const { fileExists, readFile, getSourceFile, directoryExists } = host;
+  // The compiler asks for a folder before it asks for a file in it.
+  host.directoryExists = name => [...sources.keys()].some(file => file.startsWith(`${name}/`)) || (under !== undefined && `${name}/`.startsWith(folder) && !!directoryExists?.(ROOT + under + `${name}/`.slice(folder.length))) || !!directoryExists?.(name);
+  /** Where a file of the application stands on disk, if the example has it. */
+  const kept = file => (under !== undefined && file.startsWith(folder) && !sources.has(file) && fileExists(ROOT + under + file.slice(folder.length)) ? ROOT + under + file.slice(folder.length) : undefined);
+  host.fileExists = file => sources.has(file) || kept(file) !== undefined || fileExists(file);
+  host.readFile = file => sources.get(file) ?? readFile(kept(file) ?? file);
+  host.getSourceFile = (file, ...rest) => {
+    const text = sources.get(file) ?? (kept(file) && readFile(kept(file)));
+    return text === undefined ? getSourceFile(file, ...rest) : ts.createSourceFile(file, text, options.target, true);
+  };
   const program = ts.createProgram([...sources.keys()], options, host);
-  const said = ts.getPreEmitDiagnostics(program).map(({ file, start, messageText }) => {
+  // What the compiler says inside a library of somebody else is not the guide's: the types of two of them need not agree.
+  const isTheirs = file => !!file && /\/node_modules\/(?!@getforma\/)/.test(file.fileName) && !/\/node_modules\/@getforma\//.test(file.fileName);
+  const said = ts.getPreEmitDiagnostics(program).filter(({ file }) => !isTheirs(file)).map(({ file, start, messageText }) => {
     const where = file ? `${file.fileName.replace(ROOT, '')}:${file.getLineAndCharacterOfPosition(start ?? 0).line + 1}: ` : '';
     return where + ts.flattenDiagnosticMessageText(messageText, ' ');
   });
@@ -133,7 +150,7 @@ test('the TypeScript of each guide compiles as an application has it, against th
   for (const [name, text] of guides()) {
     const files = scriptsOf(text);
     if (files.size === 0) continue;
-    const { said, read } = compile(files);
+    const { said, read } = compile(files, exampleOf(name));
     assert.deepEqual(said, [], name);
     // What a guide imports is what a package gives to an application: the built files, and no source.
     const ours = read.filter(file => /^packages\/[\w-]+\/(?!node_modules\/)/.test(file));
@@ -145,7 +162,7 @@ test('the TypeScript of each guide compiles as an application has it, against th
     for (const [file, code] of files) {
       const [imported] = /(?<=import \{ )\w+/.exec(code) ?? [];
       if (!imported) continue;
-      const wrong = compile(new Map([...files, [file, code.replace(imported, `${imported}Wrong`)]])).said;
+      const wrong = compile(new Map([...files, [file, code.replace(imported, `${imported}Wrong`)]]), exampleOf(name)).said;
       assert.match(wrong.join('\n'), new RegExp(`${imported}Wrong`), `${name}, ${file}`);
     }
   }
@@ -239,4 +256,229 @@ test('what the quickstart says of how long a person waits is what the recordings
   assert.deepEqual([models, waits.size], ['three', 3]);
   const catalogs = new Map(JSON.parse(read('evals/agent-ui/requests.json')).map(({ id, catalog }) => [id, catalog]));
   assert.deepEqual([others, new Set(runs.map(({ request }) => catalogs.get(request)))], ['one', new Set(['basic', 'workshop'])], 'the catalog of the starter is the Basic Catalog');
+});
+
+/** The files of a folder, each by its path from it, without what a tool wrote beside them. */
+const filesIn = (folder, at = '') => readdirSync(join(ROOT, folder, at), { withFileTypes: true }).flatMap(entry => (entry.isDirectory() ? (entry.name === 'node_modules' ? [] : filesIn(folder, `${at}${entry.name}/`)) : [`${at}${entry.name}`]));
+/** The guide says it, so a test may look for it. */
+const saysIn = name => { const flat = guide(name).replaceAll(/\s+/g, ' '); return words => { assert(flat.includes(words.replaceAll(/\s+/g, ' ')), `${name} says: ${words}`); return words; }; };
+
+test('a block that names a file of the example of its guide is that file, and the tests that the guides show are run', { timeout: 300_000 }, () => {
+  let held = 0;
+  for (const [name, text] of guides()) {
+    const example = exampleOf(name);
+    if (!existsSync(join(ROOT, example))) continue;
+    // TypeScript by its first line, and a stylesheet by its first comment. Blocks of one name are one file.
+    const sheets = new Map();
+    for (const { language, code, line } of blocksOf(text).filter(block => block.language === 'css')) {
+      const [, file] = /^\/\* ([\w./-]+\.css) \*\/\n/.exec(code) ?? [];
+      assert(file, `${name}, line ${line}: the first line of a css block names its file, as in /* src/app.css */`);
+      sheets.set(file, `${sheets.get(file) ?? ''}${code}`);
+    }
+    // A file that the guide goes on to change is held by the test that makes its changes.
+    const changes = new Set(blocksOf(text).filter(block => block.language === 'diff').map(block => fileOf(block)?.replace(/^admin\//, '')));
+    for (const [file, code] of [...scriptsOf(text), ...sheets]) {
+      if (changes.has(file) || !existsSync(join(ROOT, example, file))) continue;
+      assert.equal(read(example + file), code, `${name}: ${example}${file} is what the guide shows`);
+      held += 1;
+    }
+  }
+  // Every file of the example on testing is in its guide, but for what a recording and a build bring.
+  const shown = new Set(scriptsOf(guide('testing.md')).keys());
+  assert.deepEqual(filesIn(exampleOf('testing.md')).filter(file => !shown.has(file)).sort(), ['src/assistant.ts', 'tests/fixtures/lost-answer.json', 'tests/fixtures/two-rows.json']);
+  assert.deepEqual(filesIn(exampleOf('look.md')).sort(), ['src/app.css', 'src/layers.css']);
+  assert(held >= 8, `${held} files were compared`);
+
+  // Vitest, as an application runs it: in the folder of the example, with the configuration that the guide shows.
+  const vitest = join(ROOT, 'node_modules/vitest/vitest.mjs');
+  const config = join(ROOT, exampleOf('testing.md'), 'vitest.config.ts');
+  for (const [folder, least] of [[exampleOf('testing.md'), 6], [exampleOf('components.md'), 4]]) {
+    const tests = filesIn(folder).filter(file => file.endsWith('.test.ts'));
+    const written = tests.reduce((sum, file) => sum + read(folder + file).match(/^it\(/gm).length, 0);
+    assert(written >= least, `${folder} has ${written} tests`);
+    let printed;
+    try {
+      printed = execFileSync(process.execPath, [vitest, 'run', '--root', '.', '--config', config, '--reporter=json'], { cwd: join(ROOT, folder), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 240_000 });
+    } catch (error) {
+      assert.fail(`the tests of ${folder} fail: ${String(error.stdout).slice(0, 4000)}${error.stderr}`);
+    }
+    const { numTotalTests, numPassedTests, numFailedTests, numPendingTests } = JSON.parse(printed.slice(printed.indexOf('{')));
+    assert.deepEqual([numTotalTests, numPassedTests, numFailedTests, numPendingTests], [written, written, 0, 0], folder);
+  }
+  // The configuration is the one of the guide, and the sentences of an outcome that its tests expect are in the other guide's table.
+  for (const sentence of read(`${exampleOf('testing.md')}tests/page.test.ts`).matchAll(/toBe\('([A-Z][^']+\.)'\)/g)) assert(guide('conversation.md').includes(`| ${sentence[1]} |`), sentence[1]);
+});
+
+test('the guide on components: what it says of the types, of the text for a model, of a release and of the commands', { timeout: 120_000 }, async () => {
+  const says = saysIn('components.md');
+  const text = guide('components.md');
+  const folder = `${exampleOf('components.md')}src/catalogs/club/`;
+  const example = new Map(['catalog.ts', 'Goal.tsx', 'generated/types.ts', 'generated/page.ts'].map(file => [`src/catalogs/club/${file}`, read(folder + file)]));
+  /** What the compiler says of the example with one line of it changed. */
+  const after = (file, from, to) => {
+    const code = example.get(`src/catalogs/club/${file}`);
+    assert.equal(code.split(from).length, 2, from);
+    return compile(new Map([...example, [`src/catalogs/club/${file}`, code.replace(from, to)]]), exampleOf('components.md')).said.join('\n');
+  };
+  assert.deepEqual(compile(example, exampleOf('components.md')).said, []);
+  // A setting without its sentence does not compile.
+  says('Without the sentence it does not compile');
+  assert.match(after('catalog.ts', "target: [number, 'What is needed. More than 0.'],", 'target: [number],'), /catalog\.ts:\d+: .*not assignable/);
+  // A handler writes what is bound, and raises what is declared.
+  says("`set('label', ...)` compiles, and `set('target', ...)` and `raise('take')` do not");
+  const click = "if ((event.target as Element).closest('button')) raise('give', 'once');";
+  assert.equal(after('Goal.tsx', "input({ event, set }) {", "input({ event, set }) { set('label', 'A roof');"), '');
+  assert.match(after('Goal.tsx', "input({ event, set }) {", "input({ event, set }) { set('target', 1);"), /Goal\.tsx:\d+: Argument of type '"target"' is not assignable/);
+  assert.match(after('Goal.tsx', click, "raise('take');"), /Goal\.tsx:\d+: Argument of type '"take"' is not assignable/);
+  // A bound setting may be nothing yet, and the generated files are what the declaration gives today.
+  assert.match(example.get('src/catalogs/club/generated/types.ts'), /export interface GoalProps \{[^}]*\n {2}raised\?: number;[^}]*\n {2}target: number;[^}]*\n {2}give: boolean;/);
+  const { writeCatalog } = await import('@getforma/a2ui/build');
+  const declared = async (in_, mark = '') => (await import(`${pathToFileURL(join(ROOT, in_, 'catalog.ts')).href}${mark}`)).default;
+  assert.deepEqual(writeCatalog(await declared(folder), join(ROOT, folder), { check: true }), [], 'run e2e/agent-ui/guides/write.mjs');
+
+  // The words of the vocabulary are those that the entry has.
+  const define = await import('@getforma/a2ui/define');
+  const table = text.split('| In `props` |')[1].split('\n\n')[0];
+  const words = [...table.matchAll(/^\| ((?:`[^`]+`[^|`]*)+)\|/gm)].flatMap(([, cell]) => [...cell.matchAll(/`(\w+)/g)].map(([, word]) => word));
+  assert(words.length >= 15, `${words}`);
+  for (const word of [...words, 'defineComponent', 'defineCatalog', 'when', 'keyIn', 'inPage', 'named']) assert(Object.hasOwn(define, word), `@getforma/a2ui/define has ${word}`);
+
+  // What a model reads of the component is in the text that the build wrote, line for line, and the bytes are counted.
+  const instructions = read(`${folder}generated/instructions.md`);
+  const excerpt = blocksOf(text).find(({ language, code }) => language === 'text' && code.startsWith('// How far')).code;
+  assert(instructions.includes(excerpt), 'the text for a model has the excerpt');
+  const bytes = count => Buffer.byteLength(count).toLocaleString('en-US');
+  says(`for this catalog it is ${bytes(instructions)} bytes, of which the component is ${bytes(excerpt.trimEnd())}.`);
+  for (const sentence of ['What came in so far.', 'such as "A new roof"', 'Bind it: typing writes it.']) assert(excerpt.includes(sentence) && text.includes(`\`${sentence}\``), sentence);
+  // Nothing of the drawing is in the document: a rule of `derive`, a state, a word of the view.
+  const document = read(`${folder}generated/catalog.json`);
+  assert(!/derive|filled|goal-bar|inPage/.test(document) && /"step"/.test(read(`${folder}generated/server.json`)));
+  says('`derive`, `state` | No. They are in `server.json` and in the script of the page, and not in the document');
+
+  // A release: the document is kept, and another sentence under its id stops the build with what the guide quotes.
+  const copy = mkdtempSync(join(ROOT, 'e2e/agent-ui/guides/.release-'));
+  try {
+    cpSync(join(ROOT, folder), copy, { recursive: true });
+    cpSync(join(copy, 'generated/catalog.json'), join(copy, 'published/v1.json'));
+    const relative = copy.slice(ROOT.length);
+    assert.deepEqual(writeCatalog(await declared(relative), copy, { check: true }), [], 'a release changes nothing');
+    const source = read(`${relative}/catalog.ts`);
+    writeFileSync(join(copy, 'catalog.ts'), source.replace("'What came in so far.'", "'What came in so far, in the unit.'"));
+    let refused;
+    try { writeCatalog(await declared(relative, '?sentence'), copy); } catch (error) { refused = error; }
+    assert.equal(refused?.code, 'FORMA_E_CATALOG_PUBLISHED');
+    assert(refused.message.includes(/says\s+(`Goal\.raised\.description was [^`]+`)/.exec(text)[1].replaceAll(/[`\n]/g, m => (m === '`' ? '' : ' '))), refused.message);
+    assert(refused.message.includes('Give the changed catalog the id "https://example.com/catalogs/club/v2/catalog.json"'), refused.message);
+    assert.equal(read(`${relative}/generated/catalog.json`), document, 'and nothing is written');
+    // With the new id it is taken, and the document of the release stays.
+    writeFileSync(join(copy, 'catalog.ts'), source.replace('/club/v1/', '/club/v2/').replace("'What came in so far.'", "'What came in so far, in the unit.'"));
+    assert(writeCatalog(await declared(relative, '?version'), copy).includes('generated/catalog.json'));
+    assert.equal(read(`${relative}/published/v1.json`), document);
+  } finally {
+    rmSync(copy, { recursive: true, force: true });
+  }
+  // The lines of `forma catalog diff` that the guide shows are in the words of the command. Its own tests run it.
+  const command = read('packages/cli/src/commands/catalog.ts') + read('packages/cli/src/core/catalog-diff.ts');
+  const printed = blocksOf(text).find(({ language, code }) => language === 'text' && code.startsWith('for a page and for a model:')).code.split('\n');
+  for (const words of ['for a page and for a model:', 'for a model only:', ' (an older page may refuse it)', 'may refuse what a server with the newer document sends', 'can now be ', 'the sentence']) {
+    assert(command.includes(words), `forma catalog diff says: ${words}`);
+    assert(printed.some(line => line.includes(words.trim())), words);
+  }
+  for (const code of ['A2UI_CATALOG_MISMATCH', 'BUILD-610']) says(`\`${code}\``);
+  assert(read('packages/a2ui/dist/conversation.js').includes('A2UI_CATALOG_MISMATCH'));
+});
+
+test('the guide on the look: its names, its numbers and its sentences are those of the stylesheet and of the package', () => {
+  const says = saysIn('look.md');
+  const text = guide('look.md');
+  const sheet = read('packages/a2ui/src/basic/basic.css');
+  assert(existsSync(join(ROOT, 'packages/a2ui/dist/basic.css')));
+  // Every name of the guide is read by the stylesheet, and each default that the guide gives is the one there.
+  const names = [...new Set(proseOf(text.replaceAll('`', '')).match(/--a2ui-[a-z-]+[a-z]/g))];
+  assert(names.length >= 18, `${names.length} names`);
+  for (const name of names) assert(sheet.includes(`var(${name}`) || name === '--a2ui-color-' || name === '--a2ui-spacing-xs', name);
+  for (const range of ['--a2ui-spacing-xs', '--a2ui-spacing-l', '--a2ui-color-on-secondary', '--a2ui-color-on-surface', '--a2ui-color-on-input']) assert(sheet.includes(`var(${range}`), range);
+  for (const [name, fallback] of [['--a2ui-border-radius', '0.5rem'], ['--a2ui-border-width', '1px'], ['--a2ui-grid-base', '0.5rem'], ['--a2ui-font-scale', '1.2'], ['--a2ui-line-height-headings', '1.2'], ['--a2ui-top', '0px']]) assert(sheet.replaceAll(/\s+/g, '').includes(`var(${name},${fallback})`), `${name}: ${fallback}`);
+  for (const name of ['--bg', '--fg', '--muted', '--accent', '--border']) assert(sheet.includes(`var(${name}`) && text.includes(`\`${name}\``), name);
+  // The layer, the classes, and that it has no rule for print.
+  assert.match(sheet, /@layer a2ui\s*\{/);
+  for (const name of text.match(/`a2ui-[a-z-]+`/g)) assert(sheet.includes(`.${name.slice(1, -1)}`), name);
+  assert(!/print/.test(sheet));
+  says('`basic.css` has no rule for print');
+  // What moves: once in 1.6 seconds, after half a second, in an eighth of a second, and only for who did not ask for less.
+  says('once in 1.6 seconds');
+  const moves = [...sheet.matchAll(/(?<![\w-])(animation|transition): ([^;}]+)/g)];
+  assert.deepEqual(moves.map(([, kind, how]) => `${kind} ${/^a2ui-wait 1\.6s |^opacity 0s 0\.5s$|^background-color 0\.12s, color 0\.12s, border-color 0\.12s$/.exec(how)?.[0].trim()}`).sort(), ['animation a2ui-wait 1.6s', 'animation a2ui-wait 1.6s', 'animation a2ui-wait 1.6s', 'transition background-color 0.12s, color 0.12s, border-color 0.12s', 'transition opacity 0s 0.5s']);
+  // Each of them stands in a block for a person who did not ask for less motion, but for the line that only comes.
+  const STILL = '@media (prefers-reduced-motion: no-preference)';
+  /** Whether a place of the sheet is in the block that begins at `from`. */
+  const isIn = (from, index) => {
+    let depth = 0;
+    for (let at = sheet.indexOf('{', from); at < index; at += 1) {
+      depth += sheet[at] === '{' ? 1 : sheet[at] === '}' ? -1 : 0;
+      if (depth === 0) return false;
+    }
+    return true;
+  };
+  for (const { 0: rule, index } of moves) {
+    const from = sheet.lastIndexOf(STILL, index);
+    assert.equal(from >= 0 && isIn(from, index), !rule.startsWith('transition: opacity'), rule);
+  }
+  assert(sheet.includes('[data-forma-working]') && text.includes('`[data-forma-working] > .a2ui-surface > .a2ui-surface-label::after`'));
+  assert.match(sheet, /--_a2ui-target: 24px/);
+  says('is never lower than 24 pixels');
+  // What is said, and how often: the numbers of the renderer, and the sentences of the package.
+  const announce = read('packages/a2ui/src/renderer/announce.ts');
+  const constant = name => Number(new RegExp(`const ${name} = ([\\d_]+);`).exec(announce)[1].replaceAll('_', ''));
+  assert.deepEqual([constant('QUIET'), constant('GAP'), constant('LONGEST'), constant('LENGTH')], [1_000, 5_000, 30_000, 1_000]);
+  says('Once, when it has been quiet for a second');
+  says('Nothing for five seconds after an announcement. An agent that never pauses is heard once in 30 seconds');
+  says('of 1,000 characters at most');
+  const built = readdirSync(join(ROOT, 'packages/a2ui/dist')).filter(file => file.endsWith('.js')).map(file => read(`packages/a2ui/dist/${file}`)).join('\n');
+  for (const sentence of ['Part of this could not be shown.', 'This could not be shown.']) assert(built.includes(`"${sentence}"`) && text.includes(`\`${sentence}\``), sentence);
+  assert(built.includes('"{label}: new content"') && text.includes('`Front desk: new content`'));
+  // `conversation` takes no words of the application: the guide says so, and the type is the list.
+  const options = /interface ConversationOptions \{([^]*?)\n\}/.exec(read('packages/a2ui/dist/conversation.d.ts'))[1];
+  assert(!/messages\??:/.test(options) && /labelOf\?/.test(options));
+  says('`conversation` has no option for them');
+  // The colours of the guide can be read: 4.5 to 1, each on its background, in both schemes.
+  const pairs = Object.fromEntries([...text.matchAll(/(--\w+): light-dark\((#\w{6}), (#\w{6})\)/g)].map(([, name, light, dark]) => [name, [light, dark]]));
+  const light = hex => { const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+  const contrast = (a, b) => (Math.max(light(a), light(b)) + 0.05) / (Math.min(light(a), light(b)) + 0.05);
+  for (const scheme of [0, 1]) {
+    for (const name of ['--fg', '--muted']) assert(contrast(pairs[name][scheme], pairs['--bg'][scheme]) >= 4.5, `${name} on --bg, ${scheme ? 'dark' : 'light'}`);
+    assert(contrast(pairs['--accent'][scheme], scheme ? '#000000' : '#ffffff') >= 4.5, `the words on --accent, ${scheme ? 'dark' : 'light'}`);
+  }
+  says('need a contrast of 4.5 to 1');
+});
+
+test('the guide on testing: the numbers and the names that it gives are those of the packages', () => {
+  const says = saysIn('testing.md');
+  const text = guide('testing.md');
+  // A page gives up an agent that says nothing after the time that the client has by default.
+  const [, idle] = /idleTimeoutMs: ([\d_]+),/.exec(read('packages/ag-ui/src/limits.ts'));
+  assert.equal(Number(idle.replaceAll('_', '')), 30_000);
+  says('After 30 seconds of silence the page gives it up, and the outcome is `cut`');
+  assert.match(read(`${exampleOf('testing.md')}tests/page.test.ts`), /advanceTimersByTimeAsync\(30_100\);\n {2}expect\(\(await silence\)\.kind\)\.toBe\('cut'\)/);
+  // The tabs of the inspector, in its own order.
+  const [, tabs] = /=> \(\{\n? *(Runs: [^}]+?),?\n? *\}\)|\{ *(Runs: [^}]+) *\}/.exec(read('packages/a2ui/src/inspector/panel.ts')) ?? [];
+  const named = [...read('packages/a2ui/src/inspector/panel.ts').matchAll(/\b(Runs|Events|Messages|Surfaces|Data|Problems|Replay): \w+/g)].map(([, name]) => name);
+  const rows = [...text.split('| Tab | What it shows |')[1].split('\n\n')[0].matchAll(/^\| (\w+) \|/gm)].map(([, name]) => name);
+  assert.deepEqual(rows, [...new Set(named)]);
+  assert.equal(rows.length, 7, `${tabs}`);
+  // The steps of a scripted agent, and the calls of a test screen, are exports and members of the built entries.
+  const agent = read('packages/ag-ui/dist/testing.d.ts') + readdirSync(join(ROOT, 'packages/ag-ui/dist')).filter(file => file.endsWith('.d.ts')).map(file => read(`packages/ag-ui/dist/${file}`)).join('\n');
+  for (const name of ['scriptAgent', 'message', 'pause', 'cut', 'hang', 'refuse', 'recordedAnswers']) assert(new RegExp(`\\b${name}\\b`).test(agent) && text.includes(name), name);
+  const screen = readdirSync(join(ROOT, 'packages/a2ui/dist')).filter(file => file.endsWith('.d.ts')).map(file => read(`packages/a2ui/dist/${file}`)).join('\n');
+  for (const name of ['drawSurface', 'drawRecording', 'paint', 'element', 'write', 'send', 'data', 'actions', 'reports', 'dispose']) assert(new RegExp(`\\b${name}\\b`).test(screen) && text.includes(name), name);
+  // The recordings of the example are the ones that the packages hold to their own tests: stand-ins, and no word of a person.
+  for (const [mine, theirs] of [['lost-answer.json', 'packages/ag-ui/tests/fixtures/lost-answer.json'], ['two-rows.json', 'packages/a2ui/tests/fixtures/orders.json']]) {
+    assert.equal(read(`${exampleOf('testing.md')}tests/fixtures/${mine}`), read(theirs), mine);
+    assert.equal(JSON.parse(read(theirs)).scrubbed, true);
+  }
+  // The method of the evaluation is the one that its own page describes.
+  const evaluation = read('evals/agent-ui/README.md');
+  for (const words of ['The lists were written before the first answer', 'The answers are recorded', 'no model, no key and no network']) assert(evaluation.includes(words), words);
+  says('The lists are written before the first answer');
+  assert.doesNotMatch(text.split('## A model that answers from a file')[1].split('\n## ')[0], /\d+ of \d+|\d+ %|\d seconds/, 'the method, and none of its numbers');
 });

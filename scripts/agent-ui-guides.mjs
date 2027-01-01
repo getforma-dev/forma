@@ -7,6 +7,7 @@
 // | `ts`, `tsx` | `scripts/agent-ui-guides.test.mjs` compiles it against the built packages, with the settings of the starter. The first line names its file, as in `// assistant.ts`, and blocks of one name are one file, in their order |
 // | `rust` | A module of `crates/forma-a2ui/tests/guides/` has it word for word, where it is compiled and run. `main.rs` there lists each guide with its module |
 // | `bash`, `diff` | `e2e/agent-ui/guides.test.mjs` runs the commands in a folder outside of the repository, and makes the change |
+// | `css` | `e2e/agent-ui/guides.test.mjs` has a browser draw with it. The first line names its file, as in `/* app.css */`, and blocks of one name are one file |
 // | `text` | No code: a picture in words, or what a program printed |
 //
 // A block that no test can run says why in its fence, as in ```` ```bash not-run="why" ````, and the test counts those.
@@ -24,6 +25,7 @@ export const HELD_BY = {
   rust: 'crates/forma-a2ui/tests/guides/main.rs',
   bash: 'e2e/agent-ui/guides.test.mjs',
   diff: 'e2e/agent-ui/guides.test.mjs',
+  css: 'e2e/agent-ui/guides.test.mjs',
   text: null,
 };
 
@@ -132,3 +134,29 @@ export function scriptsOf(text) {
   }
   return files;
 }
+
+/**
+ * The changes of a `diff` block, one for each place: the lines that stand there before, and after. A line that begins
+ * with a space stays as it is, and a line of `@@` parts two places of one file.
+ * @returns {{ from: string, to: string }[]}
+ */
+export function changesOf({ code, line }) {
+  return code.split(/^@@.*\n/m).filter(part => part.trim() !== '').map(part => {
+    const lines = part.split('\n').slice(0, -1);
+    for (const one of lines) if (one !== '' && !'-+ '.includes(one[0])) throw new Error(`line ${line}: a line of a diff begins with -, + or a space`);
+    const take = signs => lines.filter(one => one === '' || signs.includes(one[0])).map(one => `${one.slice(1)}\n`).join('');
+    return { from: take('- '), to: take('+ ') };
+  });
+}
+
+/** A text after the changes of a `diff` block. Each change has its place in the text once. */
+export function changed(text, block) {
+  for (const { from, to } of changesOf(block)) {
+    if (from === '' || text.split(from).length !== 2) throw new Error(`line ${block.line}: the lines that go or stay stand in the file once, as one piece:\n${from}`);
+    text = text.replace(from, () => to);
+  }
+  return text;
+}
+
+/** The file that the paragraph before a block names last, in backticks: where a change is made. */
+export const fileOf = ({ before }) => [...before.matchAll(/`([\w./-]+\.\w+)`/g)].at(-1)?.[1];
