@@ -311,15 +311,17 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 
 | What | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| All of `packages/a2ui`: tests, of them ended early, time | 788 with the development build's, 0, 5.5 min | 735, 83, 8.5 min | 735, 86, 7 to 11 min |
-| The files that say "yes": tests, of them ended early, time | | 328, 22, 3.0 min | 328, 25, 2.1 min |
-| `packages/a2ui-data` | 26 tests, 8 s | 26, 35 s | 26, 13 s |
-| The served example, without the server's own tests | 21 tests, 28 s | 21, 52 s | 21, 44 s |
+| All of `packages/a2ui` | 5.5 min, with the tests of the development build | 8.5 min | 7 to 11 min |
+| The files that say "yes" | | 3.0 min | 2.1 min |
+| `packages/a2ui-data` | 8 s | 35 s | 13 s |
+| The served example, without the server's own tests | 28 s | 52 s | 44 s |
 | The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
+
+How many tests there are, `npx playwright test --list` says in the folder of a package.
 
 ### A test that does not run to its end
 
-A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox: 83 of 735 tests. In WebKit three more end early, for the last two rows here.
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox. In WebKit three more end early, for the last two rows here.
 
 | Why | Where | In |
 |---|---|---|

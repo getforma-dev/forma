@@ -401,7 +401,11 @@ ordinary CI still runs every stage of this entrypoint, and no N7 pass is claimed
 | `check` | `npm run check -- framework` | everything but the row below |
 | `check-agent-ui` | `npm run check -- agent-ui` | the crates `forma-ag-ui` and `forma-a2ui` with all features; the unit tests of `packages/ag-ui`, `packages/a2ui` and `packages/a2ui-data`; their types, sizes, guards and browser tests; the interop tests |
 
-Both install and build the npm packages. There is one list, the `stages` of
+A third job, `agent-ui-engines`, runs in Firefox and in WebKit, on macOS, what can differ between engines. Here
+`npm run test:engines -w packages/a2ui -w packages/a2ui-data` runs all browser tests of the agent UI in the three
+engines, after `npx playwright install`. See ["Three engines"](design/agent-ui/CONFORMANCE.md#three-engines).
+
+The first two install and build the npm packages. There is one list, the `stages` of
 [check-scheduler-workload.json](../scripts/check-scheduler-workload.json): each stage
 names its part or parts, and one that does work of both is split into a piece for each.
 A stage in neither part, or in no list, is refused before any work starts, and

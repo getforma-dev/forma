@@ -3366,6 +3366,21 @@
       "covers": []
     },
     {
+      "id": "forma-asked-again",
+      "protocol": "ag-ui",
+      "title": "A run that only asked an open question again",
+      "status": "addition",
+      "use": "All of them",
+      "rule": null,
+      "ticket": [
+        "FORMA-597"
+      ],
+      "where": "`metadata.forma.askedAgain` on the `RUN_FINISHED` with the interrupts",
+      "versionField": "`metadata.forma.askedAgain.version`",
+      "peer": "Ignores it, and may send the words again with the answers, which the server takes",
+      "covers": []
+    },
+    {
       "id": "forma-placeholder-hint",
       "protocol": "a2ui",
       "title": "The placeholder hint",

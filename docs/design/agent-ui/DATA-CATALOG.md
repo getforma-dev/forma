@@ -144,7 +144,7 @@ export default defineCatalog({
 | A setting that takes a path and nothing else | No. The standard has it: a catalog may refer to `DataBinding` (`a2ui_protocol.md:605`) | Not asked for yet (section 3) |
 
 **Sorting.** Two things, kept apart. How the rows stand is in the data: `sorted` of a column, written by whoever put the rows in order, and `aria-sort` is that and nothing else. What a person asks for is in `sortBy` and `descending`. A press on a heading writes both and raises `sort`: the other way round if the rows stand by this column, else the largest first for numbers and the smallest first for the rest. The application's server gets the action ([BRIDGE.md](BRIDGE.md) 3.2) and sends the rows in the new order, with their `sorted`. Whether it asks a model for that is its own choice.
-So the mark is right in the first HTML, also when nobody pressed. While the answer is on its way, the old rows stand under the old mark, and nothing on the page says yet that it is (FORMA-624). When the request fails or is refused, both stay, nothing shows what was asked for, and the same press asks the same again.
+So the mark is right in the first HTML, also when nobody pressed. While the answer is on its way, the old rows stand under the old mark, and after half a second a line along the top of the frame says that the assistant is working (FORMA-624). When the request fails or is refused, both stay, nothing shows what was asked for, and the same press asks the same again.
 The page does not sort, for two reasons. A view is given a list in the order of the data, and no rule gives it another: sorting in the page is a third rule, which [DEFINITION.md](DEFINITION.md) section 8 keeps for a new decision. And a page that holds 200 of 12,400 rows and sorts them shows the largest of 200 as the largest.
 **Recommended:** the action first. Then the rule, for a table that is whole (no `total`), which must then give `aria-sort` too: ticket D5, with its own decision. **Against:** a request for a table of five rows, and no sorting with scripts off.
 
@@ -411,7 +411,7 @@ The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/cor
 | Part | Estimate of section 5 | Measured |
 |---|---|---|
 | `@getforma/a2ui-data`, added to a page that has `@getforma/a2ui` and the Basic Catalog | 2,060 for the catalog, `Table` and `Figure` | 3,373. The allowance is 3,500 (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`) |
-| `data.css`, linked | 1,300 | 2,347. The rules for the three ways of a value, for where a number stands, for paper and for the shade of a box that scrolls are what the estimate did not have |
+| `data.css`, linked | 1,300 | 2,724. The rules for the three ways of a value, for where a number stands, for paper and for the shade of a box that scrolls are what the estimate did not have |
 | A page that does not use the package | 60 at most, for what every catalog gains | 21: the language and the time zone for a function of `derive`. The rule on a nested list, the words and the build cost a page nothing |
 
 **What the package had to work around.** Each is something that every application with a catalog of its own meets.
