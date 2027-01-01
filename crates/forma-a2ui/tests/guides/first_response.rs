@@ -53,7 +53,7 @@ struct Host {
 /// The screen of the guests: when the dinner is, who comes, and a field for one more.
 fn guests(dinner: &Dinner, draft: &str, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
     let rows: Vec<Value> = dinner.guests.iter().map(|name| json!({ "name": name })).collect();
-    // The page writes the day in the language and the time zone of the person. A server does not know either.
+    // The browser writes the day, in the language of the page and in the time zone that both sides name.
     let when = call::FormatDate::new().value(path("/at")).format("EEEE, d MMMM, HH:mm");
     let add = Event::new("add").context("name", path("/draft"));
     let mut surface = Surface::new("guests", catalogs)?;
@@ -274,6 +274,11 @@ async fn what_only_a_browser_knows_is_left_empty_and_the_block_says_what_the_ser
     let when = &block["messages"][0]["createSurface"]["components"][2];
     assert_eq!(when["text"]["@call"], "formatDate");
     assert_eq!(block["messages"][0]["createSurface"]["dataModel"]["at"], "2027-03-06T18:30:00Z");
+    // So the line gets its text only when the script runs, and what stands under it moves. The guide says so.
+    let guide = GUIDE.split_whitespace().collect::<Vec<_>>().join(" ");
+    let says = "A line that the server left empty, such as a date or the hint under a field, gets its text when the \
+                script runs, and what stands under it moves down.";
+    assert!(guide.contains(says), "{says}");
     // What both sides have to say the same stands in the block, and the page compares it with its own.
     let said = |block: &Value| (block["locale"].clone(), block["timeZone"].clone(), block["mediaOrigins"].clone());
     assert_eq!(said(&block), (json!("en"), json!("Europe/Lisbon"), json!(["https://app.example"])));

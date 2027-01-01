@@ -141,3 +141,22 @@ pub(crate) fn refused(events: &[Event]) -> Vec<String> {
 pub(crate) fn kinds(events: &[Event]) -> Vec<String> {
     events.iter().map(|event| json!(event)["type"].as_str().unwrap_or_default().to_owned()).collect()
 }
+
+/// The words of a piece of HTML, in their order, without its elements and its block.
+pub(crate) fn words(html: &str) -> String {
+    let html = html.split("<script type=\"application/json\">").next().unwrap_or_default();
+    let mut words = String::new();
+    let mut is_tag = false;
+    for letter in html.chars() {
+        match letter {
+            '<' => is_tag = true,
+            '>' => {
+                is_tag = false;
+                words.push(' ');
+            }
+            letter if !is_tag => words.push(letter),
+            _ => {}
+        }
+    }
+    words.split_whitespace().collect::<Vec<_>>().join(" ")
+}

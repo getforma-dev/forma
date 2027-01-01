@@ -20,10 +20,22 @@ struct Bread {
     bread: String,
     sold: u32,
 }
+
+/// The screen of the week: one table.
+fn week(breads: &[Bread], catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
+    let columns = [Column::text("bread", "Bread"), Column::number("sold", "Sold")];
+    let table = Dataset::from_records(columns, breads).map_err(Failed::other)?;
+    let mut surface = Surface::new("week", catalogs)?;
+    surface
+        .add("root", Table::new().title("Bread this week").data(path("/app/breads")))?
+        .data("/app/breads", table.placed())?;
+    Ok(surface)
+}
 ```
 
-`Column` and `Dataset` are of `forma_a2ui::dataset`, `Table` is of `forma_a2ui::data`, and `path` of
-`forma_a2ui::typed`. With two records a person sees this, also before any script has run:
+`Column` and `Dataset` are of `forma_a2ui::dataset`, `Table` is of `forma_a2ui::data`, `path` of
+`forma_a2ui::typed`, and `Failed` of `forma_a2ui::conversation`. `screen` of your trait hands the surface on with
+`Ok(week(&breads, showing.catalogs)?.into())`. With two records a person sees this, also before any script has run:
 
 | Bread | Sold |
 |---|---:|
@@ -81,7 +93,7 @@ export const talk = conversation({
 |---|---|
 | The server | `add` refuses the table: its catalog "is not here" |
 | The build | The server does not start, and says that the manifest lists no views for the catalog |
-| The page | The agent refuses its requests, and your log hears `REPLY_FAILED` with the catalogs that both sides have |
+| The page | The agent refuses its requests, and your log hears `REPLY_FAILED` with the catalogs that both sides have. When the page has loaded the person reads `This cannot be used right now.`, and after a press or a sentence `The assistant could not finish. Look at the page before you try again.` |
 
 A press on a heading or on the button for more rows goes to the agent like every press, so the page needs no line
 for the table.
@@ -151,9 +163,9 @@ first HTML has this:
 | Sourdough | 9.9 | 288 | 1209.6 | 2018-05-07 |
 
 Each number stands as the data holds it, with its unit in the heading. When the script of the page runs, it writes
-them in the language of the person: a number with its separators, an amount with the sign of its currency and
-rounded to its decimals, a day as that language writes one. Every decimal that you place is shown, so round an
-average or a sum before you place it.
+them in the language of your page, which is `locale` of your `Setup`: a number with its separators, an amount with the
+sign of its currency and rounded to its decimals, a day as that language writes one. Until then, and for a number
+without a currency, every decimal that you place is shown. So round an average or a sum before you place it.
 
 ## A table that is cut, and the button for more
 
@@ -238,7 +250,7 @@ fn figures(bakery: &Bakery) -> Result<[Figure; 2], DatasetError> {
     let loaves: u32 = bakery.breads.iter().map(|bread| bread.sold).sum();
     let takings: f64 = bakery.breads.iter().filter_map(|bread| bread.takings).sum();
     let sold = Figure::new(loaves)?.previous(bakery.last_week)?.period("the week before").good(Good::Up);
-    // A sum of amounts has more decimals than an amount. Every decimal that is placed is shown, so round it.
+    // A sum of amounts has more decimals than an amount, and the first HTML shows every one that is placed. So round it.
     Ok([sold, Figure::new((takings * 100.0).round() / 100.0)?.unit("EUR")])
 }
 ```
@@ -253,7 +265,7 @@ label. The first HTML has `2898` and `8065.7`, with `EUR` beside the second.
 | `unit`, `as_of` | As for a column, and as for a table |
 | `text` | The number in your own words, such as `7 h 24 min`, where no unit says it |
 
-The change is the page's sentence, in the language of the person, so it comes when the script has run.
+The change is the page's sentence, in the language of your page, so it comes when the script has run.
 
 ## For everyone who reads it
 
@@ -268,8 +280,8 @@ The change is the page's sentence, in the language of the person, so it comes wh
 
 ## In another language
 
-The numbers and the days are written in the language of your page, which is `locale` of your `Setup`. The two
-components have a few words of their own, and those are English until you give them:
+The numbers and the days are in the language of your page, as said above, whatever the browser of the person is set
+to. The two components have a few words of their own, and those are English until you give them:
 
 ```ts
 // catalog.ts
@@ -311,7 +323,7 @@ page mixes two languages. Your headings, your units and your `period` are yours 
   records are in a store that all visitors share and a thread remembers nothing.
 - [The README of `@getforma/a2ui-data`](../../packages/a2ui-data/README.md) has the object that a table is placed as,
   field by field, and the properties of its stylesheet.
-- [The index](README.md#the-guides) lists the guides. The one on models will say how a model draws with both
-  catalogs and is told no number.
+- [The index](README.md#the-guides) lists the guides. How a model draws with both catalogs and is told no number is a
+  question for the one on models.
 - [`tables.rs`](../../crates/forma-a2ui/tests/guides/tables.rs) is the whole agent of this page, where tests run
   every line of Rust on it.

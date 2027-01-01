@@ -7,7 +7,7 @@ use forma_a2ui::testing::SurfacePage;
 use forma_ag_ui::types::Event as RunEvent;
 use forma_server::RenderCtx;
 
-use crate::kit::{refused, Home, Server, You};
+use crate::kit::{refused, words, Home, Server, You};
 
 const GUIDE: &str = include_str!("../../../../docs/agent-ui/screens.md");
 
@@ -80,16 +80,16 @@ struct Desk {
     taken: BTreeMap<u64, u64>,
 }
 
+/// The places that are left in a class.
+fn left(desk: &Desk, class: &Class) -> u64 {
+    class.places.saturating_sub(desk.taken.get(&class.id).copied().unwrap_or_default())
+}
+
 /// The school: its classes, which every thread reads.
 struct School {
     classes: Vec<Class>,
     /// What `failed` heard, for the tests.
     log: Mutex<Vec<String>>,
-}
-
-/// The places that are left in a class.
-fn left(desk: &Desk, class: &Class) -> u64 {
-    class.places.saturating_sub(desk.taken.get(&class.id).copied().unwrap_or_default())
 }
 
 /// The screen of the classes: a heading, and a row for each class.
@@ -359,6 +359,10 @@ async fn a_mistake_is_refused_at_its_line_or_with_the_whole_and_no_page_gets_a_s
     for sentence in [dangling, "Component 'more' is not reachable from 'root'.", "Component 'title' is there twice."] {
         assert!(GUIDE.contains(sentence), "the guide quotes: {sentence}");
     }
+    // The quickstart has the reader add a component, and says the same of one that no list names.
+    let quickstart = include_str!("../../../../docs/agent-ui/quickstart.md").split_whitespace().collect::<Vec<_>>();
+    let says = "A component that no list names is a mistake, and the server then draws nothing of the screen.";
+    assert!(quickstart.join(" ").contains(says), "the quickstart: {says}");
 
     // In a conversation: the page leaves without the surface, and the log says which line to look at.
     let html = document(&server, "classes").await;
@@ -404,6 +408,94 @@ async fn the_first_html_has_both_surfaces_under_their_labels_and_what_only_a_pag
     assert!(save.starts_with(r#" data-variant="primary" aria-disabled="true""#), "{save}");
     assert!(save.contains("<!--f:t1-->Say who comes.<!--/f:t1-->"));
     assert!(!html.split(r#"data-a2ui-id="take""#).nth(1).unwrap_or_default().starts_with(r#" aria-disabled"#));
+}
+
+#[tokio::test]
+async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_the_hints_that_the_page_adds() {
+    let html = document(&start(), "desk").await;
+    let form = html.split("data-a2ui-surface=\"details\"").nth(1).expect("the form");
+    let (form, block) = form.split_once("<script type=\"application/json\">").expect("the block");
+    // The label is an attribute of the frame and the first line in it.
+    let form = form.split_once('>').expect("the frame").1;
+    let picture = GUIDE.split("\n```text\n").nth(1).and_then(|rest| rest.split("\n```\n").next()).expect("the picture");
+    assert!(picture.starts_with("Your details\n"), "{picture}");
+    // The sentence under a field is the page's to show, by the rule that the block brings. All the rest is in the HTML.
+    let mut drawn = picture.to_owned();
+    for hint in ["Say who comes.", "An address such as ada@example.org."] {
+        assert!(drawn.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
+        drawn = drawn.replacen(&format!("]\n{hint}\n"), "]\n", 1);
+    }
+    let drawn = drawn.replace(|sign: char| "[]●─┌╌┐╎└┘".contains(sign), " ");
+    assert_eq!(drawn.split_whitespace().collect::<Vec<_>>().join(" "), words(form));
+    // A hint and no fault: nothing is marked as wrong before a person was in the form.
+    assert!(!form.contains("aria-invalid=\"true\""), "{form}");
+}
+
+/// The components of the guide's table, each with the settings that it names there. What a component needs and the
+/// table leaves out does not compile here, and neither does a setting of another kind.
+fn each_of_the_table(catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
+    use forma_a2ui::basic::{
+        AudioPlayer, ChoicePicker, ChoicePickerOptions, DateTimeInput, Divider, Icon, IconNameChoice, Image, Modal,
+        Tabs, TabsTabs, Video,
+    };
+    let picture = "https://app.example/a.png";
+    let option = ChoicePickerOptions::new().label("One").value("one");
+    let mut surface = Surface::new("all", catalogs)?;
+    let parts = ["card", "line", "row", "tabs", "modal", "button", "name", "news", "way", "many", "day"];
+    surface
+        .add("root", Column::new().children(parts))?
+        .add("card", Card::new().child("words"))?
+        .add("words", Text::new().text("One").variant(TextVariant::Caption))?
+        .add("line", Divider::new())?
+        .add("row", Row::new().children(["image", "sign", "film", "sound", "list"]).align(RowAlign::Center))?
+        .add("image", Image::new().url(picture).description("A picture"))?
+        .add("sign", Icon::new().name(IconNameChoice::Star))?
+        .add("film", Video::new().url("https://app.example/a.mp4"))?
+        .add("sound", AudioPlayer::new().url("https://app.example/a.mp3"))?
+        .add("list", List::new().children(path("/rows").each("each")))?
+        .add("each", Text::new().text(path("name")))?
+        .add("tabs", Tabs::new().tabs([TabsTabs::new().title("One").child("tab")]))?
+        .add("tab", Text::new().text("One"))?
+        .add("modal", Modal::new().trigger("open").content("inside"))?
+        .add("open", Text::new().text("Open"))?
+        .add("inside", Text::new().text("Inside"))?
+        .add("button", Button::new().child("press").action(Event::new("go")).variant(ButtonVariant::Primary))?
+        .add("press", Text::new().text("Go"))?
+        .add("name", TextField::new().label("Name").value(path("/name")))?
+        .add("news", CheckBox::new().label("News").value(path("/news")))?
+        .add("way", ChoicePicker::new().label("Way").options([option]).value(path("/way")))?
+        .add("many", Slider::new().label("Many").max(4).value(path("/many")))?
+        .add("day", DateTimeInput::new().label("Day").value(path("/day")).enable_date(true))?
+        .data("", json!({ "rows": [{ "name": "a" }], "name": "", "news": false, "way": [], "many": 1, "day": "" }))?;
+    Ok(surface)
+}
+
+#[test]
+fn the_table_of_the_components_has_every_one_of_the_catalog_with_settings_that_build_it() {
+    let catalog = Catalog::from_json(&serde_json::from_str(forma_a2ui::basic::CATALOG).unwrap()).unwrap();
+    let surface = each_of_the_table(&[Arc::new(catalog)]).unwrap();
+    surface.paint().unwrap();
+    let source = include_str!("screens.rs");
+    let table = GUIDE.split("\n## The components\n").nth(1).and_then(|rest| rest.split("\nEach also takes").next());
+    let rows: Vec<Vec<&str>> =
+        table.expect("the table").lines().skip(3).map(|row| row.split('|').map(str::trim).collect()).collect();
+    let rows: Vec<_> = rows.into_iter().filter(|cells| cells.len() > 3 && cells[2].starts_with('`')).collect();
+    let document: Value = serde_json::from_str(forma_a2ui::basic::CATALOG).unwrap();
+    let mut wanted: Vec<&str> = document["components"].as_object().unwrap().keys().map(String::as_str).collect();
+    let mut named: Vec<&str> =
+        rows.iter().flat_map(|cells| cells[2].split(", ")).map(|name| name.trim_matches('`')).collect();
+    wanted.sort_unstable();
+    named.sort_unstable();
+    assert_eq!(named, wanted);
+    // A setting that the table writes out as a call is one that stands above, where it compiled.
+    let calls = rows.iter().flat_map(|cells| cells[3].split('`')).filter(|part| part.ends_with(')'));
+    let calls: Vec<&str> = calls.collect();
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    for call in calls {
+        assert!(source.contains(&format!(".{call}")), "{call}");
+    }
+    // `Divider` has nothing to set, and the row says so.
+    assert!(rows.iter().any(|cells| cells[2] == "`Card`, `Divider`" && cells[3] == "`child`; nothing"));
 }
 
 /// The details of a person, as they type them.

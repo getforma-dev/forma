@@ -46,12 +46,13 @@ The standard's Basic Catalog has 18, and `forma_a2ui::basic` has a builder for e
 | To | Builder | What you set |
 |---|---|---|
 | Show words | `Text` | `text`. `variant(TextVariant::Caption)` for small print |
-| Show a picture or a sign | `Image`, `Icon` | `url` and `description`; `name` |
+| Show a picture or a sign | `Image`, `Icon` | `url` and `description`; `name(IconNameChoice::Star)` |
 | Play a film or a sound | `Video`, `AudioPlayer` | `url` |
 | Put things under each other, or side by side | `Column`, `Row` | `children`, and `align` and `justify` |
 | Repeat a component for each row of the data | `List` | `children`, from a path |
-| Set something apart | `Card`, `Divider` | `child` |
-| Show one of several at a time | `Tabs`, `Modal` | `tabs`; `trigger` and `content` |
+| Set something apart | `Card`, `Divider` | `child`; nothing |
+| Show one of several at a time | `Tabs` | `tabs` |
+| Open a box over the rest of the surface | `Modal` | `trigger` and `content` |
 | Let a person act | `Button` | `child` and `action`. `variant(ButtonVariant::Primary)` for the one that matters |
 | Let a person enter something | `TextField`, `CheckBox`, `ChoicePicker`, `Slider`, `DateTimeInput` | `label` and `value` |
 
@@ -111,9 +112,45 @@ fn classes(school: &[Class], desk: &Desk, catalogs: &[Arc<Catalog>]) -> Result<S
 }
 ```
 
-`path`, `Event` and `Accessibility` are of `forma_a2ui::typed`, and `call` is `forma_a2ui::basic::call`. A `Class` is
-a record of yours with the five members that the row names, and `left` is a function that counts what the thread has
-taken. [The file with all of it](../../crates/forma-a2ui/tests/guides/screens.rs) has both.
+`path`, `Event` and `Accessibility` are of `forma_a2ui::typed`, and `call` is `forma_a2ui::basic::call`. What the
+function reads is yours. `Desk` is the `State` of your trait, and `Who` is for the form below:
+
+```rust
+/// A class, as a query of your database would return it.
+struct Class {
+    id: u64,
+    title: String,
+    /// The first evening, as `2027-02-03`.
+    starts: String,
+    places: u64,
+    /// For the whole term, in euros.
+    price: u64,
+}
+
+/// Who signs up, as the form was sent.
+#[derive(Clone, Default, Serialize, Deserialize)]
+struct Who {
+    name: String,
+    mail: String,
+    people: u64,
+    news: bool,
+}
+
+/// What a thread remembers.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Desk {
+    /// Nobody, until the form was sent.
+    who: Option<Who>,
+    /// The places that were taken here: the number of a class, and how many.
+    taken: BTreeMap<u64, u64>,
+}
+
+/// The places that are left in a class.
+fn left(desk: &Desk, class: &Class) -> u64 {
+    class.places.saturating_sub(desk.taken.get(&class.id).copied().unwrap_or_default())
+}
+```
 
 | | |
 |---|---|
@@ -130,12 +167,12 @@ A setting takes a value, a `path`, or a call of one of the catalog's functions. 
 |---|---|---|
 | `call::FormatString` | A text with values in it: `${left}` from the row, `${/count}` from the top of the data | Yes |
 | `call::FormatDate` | A day or a time by a pattern. `E d MMM` is a short weekday, the day and a short month | Empty, until the page runs |
-| `call::FormatNumber`, `call::FormatCurrency` | A number or an amount, with the signs of the person's language | Empty, until the page runs |
+| `call::FormatNumber`, `call::FormatCurrency` | A number or an amount, with the signs of the language | Empty, until the page runs |
 | `call::Pluralize` | One of several texts, by a count: `one`, `other`, and the forms that other languages have | Empty, until the page runs |
 
-The last three need what only a browser has: the language of the person, and its rules. The server draws their place
-empty, and the page fills it when its script runs. Where a day or an amount has to be there without scripts, write
-it in Rust, as this page does with the heading, and send the text.
+The last three need what only a browser has: the words and the rules of each language. The server draws their place
+empty, and the page fills it when its script runs, in the language of your page, which is `locale` of your `Setup`.
+Where a day or an amount has to be there without scripts, write it in Rust, as the heading here, and send the text.
 
 ## A button and its event
 
@@ -202,17 +239,26 @@ Who comes
 We write to you once, when your place is sure.
 Your name
 [                                  ]
+Say who comes.
 E-mail
 [                                  ]
+An address such as ada@example.org.
 How many of you
 ●───────────────────────────────  1
 [ ] Tell me about next term
-[ Save ]
+┌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐
+╎      Save      ╎
+╎ Say who comes. ╎
+└╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘
 ```
 
-`Check` is of `forma_a2ui::typed`, `Entered` of `forma_a2ui::conversation`, and `MOST` is 4. The box is the `Card`,
-each label stands over its field, and the button has the colour of your page's accent. The colours, the corners and
-the font are your page's: the [quickstart](quickstart.md#4-a-colour) changes one.
+This is the form while it is empty. Each rule that does not hold yet shows its sentence as a hint, which comes when the
+script of the page runs, and the button is dashed and says why. When every rule holds, the sentences are gone, and the
+button has the colour of your page's accent.
+
+The box is the `Card`. The colours, the corners and the font are your page's: the
+[quickstart](quickstart.md#4-a-colour) changes one. `Check` is of `forma_a2ui::typed`, `Entered` of
+`forma_a2ui::conversation`, and `MOST` is 4.
 
 Each field is bound to a place in the data, and writes there what the person enters.
 
@@ -238,7 +284,7 @@ A `Check` is a condition and the sentence for when it fails. The condition is a 
 
 | On | What a person sees |
 |---|---|
-| A field | The sentence under it. An empty field is not marked as wrong before the person was in it, and a word is not while it is half typed |
+| A field | The sentence under it, from the start, as a hint. The field is marked as wrong when the person has left it so, and not before they were in it or while a word is half typed |
 | A `Button` | It takes no press while one of its rules fails, and says which. The Tab key still finds it, so a screen reader reads the reason there |
 
 The rules are held by the page, for the person. A request can be written by anybody, so `reply` holds them again,
@@ -376,7 +422,9 @@ A `Column` and a `List` are as wide as what holds them. A `Row` is where a narro
 - **A `Row` with a `weight` in it wraps.** When its children do not fit side by side, the last ones go to the next
   line, so no button is out of sight. The row of a class above has one, on its name.
 - **A `Row` without one scrolls sideways**, in itself, and the page stays as wide as the screen. So does a row of
-  only words and icons, which is a line of a table.
+  only words and icons, which is a line of a table. If your page has the place in a grid or a flex box, let it get
+  narrower than what is in it, or the page grows instead: `minmax(0, 1fr)` for the column, as the starter has it, or
+  `min-inline-size: 0` on the place.
 - Nothing in a row gets narrower than its longest word. A field, a slider and a picture keep a width to be used at.
 - Put the fields of a form under each other. Two side by side are a `Row` of two, each with a `weight`.
 
@@ -388,9 +436,8 @@ the properties for colours and space.
 - **A builder has no setting for the key of a row.** Rows are matched by their place. Where a list changes its
   order while a person types in a row, write that one `List` as JSON:
   [the lines](../../crates/forma-a2ui/README.md#build-a-surface-and-send-only-what-changed).
-- **Only the surface that was used is sent as changes**, as said above.
-- **A date, a number and a plural in the person's language are not in the first HTML.**
-- **A check is not held by the server.** It draws the rules, and `reply` holds what matters, as above.
+- **As said above**: only the surface that was used is sent as changes, a date, an amount and a plural are not in the
+  first HTML, and no rule of a field is held by the server unless `reply` does it.
 
 ## Where to go from here
 

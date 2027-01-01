@@ -19,7 +19,8 @@ read this page with its `src/main.rs` and `admin/src/assistant.ts` open.
 | They typed or chose something before that | It is entered again when the page has taken over, as if they did it then: a text, a check box, a choice, a slider, a date |
 | They pressed a button before that | The press is lost, because nothing listened yet. They press again |
 
-So nothing that a person typed is lost, and nothing on the screen moves when the script arrives.
+So nothing that a person typed is lost, and no element is made again. A line that the server left empty, such as a
+date or the hint under a field, gets its text when the script runs, and what stands under it moves down.
 
 ## The two lines
 
@@ -134,7 +135,7 @@ By default neither side says anything, which is the same. These are the things t
 | `options.media_origins` | `mediaOrigins` | The page draws the surface again. The order of the list does not matter |
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
 | `options.label_of` | `labelOf` | The page writes its own label over the server's. A person may hear one name and then the other |
-| `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads that the page is out of date |
+| `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads `This cannot be used right now.`, and your log hears `REPLY_FAILED`. With no catalog in common they read `This page is out of date.` |
 | `label` | Nothing. The place brings it | |
 | `locale` | Nothing. The page reads the language of the document, which `serve` sets | A handler that has set another language itself gets its page without the screen, and your log hears `NOT_DRAWN` |
 
@@ -144,13 +145,16 @@ The dinner is at a time, so it says a time zone, on both sides:
 Options { time_zone: Some("Europe/Lisbon"), ..Options::default() }
 ```
 
+Without one a moment is shown as it is written in the data. Neither side asks the computer of the person for its zone
+or its language: a page is in one language, which is `locale` of your `Setup`, for everybody who reads it.
+
 ## What a server cannot draw
 
 ```rust
 /// The screen of the guests: when the dinner is, who comes, and a field for one more.
 fn guests(dinner: &Dinner, draft: &str, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
     let rows: Vec<Value> = dinner.guests.iter().map(|name| json!({ "name": name })).collect();
-    // The page writes the day in the language and the time zone of the person. A server does not know either.
+    // The browser writes the day, in the language of the page and in the time zone that both sides name.
     let when = call::FormatDate::new().value(path("/at")).format("EEEE, d MMMM, HH:mm");
     let add = Event::new("add").context("name", path("/draft"));
     let mut surface = Surface::new("guests", catalogs)?;
@@ -177,10 +181,10 @@ In the first HTML the line of the evening is there and empty. The page fills it 
 |---|---|---|
 | A text, a list from the data, a field with its value, a button | Yes | |
 | A heading, a list or emphasis that a `Text` has as Markdown | Yes, as elements | |
-| `formatString`, and whether a rule holds | Yes | The server works them out as the page does |
+| `formatString`, and whether a rule holds: a `Button` is off and says why | Yes | The server works them out as the page does |
 | `formatDate`, `formatNumber`, `formatCurrency`, `pluralize` | Empty, until the script runs | They need the language data of the browser |
 | A function of a catalog of your own | Empty, until the script runs | It is code of your page |
-| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image` | Not there, until the script runs | The page works them out |
+| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and under a `TextField` or a `DateTimeInput` the sentence of a rule | Not there, until the script runs | The page works them out |
 | A component of your own without a compiled view | An empty box | The page draws it when it has taken over |
 | A surface that an agent wrote piece by piece, with `turn.write` | Not in the document | It is the thread's and not the screen's. The page asks for it |
 | What was said in words, and a question that is open | Not in the document | The same |
@@ -224,12 +228,19 @@ fn with_pictures() -> Options<'static> {
     let origins = &["https://app.example", "https://pictures.example"];
     Options { media_origins: Some(origins), ..options() }
 }
+
+/// The context of its page: the policy of the response has to allow that origin too.
+fn allowing_pictures() -> RenderCtx {
+    RenderCtx::new().with_policy(PolicyExtensions::new().img_src("https://pictures.example"))
+}
 ```
 
-`PolicyExtensions` is of `forma_server`, and has `media_src` for a film or a sound. The list stands in place of the
-default, so it names your own origin too, and the page says the same list as `mediaOrigins`. The policy then has
-that origin in its `img-src`. Do not put a cache that stores HTML in front of the page: what it kept would be one
-person's screen.
+The options go into the `Setup`. The list stands in place of the default, so it names your own origin too, and the page
+says the same list as `mediaOrigins`. The context goes into `serve`, in place of the `RenderCtx::new()` of `dinner`
+above, and the policy of that response has the origin in its `img-src`. Without it the browser blocks the picture.
+`PolicyExtensions` is of `forma_server`, and has `media_src` for a film or a sound.
+
+Do not put a cache that stores HTML in front of the page: what it kept would be one person's screen.
 
 ## When the screen cannot be drawn
 
@@ -248,7 +259,7 @@ A drawing does not hold up other requests: it runs where such work may run, a fe
 
 - **A surface that a model wrote is not in the first HTML.** It comes with the first request of the page. A screen
   that has to be there is made by `screen`, from the state.
-- **A date and a number in the person's language are not in the first HTML**, as said above.
+- **A date, an amount and a plural are not in the first HTML**, as said above.
 - **A page that is reached without a full load**, by native navigation, gets its places empty and draws the screen
   from a request.
 - **The response is sent whole.** A surface cannot follow the page in a second part.
@@ -260,7 +271,7 @@ A drawing does not hold up other requests: it runs where such work may run, a fe
   server drew.
 - [The design of server rendering](../design/agent-ui/SSR.md) has what the first HTML holds, element by element, and
   what it costs.
-- [The index](README.md#the-guides) lists the guides. The one on security will say what the policy refuses, and
-  what your server still has to do.
+- [The index](README.md#the-guides) lists the guides. What the policy refuses, and what your server still has to do,
+  are questions for the one on security.
 - [`first_response.rs`](../../crates/forma-a2ui/tests/guides/first_response.rs) is the whole agent of this page,
   where tests run every line of Rust on it.

@@ -12,7 +12,7 @@ use forma_server::{assets, RenderCtx};
 use ring::digest::{digest, SHA384};
 use rust_embed::Embed;
 
-use crate::kit::{refused, Home, Server, You};
+use crate::kit::{refused, words, Home, Server, You};
 
 const GUIDE: &str = include_str!("../../../../docs/agent-ui/tables.md");
 
@@ -122,7 +122,7 @@ fn figures(bakery: &Bakery) -> Result<[Figure; 2], DatasetError> {
     let loaves: u32 = bakery.breads.iter().map(|bread| bread.sold).sum();
     let takings: f64 = bakery.breads.iter().filter_map(|bread| bread.takings).sum();
     let sold = Figure::new(loaves)?.previous(bakery.last_week)?.period("the week before").good(Good::Up);
-    // A sum of amounts has more decimals than an amount. Every decimal that is placed is shown, so round it.
+    // A sum of amounts has more decimals than an amount, and the first HTML shows every one that is placed. So round it.
     Ok([sold, Figure::new((takings * 100.0).round() / 100.0)?.unit("EUR")])
 }
 
@@ -259,25 +259,6 @@ async fn document<C: Conversation<Owner = You>>(server: &Server<C>, name: &str) 
     crate::kit::page().render(&Home {}, &ctx).expect("the page").into_parts_unchecked().html
 }
 
-/// The words of a piece of HTML, in their order, without its elements and its block.
-fn words(html: &str) -> String {
-    let html = html.split("<script type=\"application/json\">").next().unwrap_or_default();
-    let mut words = String::new();
-    let mut is_tag = false;
-    for letter in html.chars() {
-        match letter {
-            '<' => is_tag = true,
-            '>' => {
-                is_tag = false;
-                words.push(' ');
-            }
-            letter if !is_tag => words.push(letter),
-            _ => {}
-        }
-    }
-    words.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 /// The smallest table, as a conversation.
 struct Small;
 
@@ -390,6 +371,12 @@ async fn what_is_placed_says_what_it_is_and_an_empty_cell_is_empty_and_never_zer
     let [sold, taken] = figures(&bakery).unwrap();
     assert_eq!(sold.placed(), json!({ "value": 2898, "previous": 2754, "period": "the week before", "good": "up" }));
     assert_eq!(taken.placed(), json!({ "value": 8065.7, "unit": "EUR" }));
+    // One that nobody rounded is placed with every decimal, also an amount, and that is what the first HTML has.
+    let unrounded = Figure::new(1.1 + 2.2).unwrap().unit("EUR").placed();
+    assert_eq!(unrounded.to_string(), r#"{"unit":"EUR","value":3.3000000000000003}"#);
+    let guide = GUIDE.split_whitespace().collect::<Vec<_>>().join(" ");
+    let says = "Until then, and for a number without a currency, every decimal that you place is shown.";
+    assert!(guide.contains(says), "{says}");
 }
 
 #[tokio::test]
