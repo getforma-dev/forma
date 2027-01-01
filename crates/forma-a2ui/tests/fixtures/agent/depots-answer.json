@@ -1,0 +1,5 @@
+{"components": [
+  {"id": "root", "component": "Column", "children": ["heading", "said", "depots"]},
+  {"id": "heading", "component": "Text", "text": "## Week 50"},
+  {"id": "said", "component": "Text", "text": "These are the depots, the busiest first."},
+  {"id": "depots", "component": "Table", "title": "Parcels by depot", "data": {"@path": "/app/depots"}}]}

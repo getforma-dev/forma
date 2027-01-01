@@ -11,8 +11,12 @@ import { answers, call } from './tools/page.js';
 /** With forward slashes, as the compiler names every file, on Windows too. */
 const path = (file: string): string => fileURLToPath(new URL(file, import.meta.url)).replaceAll('\\', '/');
 const readme = readFileSync(path('../README.md'), 'utf8');
-const snippets = [...readme.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code]) => code ?? '');
-const named = namedExamples(readme);
+// The README has the smallest page. The chat, with its tools and its dialog, is in the page for work by hand, where
+// `yours.js` stands for what an application brings.
+const named = namedExamples(readFileSync(path('../../../docs/agent-ui/by-hand-page.md'), 'utf8'));
+const OURS = ['words.ts', 'summary.ts', 'said.ts', 'tools.ts', 'decide.ts', 'chat.ts', 'answer-with.ts'];
+const YOURS = readFileSync(path('../../../e2e/agent-ui/guides/by-hand-page/yours.ts'), 'utf8');
+const snippets = [...[...readme.matchAll(/^```ts\n(.*?)^```$/gms)].map(([, code]) => code ?? ''), ...OURS.map(name => named.get(name) ?? ''), `// yours.ts\n${YOURS}`];
 
 /** What the page around a snippet has. A snippet that makes one of these itself hides it. */
 const AROUND = `
@@ -22,12 +26,6 @@ declare global {
   const threadId: string;
   const question: string;
   const draw: (messages: readonly agUi.TextMessage[]) => void;
-  const book: agUi.Tool;
-  const api: { book(args: unknown): Promise<{ seat: string }> };
-  const askThePerson: (request: agUi.ConsentRequest) => Promise<boolean>;
-  const confirmDialog: (options: { title: string; details: unknown; signal: AbortSignal }) => Promise<'once' | 'always' | 'no'>;
-  const approvalDialog: (question: string) => Promise<boolean>;
-  const decide: (open: readonly agUi.PendingInterrupt[]) => Promise<agUi.ResumeEntry[]>;
 }`;
 
 /** The errors of each snippet, compiled as a module of an application with strict settings. One that has a file name is that file, so that another can import it. */
@@ -51,8 +49,10 @@ function errorsOf(sources: readonly string[]): string[] {
     .map(({ file, start = 0, messageText }) => `${file?.fileName.split('/').at(-1)}:${(file?.getLineAndCharacterOfPosition(start).line ?? 0) + 1} ${ts.flattenDiagnosticMessageText(messageText, ' ')}`);
 }
 
-it('every snippet of the README compiles against the package', () => {
-  expect(snippets.length).toBeGreaterThanOrEqual(5);
+it('the snippet of the README, and every script of the page for work by hand that needs this package alone, compile against the package', () => {
+  expect(readme.match(/^```ts$/gm)).toHaveLength(1);
+  expect(snippets.filter(code => code === '')).toEqual([]);
+  expect(snippets.length).toBe(OURS.length + 2);
   expect(errorsOf(snippets)).toEqual([]);
 }, 60_000);
 
@@ -65,28 +65,36 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 type Decide = (open: readonly agUi.PendingInterrupt[]) => Promise<agUi.ResumeEntry[]>;
 interface Chat { say(content: string): Promise<agUi.RunResult>; tryAgain(): Promise<agUi.RunResult> }
 
-/** The chat of the README, run as it stands there. */
-function openChat(fetch: typeof globalThis.fetch, decide: Decide, api: object = {}): Chat {
-  const chat = named.get('chat.ts') ?? '';
-  const { outputText } = ts.transpileModule(chat, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
-  vi.stubGlobal('fetch', fetch);
-  const exported = {} as Chat;
-  new Function('exports', 'require', 'askThePerson', 'api', 'decide', outputText)(exported, () => agUi, async () => true, api, decide);
+/** A script of the page for work by hand, run as it stands there, with what it imports. */
+function load<T>(name: string, modules: Record<string, unknown>): T {
+  const { outputText } = ts.transpileModule(named.get(name) ?? '', { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const exported = {} as T;
+  new Function('exports', 'require', outputText)(exported, (module: string) => {
+    if (!Object.hasOwn(modules, module)) throw new Error(`${name} imports ${module}`);
+    return modules[module];
+  });
   return exported;
+}
+
+/** The chat of that page, with its registry, in which the person allows every call once. `decide` and `api` are the test's. */
+function openChat(fetch: typeof globalThis.fetch, decide: Decide, api: object = {}): Chat {
+  vi.stubGlobal('fetch', fetch);
+  const tools = load('tools.ts', { '@getforma/ag-ui': agUi, './yours.js': { api, confirmDialog: async () => 'once' } });
+  return load<Chat>('chat.ts', { '@getforma/ag-ui': agUi, './tools.js': tools, './decide.js': { decide } });
 }
 
 const asks = (more: object = {}) => ({ ...FINISHED, outcome: { type: 'interrupt', interrupts: [{ id: 'i', reason: 'approval', ...more }] } });
 const refusal = (code: string) => refuse(409, code);
 const lost = () => { throw new TypeError('the connection was lost'); };
 
-/** Says yes while there is time, as the `decide` of the README does for a person who always agrees. */
+/** Says yes while there is time, as the `decide` of that page does for a person who always agrees. */
 const agrees: Decide = async open => open.map(({ id, expired }) => (expired
   ? { interruptId: id, status: 'cancelled' } : { interruptId: id, status: 'resolved', payload: { approved: true } }));
 
 /** The status of each answer that a request had for the agent's questions. */
 const statusesOf = ({ requests }: ScriptedAgent) => requests.map(({ resume }) => resume?.map(({ status }) => status));
 
-it('the chat of the README runs a page tool, answers a question and tries again', async () => {
+it('the chat of the page for work by hand runs a page tool, answers a question and tries again', async () => {
   const replay = scriptAgent(
     [STARTED, ...call('c', 'book', '{"seats":2}'), FINISHED],
     // The connection is lost after the result arrived.
@@ -108,7 +116,7 @@ it('the chat of the README runs a page tool, answers a question and tries again'
   expect(new Set(replay.requests.map(({ runId }) => runId)).size).toBe(4);
 });
 
-it('the chat of the README gets out when an answer was lost and the time is over', async () => {
+it('the chat of the page for work by hand gets out when an answer was lost and the time is over', async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
   const expiresAt = new Date(Date.now() + 600_000).toISOString();
   // Either the server never got the yes, or it took it and the page heard nothing.
@@ -130,7 +138,7 @@ it('the chat of the README gets out when an answer was lost and the time is over
   }
 });
 
-it('the chat of the README asks again when the server refuses an answer that the clock of the page allows', async () => {
+it('the chat of the page for work by hand asks again when the server refuses an answer that the clock of the page allows', async () => {
   const server = scriptAgent([STARTED, asks()], () => refusal('INTERRUPT_EXPIRED'), [STARTED, ...message('m1', 'The report stays.'), FINISHED]);
   const said = ['resolved', 'cancelled'] as const;
   let asked = 0;
@@ -140,7 +148,7 @@ it('the chat of the README asks again when the server refuses an answer that the
   expect(statusesOf(server)).toEqual([undefined, ['resolved'], ['cancelled']]);
 });
 
-it('the chat of the README sends what waited behind a question that another tab answered, without the answers', async () => {
+it('the chat of the page for work by hand sends what waited behind a question that another tab answered, without the answers', async () => {
   const gone = () => refusal('INTERRUPT_ANSWERED');
   const reply = [STARTED, ...message('m2', 'Hello.'), FINISHED];
   const kinds = ({ messages }: agUi.RunAgentInput) => messages.map(({ role }) => role);

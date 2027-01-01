@@ -61,8 +61,8 @@ export const talk = conversation({
 takeover.
 
 The build needs what the starter's `admin/build.ts` has: `ssr: true`, `catalogs`, which brings the compiled
-components to the server, and the script as an entry of its own with `ssr: false`, named for the route after the
-page's.
+components to the server, out of `@getforma/a2ui/views.json`, and the script as an entry of its own with
+`ssr: false`, named for the route after the page's.
 
 ## A place in the markup
 
@@ -89,6 +89,8 @@ mount(() => Home(), '#app');
 `places` of your `Setup` lists the names, and the first is the conversation's own: every surface of `screen` stands
 there unless it says otherwise. When your server starts, it renders the page once with every place filled. A place
 that the markup does not have stops the server there, with `RENDER-106` and the name, and no request finds it out.
+An island may stand beside a place. The page's own entry is then sent too, and with `codeSplitting: true` in the
+build the two share one copy of `@getforma/core`. Without it each has its own, and the build stops.
 
 Into its own place `serve` writes three things:
 
@@ -132,7 +134,7 @@ development the console says which of them differs, with what each side has.
 
 | The server, in `Setup` | The page, to `conversation` | When only one says it, or they differ |
 |---|---|---|
-| `options.time_zone` | Nothing. The page takes the server's | Only a page that names another one draws the surface again |
+| `options.time_zone` | Nothing. The page takes the server's. `timeZone` names one for a page that no server drew | Only a page that names another one draws the surface again |
 | `options.media_origins` | `mediaOrigins` | The page draws the surface again. The order of the list does not matter |
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
 | `options.messages` | `messages` | The same file of words on both sides, for [a page in another language](look.md#in-another-language). With other words the page draws again a surface that shows one of the two sentences which a server writes |
@@ -268,9 +270,8 @@ A drawing does not hold up other requests: it runs where such work may run, a fe
 
 ## Where to go from here
 
-- [A page that arrives drawn](../../packages/a2ui/README.md#a-page-that-arrives-drawn) in the README of the package
-  has the same takeover by hand, for a page without `conversation`, and every reason for which a page refuses what a
-  server drew.
+- [A surface that a server drew](by-hand-page.md#a-surface-that-a-server-drew) has the same takeover by hand, for a
+  page without `conversation`, and every reason for which a page refuses what a server drew.
 - [The design of server rendering](../design/agent-ui/SSR.md) has what the first HTML holds, element by element, and
   what it costs.
 - [The index](README.md#the-guides) lists the guides. What the policy refuses, and what your server still has to do,

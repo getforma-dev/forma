@@ -99,26 +99,30 @@ fn a_builder_of_forma_data_names_its_catalog_in_a_surface_of_the_basic_catalog_a
     assert!(refused[0].message.contains(id), "{refused:?}");
 }
 
-/// The lines of the README about the module stand there as they run here.
+/// A figure of Forma Data beside a column of the Basic Catalog, with the numbers that `dataset` places for it.
 #[test]
-#[rustfmt::skip]
-fn the_lines_of_the_readme_run() -> Result<(), Box<dyn std::error::Error>> {
+fn a_figure_stands_in_a_surface_of_the_basic_catalog_with_its_numbers_in_the_data(
+) -> Result<(), Box<dyn std::error::Error>> {
     fn draw(surface: &mut Surface) -> Result<(), Failure> {
-        // README
-surface
-    .add("root", basic::Column::new().children(["parcels"]))?
-    .add("parcels", data::Figure::new().label("Parcels").figure(path("/app/parcels")))?
-    .data("/app/parcels", dataset::Figure::new(48210)?.previous(45310)?.period("week 49").placed())?;
-        // README
+        let parcels = dataset::Figure::new(48210)?
+            .previous(45310)?
+            .period("week 49");
+        let figure = data::Figure::new()
+            .label("Parcels")
+            .figure(path("/app/parcels"));
+        surface
+            .add("root", basic::Column::new().children(["parcels"]))?
+            .add("parcels", figure)?
+            .data("/app/parcels", parcels.placed())?;
         Ok(())
     }
-    let mut surface = Surface::new("week", &[catalog(basic::CATALOG), catalog(data::CATALOG)]).expect("a surface");
-    draw(&mut surface).expect("the lines of the README");
+    let catalogs = [catalog(basic::CATALOG), catalog(data::CATALOG)];
+    let mut surface = Surface::new("week", &catalogs).expect("a surface");
+    draw(&mut surface).expect("the surface is right");
     let paint = json!(surface.paint().expect("a message"));
-    assert_eq!(paint["createSurface"]["dataModel"]["app"]["parcels"]["value"], 48210);
-    let [own, readme] = [include_str!("data.rs"), include_str!("../README.md")].map(|text| text.replace("\r\n", "\n"));
-    let lines = own.split("// README\n").nth(1).expect("the lines").trim_end();
-    assert!(readme.contains(lines), "the README does not have\n{lines}");
+    let placed = &paint["createSurface"]["dataModel"]["app"]["parcels"];
+    assert_eq!(placed["value"], 48210);
+    assert_eq!(placed["previous"], 45310);
     Ok(())
 }
 

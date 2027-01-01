@@ -1,6 +1,6 @@
 // An application outside of this repository that lets a model draw a table: it has the crate and the two packages as they
 // are packed, and nothing by a path into the repository (FORMA-635). Its model gives an answer that was recorded, the
-// one in the README of the crate.
+// one that the tests of the crate draw too.
 import assert from 'node:assert/strict';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,8 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT, pack, run, targetDir } from './starter.mjs';
 
-const README = readFileSync(join(ROOT, 'crates/forma-a2ui/README.md'), 'utf8').split('### A sentence and a table: two catalogs on one screen\n')[1].split('\n### ')[0];
-const [, ANSWER] = /```json\n([^]*?)```/.exec(README);
+const ANSWER = readFileSync(join(ROOT, 'crates/forma-a2ui/tests/fixtures/agent/depots-answer.json'), 'utf8');
 
 const MAIN = `
 use std::{fs, future::Future, path::Path, pin::pin, sync::Arc, task::{Context, Poll, Waker}};

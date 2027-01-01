@@ -156,7 +156,7 @@ export function conversation(options: ConversationOptions): Conversation {
   if (!hears) report('`tell` is no function');
   const mark = [...place?.children ?? []].find(child => child.matches(MARK));
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
-  /** Why the page cannot hold a conversation at all, for the developer. The README says more about each. */
+  /** Why the page cannot hold a conversation at all, for the developer. docs/agent-ui/conversation.md says more about each. */
   const dead = !place ? '`place` is no element'
     : threadId === '' ? 'the place names no thread: Conversations::serve writes it, or pass `threadId`'
       : mark && options.threadId !== undefined && options.threadId !== threadId ? '`threadId` is not the thread of the place'

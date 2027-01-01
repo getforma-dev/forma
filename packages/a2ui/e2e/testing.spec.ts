@@ -1,5 +1,6 @@
-// The testing kits in a browser, as the two READMEs show them: the examples run as they stand there, against the
-// published files. The test beside them is tests/testing/readme.test.ts.
+// The testing kits in a browser: the stage and its test of tests/testing/examples, and the route for a scripted agent
+// that docs/agent-ui/by-hand-page.md shows, each run as it stands there, against the published files. The test beside
+// them is tests/testing/examples.test.ts.
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { compileFunction } from 'node:vm';
@@ -25,7 +26,7 @@ async function bundle(source: { entryPoints: string[] } | { stdin: { contents: s
 function run<T>(name: string, code: string, modules: Record<string, unknown>): T {
   const { outputText } = ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const exported = {};
-  compileFunction(outputText, ['exports', 'require'], { filename: join(PACKAGE, 'README.md', name) })(exported, (module: string) => modules[module]);
+  compileFunction(outputText, ['exports', 'require'], { filename: join(PACKAGE, 'tests/testing/examples', name) })(exported, (module: string) => modules[module]);
   return exported as T;
 }
 
@@ -35,18 +36,18 @@ const serve = async (page: Page, script: string): Promise<void> => void await pa
   return route.fulfill({ contentType: 'text/html', body: '<!doctype html><html lang="en"><meta charset="utf-8"><title>Stage</title><body><script type="module" src="/stage.js"></script>' });
 });
 
-const { folder, remove } = await writeExamples();
-const [stage, spec] = await bundle({ entryPoints: [join(folder, 'stage.ts')] }).then(script => [script, readFileSync(join(folder, 'total.spec.ts'), 'utf8')] as const).finally(remove);
+const { folder, remove } = writeExamples();
+const [stage, spec] = await bundle({ entryPoints: [join(folder, 'stage.ts')] }).then(script => [script, readFileSync(join(folder, 'stage.spec.ts'), 'utf8')] as const).finally(remove);
 
-// The test of the README is one of this file. What is its own is the server that has the page.
+// The test of the example is one of this file. What is its own is the server that has the page.
 const test = base.extend<{ stage: void }>({
   baseURL: HERE,
   stage: [async ({ page }, use) => { await serve(page, stage); await use(); }, { auto: true }],
 });
-run('total.spec.ts', spec, { '@playwright/test': { expect, test } });
+run('stage.spec.ts', spec, { '@playwright/test': { expect, test } });
 
-base('the page of an application talks to a scripted agent, as the README of @getforma/ag-ui routes it', async ({ page }) => {
-  const { answerWith } = run<{ answerWith(page: Page, agent: ScriptedAgent): Promise<void> }>('answer-with.ts', namedExamples(readFileSync(resolve(PACKAGE, '../ag-ui/README.md'), 'utf8')).get('answer-with.ts')!, {});
+base('the page of an application talks to a scripted agent, as the page for work by hand routes it', async ({ page }) => {
+  const { answerWith } = run<{ answerWith(page: Page, agent: ScriptedAgent): Promise<void> }>('answer-with.ts', namedExamples(readFileSync(resolve(PACKAGE, '../../docs/agent-ui/by-hand-page.md'), 'utf8')).get('answer-with.ts')!, {});
   await serve(page, await bundle({ stdin: { resolveDir: PACKAGE, contents: `
     import { createAgUiClient, selectMessages, text } from '@getforma/ag-ui';
     const client = createAgUiClient({ url: '/agent', families: [text()] });

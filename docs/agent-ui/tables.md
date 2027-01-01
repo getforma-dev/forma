@@ -67,7 +67,7 @@ let catalogs = &[basic::CATALOG, data::CATALOG];
 
 | In `build.ts` | What it does |
 |---|---|
-| `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs to the server, which draws the first HTML with them |
+| `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs, such as `@getforma/a2ui-data/views.json`, to the server, which draws the first HTML with them |
 
 **The look.** `data.css` is the look of the two components. It reads the same properties of your page as `basic.css`,
 and has to come after it. There are two ways, and one of them is for both sheets:
@@ -79,8 +79,8 @@ and has to come after it. There are two ways, and one of them is for both sheets
 
 With Tailwind 4 the first way needs one more import before the two, a file that says the order of the layers. Without
 it Tailwind's reset wins over both sheets: tables, fields and buttons lose their lines and their padding, and the build
-does not say so. [How it looks](../../packages/a2ui/README.md#how-it-looks) has that line, and what to do on a page with
-a reset of its own.
+does not say so. [How it looks](look.md#beside-tailwind) has that line, and what to do on a page with a reset of its
+own. `data.css` has one name of its own, `--a2ui-color-success` for good news, beside `--a2ui-color-error` for bad.
 
 **The page.** Its script names the catalog beside the first one:
 
@@ -111,9 +111,8 @@ A press on a heading or on the button for more rows goes to the agent like every
 for the table.
 
 The starter of the quickstart has the package already: it is among its `archives`, and installed in `admin`. For an
-application of your own, the
-[README of the package](../../packages/a2ui-data/README.md#use-it-before-the-first-release) has the lines that pack
-it from your clone.
+application of your own, [the quickstart](quickstart.md#before-the-first-release) has the lines that install it from
+your clone.
 
 ## Columns, units, and a cell that is empty
 
@@ -291,6 +290,40 @@ The change is the page's sentence, in the language of your page, so it comes whe
 | On paper | As wide as the sheet, and without its buttons | As on the screen |
 | Without scripts | All of it, with each number as the data holds it. Not the sentence that says that it is cut, and no sorting | The number and its unit, without the change |
 
+## What is placed, as data
+
+`placed()` gives one object for a table, and the page reads nothing else. A server that is not written in Rust
+places the same object. This is the table of the bakery with three of its columns and two of its rows, as JSON:
+
+```text
+{ "asOf": "2027-01-31T18:00:00Z", "source": "the till", "total": 12,
+  "columns": [{ "key": "bread", "label": "Bread" },
+              { "key": "sold", "label": "Sold", "kind": "number", "sorted": "descending" },
+              { "key": "takings", "label": "Takings", "kind": "number", "unit": "EUR" }],
+  "rows": [{ "key": "Baguette", "name": "Baguette", "cells": [{ "value": 521 }, { "value": 1042 }] },
+           { "key": "Rye", "name": "Rye", "cells": [{ "value": 412 }, { "value": 1318.4 }] }] }
+```
+
+| Field | What it is |
+|---|---|
+| `columns` | In order. The first one names each row. `kind` is `text`, `number` or `date`. `unit` is a currency code, `percent` or a short unit such as `kg`. Three capitals that the browser knows as a currency are one, and `TEU` is a unit like `kg`. `sorted` says how the rows stand by that column now |
+| `rows` | In the order to show them. `name` is the cell of the first column, and `cells` has one for each column after it. A cell is `{ "value": 521 }`, `{ "text": "2026-12-07" }` for words or a day, or `{}` for nothing. A number with a `text` of its own is shown in those words |
+| `total` | How many rows there are in all, when these are the first of more |
+| `asOf`, `source` | When the data was read, and where it is from, in a few words. A time without a zone is written as it stands |
+
+A figure is `{ "value": 2898, "previous": 2750, "period": "the week before", "good": "up" }`, with `unit`, `text` and
+`asOf` as above. Beside a `text` the number before is left out of the sentence, because it has no such words.
+
+A component is written as `{"id": "root", "component": "Table", "title": "Bread this week", "data": {"@path":
+"/app/breads"}}`, and in a surface of the Basic Catalog it names its own catalog as `"@catalogId"`, with the id
+`https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. The document at that address is
+`@getforma/a2ui-data/catalog.json`. The builders of the crate write the id, and so does the kit for a model. Both
+components take a `weight`, their share of a Row.
+
+A number keeps up to 15 digits, and whole numbers are exact up to 2^53. A currency is rounded to its own decimals,
+as `€0.05` for 0.0467, and only an amount that would then read 0 is written in full. Where the rest matters, give the
+number a `text`.
+
 ## In another language
 
 The numbers and the days are in the language of your page, as said above, whatever the browser of the person is set
@@ -333,8 +366,8 @@ page mixes two languages. Your headings, your units and your `period` are yours 
 
 - [The board](../../examples/agent-ui/board/README.md) is a whole application with figures and a table, where the
   records are in a store that all visitors share and a thread remembers nothing.
-- [The README of `@getforma/a2ui-data`](../../packages/a2ui-data/README.md) has the object that a table is placed as,
-  field by field, and the properties of its stylesheet.
+- [How it looks](look.md#the-names) has the names that both stylesheets read, and
+  [the design of the catalog](../design/agent-ui/DATA-CATALOG.md) says why it has these two components.
 - [The index](README.md#the-guides) lists the guides. How a model draws with both catalogs and is told no number is a
   question for the one on models.
 - [`tables.rs`](../../crates/forma-a2ui/tests/guides/tables.rs) is the whole agent of this page, where tests run

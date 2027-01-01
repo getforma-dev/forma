@@ -161,8 +161,11 @@ test('the page has one script and no island, and the route stays within the size
 
 const readText = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const GUIDE = readText('packages/a2ui/README.md');
-/** The first script of a section of the README of @getforma/a2ui. */
-const scriptOf = section => GUIDE.split(`\n## ${section}\n`)[1].split('\n## ')[0].match(/^```ts\n(.*?)^```$/ms)[1];
+/** The page of the README of @getforma/a2ui: the conversation in one call. */
+const ONE_CALL = GUIDE.split('\n## The smallest that works\n')[1].split('\n## ')[0].match(/^```ts\n(.*?)^```$/ms)[1];
+/** The page for work by hand, and a script of it by the name in its first line. */
+const BY_HAND = readText('docs/agent-ui/by-hand-page.md');
+const byHand = name => BY_HAND.match(new RegExp(`^\`\`\`ts\\n// ${name.replace('.', '\\.')}\\n(.*?)^\`\`\`$`, 'ms'))[1];
 const README = new URL('served-page/out/readme/', import.meta.url);
 
 /** Builds a page with these options, under the limits of every page. A build over a limit throws, with what it said. Returns the route's row of the size report. */
@@ -179,9 +182,10 @@ function buildPage(name, page, options) {
   return JSON.parse(readFileSync(new URL(`${name}/size-report.json`, README), 'utf8')).routes[0];
 }
 
-test('both scripts of the README of @getforma/a2ui can grow, beside an island too, with the one line that both READMEs ask for', () => {
+test('the page of the README of @getforma/a2ui and the drawn page for work by hand can grow, beside an island too, with the one line that both READMEs ask for', () => {
   const [line] = GUIDE.match(/codeSplitting: true/);
-  assert.equal(readText('crates/forma-a2ui/README.md').match(/codeSplitting: true/)?.[0], line);
+  // The server's side asks for the same line in the guide on a conversation, where the README of the crate did.
+  assert.equal(readText('docs/agent-ui/conversation.md').match(/codeSplitting: true/)?.[0], line);
   mkdirSync(README, { recursive: true });
   writeFileSync(new URL('island.tsx', README), readText('e2e/agent-ui/served-page/src/list.tsx')
     .replace('import { h, mount }', 'import { activateIslands, createSignal, h, mount }')
@@ -191,16 +195,19 @@ test('both scripts of the README of @getforma/a2ui can grow, beside an island to
   // What an application adds: a line of its own, and 6,000 characters of its own text.
   const words = GUIDE.replace(/\s+/g, ' ').slice(0, 6_000);
   // Every kind of question. The conversation in one call has the line for it, `askPerson`, which loads the forms with
-  // the first question. The page with the parts in hand has them in its first load: the lines of "When the agent asks",
-  // without the name that its script has imported already.
-  assert.match(scriptOf('A conversation, in one call'), /^askPerson\(talk, /m);
-  const forms = scriptOf('When the agent asks');
+  // the first question. The page with the parts in hand has them in its first load: the lines of `questions.ts`, which
+  // take the client, the label and `run` from the page that they stand in, as the drawn page has them.
+  assert.match(ONE_CALL, /^askPerson\(talk, /m);
+  const drawn = byHand('drawn.ts');
+  const own = "import { client, options, run } from './page.js';\n";
+  assert(byHand('questions.ts').includes(own) && drawn.includes("{ label: 'Reports assistant' }"));
+  const forms = byHand('questions.ts').replace(own, '').replace('label: options.label,', "label: 'Reports assistant',");
   assert.match(forms, /^renderInterrupts\(/m);
   /** What only the forms have: a class, and a rule of their subset. */
   const isOfForms = text => text.includes('a2ui-questions-text') && text.includes('uniqueItems');
 
-  for (const [name, section, more] of [['one-call', 'A conversation, in one call', ''], ['by-hand', 'A page that arrives drawn', forms.replace('import { interrupts, resume, selectAnswerable }', 'import { resume, selectAnswerable }')]]) {
-    writeFileSync(new URL('assistant.ts', README), `${scriptOf(section)}\n${more}\nconsole.log('ready', ${JSON.stringify(words)});\n`);
+  for (const [name, script, more] of [['one-call', ONE_CALL, ''], ['by-hand', drawn, forms]]) {
+    writeFileSync(new URL('assistant.ts', README), `${script}\n${more}\nconsole.log('ready', ${JSON.stringify(words)});\n`);
     for (const [kind, page] of [['page-script', 'src/list.tsx'], ['islands', 'out/readme/island.tsx']]) {
       const size = buildPage(`${name}-${kind}`, page, line);
       assert.deepEqual([size.class, size.exceeded], [kind, []], `${name}: core ${size.forma.gzip}, agent UI ${size.agentUi.gzip}`);

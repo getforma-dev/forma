@@ -43,7 +43,7 @@ then yours. Without `basic.css` everything is there and can be used, and nothing
 
 In an application of your own, `import '@getforma/a2ui/basic.css';` in the script of the page does the same. The build
 links it to the page before your stylesheet, so yours has the last word. Beside Tailwind one more line says in which
-order the two count: see [the README of the package](../../packages/a2ui/README.md#how-it-looks).
+order the two count: see [below](#beside-tailwind).
 
 ## The names
 
@@ -53,16 +53,20 @@ renderers. It reads each of them first, and the five only where you did not set 
 | Name | What it sets | Without it |
 |---|---|---|
 | `--a2ui-color-background`, `--a2ui-color-on-background` | The surface and its text. Set both | `--bg` and `--fg` |
-| `--a2ui-color-primary`, `--a2ui-color-on-primary` | A main button, a chosen option, the open tab, and the words on them | `--accent`, and white or black |
-| `--a2ui-color-secondary`, `--a2ui-color-surface` | An ordinary button, and a Card. Each has an `on-` name for its text | Tints of the text colour |
+| `--a2ui-color-primary`, `--a2ui-color-on-primary`, `--a2ui-color-primary-hover` | A main button, a chosen option, the open tab, the words on them, and the button under the pointer | `--accent`, and white or black |
+| `--a2ui-color-secondary`, `--a2ui-color-surface` | An ordinary button, and a Card. Each has an `on-` name for its text, and the button a `-hover` | Tints of the text colour |
 | `--a2ui-color-input`, `--a2ui-color-on-input` | A field, and the text in it | The background of the surface, and its text colour |
 | `--a2ui-color-border`, `--a2ui-border-width`, `--a2ui-border-radius` | Every line, edge and corner | `--border` for a line that divides, 1 pixel, and half a rem |
 | `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a rule that failed, the ring of the focus | `--muted`, a red, and the text colour |
 | `--a2ui-grid-base`, `--a2ui-spacing-xs` to `-l` | Space. The base is the middle step, and the others halve and double it | Half a rem |
-| `--a2ui-font-size`, `--a2ui-font-scale` | The size of text, and the step from it to a caption and to a heading | The size of your page, and 1.2 |
-| `--a2ui-font-family-title`, `--a2ui-line-height-headings` | The family and the lines of a heading | Those of your page, and 1.2 |
+| `--a2ui-font-size`, `--a2ui-font-scale`, `--a2ui-font-size-s` to `-2xl` | The size of text, the step from it to a caption and to a heading, and each size by itself | The size of your page, and 1.2 |
+| `--a2ui-font-family-title`, `--a2ui-line-height-headings`, `--a2ui-line-height-body`, `--a2ui-font-family-monospace` | The family and the lines of a heading, the lines of a text, and the family of code | Those of your page, 1.2, and a monospace family |
 | `--a2ui-top` | The height of a header that stays at the top of your page. The label of a surface stays in sight below it | 0 |
 | `--a2ui-text`, `--a2ui-accent` and five more | Nothing: a surface sets them, for [a component of your own](#a-component-of-your-own) to read | |
+
+Some pages use `--accent`, `--border` or `--muted` for something else: a length, or a pale background, as
+`--muted` and `--accent` are in shadcn/ui. A caption or a borderless button would then be too faint to read. Set
+`--a2ui-color-primary`, `--a2ui-color-border` and `--a2ui-color-muted`, which are read first.
 
 The desk wants square corners, less air between the parts, and headings in a serif:
 
@@ -103,6 +107,17 @@ scrolls away from its name.
 | `a2ui-surface-content` | The box that everything of the agent is in. Nothing that an agent draws leaves it |
 | `a2ui-surface-notice` | A sentence of the page under what the agent drew, when a part is missing. It is there and empty before |
 | `a2ui-placeholder` | The room that is kept for a part that has not come |
+| `a2ui-surface-layer` | The box around an open dialog, over the rest of its surface |
+| `a2ui-questions`, `a2ui-questions-text` | What the agent stopped to ask, and its sentence. Each question in it is an `a2ui-surface`. It is there and empty when nothing is asked |
+| `a2ui-status`, `a2ui-status-text` | One sentence while a screen is being made, on a page that draws it: [a page by hand](by-hand-page.md#the-bridge-and-its-requests) |
+| `a2ui-media-notice`, `a2ui-count` | The line of a player, whose sentence is hidden while there is something to play. And how many options the filter of a ChoicePicker leaves |
+| `a2ui-surface-news` | The line that is only heard. It hides itself, so leave it alone |
+
+A component that the agent hid from a screen reader is drawn and cannot be used. It matches
+`[data-a2ui-id][inert][aria-hidden="true"]`, and `basic.css` gives the controls in it the look of a button that does
+nothing. In one element the surfaces come first, then what is being made, then what the agent asks, each with a
+margin above it but the first. If the element has a `gap`, take the margin away:
+`.a2ui-surface, .a2ui-status, .a2ui-questions { margin: 0; }`.
 
 The label is `label` of the `Setup` on your server. Style it as you like, and leave it there: a person who cannot
 tell your words from an agent's has no reason to trust either.
@@ -141,8 +156,22 @@ And the list in `admin/build.ts`:
 +  cssEntries: [{ input: ['src/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], outfile: 'app.css' }],
 ```
 
+The build joins the files as they are and follows no `@import`, so the reset itself stands in one of them.
 `basic.css` matches only what the package draws: a surface, and the questions and the status that the package can put
 beside one. It changes nothing else of your page.
+
+### Beside Tailwind
+
+Tailwind 4 has its reset in a layer, `base`. Unless the order is said first, that layer wins over all of `basic.css`:
+fields and buttons have no edge and no padding, headings have the size of the text, and the build does not say so.
+With `tailwind: true` the build reads one file. Begin that file with
+`@layer properties, theme, base, a2ui, components, utilities;`, then `@import "tailwindcss";` and
+`@import "@getforma/a2ui/basic.css";`. A page that imports `basic.css` in its script puts that first line, and
+nothing else, in a file of its own, and imports it in the line before: `import './layers.css';`, and then
+`import '@getforma/a2ui/basic.css';`.
+
+`properties` is a layer of Tailwind's own, its lowest. In older versions of Safari and Firefox it resets the
+variables behind shadows and the like, and named later than here it would take them away from your utilities.
 
 ### A component of your own
 
@@ -211,6 +240,10 @@ On paper a surface reads none of your colours, and the seven names of
 [a component of your own](#a-component-of-your-own) are black, grey and white there. What is around the surface is
 your page, and prints as your stylesheet says.
 
+In a Row with a `weight`, each child counts with its longest word. A picture, a player, a slider, tabs and a field
+count with `8rem`, and so does a text without a weight, unless it is shorter. Anything else without a weight, such as
+a Column or a Card, counts with its full width, each text in it on one line: give it a weight if it holds a long text.
+
 ## In another language
 
 What the package says itself is English: `Part of this could not be shown.`, the button that closes a dialog, what is
@@ -246,6 +279,8 @@ agent turned off says why.
 | A text or a number changes in its place, such as a total | Nothing, unless the agent made that component a live region |
 | Many small changes come in a row in a live region | The first, and then what the region says when it is quiet. Fifty updates are one or two announcements, of 1,000 characters at most |
 | A person types while the agent answers | Nothing talks over their letters |
+| A request of the page is on its way | Nothing: a press is confirmed by what comes back. A page that wants a sentence writes one from `talk.client.store.status()` |
+| The agent asks a question | That the assistant is waiting for an answer, also to a person who is in a field. The question itself stands in the form, and is not read out. The focus goes to it from a button of a surface, and never out of a field. When nothing more is asked, it goes back to where the person was |
 | A part could not be drawn | The sentence under the surface, `Part of this could not be shown.` |
 
 **The result of a press.** A person presses a button, the total changes, and nothing is said. So make the component
@@ -333,6 +368,6 @@ Why a part is missing is never on the page. It is in the inspector, and the reas
 
 - [Components](components.md) writes the view whose bar is styled above.
 - [Testing](testing.md#the-inspector) has the inspector, which says why a part is missing.
-- [The README of the package](../../packages/a2ui/README.md#how-it-looks) has every class that the package writes,
-  Tailwind, and the rules of a Row in full.
+- `npm run gallery -w packages/a2ui` in the repository shows every component in each state, light, dark and from
+  right to left.
 - [The index](README.md#the-guides) lists the other guides.

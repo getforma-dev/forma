@@ -46,6 +46,20 @@ describe('an address', () => {
     expect(open.mock.calls).toEqual([[opened, '_blank', 'noopener,noreferrer']]);
   });
 
+  it('of an e-mail is written as the guide on security says: the example there opens, and not with its two signs bare', () => {
+    const guide = file('docs/agent-ui/security.md');
+    const [, example = ''] = /`(mailto:[^`]+)`/.exec(guide) ?? [];
+    expect(guide.replaceAll(/\s+/g, ' ')).toContain(`a percent sign in both as \`%25\` and an \`&\` as \`%26\`, as in \`${example}\``);
+    const opened = addressToOpen(example) ?? '';
+    expect(new URL(opened).searchParams.get('subject')).toBe('50% off for Tom & Ann');
+    for (const [written, sign] of [['%25', '%'], ['%26', '&']] as const) {
+      expect(example).toContain(written);
+      expect(addressToOpen(example.replace(written, sign)), sign).toBeUndefined();
+    }
+    // Before two digits a bare percent sign is an escape: the text then says something else.
+    expect(addressToOpen('mailto:?subject=5%20')).toBe('mailto:?subject=5%20');
+  });
+
   it('of an e-mail is written anew: whatever stands in it, only letters, digits and a few signs are opened, and the text is the same', () => {
     const signs = [...Array.from({ length: 256 }, (_, code) => String.fromCharCode(code)), '\u2028', '\u02bc', '\uff07', '\u017f', '\u212a', '\ud83d\ude00', '\ud83d', '\ude00', '\ufeff'];
     const opened: Record<string, string[]> = { recipient: [], host: [], subject: [], body: [] };

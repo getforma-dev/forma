@@ -5,7 +5,7 @@
 // | Fence | Held by |
 // |---|---|
 // | `ts`, `tsx` | `scripts/agent-ui-guides.test.mjs` compiles it against the built packages, with the settings of the starter. The first line names its file, as in `// assistant.ts`, and blocks of one name are one file, in their order |
-// | `rust` | A module of `crates/forma-a2ui/tests/guides/` has it word for word, where it is compiled and run. `main.rs` there lists each guide with its module |
+// | `rust` | A module of `crates/forma-a2ui/tests/guides/` has it word for word, where it is compiled and run. `main.rs` there lists each guide with its module, and with a test of `forma-ag-ui` beside it where a guide shows that crate alone |
 // | `bash`, `diff` | `e2e/agent-ui/guides.test.mjs` runs the commands in a folder outside of the repository, and makes the change |
 // | `css` | `e2e/agent-ui/guides.test.mjs` has a browser draw with it. The first line names its file, as in `/* app.css */`, and blocks of one name are one file |
 // | `text` | No code: a picture in words, or what a program printed |
@@ -95,6 +95,16 @@ export function headingsOf(text) {
     seen.set(base, count + 1);
     return [{ depth: marks.length, words, slug: count ? `${base}-${count}` : base, line: at + 1 }];
   });
+}
+
+/** What stands under the heading with this address, with the headings below it. Without an address it is the whole text. */
+export function sectionOf(text, slug) {
+  if (slug === undefined) return text;
+  const headings = headingsOf(text);
+  const at = headings.findIndex(heading => heading.slug === slug);
+  if (at < 0) throw new Error(`there is no heading #${slug}`);
+  const next = headings.slice(at + 1).find(({ depth }) => depth <= headings[at].depth);
+  return text.split('\n').slice(headings[at].line - 1, next && next.line - 1).join('\n');
 }
 
 /** The links of a text, outside of its blocks and its code. @returns {{ words: string, href: string, line: number }[]} */

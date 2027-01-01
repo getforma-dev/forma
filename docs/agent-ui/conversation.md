@@ -240,8 +240,8 @@ the row that the component stands in, and `each("thing")` draws the component `t
 
 A `Text` reads Markdown, also in what a person typed: `1. Socks` becomes a numbered list, and `# Hat` a heading. HTML
 in it stays text. `plainText` turns the Markdown off for a page, and
-[the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way) has the line. The
-first HTML has it all the same, until the page has drawn such a screen anew.
+[Components](components.md#a-part-of-the-basic-catalog-in-your-own-way) has the line. The first HTML has it all the
+same, until the page has drawn such a screen anew.
 
 `screen` of the trait calls the function, with what the person has typed so far:
 
@@ -467,7 +467,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent to a page, as the page of a sign-in | You are signed out. Sign in to go on. | No |
 | `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
 | `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
-| `missing` | Something of the page is not there, such as its place | This cannot be used right now. | Yes |
+| `missing` | Something of the page is not there, such as its place. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again | This cannot be used right now. | Yes |
 
 A code comes before a status, and a few more codes of the server have a sentence of their own. Only the status 401
 comes before a code, unless you gave that code a sentence in `codes`. After `BUDGET_SPENT`
@@ -560,6 +560,41 @@ call that can hang.
 A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
 `There is no network connection. What you typed is still here.` They press again when the network is back.
 
+## The rest of `conversation`
+
+Most pages need none of this. Here a part of a page opens the conversation itself and closes it again, no server
+wrote into its place, and each request carries a header:
+
+```ts
+// panel.ts
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
+
+/** Opens the conversation of a thread in `panel`. `close` takes all of it away. */
+export function openPacking(panel: Element, threadId: string, token: string) {
+  const talk = conversation({
+    url: '/agent',
+    catalogs: [basicCatalog],
+    place: panel.querySelector('.screen'),
+    threadId,
+    label: 'Packing list',
+    fetch: (url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } }),
+    tell: tellPerson(panel.querySelector('.notice')!),
+  });
+  const stopAsking = askPerson(talk, panel.querySelector('.question')!);
+  return { talk, close() { stopAsking(); talk.dispose(); } };
+}
+```
+
+| | |
+|---|---|
+| `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's: `open(&owner, "name").await` of your `Conversations` names the thread and gives its id, and the agent's route takes no other |
+| `fetch` | A `fetch` of your own, as for the header above. Every request of the conversation goes through it |
+| `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `busy`. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
+| `talk.dispose()` | Lets go of everything that `conversation` made: an open run, a wait, the surfaces, the listeners. Nothing is sent after it. A question is not among these: `askPerson` and `askYesOrNo` each return the function that takes theirs away |
+| `talk.send(asks, more)` | One request through the same door as `talk.say`, with the same outcomes. `talk.send({ paint: true })` asks for the screen as it is, without a run of the agent. `asks` is what [the bridge](by-hand-page.md#the-bridge-and-its-requests) takes, and `more` are members of the request itself |
+| `talk.threadId`, `talk.messages` | The id that every request names, empty when the page has none. And the words that the conversation was given as `messages`, which `askPerson` draws its forms with |
+
 ## What the page never sends, and never gets
 
 - **The state.** A request carries none, and one that carries one all the same is not read. No response has it
@@ -595,6 +630,9 @@ A press while there is no network at all does not leave the page. The outcome is
   [The index](README.md#the-guides) lists every guide with its question.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
   second screen, and a table of what a person sees after a reload in each moment.
-- The tables of every option are in the READMEs for now:
-  [`conversation` on the page](../../packages/a2ui/README.md#a-conversation-in-one-call) and
-  [`Conversation` on the server](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait).
+- Every option of `conversation` has a row in
+  [the README of the package](../../packages/a2ui/README.md#what-it-exports), with the guide that explains it. On the
+  server the documentation of the crate has every member of `Setup`, of `Options` and of a `Turn`:
+  `cargo doc -p forma-a2ui --features conversation --open` in your clone.
+- [A page without `conversation`](by-hand-page.md) and [an agent without `Conversation`](by-hand-server.md) have the
+  layers below, for an application that has outgrown a part of this.

@@ -100,9 +100,12 @@ at least one request to it, and up to three when what it draws has to be correct
 | [How it looks, and how it sounds](look.md) | How do I make it look like my application, and how does it sound to a person who does not see the page? |
 | [Security](security.md) | What can an agent not do to my page, and what does my server still have to do? |
 | [Testing](testing.md) | How do I test all of this without a model and without a key? |
-| `troubleshooting`, coming | What does this code mean, and what do I do about it? |
+| [Troubleshooting](troubleshooting.md) | What does this code mean, and what do I do about it? |
+| [A page without `conversation`](by-hand-page.md) | How do I build a page from the parts: a chat in words, a state of my own, A2UI that travels another way? |
+| [An agent without `Conversation`](by-hand-server.md) | How do I build an agent by hand, on the endpoint and the run, where a conversation does not fit? |
 
-The tables of every option, and the layers below a conversation, are in the READMEs of the packages for now:
-[`@getforma/a2ui`](../../packages/a2ui/README.md) and [`@getforma/ag-ui`](../../packages/ag-ui/README.md) for the page,
+Each package and each crate has a README with a table of what it exports, and the guide for each part:
+[`@getforma/a2ui`](../../packages/a2ui/README.md), [`@getforma/ag-ui`](../../packages/ag-ui/README.md) and
+[`@getforma/a2ui-data`](../../packages/a2ui-data/README.md) for the page,
 [`forma-a2ui`](../../crates/forma-a2ui/README.md) and [`forma-ag-ui`](../../crates/forma-ag-ui/README.md) for the
 server.

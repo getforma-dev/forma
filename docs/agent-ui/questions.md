@@ -59,6 +59,7 @@ Rust on this page.
 | A double click | No question takes a press for half a second after it came, so the second click never answers it |
 | A page that is loaded again | Has the question again, with its buttons |
 | An id | Is used once on a thread. The id of the run is in it for that reason |
+| The same answer a second time | A page that did not hear of the run which took its answer sends it again. It is then in `turn.input.repeated_answers()`, and not in `answers()` a second time. What `show` saved says whether that run did its work |
 
 ## A question with fields
 
@@ -105,7 +106,7 @@ which you wrote them.
 
 [The assistant example](../../examples/agent-ui/assistant/README.md) asks with such a form in a whole application, and
 asks once more for a day that it cannot take. The forms take this part of JSON Schema, and
-[the README of the package](../../packages/a2ui/README.md#when-the-agent-asks) has every row. One keyword outside of
+[What a form is made of](by-hand-page.md#what-a-form-is-made-of) has every row. One keyword outside of
 it puts the whole schema outside. The person then gets the question with **Approve** and **Decline**, and reads
 `More was asked for than can be shown here. Your answer goes without it.`
 
@@ -411,8 +412,8 @@ run.ended          success
 | What is not in it | No text of a question, no answer, no argument and no state. Of each the line has the size, as in `"message": {"bytes": 41}` |
 | A log that cannot be written | Stops no run. What is lost is counted, and `audit.lost()` gives the sum |
 
-[The README of `forma-ag-ui`](../../crates/forma-ag-ui/README.md#who-approved-this-and-what-did-it-cost) has every
-event, how to keep the words where you must, and a record in a database.
+[The record, and where it goes](by-hand-server.md#the-record-and-where-it-goes) has every event, how to keep the
+words where you must, and a record in a database.
 
 ## What does not work yet
 
@@ -425,6 +426,6 @@ event, how to keep the words where you must, and a record in a database.
 - [A conversation](conversation.md#a-question-before-something-is-done) has the question in its smallest form, and
   what a reload does to one that is open.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question.
-- [The README of `@getforma/ag-ui`](../../packages/ag-ui/README.md#tools-the-page-runs) has every rule of the
-  registry, and the record that the page itself keeps of each call.
+- [Tools of the page](by-hand-page.md#tools-of-the-page) has every rule of the registry, and the record that the
+  page itself keeps of each call.
 - [The index](README.md#the-guides) lists the other guides.

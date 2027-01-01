@@ -1,5 +1,5 @@
 // The page of approval.test.mjs: a conversation with the guarded route of the example server, and the forms for what its
-// agent asks. As the README of @getforma/a2ui has it, with a page that says what it was told.
+// agent asks. As docs/agent-ui/by-hand-page.md has it, with a page that says what it was told.
 import { renderInterrupts } from '../../packages/a2ui/dist/approvals.js';
 import { basicCatalog } from '../../packages/a2ui/dist/basic.js';
 import { mirror } from '../../packages/ag-ui/dist/forma.js';

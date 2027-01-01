@@ -2,10 +2,12 @@
 //! where it is compiled and where the tests of the module run it. So a guide cannot show what does not work.
 //!
 //! For a new guide: a file here, a `mod` line for it, and a line in `GUIDES`. `kit` has what the modules share: a
-//! page that was built, a person, and a server.
+//! page that was built, a person, and a server. What a guide shows of `forma-ag-ui` alone may stand in a test of that
+//! crate, which its own tests then run: the line of the guide names that file too.
 // A guide logs with `eprintln!`, where an application has a logger of its own.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::print_stderr)]
 
+mod by_hand_server;
 mod components;
 mod conversation;
 mod first_response;
@@ -23,10 +25,19 @@ macro_rules! guide {
     ($guide:literal, $module:literal) => {
         ($guide, include_str!(concat!("../../../../docs/agent-ui/", $guide)), include_str!($module))
     };
+    // With the part of it that a test of `forma-ag-ui` holds, formatted as the modules here are.
+    ($guide:literal, $module:literal, $also:literal) => {
+        (
+            $guide,
+            include_str!(concat!("../../../../docs/agent-ui/", $guide)),
+            concat!(include_str!($module), include_str!(concat!("../../../forma-ag-ui/tests/", $also))),
+        )
+    };
 }
 
 /// Every guide that shows Rust. `scripts/agent-ui-guides.test.mjs` holds that none is missing here.
 const GUIDES: &[(&str, &str, &str)] = &[
+    guide!("by-hand-server.md", "by_hand_server.rs", "by_hand/main.rs"),
     guide!("components.md", "components.rs"),
     guide!("conversation.md", "conversation.rs"),
     guide!("first-response.md", "first_response.rs"),

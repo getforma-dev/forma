@@ -1,0 +1,26 @@
+// The test of an application for its whole page: `page.ts` of docs/agent-ui/by-hand-page.md under a scripted agent.
+import { afterEach, expect, it, vi } from 'vitest';
+import { message, scriptAgent } from '@getforma/ag-ui/testing';
+import { basicCatalog } from '@getforma/a2ui/basic';
+import { paint } from '@getforma/a2ui/testing';
+
+let page: typeof import('./page.js') | undefined;
+afterEach(() => {
+  page?.views.dispose();
+  vi.unstubAllGlobals();
+});
+
+it('the page draws what the agent paints, and the next request says what it shows', async () => {
+  const total = { id: 'root', component: 'Button', child: 'word', action: { event: { name: 'refresh' } } };
+  const orders = paint([{ version: '1.0', createSurface: { surfaceId: 'orders', catalogId: basicCatalog.id, components: [total, { id: 'word', component: 'Text', text: '4 orders' }] } }]);
+  const agent = scriptAgent([...message('m1', 'Here are your orders.'), orders], message('m2', 'Nothing is new.'));
+  vi.stubGlobal('fetch', agent.fetch);
+  document.body.innerHTML = '<main></main>';
+
+  page = await import('./page.js');
+  const main = document.querySelector('main')!;
+  expect(main.textContent).toContain('4 orders');
+  main.querySelector('button')!.click();
+  await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+  expect(agent.requests[1]?.forwardedProps).toMatchObject({ a2uiAction: { userAction: { name: 'refresh' } }, forma: { surface: { surfaceId: 'orders' } } });
+});

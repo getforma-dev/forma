@@ -8,7 +8,8 @@ import { arrived, contrasts, openGallery, refused, send } from './support/galler
 test.use({ viewport: { width: 1280, height: 900 }, locale: 'en-US', timezoneId: 'UTC' });
 
 const SHEET = readFileSync(resolve(import.meta.dirname, '../src/basic/basic.css'), 'utf8');
-const README = readFileSync(resolve(import.meta.dirname, '../README.md'), 'utf8');
+/** The guide on the look: what it tells a page with a reset, and a page with Tailwind, to write. */
+const LOOK = readFileSync(resolve(import.meta.dirname, '../../../docs/agent-ui/look.md'), 'utf8').replaceAll('\r\n', '\n');
 /** What a page of today usually starts with, in the manner of a utility framework: no space, no edge, no fill, no size. */
 const RESET = `*, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; }
   h1, h2, h3, h4, h5, h6 { font-size: inherit; font-weight: inherit; }
@@ -97,23 +98,23 @@ test('a rule of the application wins without !important, and nothing outside of 
   await expect.poll(status).toEqual(['dashed', '1px']);
 });
 
-test('a page with a reset leaves a surface whole when its stylesheet is built as the README says', async ({ page }) => {
-  // The files of the README by the name in their first line, and the lists of input that the build is given.
-  const files = new Map([...README.matchAll(/^```css\n\/\* (\S+) \*\/\n([\s\S]*?)^```$/gm)].map(match => [match[1]!, match[2]!]));
-  const inputs = [...README.matchAll(/^cssEntries: \[\{ input: \[(.*?)\]/gm)].map(match => [...match[1]!.matchAll(/'([^']+)'/g)].map(name => name[1]!));
-  expect([...files.keys()]).toEqual(['src/styles/layers.css', 'src/styles/app.css', 'src/styles/dashboard.css']);
-  expect(inputs).toHaveLength(2);
+test('a page with a reset leaves a surface whole when its stylesheet is built as the guide on the look says', async ({ page }) => {
+  // The file that names the layers, and the list of input of the build before and after the change that the guide makes.
+  const [, layers = ''] = /^```css\n\/\* src\/layers\.css \*\/\n([\s\S]*?)^```$/m.exec(LOOK) ?? [];
+  const inputs = [...LOOK.matchAll(/^[-+] {2}cssEntries: \[\{ input: \[(.*?)\]/gm)].map(match => [...match[1]!.matchAll(/'([^']+)'/g)].map(name => name[1]!));
+  expect(layers.trim()).toBe('@layer reset, a2ui, app;');
+  expect(inputs).toEqual([['node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], ['src/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css']]);
+  expect(LOOK).toContain('put it into a layer');
   const own = '.a2ui-button { font-weight: 700; }';
-  const into = (css: string, layer: string, rules: string): string => {
-    expect(css).toContain(`@layer ${layer} {`);
-    return css.replace(`@layer ${layer} {`, `@layer ${layer} { ${rules}`);
-  };
-  const app = into(into(files.get('src/styles/app.css')!, 'reset', RESET), 'app', own);
+  // The application's own sheet, as the guide tells it: the reset in its layer, and the page's rules in theirs.
+  const app = `@layer reset { ${RESET} }\n@layer app { ${own} }`;
   // The Forma build joins the files as they are.
-  const joined = (names: string[]): string => names.map(name => name === 'src/styles/app.css' ? app : name.endsWith('/dist/basic.css') ? SHEET : files.get(name)!).join('\n');
+  const joined = (names: string[]): string => names.map(name => name === 'src/app.css' ? app : name.endsWith('/dist/basic.css') ? SHEET : layers).join('\n');
   // Tailwind puts a file in the place of its `@import`. Its own begins with the order of its layers, and has the reset in `base`.
-  const imports: Record<string, string> = { tailwindcss: `@layer theme, base, components, utilities; @layer base { ${RESET} }`, '@getforma/a2ui/basic.css': SHEET };
-  const tailwind = `${files.get('src/styles/dashboard.css')!.replace(/^@import "(.*)";$/gm, (_, name: string) => imports[name]!)}\n@layer components { ${own} }`;
+  // The one file of such a page begins with the line that the guide gives, and then has the two imports.
+  const [, order = ''] = /Begin that file with\n`(@layer [^`]+;)`, then `@import "tailwindcss";` and\n`@import "@getforma\/a2ui\/basic\.css";`/.exec(LOOK) ?? [];
+  expect(order).toBe('@layer properties, theme, base, a2ui, components, utilities;');
+  const tailwind = `${order}\n@layer theme, base, components, utilities; @layer base { ${RESET} }\n${SHEET}\n@layer components { ${own} }`;
 
   // The font of the gallery's page, so that only the reset differs.
   const font = 'body { font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; } :root { color-scheme: light dark; }';
@@ -136,7 +137,7 @@ test('a page with a reset leaves a surface whole when its stylesheet is built as
     await open('text', sheet);
     expect(await style(page, '#text-markdown .a2ui-text ul', 'list-style-type'), kind).toEqual(['disc']);
   }
-  // The file with the order is what does it: with the list for a page without a reset, the frame loses its edge.
+  // The file with the order is what does it: with the list that the guide starts from, the frame loses its edge.
   await open('form', joined(inputs[0]!));
   expect(await style(page, '.a2ui-surface', 'border-top-width')).toEqual(['0px']);
 });

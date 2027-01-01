@@ -40,6 +40,10 @@ base64 = { version = "0.22", optional = true }
 axum = { version = "0.8", default-features = false, optional = true }
 tokio = { version = "1.37", default-features = false, features = ["rt", "sync"], optional = true }
 
+# docs.rs shows everything that a feature brings, as the README's table names it.
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = []
 # Surfaces in the runs of forma-ag-ui.
@@ -77,6 +81,10 @@ tokio = { version = "1.37", features = ["macros", "net", "rt-multi-thread", "syn
 tower = { version = "0.5", features = ["util"] }
 # The files of a build, as an application embeds them, for the tests of the `server` feature.
 rust-embed = "8"
+
+[[test]]
+name = "readme"
+required-features = ["agent", "basic", "build", "conversation", "data", "testing"]
 
 [[test]]
 name = "agui"
