@@ -43,23 +43,25 @@ describe('troubleshooting.md', () => {
     expect(REFUSALS.length).toBeGreaterThan(25);
     expect(BUSY).toHaveLength(3);
     const said = refused.replaceAll('\n', ' ');
-    expect(said).toContain('When the request for the thread is refused with one of those three codes, the page waits and asks again.');
-    expect(said).toContain('After any other code, and after every code to the request for the screen, it does not ask again: the outcome is `behind`');
+    expect(said).toContain('When either is refused with one of those three codes, the page waits and asks again.');
+    expect(said).toContain('After `THREAD_CHANGED` it waits too, and begins again with the thread, up to five times. After any other code it does not ask again: the outcome is `behind`');
     for (const [code, status] of REFUSALS) {
       const { talk } = page(marked(), refuse(status, code));
       await talk.opened;
       expect((await talk.say('Milk')).kind, code).toBe(BUSY.includes(code) ? 'busy' : 'failed');
       talk.dispose();
-      // A page that opens: for its thread it asks again after those three, and after no other.
+      // A page that opens: for its thread it asks again after those three and when the thread has changed, and after no other.
+      const again = BUSY.includes(code) || code === 'THREAD_CHANGED';
       vi.useFakeTimers();
       const opening = page(marked(' data-more'), refuse(status, code), [], [snapshot([surface('Milk')]) as unknown as ScriptStep]);
       await vi.advanceTimersByTimeAsync(1_000);
-      expect([(await opening.talk.opened).kind, opening.agent.requests.length], code).toEqual(BUSY.includes(code) ? ['done', 3] : ['behind', 1]);
+      expect([(await opening.talk.opened).kind, opening.agent.requests.length], code).toEqual(again ? ['done', 3] : ['behind', 1]);
       opening.talk.dispose();
-      // For the screen, once the thread has come, it asks again after none.
-      const painting = page(marked(' data-more'), [], refuse(status, code), [snapshot([surface('Milk')]) as unknown as ScriptStep]);
+      // For the screen, once the thread has come, it is the same. When the thread has changed it asks for that first.
+      const isChanged = code === 'THREAD_CHANGED';
+      const painting = page(marked(' data-more'), [], refuse(status, code), ...(isChanged ? [[]] : []), [snapshot([surface('Milk')]) as unknown as ScriptStep]);
       await vi.advanceTimersByTimeAsync(20_000);
-      expect([(await painting.talk.opened).kind, painting.agent.requests.length], code).toEqual(['behind', 2]);
+      expect([(await painting.talk.opened).kind, painting.agent.requests.length], code).toEqual(again ? ['done', isChanged ? 4 : 3] : ['behind', 2]);
       painting.talk.dispose();
       vi.useRealTimers();
     }

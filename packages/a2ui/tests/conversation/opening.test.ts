@@ -1,0 +1,191 @@
+// A page that opens asks twice: for its thread, and then for its screen. Whatever stands in the way of either, the page
+// gets its screen without anybody doing anything, or the person reads what is true, with the button that loads the page
+// again. The same with a real server and two tabs: e2e/agent-ui/served.test.mjs.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hang, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
+import { createBasicCatalog } from '../../src/basic.js';
+import { conversation, tellPerson, type Outcome } from '../../src/conversation.js';
+import { create, snapshot, surface, type Fields } from '../bridge/support.js';
+
+const basicCatalog = createBasicCatalog();
+const EMPTY: ScriptStep[] = [];
+const steps = (...events: Fields[]): ScriptStep[] => events as unknown as ScriptStep[];
+const LIST = steps(snapshot([surface('Milk', 'shopping')], 'a2ui-surface-shopping'));
+/** A screen with two fields that a person types into, and that says again that they are empty. */
+const DRAFT = steps(snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['what', 'how'] }, ...['what', 'how'].map(id => ({ id, component: 'TextField', label: id, value: { '@path': `/${id}` } }))], dataModel: { what: '', how: '' } })], 'a2ui-surface-shopping'));
+const BEHIND = 'This may not be everything. Load the page again to see all of it.';
+const PRESS = { name: 'add', surfaceId: 'shopping', sourceComponentId: 'add', timestamp: '2026-12-25T10:00:00Z', context: {} };
+
+const busy = (): Response => refuse(409, 'THREAD_BUSY');
+const changed = (): Response => refuse(409, 'THREAD_CHANGED');
+/** Too many requests, with what the server names as the time to wait. */
+const resting = (after: string) => (): Response => new Response(JSON.stringify({ error: 'Not now.', code: 'TOO_MANY_REQUESTS' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': after } });
+
+const open: { dispose(): void }[] = [];
+beforeEach(() => { vi.useFakeTimers(); });
+afterEach(() => { for (const talk of open.splice(0)) talk.dispose(); vi.useRealTimers(); vi.unstubAllGlobals(); document.body.innerHTML = ''; });
+
+/** A page whose thread has more than its document, and an agent that is the script. `asked` is each request: what it was for, and how long after the one before it went out. `most` is how many were ever open at once. */
+function page(...answers: Answer[]) {
+  document.body.innerHTML = '<main><div data-forma-place="list"><template data-forma-thread="shopping.1f" data-more></template></div><p id="notice" role="status"></p><input id="words"></main>';
+  const agent = scriptAgent(...answers);
+  const asked: [what: string, after: number][] = [];
+  let last = Date.now();
+  let most = 0;
+  const notice = document.querySelector('#notice')!;
+  const told: Outcome[] = [];
+  const say = tellPerson(notice);
+  const talk = conversation({
+    url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place]'),
+    fetch(url, init) {
+      const { forwardedProps: { forma, a2uiAction }, messages } = JSON.parse(String(init?.body)) as { forwardedProps: { forma: Fields; a2uiAction?: unknown }; messages: unknown[] };
+      asked.push([forma.replay ? 'replay' : forma.paint ? 'paint' : a2uiAction ? 'press' : `words ${messages.length}`, Date.now() - last]);
+      last = Date.now();
+      // Those whose answer has not ended, and this one.
+      most = Math.max(most, agent.open + 1);
+      return agent.fetch(url, init);
+    },
+    tell(outcome) { told.push(outcome); say(outcome); },
+  });
+  open.push(talk);
+  return { agent, talk, asked, told, notice, most: () => most, kinds: () => told.map(({ kind }) => kind), shown: () => document.querySelector('[data-a2ui-surface="shopping"]')?.textContent ?? '' };
+}
+
+describe('either of the two requests', () => {
+  it('goes out again while another run is open, 200 milliseconds later and then twice as long each time, at most five seconds', async () => {
+    for (const code of ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS']) {
+      const no = (): Response => refuse(409, code);
+      const first = page(no, no, EMPTY, LIST);
+      await vi.advanceTimersByTimeAsync(600);
+      expect([await first.talk.opened, first.asked, first.kinds()], code).toMatchObject([{ kind: 'done' }, [['replay', 0], ['replay', 200], ['replay', 400], ['paint', 0]], ['waiting', 'waiting', 'done']]);
+
+      const second = page(EMPTY, no, no, no, no, no, no, no, LIST);
+      await vi.advanceTimersByTimeAsync(200);
+      expect([second.notice.textContent, second.notice.querySelector('button')], code).toEqual(['The assistant is still working.', null]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([await second.talk.opened, second.shown(), second.notice.textContent], code).toMatchObject([{ kind: 'done' }, expect.stringContaining('Milk'), '']);
+      expect(second.asked, code).toEqual([['replay', 0], ['paint', 0], ...[200, 400, 800, 1_600, 3_200, 5_000, 5_000].map(after => ['paint', after])]);
+      expect([first.most(), second.most()]).toEqual([1, 1]);
+      for (const { talk } of [first, second]) talk.dispose();
+    }
+  });
+
+  it('has no end to its wait while the other run is open', async () => {
+    const { agent, talk, asked, kinds } = page(EMPTY, ...Array.from({ length: 400 }, () => busy), LIST);
+    await vi.advanceTimersByTimeAsync(1_800_000);
+    expect(new Set(kinds())).toEqual(new Set(['waiting']));
+    expect(asked.length).toBeGreaterThan(360);
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect((await talk.opened).kind).toBe('done');
+    expect(agent.requests).toHaveLength(402);
+  });
+
+  it('waits as long as the server says, up to thirty seconds, and never shorter than by itself', async () => {
+    for (const [after, wait] of [['2', 2_000], ['30', 30_000], ['600', 30_000], ['0', 200], ['soon', 200], ['-5', 200]] as const) {
+      const first = page(resting(after), EMPTY, LIST);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([(await first.talk.opened).kind, first.asked], after).toEqual(['done', [['replay', 0], ['replay', wait], ['paint', 0]]]);
+      first.talk.dispose();
+      const second = page(EMPTY, resting(after), LIST);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect([(await second.talk.opened).kind, second.asked], after).toEqual(['done', [['replay', 0], ['paint', 0], ['paint', wait]]]);
+      second.talk.dispose();
+    }
+  });
+
+  it('ends its wait with the conversation, and nothing goes out after that', async () => {
+    for (const answers of [[busy, busy], [EMPTY, busy, busy], [EMPTY, changed, EMPTY], [EMPTY, resting('20'), LIST]]) {
+      const { talk, asked, kinds } = page(...answers);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(kinds()).toEqual(['waiting']);
+      const before = asked.length;
+      let hasSettled = false;
+      void talk.opened.then(() => { hasSettled = true; });
+      talk.dispose();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hasSettled).toBe(true);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect([asked.length, kinds()]).toEqual([before, ['waiting']]);
+    }
+  });
+});
+
+describe('a thread that somebody wrote to between the two', () => {
+  it('is asked for again from the start, and the page gets its screen', async () => {
+    for (const count of [1, 4]) {
+      const { talk, asked, notice, shown, most } = page(...Array.from({ length: count }, () => [EMPTY, changed]).flat(), EMPTY, LIST);
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect([(await talk.opened).kind, shown(), notice.textContent]).toEqual(['done', expect.stringContaining('Milk'), '']);
+      expect(asked).toEqual([['replay', 0], ['paint', 0], ...[200, 400, 800, 1_600].slice(0, count).flatMap(after => [['replay', after], ['paint', 0]])]);
+      expect(most()).toBe(1);
+      talk.dispose();
+    }
+    // At the first of the two it is the same.
+    const first = page(changed, EMPTY, LIST);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect([(await first.talk.opened).kind, first.asked]).toEqual(['done', [['replay', 0], ['replay', 200], ['paint', 0]]]);
+  });
+
+  it('and changes the fifth time too, is told with the button that loads the page again, and the page can be used', async () => {
+    const { agent, talk, asked, notice, kinds } = page(...Array.from({ length: 5 }, () => [EMPTY, changed]).flat(), LIST, LIST);
+    await vi.advanceTimersByTimeAsync(3_100);
+    expect(await talk.opened).toMatchObject({ kind: 'behind', code: 'THREAD_CHANGED', status: 409 });
+    expect([notice.firstChild?.textContent, notice.querySelector('button')?.textContent]).toEqual([BEHIND, 'Load the page again']);
+    expect(kinds()).toEqual(['waiting', 'waiting', 'waiting', 'waiting', 'behind']);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(asked).toHaveLength(10);
+    // The door is open: what the person says goes out, and the page is sent what it missed.
+    expect((await talk.say('Eggs')).kind).toBe('done');
+    expect(agent.requests).toHaveLength(11);
+  });
+});
+
+it('a press and a sentence while the page waits are not sent, now or later, and what a person typed stays theirs', async () => {
+  for (const no of [busy, changed]) {
+    const { talk, asked, agent } = page(DRAFT, no, ...(no === busy ? [] : [DRAFT]), DRAFT);
+    await vi.advanceTimersByTimeAsync(50);
+    const fields = (): HTMLInputElement[] => [...document.querySelectorAll<HTMLInputElement>('[data-a2ui-surface] input')];
+    const words = document.querySelector<HTMLInputElement>('#words')!;
+    const nodes = fields();
+    for (const [index, value] of ['Tea', 'green'].entries()) {
+      fields()[index]!.value = value;
+      fields()[index]!.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    words.value = 'and bread';
+    expect([(await talk.say('Eggs')).kind, (await talk.send({ action: PRESS })).kind]).toEqual(['busy', 'busy']);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await talk.opened).kind).toBe('done');
+    expect(asked.map(([what]) => what)).toEqual(no === busy ? ['replay', 'paint', 'paint'] : ['replay', 'paint', 'replay', 'paint']);
+    expect(JSON.stringify(agent.requests)).not.toMatch(/Eggs|and bread|a2uiAction/);
+    expect([...fields(), words].map(({ value }) => value)).toEqual(['Tea', 'green', 'and bread']);
+    // In the same nodes, so a person who is typing goes on.
+    expect(fields().map((field, index) => field === nodes[index])).toEqual([true, true]);
+    talk.dispose();
+  }
+});
+
+it('a request that has no answer is not asked beside itself', async () => {
+  const { asked } = page(EMPTY, steps(hang as unknown as Fields));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(asked.map(([what]) => what)).toEqual(['replay', 'paint']);
+});
+
+it('a page that did not get all of it says so with the button, whatever code came, but where the code leads somewhere else', () => {
+  document.body.innerHTML = '<p role="status"></p>';
+  const status = document.querySelector('p')!;
+  const tell = tellPerson(status);
+  const reads = (outcome: Outcome): [string, boolean] => { tell(outcome); return [status.firstChild?.textContent ?? '', status.querySelector('button') !== null]; };
+  for (const [kind, sentence] of [['behind', BEHIND], ['missing', 'This cannot be used right now.']] as const) {
+    for (const code of ['THREAD_CHANGED', 'STATE_NOT_KEPT', 'PRESS_REFUSED', 'NOT_FINISHED', 'INTERRUPT_EXPIRED', 'STORE_FAILED', 'A_CODE_OF_SOME_AGENT', undefined]) {
+      expect(reads({ kind, ...(code && { code }), status: 409 }), `${kind} ${code}`).toEqual([sentence, true]);
+    }
+    for (const [code, says, hasButton] of [
+      ['NO_OWNER', 'You are signed out. Sign in to go on.', false], ['REDIRECTED', 'You are signed out. Sign in to go on.', false],
+      ['THREAD_NOT_YOURS', 'This page is out of date.', true], ['A2UI_CATALOG_MISMATCH', 'This page is out of date.', true], ['BUDGET_SPENT', 'No more can be asked for now.', false],
+      ['STATE_UNREADABLE', 'What was saved here cannot be read right now.', false], ['TOO_LARGE', 'That is more than fits here. Nothing was changed.', false],
+    ] as const) expect(reads({ kind, code }), `${kind} ${code}`).toEqual([says, hasButton]);
+    expect(reads({ kind, status: 401 })).toEqual(['You are signed out. Sign in to go on.', false]);
+  }
+  // After a sentence or a press it is what it was: the agent is answering somebody else.
+  expect(reads({ kind: 'failed', code: 'THREAD_CHANGED', status: 409 })).toEqual(['The assistant is still answering. Try again in a moment.', false]);
+});

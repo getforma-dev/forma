@@ -100,7 +100,10 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const found: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
     // All of this is said of the last request. Once the agent has called a tool of the page, that is the one with the
     // results, and the agent had the person's words before it.
-    const word = afterTool && found && !AFTER_TOOL.includes(found) ? 'stopped' : found;
+    // And a page that did not open, or is not whole, is helped by loading it again, whatever code came with that: but
+    // not where the person has to do something else, and not where the same would come again.
+    const instead = afterTool ? 'stopped' : kind === 'behind' || kind === 'missing' ? kind : found;
+    const word = found && !AFTER_TOOL.includes(found) && (afterTool || found !== 'tooMuch') ? instead : found;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = own === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);

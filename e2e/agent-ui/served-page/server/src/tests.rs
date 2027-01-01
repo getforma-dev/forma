@@ -24,7 +24,7 @@ fn ann() -> Visitor {
 
 /// A server whose visitor `ann` has a thread with this state, and the id of that thread.
 async fn server_with(state: &Value) -> (App, String) {
-    let app = start(HERE).expect("the build is right");
+    let app = start(HERE, MemoryThreadStore::new()).expect("the build is right");
     let id = ThreadId::of(&ann(), "shopping").to_string();
     let thread: Thread = serde_json::from_value(json!({ "state": state })).expect("a thread");
     let store = app.talk.endpoint().store();
