@@ -1,5 +1,8 @@
 {
   "Goal": {
+    "keys": {
+      "gifts": "id"
+    },
     "derive": {
       "step": {
         "when": "unit",

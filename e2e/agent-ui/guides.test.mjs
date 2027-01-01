@@ -529,7 +529,7 @@ test("the component of 'components.md', built up as the guide builds it: each st
   assert.deepEqual(settings(await declare()), ['label', 'raised', 'target']);
   // Then each change, in the order of the guide. A change of the declaration waits for that of the view.
   const own = ofCatalog(changesOf('components.md'));
-  assert.deepEqual(own.map(({ file }) => file.replace(`admin/${club}`, '')), ['catalog.ts', 'Goal.tsx', 'catalog.ts', 'Goal.tsx']);
+  assert.deepEqual(own.map(({ file }) => file.replace(`admin/${club}`, '')), ['catalog.ts', 'Goal.tsx', 'catalog.ts', 'Goal.tsx', 'catalog.ts', 'Goal.tsx']);
   const grown = [];
   for (const [at, { block, file }] of own.entries()) {
     const name = file.replace(/^admin\//, '');
@@ -538,7 +538,7 @@ test("the component of 'components.md', built up as the guide builds it: each st
     // The third change declares a value that a function of the view works out. Until the view has it, the build stops, and says where.
     else if (at === 2) await assert.rejects(declare(), /catalog\.ts:\d+:\d+: Goal: Goal\.tsx does not export "derive", which holds the function for "filled"/);
   }
-  assert.deepEqual(grown, [['label', 'raised', 'target', 'amount', 'give'], ['label', 'raised', 'target', 'unit', 'amount', 'give', 'note']]);
+  assert.deepEqual(grown, [['label', 'raised', 'target', 'amount', 'give'], ['label', 'raised', 'target', 'unit', 'amount', 'give', 'note'], ['label', 'raised', 'target', 'unit', 'amount', 'give', 'note', 'gifts']]);
   // What stands there now is the example that the guide links, with what the build wrote.
   const kept = join(EXAMPLES, 'components', club);
   for (const file of ['catalog.ts', 'Goal.tsx', 'generated/catalog.json', 'generated/types.ts', 'generated/page.ts', 'generated/server.json', 'generated/instructions.md']) {
@@ -549,7 +549,7 @@ test("the component of 'components.md', built up as the guide builds it: each st
   // The changes to the files of the starter apply to them as they are.
   const starter = join(ROOT, 'packages/create-app/unreleased/agent-surface');
   const others = changesOf('components.md').filter(change => !own.some(({ block }) => block.line === change.block.line));
-  assert.deepEqual(others.map(({ file }) => file), ['admin/build.ts', 'admin/src/assistant.ts', 'src/main.rs', 'src/agent.rs', 'src/agent.rs']);
+  assert.deepEqual(others.map(({ file }) => file), ['admin/build.ts', 'admin/src/assistant.ts', 'src/main.rs', 'src/agent.rs', 'src/agent.rs', 'src/agent.rs']);
   const [builds, page] = others.map(({ block, file }) => (file.startsWith('admin/') ? withChange(readFileSync(join(starter, file), 'utf8'), block) : ''));
   assert.match(builds, /\n {2}catalogs: \['src\/catalogs\/club\/catalog\.ts'\],\n/);
   assert(page.includes("catalogs: [basicCatalog, club],") && page.includes("import { catalog as club } from './catalogs/club/generated/page';"));
@@ -582,6 +582,15 @@ test("the component of 'components.md', built up as the guide builds it: each st
   assert.equal(view.split('<div class="goal">').length, 2);
   writeFileSync(join(folder, club, 'Goal.tsx'), view.replace('<div class="goal">', `<div class="goal" ${computed}>`));
   await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), /BUILD-610/);
+
+  // And so is a list in every form but that of the guide, which is the one of the example.
+  const [, noFunction, plain] = /Every other form stops the build with `BUILD-610`: a list that is no function, as in `createList\((props\.gifts), \.\.\.\)`, a `createList` without the field that tells two rows apart, and `(props\.gifts\.map)\(\.\.\.\)`\./.exec(flat(text));
+  const [list, ofRow] = /createList\(\(\) => props\.gifts, gift => gift\.id, (gift => \([^]*? as HTMLElement\s+\))\)/.exec(view);
+  for (const other of [list.replace(`() => ${noFunction}`, noFunction), list.replace('gift => gift.id, ', ''), `${plain}(${ofRow})`]) {
+    assert.notEqual(other, list);
+    writeFileSync(join(folder, club, 'Goal.tsx'), view.replace(list, other));
+    await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), /BUILD-610/, other);
+  }
 
   // A text that may be missing, in the words of the guide: the yes or no that `derive` works out builds, and the text
   // itself as the condition stops the build with the code that the guide names.
@@ -628,7 +637,7 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   // The smallest that works: two files, four changes, and the two lines of the block.
   const changes = changesOf('components.md');
   const own = ofCatalog(changes);
-  const [list, script, server_, screen, settings] = changes.filter(change => !own.includes(change));
+  const [list, script, server_, screen, ...settings] = changes.filter(change => !own.includes(change));
   for (const [file, code] of scriptsOf(text)) if (file.startsWith('src/catalogs/')) write(`admin/${file}`, code);
   for (const change of [list, script, server_, screen]) make(change);
   const [{ code }, ...more] = blocksOf(text).filter(({ language }) => language === 'bash');
@@ -648,7 +657,7 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
 
   // Then every other change, and the builders in place of the JSON: `build.rs`, its line of Cargo.toml, and the module.
   for (const change of own) make(change);
-  make(settings);
+  for (const change of settings) make(change);
   const rust = blocksOf(text).filter(({ language }) => language === 'rust').map(({ code }) => code);
   write('build.rs', rust.find(code => code.includes('write_builders(')));
   const dependency = (name, kind) => {
@@ -704,6 +713,15 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   assert.equal(await goal().getByRole('progressbar', { name: 'A new roof' }).count(), 1);
   assert.equal(await person.page.locator('[data-a2ui-id="hours"] p').textContent(), '12 of 40 hours');
   assert.equal(await person.page.locator('[data-a2ui-id="hours"] button').count(), 0, 'no button without `give`');
+  // The list: in the first HTML already, and none in a component that was given none.
+  const gifts = /Under the line a person sees `([^`]+)`, and then `([^`]+)`\. The server draws the rows too, so they are in the first HTML\./.exec(words).slice(1);
+  assert.deepEqual(await goal().locator('li').allTextContents(), gifts);
+  const plainly = await browser.newContext({ javaScriptEnabled: false });
+  const first = await plainly.newPage();
+  await first.goto(server.origin);
+  assert.deepEqual(await first.locator('[data-a2ui-id="roof"] li').allTextContents(), gifts);
+  await plainly.close();
+  assert.equal(await person.page.locator('[data-a2ui-id="hours"] li').count(), 0);
   await goal().getByRole('spinbutton').fill('20');
   const sent = person.page.waitForRequest(request => request.method() === 'POST' && request.postData()?.includes('"give"'));
   await goal().getByRole('button', { name: 'Give' }).click();

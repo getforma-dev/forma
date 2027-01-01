@@ -2,10 +2,13 @@
   "catalogs": {
     "https://example.com/catalogs/club/v1/catalog.json": {
       "views": {
-        "Goal": "Goal.f1066801.ir"
+        "Goal": "Goal.5c7e7b4e.ir"
       },
       "server": {
         "Goal": {
+          "keys": {
+            "gifts": "id"
+          },
           "derive": {
             "step": {
               "when": "unit",

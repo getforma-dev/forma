@@ -127,7 +127,7 @@ words for a setting, all of `@getforma/a2ui/define`:
 | `string`, `number`, `integer`, `boolean`, and `date`, `time`, `dateTime` | A value of that type. A date and a time are texts in the form of ISO 8601 | The value |
 | `choice('euros', 'hours')` | One of these words | The word |
 | `listOf(string)`, `object({ ... })` | A list of values, or an object with these fields and no other | The same |
-| `rows('id', { ... })` | A list of objects. The first argument names the field that tells two rows apart | The rows, for `createList` of `@getforma/core` |
+| `rows('id', { ... })` | A list of objects. The first argument names the field that tells two rows apart | The rows, for `createList`: [a list in a view](#a-list-in-a-view) |
 | `media` | The address of a picture, a sound or a film | The address, after the page has checked where it leads |
 | `child`, `children` | The id of another component, or a list of ids | What that component drew, to put into the markup |
 | `action('give', { ... })` | An event of that name, with what it brings | `true` when the agent gave one. A handler raises it |
@@ -264,7 +264,60 @@ more: `hidden={() => !props.give}` stops the build with `BUILD-610`. What is wor
 `derive`, and what is there or not is a `createShow`. A `createShow` takes an action or a yes or no. So for a text that
 may be missing, such as a setting `thanks`, work the yes or no out: `thanked: inPage(false)` under `derive`,
 `thanked: ({ thanks }) => !!thanks` in the view, and `createShow(() => props.thanked, ...)`. With `() => props.thanks`
-in its place the build stops with `BUILD-615`.
+in its place the build stops with `BUILD-615`. Such a text is not in the first HTML, as nothing is that `inPage` works
+out.
+
+## A list in a view
+
+A view draws rows with `createList`, which gets three things: the list **as a function**, the field that tells two rows
+apart, and what one row draws. Here the last gifts stand under the line. In `admin/src/catalogs/club/catalog.ts`:
+
+```diff
+-import { action, bound, child, choice, defineCatalog, defineComponent, inPage, number, optional, string, when } from '@getforma/a2ui/define';
++import { action, bound, child, choice, defineCatalog, defineComponent, inPage, number, optional, rows, string, when } from '@getforma/a2ui/define';
+@@
+     note: [optional(child), 'One component under the bar, such as a Text that thanks the last giver.'],
++    gifts: [optional(bound(rows('id', {
++      id: [string, 'What tells two gifts apart, such as "g17".'],
++      name: [string, 'Who gave it.'],
++      amount: [number, 'How much it was.'],
++    }))), 'The last gifts, the newest first.'],
+   },
+```
+
+And in `admin/src/catalogs/club/Goal.tsx`:
+
+```diff
+-import { createShow, h } from '@getforma/core';
++import { createList, createShow, h } from '@getforma/core';
+@@
+       <p>{() => props.raised} of {() => props.target} {() => props.unit}</p>
++      <ul class="goal-gifts">
++        {createList(() => props.gifts, gift => gift.id, gift => (
++          <li>{() => gift.name}: {() => gift.amount} {() => props.unit}</li> as HTMLElement
++        ))}
++      </ul>
+```
+
+In `src/agent.rs` the setting is bound to a place in the data, and two gifts stand there:
+
+```diff
+             "give": { "event": { "name": "give", "context": { "amount": { "@path": "/gift" } } } },
++            "gifts": { "@path": "/gifts" },
+@@
+         .data("/people", json!(bill.people))?
++        .data("/gifts", json!([{ "id": "g2", "name": "Ben", "amount": 20 }, { "id": "g1", "name": "Ada", "amount": 50 }]))?
+```
+
+Under the line a person sees `Ben: 20 euros`, and then `Ada: 50 euros`. The server draws the rows too, so they are in
+the first HTML. When an agent leaves `gifts` out, the list is empty.
+
+Read the fields of a row in functions too, as in `{() => gift.amount}`. They then follow the data when the agent
+changes it, and the row itself stays. A row that a person presses has `data-key={() => gift.id}` on its button, and the
+handler gets that as `key`.
+
+Every other form stops the build with `BUILD-610`: a list that is no function, as in `createList(props.gifts, ...)`, a
+`createList` without the field that tells two rows apart, and `props.gifts.map(...)`.
 
 ## A component inside another
 
@@ -357,6 +410,11 @@ Goal {
   amount?: DynamicNumber  // What the person is about to give. Bind it: typing writes it.
   give?: Action  // Raised when a person presses the button.
   note?: Child  // One component under the bar, such as a Text that thanks the last giver.
+  gifts?: {
+    id: string  // What tells two gifts apart, such as "g17". No two rows share it.
+    name: string  // Who gave it.
+    amount: number  // How much it was.
+  }[] | DataBinding | FunctionCall  // The last gifts, the newest first.
 }
 // Write "give" as {"event": {"name": "give", "context": {"amount": {"@path": <the path "amount" is bound to>}}}}.
 ```
@@ -369,8 +427,8 @@ the rules of `derive` or a word of your markup. What follows for the sentences:
 - **Give one example where the form is not plain**, as `such as "A new roof"` does.
 - **Say what a person can do with it.** `Bind it: typing writes it.` tells a model to bind `amount` to a path.
 - **Say in the description when to take the component, and how many.** A model chooses by that sentence.
-- **Keep it short.** The text goes out with every request to the model: for this catalog it is 2,735 bytes, of
-  which the component is 740.
+- **Keep it short.** The text goes out with every request to the model: for this catalog it is 2,978 bytes, of
+  which the component is 983.
 - **Say what holds for the whole catalog** in `instructions` of `defineCatalog`, such as which component is the root.
 
 ## A part of the Basic Catalog in your own way
