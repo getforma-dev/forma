@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- The forms for an agent's questions show every text as it was written: `Delete /home/*/cache/*?` keeps its signs, and a link its address. Read as Markdown, a question could show less than what the person agreed to, or nothing. `RenderContext.verbatim` says so to a Text of your own (FORMA-622).
+- `tell` hears `sent` before each request goes out, and `tellPerson` then takes its last sentence and its button away. They stood beside the sign that the assistant works, and the button ended the answer (FORMA-624).
+- After a refusal with a code of the agent's own `tellPerson` says "That was not done.", without a button: `refused` of its words. It said "The assistant did not get that. Try again.", and the agent did get it.
+- A sentence or a press that only brought the open question of another tab gives `asked`, and not `done`. The words are not in the conversation, so the page keeps them in the field (FORMA-597).
+- The buttons under a question wrap, so that the no is in sight on a phone with large text, and the page gets no wider (FORMA-632).
+- A screen reader hears a sentence once that stands at several places at the same time, as the error of three empty fields does, and no second full stop after it.
 - `inspect(talk)` takes what `conversation` gives (FORMA-636). It asks for the surfaces each time, because on a page that arrives drawn there are none yet when that line runs, and before it counted nothing there. The parts by hand stay. What a server drew counts as left alone when the page takes it over, and no longer as built anew.
 - A person sees that the assistant is working (FORMA-624). While a press, a sentence or an answer of the page is on its way, `conversation` puts the attribute `data-forma-working` on its place, until the agent is done with it, also when it failed. `basic.css` draws a line of two pixels along the top of each frame in the place, after half a second, so that a fast answer shows nothing. It moves nothing, covers no word, takes no press, holds still under `prefers-reduced-motion`, and a forced palette draws it. The mark is not `aria-busy`, and a screen reader hears nothing new.
 - `tellPerson` has a sentence for a request that did not leave the page while the browser says that it has no network: that there is none, and that what was typed is still here. `PersonWords.offline` replaces it. While the browser says so, no sentence has the button to load the page, which would give the browser's error page (FORMA-624).

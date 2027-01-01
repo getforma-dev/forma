@@ -987,6 +987,8 @@
     position: absolute;
 
     &:has(> .a2ui-questions-text:not(:empty)) { position: static; }
+    /* No row that scrolls: nobody looks for a no that is out of sight. */
+    [data-a2ui-id="buttons"] { flex-wrap: wrap; }
     > .a2ui-questions-text {
       display: flex;
       margin: 0;

@@ -63,6 +63,11 @@ export interface RenderContext {
    */
   readonly phrasing: boolean | undefined;
   /**
+   * True where a person answers for what they read: in the forms for an agent's questions. A text stands there as it was
+   * written, with every sign, because a sign can be a part of a path or of a sum.
+   */
+  readonly verbatim: boolean | undefined;
+  /**
    * A tracked getter for what a property stands for. `as` makes the value a component wants of what the agent sent,
    * which can be of any type. A text, number or boolean wakes a reader only when it is another one.
    *
@@ -176,6 +181,11 @@ export interface MountOptions {
   mediaOrigins?: readonly string[];
   /** What every DOM id of the surface starts with. A page that draws one surface twice gives each its own. */
   idPrefix?: string;
+}
+
+/** What `mountSurface` takes beside them. The forms for an agent's questions set it: `RenderContext.verbatim`. */
+export interface Verbatim {
+  verbatim?: boolean;
 }
 
 /** What `renderSurfaces` takes. */

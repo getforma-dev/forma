@@ -130,7 +130,7 @@ describe('the cases that one call has to carry', () => {
     // ---
     expect([first.kind, second.kind, second.code]).toEqual(['done', 'refused', 'LIST_FULL']);
     expect(output.textContent).toBe('Buy milk / Milk is on the list. / And everything else');
-    expect(told).toEqual([first, second]);
+    expect(told).toEqual([{ kind: 'sent' }, first, { kind: 'sent' }, second]);
     talk.dispose();
   });
 
@@ -256,7 +256,7 @@ describe('what must not happen to a person', () => {
     expect([first, second, third, fourth].map(follows)).toEqual([undefined, { version: 1, runId: first?.runId }, { version: 1, runId: second?.runId }, undefined]);
     // The standard's own member for a run that spawned this one is left alone.
     expect(agent.requests.map(request => 'parentRunId' in request)).toEqual(Array(5).fill(false));
-    expect(told.map(({ kind }) => kind)).toEqual(['behind', 'done', 'done', 'failed', 'done']);
+    expect(told.map(({ kind }) => kind)).toEqual(['behind', ...['done', 'done', 'failed', 'done'].flatMap(kind => ['sent', kind])]);
     talk.dispose();
   });
 
@@ -301,7 +301,8 @@ describe('what must not happen to a person', () => {
     // It throws while the conversation waits for its thread, too, and the thread comes.
     expect((await loud.opened).kind).toBe('done');
     expect((await loud.say('Milk')).kind).toBe('done');
-    expect(errors).toEqual(Array(3).fill('Error: a slip'));
+    // While it waits, with the thread, and before and after the sentence.
+    expect(errors).toEqual(Array(4).fill('Error: a slip'));
     loud.dispose();
 
     errors.length = 0;
@@ -343,7 +344,7 @@ describe('what must not happen to a person', () => {
       expect((await talk.say('Eggs')).kind).toBe('done');
       // The bridge knows what the server painted, so the same screen from the first run leaves the nodes.
       expect(place!.querySelector('input')).toBe(input);
-      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'done']);
+      expect(kinds()).toEqual(['busy', ...(more && ['done']), 'sent', 'done']);
       talk.dispose();
     }
     // The page went away meanwhile: nothing is sent, and what is drawn after all goes too.
@@ -431,7 +432,7 @@ describe('what must not happen to a person', () => {
     allow(true);
     expect((await first).kind).toBe('done');
     expect(book).toHaveBeenCalledOnce();
-    expect(kinds()).toEqual(['busy', 'done']);
+    expect(kinds()).toEqual(['sent', 'busy', 'done']);
 
     // An agent that answers each result with another call.
     let n = 1;
@@ -485,6 +486,42 @@ describe('what must not happen to a person', () => {
     expect((await talk.say('Milk')).kind).toBe('failed');
     expect(agent.requests).toHaveLength(3);
     expect(place!.querySelector('[data-a2ui-surface="shopping"]')?.textContent).toContain('Milk');
+    talk.dispose();
+  });
+
+  it('a sentence and a press that only bring the question of another tab are still with the person, and go out once, after the answer', async () => {
+    // The end of a run in which the server asked the open question again and did nothing else, as `forma-ag-ui` marks it.
+    const again = ASKS.map(event => ({ ...event, metadata: { forma: { askedAgain: { version: 1 } } } })) as ScriptStep[];
+    const { agent, told, place, notice } = page(marked(), message('m1', 'Hello.'), again, message('m2', 'It stays.'), again, message('m3', 'It stays.'), message('m4', 'Milk is on the list.'));
+    const say = tellPerson(notice);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: outcome => { told.push(outcome); say(outcome); } });
+    const { store } = talk.client;
+    const said = () => selectMessages(store).map(({ content }) => content);
+    expect((await talk.say('Good morning')).kind).toBe('done');
+    expect((await talk.say('Buy milk')).kind).toBe('asked');
+    expect(notice.textContent).toBe('The assistant has a question. Answer it first.');
+    // What was said before stays, and what the server did not keep is not shown as if it had.
+    expect(said()).toEqual(['Good morning', 'Hello.']);
+    expect(selectAnswerable(store).map(({ id }) => id)).toEqual(['q1']);
+    const no = [{ interruptId: 'q1', status: 'cancelled' as const }];
+    expect((await talk.answer(no)).kind).toBe('done');
+    expect(JSON.stringify(agent.requests.at(-1))).not.toContain('Buy milk');
+    // A press is no other.
+    expect((await talk.send({ action: PRESS })).kind).toBe('asked');
+    await talk.answer(no);
+    expect((await talk.say('Buy milk')).kind).toBe('done');
+    expect(said()).toEqual(['Good morning', 'Hello.', 'It stays.', 'It stays.', 'Buy milk', 'Milk is on the list.']);
+    expect(notice.textContent).toBe('');
+    talk.dispose();
+  });
+
+  it('a page that asks for its screen and gets the question of another tab has opened', async () => {
+    const again = ASKS.map(event => ({ ...event, metadata: { forma: { askedAgain: { version: 1 } } } })) as ScriptStep[];
+    const { place, asked, notice } = page(marked(MORE), EMPTY, again);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    expect((await talk.opened).kind).toBe('done');
+    expect([asked(), notice.textContent]).toEqual([['replay', 'paint'], '']);
+    expect(selectAnswerable(talk.client.store)).toHaveLength(1);
     talk.dispose();
   });
 
@@ -593,6 +630,9 @@ describe('what the person is told', () => {
     expect(status.textContent).toBe('The connection was lost. Look at the page before you try again.Load the page again');
     tell({ kind: 'refused', code: 'LIST_FULL' });
     expect(status.textContent).toBe('The list is full.');
+    // The agent did get it and said no, so the same again is no help, and neither is the page loaded again.
+    tell({ kind: 'refused', code: 'NOT_ON_SUNDAYS' });
+    expect([status.textContent, status.childNodes.length]).toEqual(['That was not done.', 1]);
     // A code that is a member of every object is nobody's sentence.
     tell({ kind: 'failed', code: 'constructor' });
     expect(status.textContent).toBe('The assistant did not get that. Try again.Load the page again');

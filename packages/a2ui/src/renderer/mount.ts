@@ -10,7 +10,7 @@ import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position, type View } from './kernel.js';
 import { wordsFor } from './messages.js';
 import { endOf, watchAbsent } from './status.js';
-import type { ComponentImplementation, MountOptions, SurfacesOptions } from './types.js';
+import type { ComponentImplementation, MountOptions, SurfacesOptions, Verbatim } from './types.js';
 
 export interface SurfaceView {
   /** The frame around the surface. */
@@ -25,7 +25,7 @@ export interface SurfaceView {
  * Draws a surface at the end of `host`, before what `renderStatuses` and `renderInterrupts` have put there, and keeps it
  * in step until it is disposed, the surface is deleted, or the root or effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
-export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
+export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions & Verbatim = {}): SurfaceView {
   const { leave: _, ...view } = mount(surface, host, options, createVoice(options.messages), new Room());
   return view;
 }
@@ -52,7 +52,7 @@ export interface Place {
   readonly draw?: (make: (served?: ServedFrame) => Mounted) => Mounted;
 }
 
-function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept, served?: ServedFrame): Mounted {
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions & Verbatim, voice: Voice, room: Room, kept?: Kept, served?: ServedFrame): Mounted {
   return createRoot(end => untrack(() => {
     const label = options.label ?? wordsFor('label', options.messages).text;
     const view = createView(surface, idPrefix, { ...options, label }, served?.adopting, room);

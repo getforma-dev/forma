@@ -6,7 +6,7 @@
 // later one sends everything again.
 import {
   activities, createAgUiClient, interrupts, resume, selectInterrupts, snapshots, text,
-  type AgUiClient, type ResumeEntry, type RunRequest, type RunResult,
+  type AgUiClient, type EventFamily, type Message, type ResumeEntry, type RunRequest, type RunResult,
 } from '@getforma/ag-ui';
 import type { Served } from '../adopt/surfaces.js';
 import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
@@ -19,7 +19,8 @@ import type { PageTools } from './tools.js';
 /**
  * What became of something that was to go to the agent.
  * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
- * - `busy`, `asked`: nothing was sent. Another request is under way, or the server has one. The agent waits for an answer to its question.
+ * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
+ * - `busy`, `asked`: the agent has nothing of it. Another request is under way, or the server has one. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
  * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
@@ -27,7 +28,7 @@ import type { PageTools } from './tools.js';
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
 export interface Outcome {
-  readonly kind: 'done' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
+  readonly kind: 'done' | 'sent' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
   /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. */
   readonly code?: string;
   /** The HTTP status of a refusal: 401 from a sign-in that has ended. */
@@ -141,7 +142,19 @@ export function conversation(options: ConversationOptions): Conversation {
   const processor = new MessageProcessor<ComponentImplementation>({
     catalogs: [...options.catalogs], ...(options.timeZone !== undefined && { timeZone: options.timeZone }), ...(options.onOpenUrl && { onOpenUrl: options.onOpenUrl }),
   });
-  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
+  /** What the request on its way brings to the conversation: the words of the person. */
+  let brought: readonly Message[] = [];
+  /** Whether its run only asked an open question once more. The end of the run then has a mark of `forma-ag-ui`: the agent did not run, and nothing of the request was kept. */
+  let isAsked = false;
+  /** So the words are not in the conversation here either. They are the person's still, as after every request that the agent did not get. */
+  const unheard: EventFamily = {
+    name: 'unheard', types: ['RUN_FINISHED'], init: () => undefined,
+    reduce(event, { conversation }) {
+      isAsked = event.type === 'RUN_FINISHED' && !!(event.metadata?.forma as { askedAgain?: unknown } | undefined)?.askedAgain;
+      if (isAsked) conversation.replace(conversation.all().filter(({ id }) => !brought.some(each => each.id === id)));
+    },
+  };
+  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), unheard, ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
   const { store } = client;
   const bridge = createSurfaceBridge(processor);
   const label = options.label ?? mark?.getAttribute('data-label') ?? undefined;
@@ -200,11 +213,14 @@ export function conversation(options: ConversationOptions): Conversation {
     const runId = crypto.randomUUID();
     let refused: string | undefined;
     let isRun = false;
+    isAsked = false;
     const { onRequest, onEvent } = bridge.hooks(store);
     const said = await bridge.input(asks);
     // Beside what the bridge says under `forma`: the run that this page has all of the thread up to.
     const forwardedProps = { ...said.forwardedProps, forma: { ...(said.forwardedProps as { forma?: object } | undefined)?.forma, ...(lastRun !== undefined && { follows: { version: 1, runId: lastRun } }) } };
-    const request = { threadId, runId, messages: store.conversation(), ...said, forwardedProps, ...more };
+    const had = store.conversation();
+    const request = { threadId, runId, messages: had, ...said, forwardedProps, ...more };
+    brought = request.messages.filter(message => !had.includes(message));
     const result = await client.run(request, {
       onRequest,
       onEvent(event) {
@@ -223,7 +239,7 @@ export function conversation(options: ConversationOptions): Conversation {
     if (result.status !== 'finished') lastRun = undefined;
     else if (!asks.replay) lastRun = runId;
     const { status, failure: { code, status: http } = {} } = result;
-    const kind = status === 'finished' ? (refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
+    const kind = status === 'finished' ? (isAsked && !asks.paint ? 'asked' : refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
     // after an answer that broke off: the agent may have taken it.
     if (kind !== 'done' && kind !== 'cut') typed ??= carried;
@@ -270,6 +286,7 @@ export function conversation(options: ConversationOptions): Conversation {
     isBusy = true;
     // Until the agent is done, with the rounds of the page's tools. Not `aria-busy`: a screen reader may leave out what is under it.
     place?.setAttribute(WORKING, '');
+    told({ kind: 'sent' });
     try {
       return told(await request(asks, more));
     } finally {

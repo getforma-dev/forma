@@ -128,7 +128,7 @@ test.describe('a question that is open when the page is loaded', () => {
     await expect(form.locator('.a2ui-questions-text')).toHaveText('Your answer was sent.');
     await expect(form.locator('.a2ui-surface')).toHaveCount(0);
     expect(resumes(visited)).toEqual([[{ interruptId: 'q1', status: 'resolved', payload: { name: 'Ada', seats: 4, window: true } }]]);
-    expect(await page.evaluate(() => app.told)).toEqual(['done', 'done']);
+    expect(await page.evaluate(() => app.told)).toEqual(['done', 'sent', 'done']);
     expect(problems).toEqual([]);
   });
 
@@ -179,6 +179,44 @@ test.describe('a question that is open when the page is loaded', () => {
     await expect.poll(() => visited.loads()).toBe(2);
     await expect(form).toHaveText('The question cannot be shown right now.Load the page again');
     problems.length = 0;
+  });
+});
+
+test.describe('a form for a question', () => {
+  test.beforeAll(assertBuilt);
+
+  test('has its no in sight on a phone with text of twice the size, and makes the page no wider', async ({ page, problems }) => {
+    await page.setViewportSize({ width: 360, height: 740 });
+    // As the starter and the examples lay a page out, and as one that lays out nothing.
+    for (const display of ['grid', 'block']) {
+      await visit(page, 0);
+      await page.evaluate(display => {
+        document.documentElement.style.fontSize = '200%';
+        document.querySelector('main')!.style.display = display;
+      }, display);
+      for (const name of ['Send', 'Decline']) {
+        const button = question(page).getByRole('button', { name });
+        await expect(button).toBeVisible();
+        const { left, right, frame } = await button.evaluate(button => {
+          const { left, right } = button.getBoundingClientRect();
+          return { left, right, frame: button.closest('.a2ui-surface')!.getBoundingClientRect().right };
+        });
+        expect([left >= 0, right <= frame, frame <= 360], `${name}, ${display}`).toEqual([true, true, true]);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), display).toBe(360);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  test('says once what is wrong with three empty fields, and not once more for each', async ({ page, problems }) => {
+    await visit(page, 0);
+    const form = question(page);
+    await expect(form.getByRole('button', { name: 'Send' })).toBeVisible();
+    await page.waitForTimeout(600);
+    await form.getByRole('button', { name: 'Send' }).click();
+    await expect(form.locator('.a2ui-surface-news')).toHaveText('Please answer this.');
+    await expect(form.getByText('Please answer this.')).toHaveCount(4);
+    expect(problems).toEqual([]);
   });
 });
 

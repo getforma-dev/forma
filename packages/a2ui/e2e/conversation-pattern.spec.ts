@@ -93,7 +93,7 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
 
       await page.keyboard.type('5');
       await page.getByRole('button', { name: 'Send' }).click();
-      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['done']);
+      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['sent', 'done']);
       expect(requests).toHaveLength(1);
       expect(JSON.parse(requests[0]!)).toMatchObject({ threadId: 'form.1f' });
       expect(requests[0]).toContain('"zip":"12345"');

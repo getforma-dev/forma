@@ -127,6 +127,21 @@ describe('the mark on the place while a request of the page is on its way', () =
   });
 });
 
+describe('the sentence about the last request', () => {
+  it('goes with its button when the next one goes out, and not only when that is answered', async () => {
+    const next = held();
+    const { place, notice, isMarked } = page(marked(), refuse(500, 'REPLY_FAILED'), next.answer);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    await talk.say('Milk');
+    expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['The assistant did not get that. Try again.', 'Load the page again']);
+    const said = talk.say('Milk');
+    expect([isMarked(), notice.childNodes.length]).toEqual([true, 0]);
+    next.go();
+    expect((await said).kind).toBe('done');
+    talk.dispose();
+  });
+});
+
 describe('a person without a network', () => {
   const lost = (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'));
   const online = (is: boolean): void => { vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(is); };

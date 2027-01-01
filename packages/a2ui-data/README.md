@@ -52,6 +52,10 @@ surface.add("root", shown)?;
 surface.data("/app/depots", table.placed())?;
 ```
 
+A page with `conversation` names the catalog in three places: `catalogs: ['@getforma/a2ui-data']` of the build,
+`Setup::catalogs` of the server, and `catalogs` of the page's script. When the log of the server says that the catalog "is not
+here", the server or the page does not name it. `REPLY_FAILED` lists those that both have.
+
 `forma_a2ui::data::CATALOG` is the document that `catalogs` is made from. `records` is what your query returned: anything that `serde` writes as an object for each record. The share counts every
 record and the order is of all of them, because both are made before the table is cut to its first 200 rows. The page
 then shows this, and a server that draws the first HTML writes the same table with scripts off:

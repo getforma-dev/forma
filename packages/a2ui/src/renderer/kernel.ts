@@ -25,7 +25,7 @@ import { select } from './focus.js';
 import { mediaFrom } from './media.js';
 import type { Messages } from './messages.js';
 import { isOwn } from './tracked.js';
-import type { ComponentImplementation, MountOptions } from './types.js';
+import type { ComponentImplementation, MountOptions, Verbatim } from './types.js';
 
 /** A component, as a child position names it. */
 export interface Reference {
@@ -108,6 +108,8 @@ export interface View {
   readonly idPrefix: string;
   /** What the application calls the frame around it. */
   readonly label: string;
+  /** Texts stand as they were written: `RenderContext.verbatim`. */
+  readonly verbatim: boolean | undefined;
   /** Whose element it is, for each instance on the page, and whose dialog. */
   readonly owners: WeakMap<Element, Held>;
   /** The settings that a person is typing in. */
@@ -163,7 +165,7 @@ export interface View {
   miss(instance: Held, isAbsent: boolean): void;
 }
 
-export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '' }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> = {}, adopting = (): boolean => false, room = new Room()): View {
+export function createView(surface: SurfaceModel<ComponentImplementation>, idPrefix: string, { mediaOrigins, fallbacks, messages, label = '', verbatim }: Pick<MountOptions, 'mediaOrigins' | 'fallbacks' | 'messages' | 'label'> & Verbatim = {}, adopting = (): boolean => false, room = new Room()): View {
   const waiting = new Set<() => void>();
   let busy = false;
   let budget: Budget | undefined;
@@ -174,7 +176,7 @@ export function createView(surface: SurfaceModel<ComponentImplementation>, idPre
   const absent = new Set<Held>();
   let isTelling = false;
   const view: View = {
-    surface, idPrefix, label, owners: new WeakMap(), typing: new Set(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
+    surface, idPrefix, label, verbatim, owners: new WeakMap(), typing: new Set(), numbered: 0, bounds: new Bounds(surface.id, write => view.commit(write), () => view.told?.(), room), media: mediaFrom(mediaOrigins), fallbacks, standIns: new WeakSet(), messages, absent, adopting,
     text(value) {
       if (value === null || typeof value !== 'object') return toText(value);
       // Data is changed in place, so a text is good for as long as nothing was written.

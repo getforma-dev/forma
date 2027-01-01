@@ -21,6 +21,8 @@ const WORDS = {
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
+  /** The agent got it and said no, with a code that has no sentence here. No button, and no "try again": the same again is refused again. */
+  refused: 'That was not done.',
   /** In place of `failed` when the request did not leave the page and the browser says that it has no network. No button: to load the page again would lose what was typed. */
   offline: 'There is no network connection. What you typed is still here.',
   /** In place of `busy`, `failed` and `spent` when the server says how long: its `Retry-After`, in seconds. Not after `TOO_MANY_RUNS`: nobody knows when a run ends, so that time is only the shortest there is. */
@@ -59,7 +61,7 @@ const WORDS = {
 export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string>> };
 
 type Word = Exclude<keyof typeof WORDS, 'wait'>;
-/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
+/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
   THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
   TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken', NOT_FINISHED: 'notFinished',
@@ -70,7 +72,7 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
 
 /**
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
- * `done`, unless that has a code: `NOT_FINISHED`. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
+ * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
  * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
  * Each code of the two crates has a sentence, and only what may work the next time says "try again". The page never
@@ -83,7 +85,7 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
-    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' ? undefined : isRefusal ? 'broken' : kind === 'refused' ? 'failed' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
+    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
@@ -160,7 +162,7 @@ export interface YesOrNoWords {
  * Draws what the agent stopped to ask into `element`, with two buttons, and sends the answer: `resolved` without a
  * payload for the yes, `cancelled` for the no. For an agent that asks one thing at a time and takes a yes or a no. The
  * question is the agent's and the buttons are the page's, so an agent cannot name what a person presses. It is there
- * at once and needs no file. Every other question needs a form: `askPerson`.
+ * at once and needs no file. Every other question needs a form: `askPerson`. Both show the message as it was written.
  *
  * A question takes no press for half a second after it came, and only a no when its time is over. It is scrolled into
  * view and read out. The focus goes to it from a button of a surface, from the question before it, and from nowhere. It

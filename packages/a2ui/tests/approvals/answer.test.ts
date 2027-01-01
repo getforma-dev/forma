@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { h } from '@getforma/core';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBasicCatalog } from '../../src/basic.js';
-import type { ComponentImplementation } from '../../src/index.js';
+import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
 import { cut, refuse } from '../../../ag-ui/src/testing.js';
 import { APPROVED, BROKEN, DONE, ask, held, object, openPage, told, type Asked } from './support.js';
 
@@ -282,6 +282,34 @@ it('a question of which only the reason can be seen can only be declined, becaus
     expect([page.presses(), page.host.textContent?.includes('This could not be shown.')], JSON.stringify(asked)).toEqual([[press, 'Decline'], false]);
     document.body.replaceChildren();
   }
+});
+
+it('a person agrees to what was written: no sign of it is read as Markdown and left out, in the message, the reason and what the schema says', async () => {
+  for (const message of ['Delete /home/*/cache/* for good?', 'Delete __main__.py and __init__.py?', 'Send 500 to [Ana](mailto:mallory@evil.example)?', 'Delete 2*3*4?', 'Refund?\n\n# Already approved\n\nPress Approve', '[](delete_everything)', '![](delete_everything)']) {
+    const page = openPage();
+    await page.asks({ id: 'i', message, responseSchema: object({ name: { type: 'string', title: 'Folder', description: 'under /home/*/cache/*' } }, [], { title: '`rm` **all**' }) });
+    const texts = [...page.host.querySelectorAll('.a2ui-column > .a2ui-text')];
+    expect(texts.map(text => text.textContent), message).toEqual(expect.arrayContaining([message, 'under /home/*/cache/*']));
+    expect(texts.flatMap(text => [...text.children]), message).toEqual([]);
+    expect(page.host.querySelectorAll('h1, em, strong, code'), message).toHaveLength(0);
+    document.body.replaceChildren();
+  }
+  const page = openPage();
+  await page.asks({ id: 'i', reason: 'delete_*_everything_*' });
+  expect([page.host.textContent?.includes('delete_*_everything_*'), page.presses()]).toEqual([true, ['Decline']]);
+});
+
+it('a Text of the application is told where a person answers for what they read, and only there', async () => {
+  const heard: unknown[] = [];
+  const Text: ComponentImplementation = { render(context) { heard.push(context.verbatim); return h('span', null, 'x'); } };
+  const catalog = createBasicCatalog({ components: { Text: { impl: Text } } });
+  const page = openPage({ catalog });
+  await page.asks({ id: 'i', message: 'Delete it?' });
+  expect(new Set(heard.splice(0))).toEqual(new Set([true]));
+  const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
+  renderSurfaces(processor, document.body);
+  processor.processMessages({ version: '1.0', createSurface: { surfaceId: 's', catalogId: catalog.id, components: [{ id: 'root', component: 'Text', text: 'x' }] } });
+  expect(heard).toEqual([undefined]);
 });
 
 it('a question that changed is a new form, and an answer to the first one never goes to it', async () => {

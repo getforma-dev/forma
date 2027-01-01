@@ -14,7 +14,8 @@ type Nodes = MarkdownElement['nodes'];
 /**
  * Text that shows headings, lists, emphasis and code. It is made of elements and text nodes. HTML in the text is shown as
  * it is written, a picture as its description, and a link as its words, without its address. A text that is one
- * paragraph of words is one text in the `span`, and where HTML takes no block every text is its words on lines.
+ * paragraph of words is one text in the `span`, and where HTML takes no block every text is its words on lines. In a
+ * question to a person nothing is read: they agree to what was written.
  */
 export const richText: ComponentImplementation = {
   render(context) {
@@ -25,7 +26,7 @@ export const richText: ComponentImplementation = {
       // As core writes a text, so that what a server wrote of it is what stands here.
       const text = context.text(value).replaceAll('\0', '\ufffd');
       count(text.length);
-      if (text.length > MAX_READ) return [text];
+      if (context.verbatim || text.length > MAX_READ) return [text];
       // The first element is counted when it is drawn: a paragraph that is alone and has only words is none.
       let made = 0;
       const blocks = readMarkdown(text, () => { if (made++) count(ELEMENT); });

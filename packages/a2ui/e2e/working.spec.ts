@@ -173,8 +173,8 @@ test.describe('the sign that the assistant is working', () => {
     // Gone at once, without a second in which it fades.
     expect((await sign(page)).opacity).toBe(0);
     expect(await layout(page)).toEqual(before);
-    // What the page was told: that it had opened, that the second press was not sent, and that the first one was done.
-    expect(await page.evaluate(() => app.told)).toEqual(['done', 'busy', 'done']);
+    // What the page was told: that it had opened, that a press went out, that the second one was not sent, and that the first one was done.
+    expect(await page.evaluate(() => app.told)).toEqual(['done', 'sent', 'busy', 'done']);
     expect(problems).toEqual([]);
   });
 

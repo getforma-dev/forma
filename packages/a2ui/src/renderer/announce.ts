@@ -23,6 +23,11 @@ const READ = 10 * LENGTH;
 /** Of a text that begins as before for longer than this, only the rest is said when it changes. A shorter one is said as a whole: "step 1" may have become "step 10". */
 const SHORT = 100;
 
+/** What ends a sentence. */
+const ENDS = /[\p{STerm}\u2026]$/u;
+/** The same sentence is said once: three fields that are still empty have one error. What is no sentence, such as a number in two places, is said for each. */
+const once = (said: readonly string[]): string[] => said.filter((words, at) => !ENDS.test(words) || said.indexOf(words) === at);
+
 export interface Paced {
   (): void;
   stop(): void;
@@ -80,7 +85,7 @@ export function createVoice(messages?: Messages): Voice {
     timer = setTimeout(() => {
       if (line === undefined) return;
       const said = waiting.splice(0);
-      line.textContent = said.map(({ text }) => text).join(' ').slice(0, LENGTH);
+      line.textContent = once(said.map(({ text }) => text)).join(' ').slice(0, LENGTH);
       // Beside words of the agent it has no mark: nobody knows their language.
       line.lang = said.length === 1 ? said[0]!.lang ?? '' : '';
       if (line.lang === '') line.removeAttribute('lang');
@@ -201,7 +206,7 @@ export function calm(view: View, content: Element, say: (words: string, how: Liv
     const room = { more: READ };
     const said = told.sort(inOrder).map(([region, came]) => ({ region, words: wordsOf(came.filter(([node]) => isTold(region, node)).sort(inOrder), room) })).filter(({ words }) => words !== '');
     // One that says nothing, because it is hidden for example, does not make the others interrupt a person.
-    if (said.length > 0) say(said.map(({ words }) => words).join('. ').slice(0, LENGTH), said.some(({ region }) => region.matches('[aria-live=assertive]')) ? 'assertive' : 'polite');
+    if (said.length > 0) say(once(said.map(({ words }) => words)).reduce((all, words) => `${all}${ENDS.test(all) ? '' : '.'} ${words}`).slice(0, LENGTH), said.some(({ region }) => region.matches('[aria-live=assertive]')) ? 'assertive' : 'polite');
   };
   const release = paced(() => {
     clearTimeout(timer);

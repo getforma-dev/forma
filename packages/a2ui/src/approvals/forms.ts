@@ -92,7 +92,7 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
   };
   const write = ({ id }: Question, path: string, value: Json): void => processor.surface(id)?.dataModel.set(path, value);
 
-  /** The form as it stands now. */
+  /** The form as it stands now. Its texts are drawn as they are written, so what `isNamed` reads is what a person sees. */
   const componentsOf = ({ said, form, isAsked, interrupts, isOver, given }: Question): object[] => {
     const words = (key: MessageKey, values = {}): string => questionWords(key, messages, values).text;
     const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
@@ -278,7 +278,7 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     shown.forEach((question, index) => {
       const surface = processor.surface(question.id);
       if (surface) question.view ??= createUnownedRoot(() => mountSurface(surface, element, {
-        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
+        ...(messages && { messages }), verbatim: true, label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
       }));
     });
     expire();
