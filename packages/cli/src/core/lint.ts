@@ -71,7 +71,7 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
-import { catalogListProblems, catalogSources, isWritten } from './catalogs.js';
+import { buildIsFrom, catalogListProblems, catalogSources, isWritten } from './catalogs.js';
 import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, PICTURE_FIX, SERVER_ROOT, SHEET_FIX } from './compiler.js';
 import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -1640,7 +1640,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
 export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext): RawDiagnostic[] {
   const found = new Map<string, RawDiagnostic>();
   const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
-  if (!made || bundled.kind !== 'bundle' || !bundled.second) return [];
+  // From 3.3 on the build links such a sheet on the routes of its page, under a name of its own (FORMA-650).
+  if (!made || bundled.kind !== 'bundle' || !bundled.second || buildIsFrom(path.dirname(config.file), '3.3')) return [];
   const { inputs, sheets } = bundled.second;
   const own = new Set(bundled.own);
   for (const [i, { page, file: entry, server }] of entries.entries()) {
