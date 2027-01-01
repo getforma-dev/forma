@@ -149,6 +149,34 @@ describe('owned list rerenders', () => {
     });
   });
 
+  it.each([['null', null], ['an empty array', []]])('leaves no row when the last array was changed in place and the new value is %s', (_, next) => {
+    for (const change of [(held: { id: number }[]) => { held.length = 0; }, (held: { id: number }[]) => { held.pop(); }, (held: { id: number }[]) => { held.push({ id: 4 }); }]) {
+      createRoot((dispose) => {
+        const held = [{ id: 1 }, { id: 2 }, { id: 3 }];
+        const [items, setItems] = createSignal<unknown>(held);
+        const cleanups = vi.fn();
+        const errors = vi.fn();
+        const stopErrors = onError(errors);
+        const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        const container = h('div', null, createList(items as () => { id: number }[], (item) => item.id, (item) => {
+          registerDisposer(cleanups);
+          return h('span', null, String(item.id));
+        }));
+        change(held);
+        setItems(next);
+        expect(container.childElementCount).toBe(0);
+        expect(cleanups).toHaveBeenCalledTimes(3);
+        expect(errors).not.toHaveBeenCalled();
+        // And it is still a list.
+        setItems([{ id: 9 }]);
+        expect(container.textContent).toBe('9');
+        warning.mockRestore();
+        stopErrors();
+        dispose();
+      });
+    }
+  });
+
   it('cleans partially rendered failed candidates and keeps the prior row live', () => {
     createRoot((dispose) => {
       const [items, setItems] = createSignal([{ id: 1, label: 'A' }]);

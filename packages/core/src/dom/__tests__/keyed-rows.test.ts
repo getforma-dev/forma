@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as dom from '../index.js';
 import { createRoot } from '../../reactive/root.js';
+import { batch } from '../../reactive/batch.js';
 import { prepareAdoption } from '../adoption.js';
 
 type Item = { id: string | number; label: string };
@@ -90,6 +91,26 @@ describe('indexed whole-item replacement', () => {
     rows.replace([{ id: 'a', label: 'only' }]);
     expect(() => rows.set('b', { id: 'b', label: 'gone' })).toThrow();
     expect(host.textContent).toBe('only:0'); dispose();
+  });
+
+  it('a keyed row that leaves and comes back in one batch follows its new item', () => {
+    // Two replacements and one draw: the list never saw the key leave. The
+    // item that came back is a new one, with a new getter.
+    const rows = make(values());
+    let dispose!: () => void;
+    const host = createRoot(stop => { dispose = stop; return dom.h('ul', null, dom.createList(rows, item => dom.h('li', null, () => `${item().id}=${item().label}`))); });
+    const kept = host.children[1];
+    batch(() => { rows.replace([{ id: 'b', label: 'B2' }]); rows.replace([{ id: 'a', label: 'A3' }, { id: 'b', label: 'B3' }]); });
+    expect(host.textContent).toBe('a=A3b=B3');
+    for (const turn of ['4', '5', '6']) {
+      rows.set('a', { id: 'a', label: 'A' + turn }); rows.set('b', { id: 'b', label: 'B' + turn });
+      expect(host.textContent).toBe(`a=A${turn}b=B${turn}`);
+    }
+    // The row that stayed is the same node; only the one that left was drawn again.
+    expect(host.children[1]).toBe(kept);
+    dispose();
+    rows.set('a', { id: 'a', label: 'disposed' });
+    expect(host.textContent).toBe('a=A6b=B6');
   });
 
   it('makes reference-equal set inert and rejects a nominal impostor or indexed options', () => {

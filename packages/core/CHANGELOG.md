@@ -8,6 +8,34 @@ All notable changes to this project will be documented in this file.
   `optimum` on `<meter>`, each as a value or a getter (FORMA-654). Before, the one element that is made
   to show how far something is did not compile with its own attributes. Nothing changes at run time: a
   value that changes is written to the attribute, which for these two elements is their value.
+- Rows, branches and cases no longer stop updating when the signal that drew
+  them was written inside an effect (FORMA-336, FORMA-659). Before, a list
+  filled by `createEffect(() => rows.replace(items()))`, a `createShow` below
+  an effect that calls `batch()`, or a `createSwitch` driven by an effect drew
+  the new content and then left it frozen: its text, attributes, effects and
+  click listeners went dead the next time that effect ran, or when the root
+  that made the write was disposed, with nothing in the console. A `batch()`
+  did this even when it wrote nothing, because its end runs every effect that
+  waits. What a list, a show or a switch draws now belongs to it, whoever
+  wrote. Four things found with it are repaired too. A list, show or switch
+  whose render function writes the signal it reads (a redirect in a route's
+  render, for one) is drawn again and shows what the signal holds, where it
+  used to keep the old branch. One that leaves its own page while it is drawn,
+  as a guard does that sends the visitor to the login page, leaves nothing
+  alive and reports nothing, also where the page is a fragment. It used to
+  report a DOM error and to leave its effects running; in a cached case of a
+  `createSwitch` it kept the old content when the case came back.
+  `createEffect` runs again for a write made in
+  its second turn, where it stopped one turn early if it had read the signal
+  back. And a keyed row whose key is removed and given again inside one batch
+  is drawn again for its new item, where it kept reading the old one. A row
+  that has left is no longer reachable from the owner of its list. No public
+  name changes. The core entry measures 49,191 B gzip, 27 B more than before,
+  against its unchanged 49,926 B limit; every other bundle is 41 to 106 B
+  smaller, because small and large lists now share one reconciler.
+- A list that is emptied leaves no row behind when the application had changed
+  its last array in place (`held.length = 0`) before it set an empty one. The
+  rows stayed on the page, dead.
 - Add `dist/forma.global.js` for [offline pages](docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
   opened from disk ([#221](https://github.com/getforma-dev/forma/issues/221)).
   Load it with a classic script tag to use the browser module's exports on
