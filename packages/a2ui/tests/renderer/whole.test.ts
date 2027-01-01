@@ -15,11 +15,11 @@ import { optionsFor } from './options.js';
 
 afterEach(() => document.body.replaceChildren());
 
-function sheet(settings: object, dataModel: object = {}, derive: object = {}) {
+function sheet(settings: object, dataModel: object = {}, derive: object = {}, on?: object) {
   let props: SheetProps | undefined;
   const ours = parts.components.Sheet as ComponentParts<never>;
   const draw = (given: SheetProps): unknown => { props = given; return h('div', null); };
-  const catalog = createCatalog({ ...parts, components: { ...parts.components, Sheet: { ...ours, draw, derive: { ...ours.derive, ...derive } } as ComponentParts<never> } } as CatalogParts);
+  const catalog = createCatalog({ ...parts, components: { ...parts.components, Sheet: { ...ours, draw, derive: { ...ours.derive, ...derive }, ...(on && { on }) } as ComponentParts<never> } } as CatalogParts);
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });
   const reports: A2uiReport[] = [];
   processor.onReport(report => reports.push(report));
@@ -64,6 +64,16 @@ describe('the rows of the lists in the settings of a surface', () => {
     // With a line less it is the work that has a limit, and then none is left for the title.
     const worked = sheet({ title: { '@path': '/title' }, lines: lines(MAX_ROWS, { marks }) }, { title: 'from the data' });
     expect([worked.props.lines.length, worked.props.title, await worked.codes()]).toEqual([0, undefined, ['RECURSION_LIMIT_EXCEEDED root']]);
+  });
+
+  it('are counted first in a component with handlers too, whose binding for the list may be written', async () => {
+    const marks = Array.from({ length: 100 }, () => 0);
+    const on = { click: (): void => {} };
+    const over = sheet({ title: { '@path': '/title' }, lines: lines(MAX_ROWS + 1, { marks }) }, { title: 'from the data' }, {}, on);
+    expect([over.props.lines.length, over.props.title, await over.codes()]).toEqual([0, 'from the data', ['RECURSION_LIMIT_EXCEEDED root']]);
+    // One that fits is drawn, and its rows are counted once.
+    const fits = sheet({ lines: lines(MAX_ROWS) }, {}, {}, on);
+    expect([fits.props.lines.length, await fits.codes()]).toEqual([MAX_ROWS, []]);
   });
 });
 

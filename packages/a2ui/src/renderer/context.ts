@@ -72,11 +72,11 @@ export class Context implements RenderContext {
     this.model = view.surface.component(instance.componentId);
   }
 
-  prop<T>(name: string, as: (value: unknown, count: Count) => T = asItIs, rows = false): () => T | undefined {
+  prop<T>(name: string, as: (value: unknown, count: Count) => T = asItIs, rows?: boolean): () => T | undefined {
     return this.property(name, as, undefined, rows);
   }
 
-  bind<T>(name: string, as: (value: unknown, count: Count) => T = asItIs, rows = false): WritableBinding<T> {
+  bind<T>(name: string, as: (value: unknown, count: Count) => T = asItIs, rows?: boolean): WritableBinding<T> {
     const { view, instance, model } = this;
     const { surface } = view;
     const [held, hold] = createSignal<{ readonly value: unknown } | undefined>(undefined);
@@ -258,20 +258,20 @@ export class Context implements RenderContext {
   }
 
   /** A getter for a property. `held` may put another value in its place. */
-  private property<T>(name: string, as: (value: unknown, count: Count) => T, held?: () => { readonly value: unknown } | undefined, rows = false): () => T | undefined {
-    return this.counted((read, budget, count, again) => {
+  private property<T>(name: string, as: (value: unknown, count: Count) => T, held?: () => { readonly value: unknown } | undefined, rows?: boolean): () => T | undefined {
+    return this.counted((read, budget, count, drop) => {
       // What the calls in it make counts while they make it. Then only what is handed on does.
       const { value } = held?.() ?? { value: this.resolve(this.model.property(name), read, budget, count, rows) };
-      again();
+      drop();
       return as(value, count);
     });
   }
 
   /**
-   * A getter whose texts and rows count against what the surface holds for as long as they are its value. `again` starts
-   * the count of the texts anew. What does not fit is left out whole, and holds nothing.
+   * A getter whose texts and rows count against what the surface holds for as long as they are its value. `drop` starts
+   * the count anew. What does not fit is left out whole, and holds nothing.
    */
-  private counted<T>(compute: (read: Read, budget: Budget, count: Count, again: () => void) => T): () => T | undefined {
+  private counted<T>(compute: (read: Read, budget: Budget, count: Count, drop: () => void) => T): () => T | undefined {
     const { view, instance } = this;
     const { bounds } = view;
     let characters = 0;
@@ -279,13 +279,10 @@ export class Context implements RenderContext {
     /** Of the run under way. */
     let budget: Budget;
     // Most settings hold a short text and no list, in thousands of rows: nothing here is done for a count of nothing.
-    /** Gives back the texts that the last run counted. An instance that has left gave everything back by itself. */
-    const again = (): void => {
+    /** Gives back what was counted. An instance that has left gave everything back by itself. */
+    const drop = (): void => {
       if (characters !== 0 && !instance.released) bounds.take('characters', -characters, instance.holds);
       characters = 0;
-    };
-    const drop = (): void => {
-      again();
       if (rows !== 0 && !instance.released) bounds.take('rows', -rows, instance.holds);
       rows = 0;
     };
@@ -308,7 +305,7 @@ export class Context implements RenderContext {
       const lists = rows;
       drop();
       try {
-        return compute(read, budget, count, again);
+        return compute(read, budget, count, drop);
       } catch (error) {
         // What is refused is not drawn, so it takes no room from the others.
         drop();
@@ -326,11 +323,10 @@ export class Context implements RenderContext {
     return getter;
   }
 
-  private resolve(value: unknown, read: Read, budget: Budget, made: Count, rows = false): unknown {
+  private resolve(value: unknown, read: Read, budget: Budget, made: Count, rows?: boolean): unknown {
     // Every row of a template may be sent the same thousand options. Its length says how many rows `as` will count, so
     // where they find no room nothing is made of them first: no data is read, and the drawing has its work for the others.
-    const { bounds } = this.view;
-    if (rows && Array.isArray(value) && value.length > bounds.room('rows')) throw bounds.full('rows');
+    if (rows && Array.isArray(value)) made(0, 0, value.length);
     return typeof value === 'object' ? resolveDynamic(value, { ...this.evaluation(read, budget), made }) : value;
   }
 
