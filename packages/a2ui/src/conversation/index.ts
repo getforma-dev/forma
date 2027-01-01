@@ -129,7 +129,7 @@ export interface Conversation {
   dispose(): void;
 }
 
-const MARK = 'template[data-forma-thread]';
+const MARK = ':scope > template[data-forma-thread]';
 const FRAME = 'section[data-a2ui-surface]';
 /** A run may be open: of another tab, or of this page before it was loaded again, until the server sees that it has gone. */
 const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
@@ -139,6 +139,8 @@ const REFUSED = 'forma.conversation.refused';
 const NOT_FINISHED = 'forma.conversation.not_finished';
 /** How often the results of the page's tools go back before the agent has to be done. */
 const MAX_ROUNDS = 8;
+/** How often the thread may have changed between the two requests of a page that opens, before the person is told. */
+const MAX_CHANGES = 5;
 /** On the place while a request of this page is on its way. A stylesheet shows it: that of the Basic Catalog does, after half a second. */
 const WORKING = 'data-forma-working';
 
@@ -157,13 +159,13 @@ function iconsOf({ components }: Catalog): string[] {
  * the page is told to the person through `tell`, and reported to the developer.
  */
 export function conversation(options: ConversationOptions): Conversation {
-  const { place, tools, limits } = options;
+  const { place, tools } = options;
   /** What is wrong with the page, for the developer. */
   const report = (what: string): void => globalThis.reportError?.(new Error(`conversation: ${what}`));
   // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
   const hears = typeof options.tell === 'function';
   if (!hears) report('`tell` is no function');
-  const mark = [...place?.children ?? []].find(child => child.matches(MARK));
+  const mark = place?.querySelector(MARK);
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
   /** Why the page cannot hold a conversation at all, for the developer. docs/agent-ui/conversation.md says more about each. */
   const dead = !place ? '`place` is no element'
@@ -177,9 +179,8 @@ export function conversation(options: ConversationOptions): Conversation {
     if (english.length > 0) console.warn(`[forma] conversation: \`messages\` has no ${english.map(name => `"${name}"`).join(', ')}. A person reads these in English. \`messages.json\` of @getforma/a2ui lists every name with its English sentence.`);
   }
 
-  const processor = new MessageProcessor<ComponentImplementation>({
-    catalogs: [...options.catalogs], ...(options.timeZone !== undefined && { timeZone: options.timeZone }), ...(options.onOpenUrl && { onOpenUrl: options.onOpenUrl }),
-  });
+  // An option that one of the three parts takes has its name there too, so each is handed all of them.
+  const processor = new MessageProcessor<ComponentImplementation>({ ...options, catalogs: [...options.catalogs] });
   /** What the request on its way brings to the conversation: the words of the person. */
   let brought: readonly Message[] = [];
   /** Whether its run only asked an open question once more. The end of the run then has a mark of `forma-ag-ui`: the agent did not run, and nothing of the request was kept. */
@@ -192,7 +193,7 @@ export function conversation(options: ConversationOptions): Conversation {
       if (isAsked) conversation.replace(conversation.all().filter(({ id }) => !brought.some(each => each.id === id)));
     },
   };
-  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), unheard, ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }), ...(limits && { limits }) });
+  const client = createAgUiClient({ ...options, families: [text(), activities(), snapshots(), interrupts(), unheard, ...(tools ? [tools.family] : [])] });
   const { store } = client;
   const bridge = createSurfaceBridge(processor);
   const label = options.label ?? mark?.getAttribute('data-label') ?? undefined;
@@ -210,18 +211,18 @@ export function conversation(options: ConversationOptions): Conversation {
   };
 
   /**
-   * What a person typed into a surface since the last request that could carry it. What was typed before this ran is
-   * entered again by the takeover, and is heard here too.
+   * What a person typed into the surfaces since the last request that could carry it: the words of each field. What was
+   * typed before this ran is entered again by the takeover, and is heard here too.
    */
-  let typed: { field: HTMLInputElement | HTMLTextAreaElement; words: string } | undefined;
+  let typed = new Map<HTMLInputElement | HTMLTextAreaElement, string>();
   const hear = ({ target }: Event): void => {
     if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
-    if (processor.surface(target.closest(FRAME)?.getAttribute('data-a2ui-surface') ?? '')) typed = { field: target, words: target.value };
+    if (processor.surface(target.closest(FRAME)?.getAttribute('data-a2ui-surface') ?? '')) typed.set(target, target.value);
   };
   document.addEventListener('input', hear);
 
   // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...(label !== undefined && { label }), ...(options.labelOf && { labelOf: options.labelOf }), ...(options.mediaOrigins && { mediaOrigins: options.mediaOrigins }), ...(options.messages && { messages: options.messages }) });
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...options, ...(label !== undefined && { label }) });
   /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
   const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
 
@@ -245,9 +246,9 @@ export function conversation(options: ConversationOptions): Conversation {
 
   /** One request, and what became of it. Whoever calls holds the door. */
   const once = async (asks: BridgeRequest = {}, more: Partial<RunRequest> = {}): Promise<Outcome> => {
-    // What was typed goes with the request. A request for the thread carries nothing of the person's, so there it waits.
-    const carried = asks.replay ? undefined : typed;
-    if (!asks.replay) typed = undefined;
+    // What was typed goes with the request. One for the thread or the screen carries nothing of the person's, so there it waits.
+    const carried = typed;
+    if (!asks.replay && !asks.paint) typed = new Map();
     const runId = crypto.randomUUID();
     let refused: string | undefined;
     let isRun = false;
@@ -270,13 +271,13 @@ export function conversation(options: ConversationOptions): Conversation {
         onEvent(event);
       },
     });
+    const { status, failure: { code, status: http = 0 } = {} } = result;
     bridge.settled(result);
     hasStarted ||= isRun;
     // The bridge trusts nothing after a request that failed. Before any run the page shows what the server painted.
     if (!hasStarted) tellBridge();
-    if (result.status !== 'finished') lastRun = undefined;
+    if (status !== 'finished') lastRun = undefined;
     else if (!asks.replay) lastRun = runId;
-    const { status, failure: { code, status: http = 0 } = {} } = result;
     // Cut: the answer broke off, or the page ended it, so the run is neither finished, nor failed, nor refused. And an
     // answer to a question whose request was refused by no server. It allows what may not be undone, so nobody is told
     // to send it again on a guess: only a status from 400 to 499 says that nothing was taken.
@@ -284,12 +285,11 @@ export function conversation(options: ConversationOptions): Conversation {
     const kind = status === 'finished' ? (isAsked && !asks.paint ? 'asked' : refused === undefined ? 'done' : 'refused') : isCut ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
     // after an answer that broke off: the agent may have taken it.
-    if (kind !== 'done' && kind !== 'cut') typed ??= carried;
+    if (kind !== 'done' && kind !== 'cut') typed = new Map([...carried, ...typed]);
     // The agent answers what was asked before, and may empty a field with it. While a person is in the field, the
     // renderer keeps what they typed since. This is for a field that they have left: their words go into the data
     // again, as if typed now.
-    if (typed?.field.isConnected) {
-      const { field, words } = typed;
+    for (const [field, words] of typed) if (field.isConnected) {
       if (field.value !== words) field.value = words;
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
@@ -348,15 +348,22 @@ export function conversation(options: ConversationOptions): Conversation {
     if (dead || isDisposed) return told({ kind: 'missing' });
     // Told, so that what a press or a sentence was told while the page waited for a file goes: the door is open now.
     if (!isBehind()) return told(lacks ?? { kind: 'done' });
-    let came = await once({ replay: true });
-    for (let wait = 200; came.kind === 'busy' && !isDisposed; wait = Math.min(2 * wait, 5_000)) {
+    let came: Outcome = { kind: 'missing' };
+    let asks: BridgeRequest = { replay: true };
+    let changes = 0;
+    for (let wait = 200; !isDisposed; wait = Math.min(2 * wait, 5_000)) {
+      came = await once(asks);
+      // The thread has what its last run painted, and the screen may show more than that by now: rows of a database.
+      // So the screen is asked for as it is. While a question is open nothing is painted, and the answer brings the rest.
+      if (came.kind === 'done' && asks.replay && !isDisposed && selectInterrupts(store).length === 0) came = await once(asks = { paint: true });
+      // Somebody wrote between the two, so the page begins again with the thread. The fifth time it gives up.
+      if (came.code === 'THREAD_CHANGED' && (changes += 1) < MAX_CHANGES) asks = { replay: true };
+      else if (came.kind !== 'busy') break;
       told({ kind: 'waiting' });
-      await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, wait); });
-      if (!isDisposed) came = await once({ replay: true });
+      // As long as the page waits by itself, or as the server names, but not for ever.
+      const named = 1_000 * Math.min(came.result?.failure?.retryAfter ?? 0, 30);
+      await new Promise<void>(resolve => { wake = resolve; setTimeout(resolve, Math.max(wait, named)); });
     }
-    // The thread has what its last run painted, and the screen may show more than that by now: rows of a database.
-    // So the screen is asked for as it is. While a question is open nothing is painted, and the answer brings the rest.
-    if (came.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0) came = await once({ paint: true });
     if (isDisposed) return came;
     return told(isMissing() ? { ...came, kind: 'missing' } : came.kind === 'done' ? whole(came) : { ...came, kind: 'behind' });
   };

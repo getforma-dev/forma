@@ -41,17 +41,18 @@ const built = which => {
 
 /**
  * `stepped`: the recorded model of the example writes its next piece when `step()` is called, so a test is its clock.
- * @returns {Promise<{ origin: string, stop(): Promise<void>, step(): void }>}
+ * `restless`, for the served page: each `step()` makes the next save find a thread that somebody else has changed.
+ * @returns {Promise<{ origin: string, stop(): Promise<void>, step(count?: number): void }>}
  */
-export async function startServer(which = RUNS, { stepped = false } = {}) {
-  const env = { ...process.env, PORT: '0', ...(stepped ? { STEP: '1' } : {}) };
-  const child = spawn(await built(which), { env, stdio: [stepped ? 'pipe' : 'ignore', 'pipe', 'inherit'] });
+export async function startServer(which = RUNS, { stepped = false, restless = false } = {}) {
+  const env = { ...process.env, PORT: '0', ...(stepped && { STEP: '1' }), ...(restless && { CHANGES: '1' }) };
+  const child = spawn(await built(which), { env, stdio: [stepped || restless ? 'pipe' : 'ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit').catch(() => undefined);
   const stop = async () => {
     child.kill();
     await exited;
   };
-  const step = () => { child.stdin.write('\n'); };
+  const step = (count = 1) => { child.stdin.write('\n'.repeat(count)); };
   const listening = (async () => {
     let output = '';
     for await (const text of child.stdout.setEncoding('utf8')) {

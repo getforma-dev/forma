@@ -12,16 +12,18 @@ cargo run --manifest-path e2e/agent-ui/served-page/server/Cargo.toml
 ```
 
 The server prints the address it listens on. Open `/list`. With `STEP=1` the agent waits for a line on the standard input
-before it draws, and for another one before its run ends, so you can load the page in the middle of a run.
+before it draws, and for another one before its run ends, so you can load the page in the middle of a run. With
+`CHANGES=1` each line makes the next save find a thread that somebody else has changed.
 
 | File | What it shows |
 |---|---|
 | [`build.mjs`](build.mjs) | The build: `ssr: true`, and `catalogs: ['@getforma/a2ui/basic']`, which brings the compiled views of the Basic Catalog into the manifest. An application with a catalog of its own names its `catalog.ts` there |
 | [`src/list.tsx`](src/list.tsx) | The page, and nothing else: a heading, a plain form, and one line for the surface, `<div data-forma-place="list"></div>`. It has no island, so nothing of this file is sent to a browser |
-| [`src/assistant.ts`](src/assistant.ts) | The script of the page: one call, [`conversation`](../../../docs/agent-ui/conversation.md#on-the-page), with where the surfaces stand and where the person is told, and the form for what a person says |
+| [`src/assistant.ts`](src/assistant.ts) | The script of the page: one call, [`conversation`](../../../docs/agent-ui/conversation.md#on-the-page), with where the surfaces stand and where the person is told, and one for the form of what a person says |
 | [`server/src/main.rs`](server/src/main.rs) | The application: its state, [one trait](../../../docs/agent-ui/conversation.md#on-the-server), the handler of its page with one call for the surfaces, and what is made before the server listens |
 | [`server/src/agent.rs`](server/src/agent.rs) | The surface, and what the scripted agent does |
 | [`server/src/visitor.rs`](server/src/visitor.rs) | A stand-in for your sign-in |
+| [`server/src/restless.rs`](server/src/restless.rs) | For the tests alone: a store in which somebody else writes meanwhile |
 
 The page script is 17 lines of code beside its form and its marks for tests, and the conversation in `main.rs` is 60. Before the
 conversation was one call and one trait they were 136 and about 280.

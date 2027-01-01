@@ -99,8 +99,11 @@ function describe({ id: catalogId, protocolVersion, components }: Catalog, capab
   return JSON.stringify({ catalogId, protocolVersion, components: document?.components ?? Object.fromEntries(Object.keys(components).map(name => [name, {}])) });
 }
 
+/** What a request says under `forma`. An application may have sent one without what the bridge gave it. */
+export const formaIn = ({ forwardedProps }: RunAgentInput): { paint?: unknown; replay?: unknown; a2ui?: { messages?: unknown } } => (forwardedProps as { forma?: object } | undefined)?.forma ?? {};
+
 /** Of the messages that wait, those that a request does not carry. */
-export function notCarriedBy<M extends RendererToAgentMessage>({ forwardedProps }: RunAgentInput, waiting: readonly M[]): M[] {
-  const carried = (forwardedProps as { forma?: { a2ui?: { messages?: unknown } } } | undefined)?.forma?.a2ui?.messages;
+export function notCarriedBy<M extends RendererToAgentMessage>(request: RunAgentInput, waiting: readonly M[]): M[] {
+  const carried = formaIn(request).a2ui?.messages;
   return waiting.filter(message => !(Array.isArray(carried) && carried.some(each => jsonEquals(each, message))));
 }

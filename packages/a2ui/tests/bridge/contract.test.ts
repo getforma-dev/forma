@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Catalog } from '../../src/engine.js';
 import { catalogFromDocument } from '../../src/testing.js';
-import { append, BASIC, CANCELLED, data, FAILED, page, remove, shown, snapshot, status, surface, type Answer, type Fields } from './support.js';
+import { append, BASIC, CANCELLED, create, data, FAILED, page, remove, shown, snapshot, status, surface, type Answer, type Fields } from './support.js';
 
 const ROOT = resolve(__dirname, '../../../..');
 const CONTRACT = readFileSync(`${ROOT}/docs/design/agent-ui/BRIDGE.md`, 'utf8');
@@ -142,6 +142,35 @@ describe('a run that did not finish', () => {
       const result = await it.run(answer);
       expect(result.status, name).toBe(status);
       expect(it.asked().forma.surface, name).toEqual({ version: 1, surfaceId: 's' });
+      await asksForAll(it);
+    }
+  });
+
+  it('a replay or a paint that the server refused changes nothing: the surface is as sure as before, and nothing is reported again', async () => {
+    const HALF = create('half', { components: [{ id: 'root', component: 'Column', children: ['never'] }] });
+    const refusedWith = (status: number): Answer => ({ response: () => new Response('{"error":"Not now."}', { status }) });
+    for (const asks of [{ replay: true }, { paint: true }] as const) for (const status of [400, 409, 429, 499]) {
+      const name = `${Object.keys(asks).join()} ${status}`;
+      const it = await painted();
+      // A run that left half a surface behind: its end reports that, once.
+      await it.run([snapshot([surface('Old', 's', { dataModel: { n: 1 } })]), snapshot([HALF], 'b')]);
+      expect(it.errors(), name).toEqual([['INTEGRITY_ERROR', 'half']]);
+      await it.run([snapshot([surface('Old', 's', { dataModel: { n: 1 } })])]);
+      const [reports, isSure] = [it.errors().length, it.bridge.trusted()];
+      for (let time = 0; time < 3; time += 1) expect((await it.run(refusedWith(status), asks)).status, name).toBe('rejected');
+      expect([it.errors().length, it.bridge.trusted()], name).toEqual([reports, isSure]);
+
+      // And with nothing in doubt, the next request names the surface and asks for changes only.
+      const whole = await painted();
+      await whole.run(refusedWith(status), asks);
+      expect(whole.bridge.trusted(), name).toBe(true);
+      await whole.run([]);
+      expect(whole.asked().forma.surface, name).toEqual({ version: 1, surfaceId: 's' });
+    }
+    // Nobody knows what a server that is down has done, or one that could not be reached.
+    for (const asks of [{ replay: true }, { paint: true }] as const) for (const answer of [refusedWith(500), refusedWith(502), { response: () => Promise.reject(new TypeError('offline')) }]) {
+      const it = await painted();
+      await it.run(answer, asks);
       await asksForAll(it);
     }
   });

@@ -13,7 +13,7 @@ cargo run --manifest-path examples/agent-ui/assistant/server/Cargo.toml
 | Press **Cancel**, or say `cancel the gym` | The agent asks before what cannot be undone. The run ends with the question, and the next request brings the answer | `question` and `reply` in [`agent.rs`](server/src/agent.rs), and `askPerson` in [`assistant.ts`](src/assistant.ts) |
 | Press **Pause**, or say `pause the gym` | A question with fields: a day, and a reason that may stay open. The server writes a schema, the page makes a form of it, and a day that the server does not take is asked for once more | `until_when` and `reply` in `agent.rs` |
 | Say `what does a year cost` | A second screen that is written piece by piece while the first one stays | `year` and `parts` in `agent.rs` |
-| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `working` in [`beside.ts`](../beside.ts) |
+| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `showTalk` in `assistant.ts` |
 
 Every question is made like this. Which subscription it is about is kept with it on the server, and the answer acts on
 that, and not on what a page sends:

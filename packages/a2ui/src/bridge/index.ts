@@ -8,7 +8,7 @@ import { JUDGED } from '../engine/judged.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import type { ErrorMessage, UserAction } from '../generated/types.js';
 import { countValues, wellFormed } from '../../../shared/json.js';
-import { activityOf, addedBy, carriesCalls, holdsLeftBehind, isRestated, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
+import { activityOf, addedBy, carriesCalls, formaIn, holdsLeftBehind, isRestated, isSurfaceActivity, messagesIn, notCarriedBy, statusIn, writeRequest, type Content, type Status } from './carriage.js';
 import { changesTo, createdBy, deletedBy, isComplete, removal, targetOf, tried } from './repaint.js';
 
 export interface BridgeOptions {
@@ -36,7 +36,10 @@ export interface SurfaceStatus {
 export interface SurfaceBridge {
   /** Give these to `client.run`, for each run. They draw what the run brings as it arrives. */
   hooks(store: RunStore): Required<Pick<RunHooks, 'onRequest' | 'onEvent'>>;
-  /** Call it with what `client.run` gave, before the next `input()`. */
+  /**
+   * Call it with what `client.run` gave, before the next `input()`. A replay or a paint that the server refused with a
+   * status from 400 to 499 changes nothing here: no run took place, and the surfaces are as sure as before.
+   */
   settled(result: RunResult): void;
   /**
    * A full paint that came in the document: what `hydrateSurfaces` of `@getforma/a2ui/adopt` gives as `paint` for a
@@ -328,10 +331,13 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       },
     }),
 
-    settled({ status }) {
+    settled({ status, failure: { status: http = 0 } = {} }) {
       // No request went out, as when a question is open and the person pressed something else. So nothing is in doubt.
       if (sent === undefined) return;
+      const { paint, replay } = formaIn(sent);
       sent = undefined;
+      // 2.7: the server would not say again what it has. No run took place, so there is no end of one to act on.
+      if ((paint || replay) && http >= 400 && http < 500) return;
       // What is still missing now is reported, which is a doubt.
       if (status === 'finished' && !isCancelled) processor.complete();
       else {

@@ -638,6 +638,135 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
   }
 });
 
+/** What a page asked the agent for, in order, and the status of each answer. Give `of` a request on its way. */
+function asking() {
+  const [asked, statuses] = [[], []];
+  return {
+    asked, statuses,
+    of(request) {
+      const { forwardedProps: { forma, a2uiAction } } = request.postDataJSON();
+      const what = forma.replay ? 'thread' : forma.paint ? 'screen' : a2uiAction ? 'press' : 'words';
+      const at = asked.push(what) - 1;
+      // A page that is closed meanwhile has no answer.
+      void request.response().then(response => { statuses[at] = response?.status(); }, () => undefined);
+      return what;
+    },
+  };
+}
+const STILL_WORKING = '^The assistant is still working on the list\\.';
+
+test('a page whose request for the screen meets the run of another tab waits for that run too, and gets its screen without anybody doing anything', async () => {
+  const stepped = await startServer(SERVED, { stepped: true });
+  try {
+    const person = await visitor({ at: stepped });
+    const first = await person.open();
+    // Words make the thread one that its document does not show all of, so every page after this asks as it opens.
+    stepped.step(2);
+    await first.say('Milk');
+    let rows = ['Milk'];
+    // The run of the first tab is open when the second request goes out, and then at both of them.
+    for (const at of [['screen'], ['thread', 'screen']]) {
+      const left = [...at];
+      const words = `For ${at.join(' and ')}`;
+      const { asked, statuses, of } = asking();
+      /** Ends the run of the first tab, which has shown its row already. */
+      const end = () => first.settled(async () => stepped.step());
+      let isOpen = false;
+      const second = await person.open({ isWhole: false, async agent(route) {
+        const what = of(route.request());
+        if (what === left[0] && !isOpen) {
+          left.shift();
+          rows = [...rows, `${words}: ${what}`];
+          await first.page.locator('[data-a2ui-id="draft"] input').fill(rows.at(-1));
+          await first.page.locator('[data-a2ui-id="add"]').click();
+          stepped.step();
+          await first.shows(rows);
+          isOpen = true;
+        }
+        await route.continue();
+      } });
+      for (const what of at) {
+        // The page asks for the same once more while that run is open, and says that it waits.
+        for (let waited = 0; !isOpen || asked.filter(each => each === what).length < 2; waited += 20) {
+          assert(waited < 30_000, `${asked}`);
+          await second.page.waitForTimeout(20);
+        }
+        assert.equal(statuses[asked.indexOf(what)], 409, 'the run of the first tab is open');
+        await second.told(STILL_WORKING);
+        if (what === at[0]) {
+          await second.page.locator('[data-a2ui-id="draft"] input').fill('Tea');
+          await second.page.locator('#words').fill('and bread');
+        }
+        isOpen = false;
+        await end();
+      }
+      await second.ready();
+      await second.shows(rows);
+      assert.deepEqual([await second.notice(), await second.draft(), await second.field()], ['', 'Tea', 'and bread']);
+      const [kept, all] = await second.kept();
+      assert.equal(kept, all, 'the nodes of the server stay');
+      assert.deepEqual([asked[0], asked.at(-1)], ['thread', 'screen']);
+      assert(asked.length > at.length + 2 && asked.length < 20, `${asked}`);
+      assert(!asked.includes('press') && !asked.includes('words'), `${asked}`);
+      // It is a page like any other now.
+      rows = [...rows, 'Tea'];
+      stepped.step(2);
+      await second.settled(() => second.page.locator('[data-a2ui-id="add"]').click());
+      assert.deepEqual(await second.rows(), rows);
+      await second.page.close();
+      // The first tab hears of it with its next request.
+      stepped.step(2);
+      rows = [...rows, 'Salt'];
+      await first.add('Salt');
+      assert.deepEqual(await first.rows(), rows);
+    }
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
+test('a page whose thread somebody else writes to between its two requests begins again, and after the fifth time offers to load the page again', async () => {
+  const restless = await startServer(SERVED, { restless: true });
+  try {
+    for (const [times, whole] of [[1, true], [4, true], [Infinity, false]]) {
+      const person = await visitor({ at: restless });
+      const first = await person.open();
+      await first.say('Milk');
+      const { asked, statuses, of } = asking();
+      let left = times;
+      const second = await person.open({ isWhole: false, async agent(route) {
+        // A request for the thread saves nothing, so the save of the next one, for the screen, is the one that finds another.
+        if (of(route.request()) === 'thread' && left > 0) {
+          left -= 1;
+          restless.step();
+        }
+        await route.continue();
+      } });
+      await second.ready();
+      const tries = whole ? times + 1 : 5;
+      assert.deepEqual(asked, Array(tries).fill(['thread', 'screen']).flat());
+      assert.deepEqual(statuses, Array.from({ length: tries }, (_, at) => [200, whole && at === tries - 1 ? 200 : 409]).flat());
+      assert.deepEqual(await second.rows(), ['Milk']);
+      const button = second.page.locator('#notice button');
+      if (whole) assert.deepEqual([await second.notice(), await button.count()], ['', 0]);
+      else {
+        assert.equal(await second.notice(), 'This may not be everything. Load the page again to see all of it.Load the page again');
+        await second.page.waitForTimeout(6_000);
+        assert.equal(asked.length, 10, 'and it asks no more');
+        left = 0;
+        await button.click();
+        await second.page.waitForFunction(() => document.querySelector('main')?.dataset.served && document.querySelector('#notice').textContent === '');
+      }
+      await second.add('Tea');
+      assert.deepEqual(await second.rows(), ['Milk', 'Tea']);
+      await person.context.close();
+    }
+  } finally {
+    await restless.stop();
+  }
+});
+
 test('a page whose thread did not come says so, sends no list of its own, and its next press acts on the list of the thread', async () => {
   const person = await visitor();
   const first = await person.open();

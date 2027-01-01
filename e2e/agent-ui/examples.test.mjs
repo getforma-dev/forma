@@ -79,7 +79,7 @@ async function visitor(server, { scripts = true, name = `person-${visitors += 1}
       said: () => page.locator('#said li').allTextContents(),
       /** Presses a button of the question. It takes no press before it has stood for half a second, which nobody can read it in. */
       press: async name => { await over(); await page.waitForTimeout(600); await page.getByRole('button', { name }).click(); },
-      /** Waits until this many things were said, and to their end: the line of an answer is there before its words. */
+      /** Waits until this many things were said, and to their end: the line of an answer comes with its first words. */
       heard: async count => { await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count); await over(); },
       /** Waits until the field is empty. The page empties it when the answer has ended, and the words of the answer are there before that. */
       taken: () => page.waitForFunction(() => document.querySelector('#words').value === ''),
@@ -694,6 +694,37 @@ test('the assistant: while the agent takes long the page that asked says that it
   await tab.heard(3);
   assert.equal((await tab.said())[2], 'No price has changed this month.');
   await other.context.close();
+  await server.stop();
+});
+
+test('the assistant: a second tab whose request for the screen meets the run of the first has what was said in that run too, when it has ended', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant, {}, { stepped: true });
+  const person = await visitor(server);
+  const first = await person.open();
+  await first.say('hello');
+  await first.heard(2);
+  // The thread comes, and before the request for the screen goes out the first tab asks for something that takes long.
+  let asked = 0;
+  await person.context.route('**/agent', async route => {
+    const { forma } = route.request().postDataJSON().forwardedProps;
+    if (forma.paint && (asked += 1) === 1) {
+      await first.say('check the prices');
+      await first.says('#working', 'The assistant is working on it.');
+      await first.page.waitForFunction(() => document.querySelectorAll('#said li').length === 3);
+    }
+    await route.continue();
+  });
+  const second = await person.open();
+  await second.says('#notice', STILL);
+  assert.equal((await second.said()).length, 2);
+  server.step(12);
+  await Promise.all([first.heard(4), second.heard(4)]);
+  for (const tab of [first, second]) assert.deepEqual((await tab.said()).slice(2), ['check the prices', 'No price has changed this month.']);
+  await second.says('#notice', '');
+  assert(asked > 1, 'it asked for the screen again');
+  assert.equal(await second.working(), '');
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
   await server.stop();
 });
 
