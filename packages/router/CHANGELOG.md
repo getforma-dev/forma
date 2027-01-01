@@ -13,6 +13,14 @@
   press of the reader, a return to the tab, Back and Forward always get their
   fresh page, also where sessionStorage cannot be used. A loop is stopped as
   before.
+- In the first second after the router starts, a return to the tab takes no
+  fresh page: the page has just come from the server. Before, a quick second
+  switch of tabs could leave it empty, and a browser that reports a return at
+  each load cost every page a reload. With `checkContext` the check is asked
+  as before.
+- A page that stopped with "Recovery stopped. Refresh this page" takes a fresh
+  page when its reader comes back to the tab. Before, it stayed empty until it
+  was refreshed by hand.
 - A reload that the router asks for also arrives where the address has a
   fragment, such as `/about#team`. Before, a return to the tab or Back to such
   an address emptied the page and loaded nothing.
