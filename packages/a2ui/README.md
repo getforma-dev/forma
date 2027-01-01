@@ -325,7 +325,7 @@ and begin that file so:
 
 ```css
 /* src/styles/dashboard.css */
-@layer theme, base, a2ui, components, utilities;
+@layer properties, theme, base, a2ui, components, utilities;
 @import "tailwindcss";
 @import "@getforma/a2ui/basic.css";
 ```
@@ -334,12 +334,15 @@ To import `basic.css` in the page instead, put that first line, and nothing else
 the line before:
 
 ```ts
-import './styles/layers.css'; // @layer theme, base, a2ui, components, utilities;
+import './styles/layers.css'; // @layer properties, theme, base, a2ui, components, utilities;
 import '@getforma/a2ui/basic.css';
 ```
 
 Without it Tailwind's reset wins over the whole of `basic.css`: fields and buttons have no edge and no padding, and
 headings have the size of the text. The build does not say so.
+
+`properties` is a layer of Tailwind's own, its lowest. In older versions of Safari and Firefox it resets the variables
+behind shadows and the like, and named later than here it would take them away from your utilities.
 
 A surface takes its font, its size and its line height from your page. Its colours, space and lines come from the custom
 properties of the standard's web renderers, which you set on `:root` or on anything around a surface:

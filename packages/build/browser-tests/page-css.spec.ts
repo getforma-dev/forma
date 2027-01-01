@@ -88,9 +88,13 @@ mount(() => Orders(), '#app');
   } finally { rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
 });
 
-// Tailwind 4 in small: its output begins with the order of its layers, and has its reset in `base`.
-const TAILWIND = `@layer theme, base, components, utilities;
+// Tailwind 4 in small: its output begins with `properties`, its lowest layer, and the order of the others, and has its reset
+// in `base`. In `properties` it resets the variables of its utilities, for older browsers only: here in every one.
+const TAILWIND = `@layer properties;
+@layer theme, base, components, utilities;
 @layer base { *, ::before, ::after { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; } button, input { font: inherit; border-radius: 0; background-color: transparent; } }
+@layer utilities { .shadow-md { --tw-shadow: 0 4px 6px rgb(0, 0, 0); box-shadow: var(--tw-shadow); } }
+@layer properties { *, ::before, ::after { --tw-shadow: 0 0 #0000; } }
 `;
 
 test('a page that imports basic.css beside Tailwind keeps its look with the line of layers that the README gives, and loses it without', async ({ page }) => {
@@ -100,8 +104,8 @@ test('a page that imports basic.css beside Tailwind keeps its look with the line
   expect(layers).toBeTruthy();
   const app = mkdtempSync(join(tmpdir(), 'forma-page-css-layers-'));
   const write = (file: string, text: string): string => { mkdirSync(dirname(join(app, file)), { recursive: true }); writeFileSync(join(app, file), text); return join(app, file); };
-  /** The edge, the padding and the corner of a button in a surface, under the sheets in the order of the manifest. */
-  const button = async (script: string): Promise<string[]> => {
+  /** The edge, the padding and the corner of a button in a surface, and the shadow of an element of the page, under the sheets in the order of the manifest. */
+  const looks = async (script: string): Promise<string[]> => {
     const dist = join(app, 'dist');
     const { manifest } = await build({
       app: 'demo', outputDir: dist, entryPoints: [{ entry: write('src/app.ts', script), outfile: 'dashboard.js', ssr: false }],
@@ -110,16 +114,18 @@ test('a page that imports basic.css beside Tailwind keeps its look with the line
     });
     const sheets = manifest.routes['/'].css.map(file => readFileSync(join(dist, file), 'utf8'));
     expect(sheets).toHaveLength(2);
-    await page.setContent(`${sheets.map(sheet => `<style>${sheet}</style>`).join('')}<div class="a2ui-surface"><button class="a2ui-button">Send</button></div>`);
-    return page.locator('button').evaluate(element => { const style = getComputedStyle(element); return [style.borderTopWidth, style.paddingLeft, style.borderTopLeftRadius]; });
+    await page.setContent(`${sheets.map(sheet => `<style>${sheet}</style>`).join('')}<div class="a2ui-surface"><button class="a2ui-button">Send</button></div><p class="shadow-md">Total</p>`);
+    const look = await page.locator('button').evaluate(element => { const style = getComputedStyle(element); return [style.borderTopWidth, style.paddingLeft, style.borderTopLeftRadius]; });
+    return [...look, await page.locator('p').evaluate(element => getComputedStyle(element).boxShadow)];
   };
   try {
     write('package.json', '{"type":"module"}');
     write('node_modules/@getforma/a2ui/package.json', readFileSync(join(root, 'packages/a2ui/package.json'), 'utf8'));
     write('node_modules/@getforma/a2ui/dist/basic.css', readFileSync(join(root, 'packages/a2ui/src/basic/basic.css'), 'utf8'));
     write('src/styles/layers.css', `${layers}\n`);
-    expect(await button(imports!)).toEqual(['1px', '16px', '8px']);
+    const shadow = 'rgb(0, 0, 0) 0px 4px 6px 0px';
+    expect(await looks(imports!)).toEqual(['1px', '16px', '8px', shadow]);
     // The line is what does it: without it the reset wins over the whole sheet.
-    expect(await button("import '@getforma/a2ui/basic.css';\n")).toEqual(['0px', '0px', '0px']);
+    expect(await looks("import '@getforma/a2ui/basic.css';\n")).toEqual(['0px', '0px', '0px', shadow]);
   } finally { rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }
 });
