@@ -40,6 +40,10 @@ base64 = { version = "0.22", optional = true }
 axum = { version = "0.8", default-features = false, optional = true }
 tokio = { version = "1.37", default-features = false, features = ["rt", "sync"], optional = true }
 
+# docs.rs shows everything that a feature brings, as the README's table names it.
+[package.metadata.docs.rs]
+all-features = true
+
 [features]
 default = []
 # Surfaces in the runs of forma-ag-ui.

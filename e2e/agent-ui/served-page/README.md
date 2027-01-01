@@ -35,7 +35,7 @@ while the agent answers, a stored list of another release. These are yours to de
 
 | | |
 |---|---|
-| The crates and the packages | All from one commit, `forma-server` and `@getforma/build` too: the released ones do not have what this needs. The README of [`forma-a2ui`](../../../crates/forma-a2ui/README.md#before-the-first-release) has the line for Cargo, and that of [`@getforma/a2ui`](../../../packages/a2ui/README.md#use-it-before-the-first-release) those for npm |
+| The crates and the packages | All from one commit, `forma-server` and `@getforma/build` too: the released ones do not have what this needs. The README of [`forma-a2ui`](../../../crates/forma-a2ui/README.md#before-the-first-release) has the line for Cargo, and that of [`@getforma/a2ui`](../../../packages/a2ui/README.md#before-the-first-release) those for npm |
 | Who may load it | Here anybody, and each new visitor is a saved thread: some 4 KB that nothing takes away for a day. Serve a surface to a person whom your sign-in knows, or keep such threads where they expire. The sign-in is yours: the conversation asks it who somebody is, and makes the thread of that |
 | Where the page is | `Setup` takes your public origin and the path of the page, from your own configuration and never from a request. A picture with a relative address is held to them |
 | What a thread remembers | Here the list, which is one person's. A list that others see too is in your database: the state is `()` then, and `screen` reads the database |
