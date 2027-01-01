@@ -60,8 +60,14 @@ it('the sheet is one cascade layer, and every rule in it starts at what the pack
 
 it('it asks for nothing from elsewhere and forces nothing on a page', () => {
   expect(RULES).not.toMatch(/url\(|@import|!important|expression\(|javascript:/i);
-  // A name that a page could have for something else is only ever read, with a value to fall back on.
-  for (const [, name] of RULES.matchAll(/(--[a-z0-9_-]+)\s*:/g)) expect(name).toMatch(/^--_a2ui-/);
+  // A name that a page could have for something else is only ever read, with a value to fall back on. Seven names
+  // are the sheet's to set, for a component of the application that stands on a surface (FORMA-654): each is one
+  // private name and nothing else, on what the package draws, and no rule of the sheet reads one.
+  const SET = ['--a2ui-text', '--a2ui-text-quiet', '--a2ui-accent', '--a2ui-on-accent', '--a2ui-line', '--a2ui-surface', '--a2ui-error'];
+  const set = [...RULES.matchAll(/(--[a-z0-9_-]+)\s*:\s*([^;]+);/g)].filter(([, name]) => !name!.startsWith('--_a2ui-'));
+  expect([...new Set(set.map(([, name]) => name))]).toEqual(SET);
+  for (const [, name, value] of set) expect([name, value]).toEqual([name, expect.stringMatching(/^var\(--_a2ui-[a-z-]+\)$/)]);
+  for (const name of SET) expect(RULES).not.toMatch(new RegExp(`var\\(${name}[,)]`));
   for (const [, name] of RULES.matchAll(/var\((--[a-z0-9_-]+)\)/g)) expect(name).toMatch(/^--_a2ui-/);
 });
 

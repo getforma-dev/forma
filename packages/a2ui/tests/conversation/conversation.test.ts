@@ -382,6 +382,77 @@ describe('what must not happen to a person', () => {
     talk.dispose();
   });
 
+  it('the words of the page go to its surfaces and to the forms of askPerson, and a build for development says which names are left in English', async () => {
+    const { askPerson } = await import('../../src/conversation.js');
+    const list = JSON.parse((await import('node:fs')).readFileSync((await import('node:path')).resolve(import.meta.dirname, '../../messages.json'), 'utf8')) as Record<string, string>;
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    // A surface whose only component never comes: the page says so under it, in its own words.
+    const half = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['missing'] }] })], 'a2ui-surface-shopping');
+    const asks = steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id: 'q1', reason: 'input', message: 'כמה?', responseSchema: { type: 'object', properties: { count: { type: 'integer', title: 'כמות' } }, required: ['count'] } }] } });
+    const { place, notice } = page(marked(), steps(half), asks);
+    const words = { lang: 'he', incomplete: 'חלק חסר.', failed: 'לא ניתן להציג.', send: 'שלח', decline: 'דחה', asked: '{label} מחכה.', question: '{label}: {number}/{all}', needed: 'חובה.' };
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, messages: words, tell: tellPerson(notice) });
+    expect(talk.messages).toBe(words);
+    // The developer hears once which names the page leaves in English, and where every name stands.
+    expect(warned).toHaveBeenCalledTimes(1);
+    const [[line]] = warned.mock.calls as [[string]];
+    expect(line).toMatch(/^\[forma\] conversation: `messages` has no "icons", "label", "building", /);
+    expect(line).toContain('`messages.json` of @getforma/a2ui lists every name');
+    for (const name of Object.keys(words)) if (name !== 'lang') expect(line, name).not.toContain(`"${name}"`);
+    for (const name of Object.keys(list)) if (!(name in words)) expect(line, name).toContain(`"${name}"`);
+
+    await talk.say('Milk');
+    const said = place!.querySelector('.a2ui-surface-notice');
+    expect([said?.textContent, said?.getAttribute('lang')]).toEqual([words.incomplete, 'he']);
+
+    // The forms of a question are drawn with the same words, without a second mention of them.
+    const question = document.querySelector<HTMLElement>('#question')!;
+    const stop = askPerson(talk, question);
+    await talk.say('How many?');
+    await vi.waitFor(() => expect(question.querySelector('button')).not.toBeNull(), { timeout: 5_000 });
+    const buttons = [...question.querySelectorAll('button')].map(button => button.textContent);
+    expect(buttons).toEqual(expect.arrayContaining([words.send, words.decline]));
+    expect(question.textContent).toContain('Assistant מחכה.');
+    expect(question.textContent).not.toMatch(/Send|Decline|waiting for your answer/);
+    stop();
+    talk.dispose();
+
+    // Words that are whole, and a page that gives none, are told nothing.
+    warned.mockClear();
+    const whole = { ...list };
+    for (const messages of [whole, undefined]) conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, ...(messages && { messages }), tell: () => undefined }).dispose();
+    expect(warned).not.toHaveBeenCalled();
+    // An icon without a word is a name too: the member alone is no translation of it.
+    const { home, ...others } = list.icons as unknown as Record<string, string>;
+    for (const [icons, says] of [[others, 'has no "icons.home". '], [{ home }, 'has no "icons.accountCircle", "icons.add", '], [{}, 'has no "icons". ']] as const) {
+      conversation({ url: '/agent', catalogs: [basicCatalog], place: page(marked()).place, messages: { ...list, icons: icons as Record<string, string> }, tell: () => undefined }).dispose();
+      expect(warned.mock.lastCall?.[0]).toContain(`\`messages\` ${says}`);
+    }
+    warned.mockRestore();
+  });
+
+  it('a page of another release reads that it is out of date, and what was typed stays in its field', async () => {
+    const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
+    const screen = snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft: '' }, sendDataModel: true })], 'a2ui-surface-shopping');
+    // The server has been released since, with another version of a catalog: it refuses a press, a sentence and an answer.
+    const stale = (): Response => refuse(422, 'A2UI_CATALOG_MISMATCH');
+    const { agent, place, notice } = page(marked(), steps(screen), stale, stale);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    await talk.say('Milk');
+    const input = place!.querySelector('input')!;
+    input.value = 'Eggs';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    for (const ask of [() => talk.send({ action: PRESS }), () => talk.say('And tea')]) {
+      expect(await ask()).toMatchObject({ kind: 'failed', code: 'A2UI_CATALOG_MISMATCH', status: 422 });
+      expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['This page is out of date.', 'Load the page again']);
+      expect([place!.querySelector('input'), input.value, talk.processor.surface('shopping')?.dataModel.get('/draft')]).toEqual([input, 'Eggs', 'Eggs']);
+    }
+    // The sentence that was refused is not in the conversation: it is the person's still.
+    expect(selectMessages(talk.client.store).map(({ content }) => content)).not.toContain('And tea');
+    expect(agent.requests).toHaveLength(3);
+    talk.dispose();
+  });
+
   it('a press that the server refused is told, and what the person typed is still there', async () => {
     const field = { id: 'draft', component: 'TextField', label: 'To buy', value: { '@path': '/draft' } };
     const screen = (draft: string) => snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['draft'] }, field], dataModel: { draft }, sendDataModel: true })], 'a2ui-surface-shopping');
@@ -443,30 +514,89 @@ describe('what must not happen to a person', () => {
     const loop = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place="list"]'), tools: pageTools(registry2), tell: outcome => told.push(outcome) });
     const before = agent.requests.length;
     const outcome = await loop.say('Go on');
-    expect([outcome.kind, outcome.code, 'result' in outcome]).toEqual(['failed', 'TOOL_ROUNDS', false]);
+    expect([outcome.kind, outcome.code, 'result' in outcome, outcome.afterTool]).toEqual(['failed', 'TOOL_ROUNDS', false, true]);
     expect(agent.requests.length - before).toBe(9);
     talk.dispose();
     loop.dispose();
   });
 
-  it('once a tool of the page has run, the outcome is that of the request with its results, and the agent had the words of the person before it', async () => {
-    const call = [...message('m1', 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c1' })];
-    const ends: [Answer | 'lost', string, string][] = [[() => refuse(500, 'STORE_FAILED'), 'failed', 'http'], ['lost', 'failed', 'network'], [() => refuse(409, 'THREAD_BUSY'), 'busy', 'http']];
-    for (const [end, kind, failure] of ends) {
-      const { agent, asked, place } = page(marked(), call, ...(end === 'lost' ? [] : [end]));
-      const sent: typeof fetch = (url, init) => (end === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
+  it('after a tool of the page nobody is told to try again: an agent that is down, one that is busy, one that names a time, a network that is gone, and eight rounds', async () => {
+    const LOOK = 'The assistant could not finish. Look at the page before you try again.';
+    const called = (id: string) => [...message(`m-${id}`, 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: id, toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: id, delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: id })];
+    const later = (): Response => new Response(JSON.stringify({ error: 'Too many requests.', code: 'TOO_MANY_REQUESTS' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '42' } });
+    let n = 0;
+    const again: Answer = () => called(`again-${n += 1}`);
+    /** What the agent does with the results, what the outcome is, and what a person read of the same before any tool ran. */
+    const ends: [name: string, answers: (Answer | Response)[], kind: string, failure: string | undefined, code: string | undefined, before: string][] = [
+      ['down', [() => refuse(503, 'STORE_FAILED')], 'failed', 'http', 'STORE_FAILED', 'The assistant did not get that. Try again.Load the page again'],
+      ['busy', [() => refuse(409, 'THREAD_BUSY')], 'busy', 'http', 'THREAD_BUSY', 'The assistant is still answering. Try again in a moment.'],
+      ['a time', [later()], 'busy', 'http', 'TOO_MANY_REQUESTS', 'Not right now. Try again in 42 seconds.'],
+      ['lost', [], 'failed', 'network', undefined, 'The assistant did not get that. Try again.Load the page again'],
+      // What a tool gave is too much for a request, or for the thread. That nothing was changed is true of the results alone.
+      ['too long', [() => refuse(413, 'BODY_TOO_LARGE')], 'failed', 'http', 'BODY_TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
+      ['too complex', [() => refuse(422, 'TOO_COMPLEX')], 'failed', 'http', 'TOO_COMPLEX', 'That is more than fits here. Nothing was changed.'],
+      ['too large', [steps({ type: 'RUN_ERROR', message: 'No.', code: 'TOO_LARGE' })], 'failed', 'run-error', 'TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
+      ['not kept', [steps({ type: 'RUN_ERROR', message: 'No.', code: 'STATE_NOT_KEPT' })], 'failed', 'run-error', 'STATE_NOT_KEPT', 'That cannot be done from this page right now.Load the page again'],
+      ['400', [() => refuse(400, 'INVALID_INPUT')], 'failed', 'http', 'INVALID_INPUT', 'That cannot be done from this page right now.Load the page again'],
+      ['404', [() => refuse(404, 'NOT_FOUND')], 'failed', 'http', 'NOT_FOUND', 'That cannot be done from this page right now.Load the page again'],
+      ['refused', [steps({ type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } })], 'refused', undefined, 'LIST_FULL', 'That was not done.'],
+      ['unfinished', [steps({ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } })], 'done', undefined, 'NOT_FINISHED', 'The assistant did not finish its last answer. Ask again.'],
+      ['rounds', Array.from({ length: 8 }, () => again), 'failed', undefined, 'TOOL_ROUNDS', ''],
+    ];
+    for (const [name, answers, kind, failure, code, before] of ends) {
+      const { agent, asked, place, notice } = page(marked(), called('c1'), ...answers as Answer[]);
+      const sent: typeof fetch = (url, init) => (name === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
       const registry = createToolRegistry();
-      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
-      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: () => undefined });
+      const seats = vi.fn(() => '4');
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, seats, 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: tellPerson(notice) });
       const outcome = await talk.say('Book a table');
-      // By its kind nothing tells it from a request that never came to the agent.
-      expect([outcome.kind, outcome.result?.failure?.kind], String(end)).toEqual([kind, failure]);
-      // And the agent had the words, and had answered them.
-      expect(asked()).toEqual(end === 'lost' ? ['words'] : ['words', 'results']);
+      // By its kind nothing tells it from a request that never came to the agent. The mark does.
+      expect([outcome.kind, outcome.result?.failure?.kind, outcome.code, outcome.afterTool], name).toEqual([kind, failure, code, true]);
+      // The agent had the words, and had answered them, and the tool has run.
+      expect(asked().slice(0, 2), name).toEqual(name === 'lost' ? ['words'] : ['words', 'results']);
       expect(agent.requests[0]?.messages.at(-1)?.content).toBe('Book a table');
       expect(selectMessages(talk.client.store).map(({ content }) => content)).toContain('Your table is booked.');
+      expect(seats.mock.calls.length, name).toBe(name === 'rounds' ? 9 : 1);
+      expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent], name).toEqual([LOOK, 'Load the page again']);
+      expect(notice.textContent, name).not.toMatch(/Try again|Ask again|did not get|Nothing was|not done/);
+      talk.dispose();
+
+      // The same end of the first request, before any tool: the agent has nothing, and the sentences are as they were.
+      if (name === 'rounds') continue;
+      const plain = page(marked(), ...(name === 'a time' ? [later()] : answers) as Answer[]);
+      const first = conversation({ url: '/agent', catalogs: [basicCatalog], place: plain.place, ...(name === 'lost' && { fetch: () => Promise.reject(new TypeError('Failed to fetch')) }), tools: pageTools(registry), tell: tellPerson(plain.notice) });
+      const early = await first.say('Book a table');
+      expect([early.kind, 'afterTool' in early, plain.notice.textContent], name).toEqual([kind, false, before]);
+      first.dispose();
+    }
+    // What holds whatever ran before is said after a tool as it is without one.
+    const holds: [answer: Answer, says: string][] = [
+      [() => refuse(401, 'NO_OWNER'), 'You are signed out. Sign in to go on.'], [() => refuse(403, 'THREAD_NOT_YOURS'), 'This page is out of date.Load the page again'],
+      [() => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.'], [() => refuse(500, 'STATE_UNREADABLE'), 'What was saved here cannot be read right now.'],
+      [[...message('m8', 'And'), cut], 'The connection was lost. Look at the page before you try again.Load the page again'], [ASKS, 'The assistant has a question. Answer it first.'],
+    ];
+    for (const [answer, says] of holds) {
+      const { place, notice } = page(marked(), called('c8'), answer);
+      const registry = createToolRegistry();
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+      let outcome = await talk.say('Book a table');
+      expect(outcome.afterTool, says).toBe(true);
+      // A question is no refusal: it is what is said next that has to wait.
+      if (answer === ASKS) { expect(notice.textContent).toBe(''); outcome = await talk.say('More'); }
+      expect(notice.textContent, outcome.code).toBe(says);
       talk.dispose();
     }
+    // An answer after a tool has the mark too, and nothing is said of it.
+    const { place, notice } = page(marked(), called('c9'), message('m9', 'Four seats are free.'));
+    const registry = createToolRegistry();
+    registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+    expect(await talk.say('Book a table')).toMatchObject({ kind: 'done', afterTool: true });
+    expect(notice.textContent).toBe('');
+    expect('afterTool' in await talk.say('Thanks')).toBe(false);
+    talk.dispose();
   });
 
   it('dispose ends a wait for a run of another page, and nothing is sent after it', async () => {
@@ -960,7 +1090,8 @@ describe('what the page is told and lets the application decide', () => {
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
     expect(await talk.say('Milk')).toMatchObject({ kind: 'done', code: 'NOT_FINISHED' });
     expect(asked()).toEqual(['words', 'results']);
-    expect(notice.textContent).toBe('The assistant did not finish its last answer. Ask again.');
+    // Not to ask again: the tool has run.
+    expect(notice.textContent).toBe('The assistant could not finish. Look at the page before you try again.Load the page again');
     // Once: the next request says nothing of it.
     expect((await talk.say('Eggs')).code).toBeUndefined();
     expect(notice.textContent).toBe('');

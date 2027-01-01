@@ -60,6 +60,7 @@
   },
   "files": [
     "dist",
+    "messages.json",
     "CHANGELOG.md",
     "README.md",
     "LICENSE"

@@ -264,13 +264,34 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
     assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
-    // The exception to both: with tools of the page a failure speaks of the request with the results. The README has it too.
+    // With tools of the page an outcome speaks of the request with the results, and says so by its mark. Nobody is told to try again then. The README has it too.
     const [, most] = /\bMAX_ROUNDS = (\d+);/.exec(read('packages/a2ui/src/conversation/index.ts'));
     for (const [name, where] of [['conversation.md', table], ['the README', read('packages/a2ui/README.md')]]) {
-      const exception = where.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
-      for (const words of ['the outcome is that of the request which carried its results', 'also after `busy` and where `failure.kind` is `http` or `network`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'look at the page first']) assert(exception.includes(words), `${name}: ${words}`);
-      assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(exception)[1], name);
+      const after = where.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
+      for (const words of ['the outcome is that of the request which carried its results', '`outcome.afterTool`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'to try again']) assert(after.includes(words), `${name}: ${words}`);
+      assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(after)[1], name);
+      assert(!/exception|Nothing in an outcome says/.test(where), `${name} has no exception for the tools of a page any more`);
     }
+    for (const outcome of [{ kind: 'failed' }, { kind: 'failed', status: 503 }, { kind: 'busy' }, { kind: 'busy', result: { status: 'rejected', failure: { kind: 'http', retryAfter: 30 } } }, { kind: 'failed', code: 'TOOL_ROUNDS' }]) {
+      assert.deepEqual(reads({ ...outcome, afterTool: true }), [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
+      assert.notDeepEqual(reads(outcome), [stopped, true], `before any tool: ${JSON.stringify(outcome)}`);
+    }
+    // So it is for every row of the table, but for what holds whatever ran before, which the guide names by its codes.
+    const holds = /What holds all the same is said as in the table: (.*?)\. Your own/.exec(table.replaceAll(/\s+/g, ' '))[1];
+    const held = [...holds.matchAll(/`(\w+)`/g)].map(([, name]) => name);
+    assert(holds.includes('a person who is signed out'));
+    const isHeld = ({ kind, code = '' }) => held.includes(kind) || held.includes(code) || code === 'NO_OWNER';
+    let replaced = 0;
+    const after = rows.map(([, kind, code, , from]) => ({ kind, ...(code && { code }), ...((statuses.get(code) ?? from) && { status: Number(statuses.get(code) ?? from) }) }));
+    for (const outcome of [...after, ...['BUDGET_SPENT', 'STATE_UNREADABLE', 'A2UI_CATALOG_MISMATCH', 'TOO_COMPLEX', 'TOO_LARGE', 'STATE_NOT_KEPT'].map(code => ({ kind: 'failed', code }))]) {
+      // No request with the results ends as these: they are for a page that opens, or that is not whole. And an answer that is fine says nothing.
+      if (['sent', 'waiting', 'behind', 'missing'].includes(outcome.kind) || (outcome.kind === 'done' && !outcome.code)) continue;
+      const before = reads(outcome);
+      assert.deepEqual(reads({ ...outcome, afterTool: true }), isHeld(outcome) ? before : [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
+      if (isHeld(outcome)) assert.doesNotMatch(before[0], /Try again|Ask again|Nothing was|not done/);
+      else replaced += 1;
+    }
+    assert(replaced >= 10 && held.length >= 6, `${replaced} are replaced, ${held.length} hold`);
     assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
     // So the guide gives a sentence to every code with which its agent refuses.
     const scripts = [...scriptsOf(text).values()].join('');
@@ -422,11 +443,11 @@ test('the sentences that the guides on models, on questions and on security quot
   const [a2ui, agUi] = [built('packages/a2ui/dist'), built('packages/ag-ui/dist')];
   const questions = flat('questions.md');
   const quoted = words => { assert(questions.includes(`\`${words}\``) || questions.includes(`**${words}**`), `questions.md quotes: ${words}`); return words; };
-  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send']) {
+  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send', 'Your answer is being sent.', 'Your answer was sent.', 'This did not work. You can send your answer again.']) {
     assert(a2ui.includes(`"${quoted(words)}"`), `the package writes: ${words}`);
   }
-  // Two sentences have a place for a number or a name in them.
-  for (const [template, values] of [['Please enter {limit} or less.', { limit: 12 }], ['{label}: question {number} of {all}', { label: 'Assistant', number: 1, all: 2 }], ['{label} (optional)', { label: 'A note for the invitation' }]]) {
+  // Some have a place for a number or a name in them.
+  for (const [template, values] of [['Please enter {limit} or less.', { limit: 12 }], ['{label}: question {number} of {all}', { label: 'Assistant', number: 1, all: 2 }], ['{label} (optional)', { label: 'A note for the invitation' }], ['{label} is waiting for your answer.', { label: 'Assistant' }]]) {
     assert(a2ui.includes(`"${template}"`), template);
     quoted(template.replaceAll(/\{(\w+)\}/g, (_, name) => values[name]));
   }
@@ -600,7 +621,18 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   // Every name of the guide is read by the stylesheet, and each default that the guide gives is the one there.
   const names = [...new Set(proseOf(text.replaceAll('`', '')).match(/--a2ui-[a-z-]+[a-z]/g))];
   assert(names.length >= 18, `${names.length} names`);
-  for (const name of names) assert(sheet.includes(`var(${name}`) || name === '--a2ui-color-' || name === '--a2ui-spacing-xs', name);
+  /** The names that a surface sets, for a component of the application to read: each from what the sheet worked out, and read by no rule of it. */
+  const SET = ['--a2ui-text', '--a2ui-text-quiet', '--a2ui-accent', '--a2ui-on-accent', '--a2ui-line', '--a2ui-surface', '--a2ui-error'];
+  for (const name of names) assert(SET.includes(name) || sheet.includes(`var(${name}`) || name === '--a2ui-color-' || name === '--a2ui-spacing-xs', name);
+  for (const name of SET) {
+    assert(names.includes(name) && new RegExp(`\\n {4}${name}: var\\(--_a2ui-[a-z-]+\\);`).test(sheet) && !new RegExp(`var\\(${name}[,)]`).test(sheet), name);
+    assert(read('packages/a2ui/README.md').includes(`\`${name}\``), `the README names ${name}`);
+  }
+  says('A surface sets these and reads none of them');
+  // The component of the guide is styled with them alone: no name of the page, and no colour of its own.
+  const own = text.split('### A component of your own')[1].split('\n## ')[0];
+  const rules = blocksOf(own).filter(({ language }) => language === 'css').map(({ code }) => code).join('');
+  assert(rules.includes('var(--a2ui-accent)') && rules.includes('var(--a2ui-on-accent)') && !/var\(--(?:bg|fg|muted|accent|border)\b|#[0-9a-f]{3}/.test(rules), rules);
   for (const range of ['--a2ui-spacing-xs', '--a2ui-spacing-l', '--a2ui-color-on-secondary', '--a2ui-color-on-surface', '--a2ui-color-on-input']) assert(sheet.includes(`var(${range}`), range);
   for (const [name, fallback] of [['--a2ui-border-radius', '0.5rem'], ['--a2ui-border-width', '1px'], ['--a2ui-grid-base', '0.5rem'], ['--a2ui-font-scale', '1.2'], ['--a2ui-line-height-headings', '1.2'], ['--a2ui-top', '0px']]) assert(sheet.replaceAll(/\s+/g, '').includes(`var(${name},${fallback})`), `${name}: ${fallback}`);
   for (const name of ['--bg', '--fg', '--muted', '--accent', '--border']) assert(sheet.includes(`var(${name}`) && text.includes(`\`${name}\``), name);
@@ -610,8 +642,17 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   // The layer, the classes, and that it has no rule for print.
   assert.match(sheet, /@layer a2ui\s*\{/);
   for (const name of text.match(/`a2ui-[a-z-]+`/g)) assert(sheet.includes(`.${name.slice(1, -1)}`), name);
-  assert(!/print/.test(sheet));
-  says('`basic.css` has no rule for print');
+  // On paper: the sheet has its rules, and the guide says what they do and asks for none of the page's own.
+  assert(/@media print \{/.test(sheet) && !/@media print/.test(text));
+  says('| Print | Dark on white, whatever your page is and whatever colours it names.');
+  says('A dialog that is open prints as it stands on the screen');
+  // The sheet has several blocks for paper, each where its rules win: all of them, each up to the brace that ends it.
+  const paper = [...sheet.matchAll(/^( *)@media print \{(.*\}$|[^]*?^\1\}$)/gm)].map(([, , rules]) => rules);
+  assert(paper.length >= 3, `${paper.length} blocks for paper`);
+  for (const rule of ['--_a2ui-bg: #fff;', '--_a2ui-fg: #000;', '.a2ui-tab:not([aria-selected="true"])', '.a2ui-audio-player > audio', 'max-block-size: none;', 'flex: 0 0 content;']) assert(paper.some(rules => rules.includes(rule)), rule);
+  assert(/\.a2ui-button,[^{}]*\{ display: none; \}/.test(paper.join('')), 'no button is on paper');
+  says('the player of a sound, whose description stays');
+  says('A film prints with the controls of the browser');
   // What moves: once in 1.6 seconds, after half a second, in an eighth of a second, and only for who did not ask for less.
   says('once in about three seconds');
   const moves = [...sheet.matchAll(/(?<![\w-])(animation|transition): ([^;}]+)/g)];
@@ -646,10 +687,24 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   const built = readdirSync(join(ROOT, 'packages/a2ui/dist')).filter(file => file.endsWith('.js')).map(file => read(`packages/a2ui/dist/${file}`)).join('\n');
   for (const sentence of ['Part of this could not be shown.', 'This could not be shown.']) assert(built.includes(`"${sentence}"`) && text.includes(`\`${sentence}\``), sentence);
   assert(built.includes('"{label}: new content"') && text.includes('`Front desk: new content`'));
-  // `conversation` takes no words of the application: the guide says so, and the type is the list.
+  // In another language: `conversation` and the server take one file of words, whose names are the list of the package.
   const options = /interface ConversationOptions \{([^]*?)\n\}/.exec(read('packages/a2ui/dist/conversation.d.ts'))[1];
-  assert(!/messages\??:/.test(options) && /labelOf\?/.test(options));
-  says('`conversation` has no option for them');
+  assert(/messages\?: Messages;/.test(options) && /labelOf\?/.test(options));
+  says('| The page | `messages` of `conversation`. The surfaces and the forms of `askPerson` are drawn with it |');
+  assert(/pub messages: Option<&'a str>,/.test(read('crates/forma-a2ui/src/conversation.rs')));
+  says('`messages` in the `Options` of its `Setup`, as `Some(include_str!("../admin/src/words.json"))`');
+  const list = JSON.parse(read('packages/a2ui/messages.json'));
+  says('`messages.json` in the folder of `@getforma/a2ui` lists every sentence by its name');
+  assert(JSON.parse(read('packages/a2ui/package.json')).files.includes('messages.json'));
+  for (const sentence of ['Part of this could not be shown.', 'This could not be shown.']) assert(Object.values(list).includes(sentence), sentence);
+  assert(list.news.includes('{label}') && text.includes('such as `{label}`'));
+  // The server writes two of them: the ones that its own evaluation says.
+  says('It writes two of the sentences into the first HTML');
+  assert.deepEqual([...read('crates/forma-a2ui/src/ssr/views.rs').matchAll(/word\("(\w+)"\)/g)].map(([, name]) => name), ['email', 'unchecked']);
+  // A build for development says which names are left in English.
+  says('A page that was built with `npm run dev` says on the console which names those are');
+  assert(read('packages/a2ui/src/conversation/index.ts').includes("process.env.NODE_ENV !== 'production' && options.messages"));
+  assert(!/sentences of the package are English/.test(text));
   // The colours of the guide can be read: 4.5 to 1, each on its background, in both schemes.
   const pairs = Object.fromEntries([...text.matchAll(/(--\w+): light-dark\((#\w{6}), (#\w{6})\)/g)].map(([, name, light, dark]) => [name, [light, dark]]));
   const light = hex => { const [r, g, b] = [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16) / 255).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };

@@ -94,6 +94,27 @@ describe('JSX', () => {
     expect((el as unknown as SVGSVGElement).firstChild).toBeInstanceOf(SVGPathElement);
   });
 
+  it('a progress and a meter take how far they are, as attributes that follow a value which changes', () => {
+    const [raised, setRaised] = createSignal(25);
+    let bar!: HTMLProgressElement;
+    let gauge!: HTMLMeterElement;
+    createRoot(() => {
+      bar = <progress max="100" value={() => raised()} /> as HTMLProgressElement;
+      gauge = <meter min={0} max={200} low={50} high={150} optimum={100} value={() => raised()} /> as HTMLMeterElement;
+    });
+    // As a server writes them: in the attributes.
+    expect([bar.getAttribute('max'), bar.getAttribute('value')]).toEqual(['100', '25']);
+    expect(['min', 'max', 'low', 'high', 'optimum', 'value'].map(name => gauge.getAttribute(name))).toEqual(['0', '200', '50', '150', '100', '25']);
+    // A value that changes is written there too. For these two elements a browser reads the attribute as the value: it
+    // has no state of its own beside it, as a field has. packages/a2ui/e2e/controls.spec.ts holds that in three engines.
+    setRaised(80);
+    expect([bar.getAttribute('value'), gauge.getAttribute('value')]).toEqual(['80', '80']);
+    // @ts-expect-error a progress has no lower end: it begins at 0
+    void (<progress min="1" />);
+    // @ts-expect-error what is no attribute of a meter is no setting of one
+    void (<meter step="2" />);
+  });
+
   it('createShow works inside JSX', () => {
     const [show, setShow] = createSignal(true);
     let container!: HTMLDivElement;

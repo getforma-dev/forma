@@ -62,6 +62,7 @@ renderers. It reads each of them first, and the five only where you did not set 
 | `--a2ui-font-size`, `--a2ui-font-scale` | The size of text, and the step from it to a caption and to a heading | The size of your page, and 1.2 |
 | `--a2ui-font-family-title`, `--a2ui-line-height-headings` | The family and the lines of a heading | Those of your page, and 1.2 |
 | `--a2ui-top` | The height of a header that stays at the top of your page. The label of a surface stays in sight below it | 0 |
+| `--a2ui-text`, `--a2ui-accent` and five more | Nothing: a surface sets them, for [a component of your own](#a-component-of-your-own) to read | |
 
 The desk wants square corners, less air between the parts, and headings in a serif:
 
@@ -145,19 +146,33 @@ beside one. It changes nothing else of your page.
 
 ### A component of your own
 
-A view of yours has your class names, and `basic.css` knows nothing of them. Style it with the names of your page.
-This is the `Goal` of [Components](components.md), with its bar, its field and its button:
+A view of yours has your class names, and `basic.css` knows nothing of them. On a surface it can read the colours
+that the surface worked out, by seven names. They are right on a light and on a dark page, under a class that fixes
+the scheme, and on paper, where the names of your page are not:
+
+| Name | What it is |
+|---|---|
+| `--a2ui-text`, `--a2ui-text-quiet` | The text, and text of less weight, such as a caption |
+| `--a2ui-accent`, `--a2ui-on-accent` | The accent, and the colour of words on it: white or black, whichever can be read |
+| `--a2ui-line` | A line that divides |
+| `--a2ui-surface` | What is behind the component: the surface, or the Card that it stands in |
+| `--a2ui-error` | What is wrong |
+
+A surface sets these and reads none of them, so setting one yourself changes nothing of a surface. This is the `Goal`
+of [Components](components.md), with its bar, its field and its button:
 
 ```css
 /* src/app.css */
 .goal-bar {
   display: block;
   inline-size: 100%;
-  background: var(--border);
+  accent-color: var(--a2ui-accent);
 }
 
-.goal-bar rect {
-  fill: var(--accent);
+.goal-give button {
+  border: var(--a2ui-border-width, 1px) solid var(--a2ui-accent);
+  background: var(--a2ui-accent);
+  color: var(--a2ui-on-accent);
 }
 
 .goal-give button,
@@ -190,22 +205,32 @@ Nothing slides, and nothing fades in. The line along the top is
 | Large text | Every size is in the unit of the text, so a surface grows with it. What a person presses in one of the 18 components is at least 24 pixels high. In a component of your own, that is [your rule](#a-component-of-your-own) |
 | Right to left | Space and direction are logical: with `dir="rtl"` on your page a surface is mirrored |
 | A forced palette, as in the high-contrast modes of Windows | Backgrounds are gone, so lines and system colours carry every state: the focus, a chosen tab, a button that is off |
-| Print | `basic.css` has no rule for print. A surface prints as it stands on the screen, so a dark page prints dark |
+| Print | Dark on white, whatever your page is and whatever colours it names. All of a row, of a list and of a long text in a field is on the paper, also what stood out of sight. What only a press makes sense of is not: a button, a tab that is not open, the field that filters a choice, the player of a sound, whose description stays |
 
-For print, write the rule yourself. The desk prints its screens on white, and keeps one together on a sheet:
+On paper a surface reads none of your colours, and the seven names of
+[a component of your own](#a-component-of-your-own) are black, grey and white there. What is around the surface is
+your page, and prints as your stylesheet says.
 
-```css
-/* src/app.css */
-@media print {
-  :root {
-    color-scheme: light;
-  }
+## In another language
 
-  .a2ui-surface {
-    break-inside: avoid;
-  }
-}
-```
+What the package says itself is English: `Part of this could not be shown.`, the button that closes a dialog, what is
+wrong with an entry in the form of a question. A page in another language gives it words of its own, in one file of
+JSON. `messages.json` in the folder of `@getforma/a2ui` lists every sentence by its name. Copy it, write your words
+behind each name, and keep what stands in braces, such as `{label}`.
+
+| Who | Gets the file as |
+|---|---|
+| The page | `messages` of `conversation`. The surfaces and the forms of `askPerson` are drawn with it |
+| The server | `messages` in the `Options` of its `Setup`, as `Some(include_str!("../admin/src/words.json"))`. It writes two of the sentences into the first HTML |
+
+A name that the file leaves out is said in English, and marked as English for a screen reader. So is an icon without a
+word under `icons`, where it is all that a button has. A page that was built with `npm run dev` says on the console
+which names those are. Your words are read in the language of the page around them. Only where they are in another one,
+add a line for it, such as `"lang": "de"`.
+
+Three functions take words of their own, as an argument and not from the file: `tellPerson`, `askPerson` for its two
+sentences, and `askYesOrNo`. So does `createDataCatalog` of `@getforma/a2ui-data`. What an agent writes is in the
+language that your agent writes in. A page from right to left needs `dir="rtl"` and nothing else.
 
 ## What a person hears
 
@@ -297,12 +322,12 @@ Why a part is missing is never on the page. It is in the inspector, and the reas
 
 ## What does not work yet
 
-- **Print has no rule**, as above.
-- **The sentences of the package are English**: `new content`, `Part of this could not be shown.` and the others.
-  `conversation` has no option for them. The layer below takes a list of words in another language:
-  [the README of the package](../../packages/a2ui/README.md#while-a-surface-arrives) has it.
-- **A component of your own cannot read what a surface worked out**, such as the colour of the words on your accent.
-  It has the names of your page.
+- **A dialog that is open prints as it stands on the screen**, in its box. What does not fit into the box is not on
+  the paper: close the dialog, or print what opened it.
+- **A film prints with the controls of the browser**, which may cover a part of its picture. They are a part of the
+  player, and no stylesheet reaches them in every browser.
+- **No component of the package draws a link**, so there is no address to print: a `Text` shows a link as its words.
+  A link of a component of your own prints with its address after it.
 
 ## Where to go from here
 

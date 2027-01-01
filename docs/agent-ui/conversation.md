@@ -480,12 +480,16 @@ answer that the page could not read to its end, as when the page is older than y
 runs its tools is gone: the agent may have done what it was asked. In a `tell` of your own you know both by
 `outcome.result.failure.kind`, which is neither `http` nor `network`.
 
-With [tools of the page](questions.md) there is an exception. Once a tool has run, the outcome is that of the request
-which carried its results. The agent got the person's words with the request before, and may have acted on them, also
-after `busy` and where `failure.kind` is `http` or `network`. An agent that is stopped after eight rounds gives
-`failed` with the code `TOOL_ROUNDS`, and no `outcome.result`. Nothing in an outcome says that a tool ran, and
-`tellPerson` writes the sentences of the table there too. In a page with tools, give `failed` and `busy` words of your
-own that ask the person to look at the page first.
+With [tools of the page](questions.md), a sentence of a person can take several requests. Once a tool has been called,
+the outcome is that of the request which carried its results, and it has `outcome.afterTool`. The agent got the
+person's words with the request before, and may have acted on them. So after a tool nobody is told to try again, or that
+nothing was done. In place of each such sentence the person reads the one above, that the assistant could not finish,
+with its button: after `busy`, `refused` and `failed`, whatever the code and the status, without a network, and after
+`NOT_FINISHED`. An example is a result that is more than the server takes. So it is when an agent is stopped after eight
+rounds, which gives `failed` with the code `TOOL_ROUNDS`, and no `outcome.result`. What holds all the same is said as
+in the table: after `cut` and `asked`, to a person who is signed out, and after `THREAD_NOT_YOURS`,
+`A2UI_CATALOG_MISMATCH`, `BUDGET_SPENT` and `STATE_UNREADABLE`. Your own sentences in `codes` are said as you wrote
+them. In a `tell` of your own, do the same where `outcome.afterTool` is there.
 
 The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
 it: the page would be gone, with what was typed. The page never loads itself again.
@@ -533,9 +537,9 @@ that is loaded does. So a press or a sentence on the old page is refused with an
 no screen comes: the old one stays. The person reads `This page is out of date.`, with the button that loads it
 again, and the new page begins with an empty thread. A store that outlives the server spares them that.
 
-They read the same, with the same button, on a page that has no catalog of components in common with the server. Where
-the two share one, and only your own is of another release, the run ends with an error:
-[An older page and a newer server](components.md#an-older-page-and-a-newer-server) has what happens then.
+They read the same, with the same button, on a page of another release than the server: one that has no catalog of
+components in common with it, or another version of a catalog of your own. `reply` is not called for such a page.
+[An older page and a newer server](components.md#an-older-page-and-a-newer-server) has more.
 
 ### A reload in the middle of an answer
 

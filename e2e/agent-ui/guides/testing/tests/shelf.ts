@@ -1,4 +1,6 @@
 // tests/shelf.ts
+import { servedPlace } from '@getforma/a2ui/testing';
+
 const borrow = { event: { name: 'borrow', context: { tool: { '@path': '/tool' } } } };
 
 /** The shelf as the agent of the shed sends it: what is out, a field for a tool, and a button. */
@@ -13,8 +15,8 @@ export const shelf = (out: string) => ({
   dataModel: { out, tool: '' },
 });
 
-/** The page as the server sends it before anything is drawn: the thread, the label, and that the thread has more. */
+/** The page as the server sends it before anything is drawn: the place with its thread and its label. */
 export const PAGE = `<main>
-  <div data-forma-place="shelf"><template data-forma-thread="shelf.1f" data-label="Shed" data-more></template></div>
+  ${servedPlace('shelf', { label: 'Shed' })}
   <p id="notice" role="status"></p>
 </main>`;

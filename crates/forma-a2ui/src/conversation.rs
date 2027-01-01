@@ -203,8 +203,8 @@ pub struct Showing<'a, C: Conversation> {
 #[non_exhaustive]
 pub struct Failure<'a> {
     /// What it was, in a word that does not change: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`,
-    /// `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED` or
-    /// `REPLY_FAILED`.
+    /// `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`,
+    /// `REPLY_FAILED` or `A2UI_CATALOG_MISMATCH`.
     pub code: &'static str,
     /// The thread. `?` for a store that failed when a page named a thread that no server of yours did.
     pub thread_id: &'a str,
@@ -1147,7 +1147,7 @@ pub struct Setup<'a> {
 /// What few applications set, for [`Setup::options`]. Name what you set, and leave the rest:
 /// `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`.
 ///
-/// **The page has to say the same as the first four**, in the options of `conversation` of
+/// **The page has to say the same as the first four and as `messages`**, in the options of `conversation` of
 /// `@getforma/a2ui/conversation`, and by the Text of its catalog. Neither says anything of them by default, which is the same.
 #[derive(Default)]
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
@@ -1168,6 +1168,11 @@ pub struct Options<'a> {
     /// `plainText` of `@getforma/a2ui/basic`. Without it the server writes the Markdown of a text as elements, and such a
     /// page draws the surface again itself. As [`Views::plain`], for each catalog that has the name.
     pub plain: &'a [&'a str],
+    /// The words of the page's language, in place of the English sentences of the package: the text of the JSON file
+    /// that the page gives to `conversation` as `messages`, as with `include_str!`. The server writes two of them into
+    /// the first HTML, `email` and `unchecked`, and a page that has other words for those draws such a surface again
+    /// itself. As [`Views::messages`], for each catalog. `messages.json` of `@getforma/a2ui` lists every name.
+    pub messages: Option<&'a str>,
     /// What else a page may send, such as the results of the tools that it runs. The default is nothing.
     /// The surfaces are let in already, and the state of a page is never read.
     pub policy: DefaultTrustPolicy,
@@ -1185,6 +1190,8 @@ pub enum StartError {
     Page(Box<RenderError>),
     /// No place was named.
     NoPlace,
+    /// [`Options::messages`] is no JSON object, or has a value that is no text where a server reads one.
+    Messages(String),
     /// [`Setup::origin`] is not an origin as a browser writes it. The words name the value, and what to write in its
     /// place where it is only written differently.
     Origin(String),
@@ -1194,6 +1201,7 @@ impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Catalog(message) | Self::Origin(message) => f.write_str(message),
+            Self::Messages(message) => write!(f, "Options::messages: {message}"),
             Self::Views(error) => error.fmt(f),
             Self::Page(error) => error.fmt(f),
             Self::NoPlace => f.write_str("Setup::places names no place: write the name of the element that the surfaces stand in, as in <div data-forma-place=\"NAME\"></div>"),
@@ -1378,7 +1386,12 @@ impl<C: Conversation> Conversations<C> {
             let views = views(setup.manifest, Arc::clone(&catalog), setup.file);
             let views = views.map_err(StartError::Views)?;
             let plain = setup.options.plain.iter();
-            drawn_with.push(plain.fold(views, |views, name| views.plain(name)));
+            let views = plain.fold(views, |views, name| views.plain(name));
+            let views = match setup.options.messages {
+                Some(messages) => views.messages(messages).map_err(StartError::Messages)?,
+                None => views,
+            };
+            drawn_with.push(views);
             catalogs.push(catalog);
         }
         if setup.places.is_empty() {
@@ -1480,6 +1493,16 @@ impl<C: Conversation> Conversations<C> {
         let surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
         let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
+        // The same for a page of another release, which has one of them in another version: before `reply`, which
+        // may write to a database, and whose `show` would only then find that the page cannot draw the screen.
+        if let Some(error) = page.other_release() {
+            self.app.failed(&Failure {
+                code: "A2UI_CATALOG_MISMATCH",
+                thread_id: input.thread_id(),
+                detail: error,
+            });
+            return Err(error.clone().into());
+        }
         // In the order of `Setup::catalogs`, as `serve` draws: the first is the catalog of a surface, and a page that
         // names its own in another order was drawn with that one all the same.
         page.catalogs

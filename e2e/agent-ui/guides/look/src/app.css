@@ -32,25 +32,17 @@ body {
 .goal-bar {
   display: block;
   inline-size: 100%;
-  background: var(--border);
+  accent-color: var(--a2ui-accent);
 }
 
-.goal-bar rect {
-  fill: var(--accent);
+.goal-give button {
+  border: var(--a2ui-border-width, 1px) solid var(--a2ui-accent);
+  background: var(--a2ui-accent);
+  color: var(--a2ui-on-accent);
 }
 
 .goal-give button,
 .goal-give input {
   min-block-size: 24px;
   font: inherit;
-}
-/* src/app.css */
-@media print {
-  :root {
-    color-scheme: light;
-  }
-
-  .a2ui-surface {
-    break-inside: avoid;
-  }
 }

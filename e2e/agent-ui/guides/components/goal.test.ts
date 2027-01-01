@@ -24,10 +24,11 @@ it('the goal that an agent writes is its label, a bar that is a quarter full, an
   const goal = screen.element('root');
   says('a person sees **A new roof**, and under it `1250 of 5000 euros`');
   expect([goal.querySelector('strong')!.textContent, goal.querySelector('p')!.textContent]).toEqual(['A new roof', '1250 of 5000 euros']);
-  // What the section on worked-out values adds: the bar, of a hundred parts, which nobody reads out.
+  // What the section on worked-out values adds: the bar, of a hundred parts, which is read out with the name of the goal.
   says('a bar that is a quarter full');
-  const bar = goal.querySelector('svg')!;
-  expect([bar.getAttribute('viewBox'), bar.querySelector('rect')!.getAttribute('width'), bar.getAttribute('aria-hidden')]).toEqual(['0 0 100 4', '25', 'true']);
+  says('The bar is a `progress`, the element of HTML for how far something is');
+  const bar = goal.querySelector('progress')!;
+  expect([bar.getAttribute('max'), bar.getAttribute('value'), bar.getAttribute('aria-label')]).toEqual(['100', '25', 'A new roof']);
   // Without `give` there is no field and no button.
   expect(goal.querySelector('button, input')).toBeNull();
 });
@@ -48,10 +49,10 @@ it('what a person types is written to the data, and the press brings it to the a
   expect(screen.actions()).toMatchObject([{ name: 'give', sourceComponentId: 'root', context: { amount: 20 } }]);
   // The bar follows the data.
   await screen.write('/raised', 2500);
-  expect([goal.querySelector('rect')!.getAttribute('width'), goal.querySelector('p')!.textContent]).toEqual(['50', '2500 of 5000 euros']);
+  expect([goal.querySelector('progress')!.getAttribute('value'), goal.querySelector('p')!.textContent]).toEqual(['50', '2500 of 5000 euros']);
   // More than was needed fills the bar, and no more.
   await screen.write('/raised', 9000);
-  expect(goal.querySelector('rect')!.getAttribute('width')).toBe('100');
+  expect(goal.querySelector('progress')!.getAttribute('value')).toBe('100');
   // A label that the agent gives the component goes to the element that a person uses.
   expect(field.hasAttribute('data-control')).toBe(true);
 });

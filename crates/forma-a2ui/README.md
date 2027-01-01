@@ -101,7 +101,7 @@ person typed only if it is built with `send_data_model()`:
 | `type State` | What a thread remembers, `None` and `null` too. `()` when your database has it all: `screen` then reads the database, each time. It has to read back from the JSON that it is written as |
 | `screen` | From a `Showing` to the surfaces: the `owner`, the name of the `thread`, the `state`, what the person typed (`entered`) and the `catalogs` to draw with. One function, for the first response of the page and for every answer. It may wait. [A surface is built](#build-a-surface-and-send-only-what-changed) from the components of a catalog. `Ok(surface.into())` is one surface in the conversation's own place, `Screen::from(a).and(b)` two, `.at("side", c)` one in another place, and `Screen::empty()` none |
 | `reply` | What the agent does with one request. It gets a `Turn`. **The run ends when it returns**: with the questions of `turn.ask`, or else as a success, and with an error for an `Err` |
-| `failed` | Your log. Whatever the conversation cannot do or refuses, it says here, once, with a code: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`, `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`, `REPLY_FAILED`. What the conversation writes there holds no state and no word of a person. An error of yours that you hand on with `Failed::other` stands there in its own words. A panic is in the output of your process, and a store that never answers needs a timeout of its own |
+| `failed` | Your log. Whatever the conversation cannot do or refuses, it says here, once, with a code: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`, `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`, `REPLY_FAILED`, and `A2UI_CATALOG_MISMATCH` for a page of another release, which was refused before `reply`. What the conversation writes there holds no state and no word of a person. An error of yours that you hand on with `Failed::other` stands there in its own words. A panic is in the output of your process, and a store that never answers needs a timeout of its own |
 
 None of the five has a default: an implementation without one does not compile. With the feature `agent` there is a
 sixth, `attempted`, which has one that does nothing: your log of what each request of `turn.draw` to a model cost.
@@ -223,10 +223,11 @@ Everything is made once, before the server listens:
 | `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request. The origin is written as a browser writes `location.origin`, as `https://shop.example` or `http://localhost:3000`: the page compares it with its own, so another spelling stops the start and the error says what to write. The agent's route takes the requests of this origin, also behind a proxy that changes `Host`, and of no other |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
-| `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the five below. **The page says the same of the first four** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`, and by its Text. By default neither says anything of them, which is the same |
+| `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the six below. **The page says the same of the first five** to `conversation`, as `mediaOrigins`, `timeZone`, `labelOf` and `messages`, and by its Text. By default neither says anything of them, which is the same |
 | `options.media_origins`, `options.time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. The default is your `origin` alone, and dates as they are written. A list names your own origin too: `Some(&["https://app.example", "https://pictures.example"])`. A page that says other ones refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `options.label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. A page that does not say the same writes the one label over yours when its script runs, and keeps the rest of the frame |
 | `options.plain` | The components whose texts are written as they are, with their `#` and `*`: `&["Text"]` for a page whose Text is `plainText`. Without it the server writes a heading as an `h2`, and such a page draws the surface again |
+| `options.messages` | For a page in another language: the text of the JSON file that the page gives to `conversation` as `messages`, as `Some(include_str!("../admin/src/words.json"))`. The server writes two of its sentences into the first HTML, where a rule did not pass and the agent gave no sentence: `email` and `unchecked`. A page with other words for those draws such a surface again. A file that is no JSON object stops the start |
 | `options.policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new().allow_page_tool(..)`. The default is nothing |
 
 The build names the script of the page after the page's own entry, `js: ['list', 'assistant']`, and needs
@@ -526,13 +527,16 @@ let page = TestPage::new(app(), "/agent").header("cookie", "visitor=ada");
 let mut page = SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), vec![basic()]);
 ```
 
-A second page on the same thread is a second tab.
+A second page on the same thread is a second tab. `page.reload()` names the catalogs of the page, as every request of a
+page does.
 
 | | |
 |---|---|
 | `page.write(surface, path, value)` | The data at a path changes, as when the person types or chooses. The server hears of it with an action, and with each request if the surface sends its data. It does not look for a field that is bound there, so test in the page that yours writes where the action reads |
 | `page.pressing(surface, component)` | The request of a press, with the context worked out from the data. `raising(surface, component, setting, row)` is for a component with several actions, and for one in a list, whose row is a path such as `/items/0` |
+| `page.open()` | What the script of a page of a conversation does when it opens: it asks for its thread, and then for the screen as it is. While a question of the agent is open it paints nothing. A page of another release than the server is refused here |
 | `page.surface(id)` | The components and the data, for your assertions |
+| `page.refused()` | The code with which the last run told the person that something was not done, in a run that came to its end: `PRESS_REFUSED`, or the code of your `turn.refuse`. `None` when it refused nothing |
 | A message that a page would refuse | Fails the test with the component, the place and the reason. So does a surface that is not whole when its run has finished, and a press that no person could make, because a check rule stands against it |
 | What is not there | The functions that only a browser computes, such as `formatDate`. A press whose context needs one fails and says so. How a component looks, and which data its field changes, is tested in the page: [`@getforma/a2ui/testing`](../../packages/a2ui/README.md#test-your-components) |
 

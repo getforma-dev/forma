@@ -107,7 +107,9 @@ test('a question without a schema: a press on Approve is a yes for the server, a
     const [{ interruptId, ...sent }] = ada.requests.at(-1).resume;
     assert.match(interruptId, /\/draft$/);
     assert.deepEqual(sent, entry);
-    await tab.stands('Your answer was sent.');
+    // The agent has answered, so the page says nothing of the sending any more.
+    await tab.stands('');
+    assert.equal(await tab.forms(), 0);
   }
   assert.deepEqual(ada.problems, []);
 });

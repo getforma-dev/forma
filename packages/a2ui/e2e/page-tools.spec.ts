@@ -25,6 +25,8 @@ const SCRIPT = `
 const DOCUMENT = '<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main><div data-forma-place="list"><template data-forma-thread="list.1f"></template></div><p id="notice" role="status"></p></main><script type="module" src="/app/main.js"></script>';
 
 type Coming = 10 | 3_000 | 'never';
+/** What the agent does with the results of the tool: it is down, it is busy, it names a time, the network is gone, or it calls the tool again without end. */
+type Results = 'down' | 'busy' | 'a time' | 'no network' | 'another call';
 let files: Promise<Map<string, string>> | undefined;
 
 test.describe('what runs the tools of a page', () => {
@@ -36,7 +38,7 @@ test.describe('what runs the tools of a page', () => {
    * result of the tool. Gives the files that the page asked for after its own script, by the start of their names,
    * and each request that reached the agent.
    */
-  async function open(page: Page, coming: { file: Coming }): Promise<{ asked: string[]; requests: { messages: { role: string; content?: unknown; toolCallId?: string }[]; tools: { name: string }[] }[] }> {
+  async function open(page: Page, coming: { file: Coming; results?: Results }): Promise<{ asked: string[]; requests: { messages: { role: string; content?: unknown; toolCallId?: string }[]; tools: { name: string }[] }[] }> {
     files ??= build({
       stdin: { contents: SCRIPT, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, splitting: true, write: false, outdir: '/app', entryNames: 'main', format: 'esm', target: 'es2022',
       conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
@@ -50,7 +52,14 @@ test.describe('what runs the tools of a page', () => {
       const { threadId, runId } = body;
       const last = body.messages.at(-1);
       const isBooking = last?.content === 'book';
-      const events = last?.role === 'user' && (isBooking || last.content === 'time')
+      const refuse = (status: number, code: string, headers: Record<string, string> = {}) => route.fulfill({ status, contentType: 'application/json', headers, body: JSON.stringify({ error: 'No.', code }) });
+      if (last?.role === 'tool' || coming.results && last?.content === 'early') {
+        if (coming.results === 'down') return refuse(503, 'STORE_FAILED');
+        if (coming.results === 'busy') return refuse(409, 'THREAD_BUSY');
+        if (coming.results === 'a time') return refuse(429, 'TOO_MANY_REQUESTS', { 'retry-after': '42' });
+        if (coming.results === 'no network') return route.abort('connectionfailed');
+      }
+      const events = last?.role === 'user' && (isBooking || last.content === 'time') || last?.role === 'tool' && coming.results === 'another call'
         ? [...(isBooking ? [{ type: 'TEXT_MESSAGE_START', messageId: 'booked', role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'booked', delta: 'Your table is booked.' }, { type: 'TEXT_MESSAGE_END', messageId: 'booked' }] : []), { type: 'TOOL_CALL_START', toolCallId: `call-${requests.length}`, toolCallName: 'clock' }, { type: 'TOOL_CALL_ARGS', toolCallId: `call-${requests.length}`, delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: `call-${requests.length}` }]
         : [{ type: 'TEXT_MESSAGE_START', messageId: `said-${requests.length}`, role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: `said-${requests.length}`, delta: 'Yes.' }, { type: 'TEXT_MESSAGE_END', messageId: `said-${requests.length}` }];
       return route.fulfill({ contentType: 'text/event-stream', body: [{ type: 'RUN_STARTED', threadId, runId }, ...events, { type: 'RUN_FINISHED', threadId, runId }].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') });
@@ -99,6 +108,31 @@ test.describe('what runs the tools of a page', () => {
       // The next call finds the file there.
       expect(await page.evaluate(() => app.say('time'))).toBe('done');
       expect([await page.evaluate(() => app.ran), asked, problems]).toEqual([2, ['tool-calls'], []]);
+    });
+  }
+
+  const BEFORE: Record<Exclude<Results, 'another call'>, string> = {
+    down: 'The assistant did not get that. Try again.Load the page again', busy: 'The assistant is still answering. Try again in a moment.',
+    'a time': 'Not right now. Try again in 42 seconds.', 'no network': 'The assistant did not get that. Try again.Load the page again',
+  };
+  for (const results of ['down', 'busy', 'a time', 'no network', 'another call'] as const) {
+    test(`after a tool has run, and then ${results}: the person reads to look at the page first, and before the first round what they read before`, async ({ page, problems }) => {
+      const { requests } = await open(page, { file: 10, results });
+      // A browser says of a request that found no network when it likes, also after the test. What is thrown on the page is still heard.
+      if (results === 'no network') page.removeAllListeners('console');
+      if (results !== 'another call') {
+        // The same end of a request before any tool: the agent has nothing of it.
+        await page.evaluate(() => app.say('early'));
+        await expect(page.locator('#notice')).toHaveText(BEFORE[results]);
+        expect(await page.evaluate(() => app.ran)).toBe(0);
+      }
+      const sent = requests.length;
+      expect(await page.evaluate(() => app.say('book'))).toBe(results === 'busy' || results === 'a time' ? 'busy' : 'failed');
+      // The agent said that the table is booked, and the tool ran: whoever tries again books twice.
+      await expect(page.locator('#notice')).toHaveText('The assistant could not finish. Look at the page before you try again.Load the page again');
+      expect([await page.evaluate(() => app.ran), requests.length - sent]).toEqual(results === 'another call' ? [9, 9] : [1, 2]);
+      // What the browser says of an answer that is an error.
+      expect(problems.splice(0).filter(problem => !/4\d\d|503|Failed to load resource/.test(problem))).toEqual([]);
     });
   }
 

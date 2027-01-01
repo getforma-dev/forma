@@ -4,10 +4,9 @@
 use axum::Router;
 use forma_a2ui::agent::{Drawing, Message, ModelKit, Recorded, Reply, ToolCall, Usage};
 use forma_a2ui::basic::{self, Button, Column, Text, TextField};
-use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn, REFUSED};
+use forma_a2ui::conversation::{Conversation, Conversations, Failed, Failure, Screen, Setup, Showing, Turn};
 use forma_a2ui::typed::{path, Event as Press};
 use forma_a2ui::{Surface, ValidationConfig, Validator};
-use forma_ag_ui::types::Event;
 use serde::{Deserialize, Serialize};
 
 use forma_a2ui::testing::SurfacePage;
@@ -89,11 +88,8 @@ async fn tab(talk: &Conversations<Shed>) -> SurfacePage {
     let router = Router::new().route("/agent", talk.agent());
     let page = TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs();
     let mut tab = SurfacePage::new(page, talk.catalogs().to_vec());
-    tab.reload().await.expect("the thread");
-    // Then the screen as it is, which a page asks for after its thread.
-    let mut paint = tab.request();
-    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-    tab.run(paint).await.expect("the screen");
+    // The thread, and then the screen as it is.
+    tab.open().await.expect("the page opens");
     tab
 }
 
@@ -115,12 +111,8 @@ async fn a_second_tab_cannot_borrow_what_the_first_one_has() {
 
     // A second page on the same thread is a second tab.
     let mut second = tab(&talk).await;
-    let events = second.run(second.saying("Saw")).await.unwrap();
-    let code = events.iter().find_map(|event| match event {
-        Event::Custom(event) if event.name == REFUSED => event.value["code"].as_str(),
-        _ => None,
-    });
-    assert_eq!(code, Some("ALREADY_OUT"));
+    second.run(second.saying("Saw")).await.unwrap();
+    assert_eq!(second.refused(), Some("ALREADY_OUT"));
     assert_eq!(second.surface("shelf").data()["out"], "Out: Saw");
 }
 

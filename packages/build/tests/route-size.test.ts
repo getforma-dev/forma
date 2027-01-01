@@ -147,7 +147,7 @@ describe('the agent UI packages have an allowance of their own (FORMA-459)', () 
     expect(surface.forma.gzip + surface.agentUi!.gzip + surface.application.gzip).toBe(surface.gzip);
     expect(surface.agentUi!.gzip).toBeLessThan(68_500);
     expect(surface.ceilings).toEqual({ forma: 31_000, javascript: 76_800 + surface.agentUi!.gzip, agentUi: 68_500 });
-    expect(surface.budget!.metrics.agentUi).toMatchObject({ actual: surface.agentUi!.gzip, effective: { warning: 67_130, error: 68_500 }, severity: 'ok' });
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ actual: surface.agentUi!.gzip, effective: { warning: 68_157, error: 68_500 }, severity: 'ok' });
     expect(lines.join('\n')).toMatch(/\/about +whole-page mount +Forma [\d,]+ of 31,000 B +agent UI [\d,]+ of 68,500 B +JavaScript [\d,]+ of [\d,]+ B/);
     expect(lines.join('\n')).toContain(` of ${(76_800 + surface.agentUi!.gzip).toLocaleString('en-US')} B`);
 

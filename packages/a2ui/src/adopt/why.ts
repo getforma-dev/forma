@@ -65,7 +65,7 @@ export function why(surfaceId: string, refusal: NonNullable<Served['refusal']> |
     default: {
       const { code = '', message = String(found ?? '') } = (typeof found === 'object' && found !== null ? found : {}) as { code?: string; message?: string };
       const said = Object.hasOwn(CORE, code) ? `${CORE[code]} (${message})` : message || 'the page draws something else';
-      return `The page drew ${name} again, ${LOST}. The HTML of the server is not what the page draws: ${said}. The two usual reasons are a script of the page that is of another build than the server's views, and a script that changed the HTML before the page took it over. Build both from one source, and let nothing write into the surface before the page has it.`;
+      return `The page drew ${name} again, ${LOST}. The HTML of the server is not what the page draws: ${said}. The two usual reasons are a script of the page that is of another build than the server's views, and a script that changed the HTML before the page took it over. Build both from one source, and let nothing write into the surface before the page has it. A page with words of its own gives the server the same ones: \`messages\` of \`conversation\` and \`Options::messages\` are one file.`;
     }
   }
 }

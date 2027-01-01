@@ -76,6 +76,7 @@ route then has about 66,400 bytes of agent UI code, gzip, where a route may have
 | `mediaOrigins`, `timeZone` | Where pictures, sound and films may come from, in place of the page's own origin alone, and the time zone of dates: `['https://app.example', 'https://pictures.example']`, `'Europe/Berlin'`. **A server that draws the page says the same list**, as `Options::media_origins`: with another one the page refuses what the server drew, and draws it again. The time zone is the server's `Options::time_zone`, which a page that names none takes, so say it there alone. A build for development says on the console why a surface was drawn again: which setting differs, with what each side has |
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's, and the server has to have named the thread: `talk.open(&owner, "name").await` gives it. The label is the one for all surfaces that `labelOf` gives none |
 | `labelOf` | `surfaceId => name` for surfaces that stand beside each other: `id => (id === 'plan' ? 'Your plan' : undefined)`. Where it gives nothing, the one label holds. **A server that draws the page says the same**, as `Options::label_of`. The page writes its own label over another one, in the same frame, so a person hears one name and then the other. That is also what happens when only one of the two sides says it |
+| `messages` | The words of the page's language, in place of the English ones that the package says itself: a file of JSON with the names of [`messages.json`](messages.json), all of them or some. The surfaces and the forms of `askPerson` are drawn with them. The server takes the same file as `Options::messages`. A build for development says which names are left in English, and which icons. Add `"lang"` only where the words are in another language than the page |
 | `placeOf` | `surfaceId => element` for a surface that stands in another place: `id => (id === 'plan' ? side : undefined)` |
 | `tools` | `pageTools(registry)`, for [tools that the page runs](../ag-ui/README.md#tools-the-page-runs). Their results go back by themselves. While a person is asked for consent nothing else goes out, and an agent that calls without end is stopped after eight rounds. What runs a tool is a file of its own, which the page asks for when the first call arrives: a page whose agent never calls one loads nothing of it |
 | `fetch` | A `fetch` of your own, as for a header: `(url, init) => fetch(url, { ...init, headers: { ...init?.headers, 'X-CSRF-Token': token } })` |
@@ -94,11 +95,14 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 | `waiting`, `behind` | While the conversation opens: a run of another page is open and this one asks again; the thread did not come, so the page may not show everything. |
 | `missing` | Something of the page is not there: a surface that the server drew is not live, or the page names no thread. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again |
 
-Once a tool of the page has run, the outcome is that of the request which carried its results. The agent got what the
-person asked for with the request before, and may have done a part of it, also after `busy` and where `failure.kind` is
-`http` or `network`. An agent that is stopped after eight rounds gives `failed` with the code `TOOL_ROUNDS`, and no
-`outcome.result`. Nothing in an outcome says that a tool ran, so in a page with tools a `tell` of your own should not
-ask for the same thing again after these: let the person look at the page first.
+Once a tool of the page has been called, the outcome is that of the request which carried its results, and it has
+`outcome.afterTool`. The agent got what the person asked for with the request before, and may have done a part of it.
+So `tellPerson` tells nobody to try again there, or that nothing was done. In place of each such sentence the person
+reads "The assistant could not finish. Look at the page before you try again.": after `busy`, `refused` and `failed`,
+whatever the code and the status, and after `NOT_FINISHED`. So they do for an agent that is stopped after eight
+rounds, which gives `failed` with the code `TOOL_ROUNDS`, and no `outcome.result`. What holds all the same is said as
+always: `cut`, `asked`, the end of a sign-in, a page that is out of date, `BUDGET_SPENT` and `STATE_UNREADABLE`. A
+`tell` of your own does the same where `outcome.afterTool` is there.
 
 `TOO_LARGE` and `STATE_NOT_KEPT` come as `failed` when the agent's code passed the error of `turn.show()` on, which is the usual
 `turn.show().await?`, and as `refused` when it went on after it. Nothing was changed either way.
@@ -366,9 +370,13 @@ properties of the standard's web renderers, which you set on `:root` or on anyth
 | `--a2ui-top` | The height of a header that stays at the top of your page, such as `64px`. The label of a surface stays in sight below it. Without it a sticky or fixed header covers the label | `0px` |
 | `--a2ui-line-height-body`, `--a2ui-line-height-headings`, `--a2ui-font-family-title`, `--a2ui-font-family-monospace` | Lines and families | Your page's, 1.2 for a heading, and a monospace family for code |
 | `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a failed rule, the focus ring. These three are Forma's | `--muted` of a Forma page; a red; the text colour |
+| `--a2ui-text`, `--a2ui-text-quiet`, `--a2ui-accent`, `--a2ui-on-accent`, `--a2ui-line`, `--a2ui-surface`, `--a2ui-error` | Nothing of a surface. The stylesheet sets them on each surface, for a component of your own that stands on one: the text and quiet text, the accent and the words on it, a line, what is behind the component, and an error, as the surface worked them out for a light or a dark page, under a class, and on paper | |
 
 In one element the surfaces come first, then what is being made, then what the agent asks. They stand apart by a margin above
 each but the first. If the element has a `gap`, take the margin away: `.a2ui-surface, .a2ui-status, .a2ui-questions { margin: 0; }`.
+
+On paper a surface is dark on white whatever your page is: it reads none of these names there. All of a row and of a
+list prints, and a button does not. [How it looks](../../docs/agent-ui/look.md) has the rest.
 
 `.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Of two, one inside the other, the
 nearer one wins. The five names of a Forma page are not read under a class, since your page wrote them for its own scheme.
@@ -429,7 +437,7 @@ renderStatuses(() => bridge.statuses().filter(status => !earlier().includes(stat
 |---|---|
 | The end of a run | The bridge knows it. Without the bridge call `processor.complete()`, or `processor.settle()` when the run broke off, or nobody can say that something is missing |
 | `fallbacks` | `pending` for what may still come, `error` for the rest. Each makes a new element or gives null. One that throws, or gives an element a second time, is reported, and the page stands |
-| `messages` | Every word that the package says by itself. Give the same to `renderSurfaces`, `renderStatuses` and `renderInterrupts`. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
+| `messages` | Every word that the package says by itself: [`messages.json`](messages.json) lists each with its name, and a test holds the list. Give the same to `renderSurfaces`, `renderStatuses` and `renderInterrupts`, or once to `conversation`. Those you leave out stay English and are marked so. `lang` is only needed when yours are not in the language of the page |
 | Room for what will come | An agent that knows can keep it: `"dev_getforma_placeholder": { "version": 1, "lines": { "chart": 12 } }` in the metadata extensions of the component that names `chart`. The box is empty and has the class `a2ui-placeholder` |
 | One line for the last question | `statuses()` also holds what the agent gave up earlier in the conversation. An entry that did not change is the same object, so the filter above finds it. It also hides an activity that failed before and fails again without `building` or a new paint in between: its entry did not change. Without the filter the sentence stays beside what is right now |
 | The place of the status | At the end of the element you give it. Surfaces that come later into the same element go before it, so it does not stand over them. The questions of the agent stand after it. If you add elements of your own to that element, give the status one of its own, under it |
@@ -500,7 +508,7 @@ await run(); // the first paint
 | Undo | `run({ paint: true, shows: now }, { state: earlier })`: draw the state I send, the page shows this other one |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
 | What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
-| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
+| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. A server that holds a conversation says the same to a page that has another version of one of its catalogs. Ask the person to load the page again |
 | `statuses()` | The activities that have a status in place of a surface: `building`, `retrying` or `failed`. Tracked. `renderStatuses` shows them, or you do |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | Off. Turn it on only for an agent that you know takes catalogs from a page |
@@ -520,6 +528,7 @@ right now: the question stays open, and nothing is answered for the person. Give
 |---|---|
 | The catalog | The forms are drawn with the first catalog of the conversation that has what a form is made of: Column, Row, Text, Button, TextField, ChoicePicker and DateTimeInput, each with what draws it. The Basic Catalog has them, and so has one of yours with parts replaced. Name another one with `{ catalog }`. Where no catalog can draw a form, the developer is told with the first question, and the person reads that the question cannot be shown |
 | The words | `{ label: 'Reports assistant', messages }` are the label of the frames and the words of the forms, as for `renderSurfaces`. `{ words: { coming, missing, reload } }` are the two sentences of the wait and the button that loads the page again |
+| The frames, and the sentence above them | The frame of a single question has the label, and that of one of several "Reports assistant: question 1 of 2". "Your answer was sent." stands there until the run that took the answer has ended, and then goes, unless the agent asks again or the run failed |
 | A yes or a no | `askYesOrNo(talk, element)` is the better one for an agent that asks one thing at a time and takes a yes or a no: two buttons of the page, there at once, and no file. It shows a question that asks for more as a yes or a no too, so use it only where the agent asks nothing else |
 | What the person reads | The words of the agent as they were written: a path with a `*` or a `_` in it stands there whole, and a link with its address |
 | The order of the fields | That of `properties` in the schema. A server in Rust writes them in the order of the alphabet, unless its `Cargo.toml` has `serde_json = { version = "1", features = ["preserve_order"] }` |
@@ -773,7 +782,9 @@ inspector. To give the same run to your whole page, with its client, take
 [`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`.
 
 **Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
-event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
+event that carries a surface. For a page of `conversation`, `servedPlace(name, { label })` writes the place as a server
+writes it, with the thread in it, so no test writes that mark by hand: the page then asks the agent of the test for
+its thread and for its screen. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
 so that the test can take them away. Such a page draws as a real one does, and nothing in it waits for a file. If a
 surface has a rule or a value with a pattern, load what reads one before the page: `await basicCatalog.functions.regex?.load?.()`.
 Without that line a button with such a rule is still held back when the test presses it. A surface with a date needs

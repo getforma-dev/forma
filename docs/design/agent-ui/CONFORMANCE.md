@@ -283,6 +283,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/inspector.spec.ts` | no | The inspector | 3 |
 | `packages/a2ui/e2e/inspector-drawn.spec.ts` | no | The inspector beside a page that a server drew |  |
 | `packages/a2ui/e2e/kernel.spec.ts` | no | The renderer's core, by what the DOM was asked to do |  |
+| `packages/a2ui/e2e/language.spec.ts` | yes | A page in another language, from right to left: no English word in what is seen and in what is read out |  |
 | `packages/a2ui/e2e/layout.spec.ts` | yes | Row, Column, List and Card around what a person is doing |  |
 | `packages/a2ui/e2e/list-action.spec.ts` | no | A press in a row of a list |  |
 | `packages/a2ui/e2e/list-keys.spec.ts` | yes | A reorder, and a person in a row that moves | 1 |
@@ -292,6 +293,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/page-tools.spec.ts` | yes | What runs the tools of a page, a file that comes fast, slow and not at all. An engine may keep an import that failed, and the test takes either |  |
 | `packages/a2ui/e2e/pattern-file.spec.ts` | yes | What reads a pattern, a file that comes fast, slow and not at all |  |
 | `packages/a2ui/e2e/policy.spec.ts` | yes | AS-9: nothing that the policy of forma-server refuses |  |
+| `packages/a2ui/e2e/print.spec.ts` | yes | A surface on paper: dark on white, whole, and nothing that can only be pressed |  |
 | `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |
 | `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
 | `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |

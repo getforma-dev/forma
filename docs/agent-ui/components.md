@@ -225,9 +225,7 @@ And in `admin/src/catalogs/club/Goal.tsx`:
 +import type { GoalDerive, GoalHandlers, GoalProps } from './generated/types';
 @@
 -      <p>{() => props.raised} of {() => props.target} euros</p>
-+      <svg class="goal-bar" viewBox="0 0 100 4" aria-hidden="true">
-+        <rect width={() => props.filled} height="4" />
-+      </svg>
++      <progress class="goal-bar" max="100" value={() => props.filled} aria-label={() => props.label} />
 +      <p>{() => props.raised} of {() => props.target} {() => props.unit}</p>
 @@
 -          <input type="number" min="1" value={() => props.amount as number} aria-label="Gift" data-control />
@@ -245,7 +243,8 @@ And in `admin/src/catalogs/club/Goal.tsx`:
 ```
 
 Above the line there is now a bar that is a quarter full, and the arrows of the field move by 5. For a goal with
-`"unit": "hours"` the line ends in `hours`, and the field moves by 1.
+`"unit": "hours"` the line ends in `hours`, and the field moves by 1. The bar is a `progress`, the element of HTML for
+how far something is: a screen reader says it as a progress bar with the name of the goal, and 25 percent.
 
 | Rule | What it gives | Who works it out |
 |---|---|---|
@@ -421,19 +420,16 @@ an older page may refuse what a server with the newer document sends
 ### An older page and a newer server
 
 After a release with `v2`, a tab that was opened before still has the page of `v1`. It names its catalogs in every
-request, and the server draws only with catalogs that both have. So it cannot draw the goal for that page, and a press
-or a sentence there ends with an error. The person reads
-`The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again.
-Then they have the page of `v2`, with the thread as it was. Your log has `REPLY_FAILED`, with the ids that both sides
-name.
+request, so the server sees that the page has another version of the club's catalog than it draws with. It refuses
+each request of that page with `A2UI_CATALOG_MISMATCH`: a sentence, a press, an answer to a question, and what a page
+asks for when it opens. `reply` is not called, and nothing of the thread changes. The person reads
+`This page is out of date.`, with the button that loads the page again, and what they typed is still in its field.
+Then they have the page of `v2`, with the thread as it was. Your log has `A2UI_CATALOG_MISMATCH`, with the version
+that the page has and the id that the server draws with.
 
-**The thread is as it was, but `reply` has run.** What it wrote to a database of yours before `turn.show()` is done,
-and a person who tries again does it twice. Where that matters, begin `reply` with `turn.show().await?`. On such a page
-the run ends there, before anything is done. That helps only if the component is on the screen already. Where it comes
-with the answer, such as a receipt, write to the database in a way that a second try does not repeat.
-
-A page that has no catalog at all in common with the server is refused before `reply`, with `A2UI_CATALOG_MISMATCH`.
-Its person reads `This page is out of date.`, with the same button.
+A page that has no catalog at all in common with the server is refused in the same way, and its person reads the
+same. A page that names no version of the club's catalog is not refused: it may be a page of yours that was built
+without it. [The first response](first-response.md#what-both-sides-have-to-say-the-same) has what such a page gets.
 
 ## What does not work yet
 

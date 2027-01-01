@@ -7,7 +7,7 @@
 
 use std::error::Error;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -217,7 +217,7 @@ async fn the_first_html_has_the_goal_as_the_view_draws_it_with_what_only_the_pag
     assert!(goal.contains("euros") && goal.contains("step=\"5\""), "{goal}");
     says("`step` is in the first HTML");
     // What a function of the page works out is what the catalog says that it is until then.
-    assert!(goal.contains("<rect height=\"4\" width=\"0\">"), "{goal}");
+    assert!(goal.contains("<progress class=\"goal-bar\" max=\"100\" value=\"0\" aria-label=\"A new roof\">"), "{goal}");
     says("the bar is empty in the first HTML until the script of the page has run");
     // The child stands where the view puts it.
     let (before, after) = goal.split_once("Every gift is on the board in the hall.").expect("the note");
@@ -376,43 +376,10 @@ async fn page_with<C: Conversation<Owner = You>>(server: &Server<C>, catalogs: V
     SurfacePage::new(TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs(), catalogs)
 }
 
-/// The builders of this module are those of the first version, so the server here is the older side and the page the
-/// newer one. What is held is the same from either side: the two share the Basic Catalog, and not the club's.
-#[tokio::test]
-async fn a_page_with_another_version_is_not_drawn_for_and_one_with_no_catalog_in_common_is_refused() {
-    let server = start();
-    let standard = Arc::clone(&server.talk.catalogs()[0]);
-    let mut other = page_with(&server, vec![standard, second_version()]).await;
-    other.reload().await.expect("the thread");
-    let mut paint = other.request();
-    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-    // The run ends with an error, and no part of the screen reaches the page.
-    let events = other.run(paint).await.expect("a run");
-    let failed = events.iter().map(|event| json!(event)).find(|event| event["type"] == "RUN_ERROR");
-    assert_eq!(failed.expect("the run failed")["code"], says("`REPLY_FAILED`").trim_matches('`'));
-    assert_eq!(other.surface_ids().count(), 0);
-    says("The assistant could not finish. Look at the page before you try again.");
-
-    // With no catalog in common the request is refused before any run.
-    let mut alone = page_with(&server, vec![second_version()]).await;
-    alone.reload().await.expect("the thread");
-    let mut paint = alone.request();
-    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-    let refused = alone.run(paint).await.expect_err("nothing in common");
-    assert_eq!((refused.status, refused.code.as_str()), (422, says("`A2UI_CATALOG_MISMATCH`").trim_matches('`')));
-
-    // A page that is loaded then has the catalogs of the server, and its screen.
-    let tab = server.tab("fund").await;
-    assert!(tab.surface("fund").component("roof").is_some());
-}
-
 /// An agent with a database of its own, which here is a count of what was written to it.
 struct Ledger {
     written: Arc<AtomicU32>,
-    /// Whether `reply` begins with `turn.show()`.
-    shows_first: bool,
-    /// Whether the goal is on the screen only when something came in, as a receipt is.
-    comes_later: bool,
+    log: Arc<Mutex<Vec<String>>>,
 }
 
 impl Conversation for Ledger {
@@ -420,57 +387,62 @@ impl Conversation for Ledger {
     type State = Fund;
 
     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
-        if self.comes_later && showing.state.raised == 0 {
-            return Ok(Screen::empty());
-        }
         Ok(fund(showing.state.raised, showing.catalogs)?.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
-        if self.shows_first {
-            turn.show().await?;
-        }
         self.written.fetch_add(1, Ordering::SeqCst);
         turn.state.raised += 1;
         turn.show().await
     }
 
     fn failed(&self, failure: &Failure<'_>) {
-        eprintln!("{failure}");
+        self.log.lock().expect("the log").push(failure.to_string());
     }
 }
 
+/// The builders of this module are those of the first version, so the server here is the older side and the page the
+/// newer one. What is held is the same from either side: the two share the Basic Catalog, and not the club's.
 #[tokio::test]
-async fn on_an_older_page_reply_has_run_before_show_fails_and_one_that_shows_first_has_done_nothing() {
-    says("**The thread is as it was, but `reply` has run.**");
-    says("begin `reply` with `turn.show().await?`");
-    says("That helps only if the component is on the screen already.");
-    for (shows_first, comes_later, wanted) in [(false, false, 1), (true, false, 0), (true, true, 1)] {
-        let written = Arc::new(AtomicU32::new(0));
-        let server = start_with(Ledger { written: Arc::clone(&written), shows_first, comes_later });
-        let standard = Arc::clone(&server.talk.catalogs()[0]);
-        let mut older = page_with(&server, vec![standard, second_version()]).await;
-        older.reload().await.expect("the thread");
-        let before = server.state("fund").await;
-        // A first `show` that succeeds saves the thread, which has no gift in it yet.
-        let before = if comes_later { json!({ "raised": 0 }) } else { before };
-        let events = older.run(older.saying("20 for the roof")).await.expect("a run");
-        assert!(events.iter().any(|event| json!(event)["code"] == "REPLY_FAILED"), "{events:?}");
-        assert_eq!(written.load(Ordering::SeqCst), wanted, "shows first: {shows_first}, comes later: {comes_later}");
-        assert_eq!(server.state("fund").await, before, "the thread is as it was");
+async fn a_page_with_another_version_is_refused_before_reply_is_called_and_so_is_one_with_no_catalog_in_common() {
+    let (written, log) = (Arc::new(AtomicU32::new(0)), Arc::new(Mutex::new(Vec::new())));
+    let server = start_with(Ledger { written: Arc::clone(&written), log: Arc::clone(&log) });
+    let standard = Arc::clone(&server.talk.catalogs()[0]);
+    let code = says("`A2UI_CATALOG_MISMATCH`").trim_matches('`');
+    says("`reply` is not called, and nothing of the thread changes.");
+    says("This page is out of date.");
 
-        // With no catalog in common the request is refused before `reply`.
-        let mut alone = page_with(&server, vec![second_version()]).await;
-        alone.reload().await.expect("the thread");
-        alone.run(alone.saying("20 for the roof")).await.expect_err("nothing in common");
-        assert_eq!(written.load(Ordering::SeqCst), wanted);
-
-        // On a page of today it is written once, either way.
-        let mut tab = server.tab("fund").await;
-        tab.run(tab.saying("20 for the roof")).await.unwrap();
-        assert_eq!(written.load(Ordering::SeqCst), wanted + 1);
-        assert_eq!(tab.surface("fund").data()["raised"], 1);
+    // What a page asks for when it opens, and a sentence. A press and an answer: `conversation.rs` of the crate's tests.
+    let mut other = page_with(&server, vec![standard, second_version()]).await;
+    let before = server.state("fund").await;
+    let mut thread = other.request();
+    thread.forwarded_props = Some(json!({ "forma": { "replay": { "version": 1 } } }));
+    let mut paint = other.request();
+    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
+    for request in [thread, paint, other.saying("20 for the roof")] {
+        let refused = other.run(request).await.expect_err("another version");
+        assert_eq!((refused.status, refused.code.as_str()), (422, code));
     }
+    assert_eq!(other.surface_ids().count(), 0);
+    assert_eq!((written.load(Ordering::SeqCst), server.state("fund").await), (0, before));
+    // The log has the version that the page has, and the id that the server draws with.
+    says("with the version that the page has and the id that the server draws with");
+    let lines = std::mem::take(&mut *log.lock().expect("the log"));
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    for line in &lines {
+        assert!(line.starts_with(code) && line.contains("\"v2\"") && line.contains(club::CATALOG_ID), "{line}");
+    }
+
+    // With no catalog in common a page is refused in the same way.
+    let mut alone = page_with(&server, vec![second_version()]).await;
+    let refused = alone.run(alone.saying("20 for the roof")).await.expect_err("nothing in common");
+    assert_eq!((refused.status, refused.code.as_str(), written.load(Ordering::SeqCst)), (422, code, 0));
+
+    // A page that is loaded then has the catalogs of the server, and its screen. What it asks for is written once.
+    let mut tab = server.tab("fund").await;
+    assert!(tab.surface("fund").component("roof").is_some());
+    tab.run(tab.saying("20 for the roof")).await.expect("a run");
+    assert_eq!((written.load(Ordering::SeqCst), json!(tab.surface("fund").data()["raised"])), (1, json!(1)));
 }
 
 #[test]

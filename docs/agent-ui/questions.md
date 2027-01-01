@@ -109,6 +109,16 @@ asks once more for a day that it cannot take. The forms take this part of JSON S
 it puts the whole schema outside. The person then gets the question with **Approve** and **Decline**, and reads
 `More was asked for than can be shown here. Your answer goes without it.`
 
+### While the answer is on its way
+
+| When | What stands above the form |
+|---|---|
+| The question is there | `Assistant is waiting for your answer.`, with your label |
+| The person has pressed a button | `Your answer is being sent.` |
+| The agent works on the answer | `Your answer was sent.` The form is gone |
+| The agent is done | Nothing: what came of it is on the page. If it asks once more, the next question stands there |
+| The run failed | `This did not work. You can send your answer again.` The form is there again, with what was entered |
+
 ### A wrong entry
 
 The form holds an entry to the schema before it sends. With 40 in **People** the person reads
@@ -187,9 +197,10 @@ if turn.pressed("cancel_all").is_some() {
 }
 ```
 
-Each question has a form of its own, named `Assistant: question 1 of 2` with your label in front. An answer can
-be changed until the last question has one, and then all go out in one request. A request that answers one of two is
-refused as a whole, and nothing of it runs. More than 32 questions at once can only be declined.
+Each question has a form of its own, named `Assistant: question 1 of 2` with your label in front. The form of a single
+question has your label alone. An answer can be changed until the last question has one, and then all go out in one
+request. A request that answers one of two is refused as a whole, and nothing of it runs. More than 32 questions at
+once can only be declined.
 
 ## Why the question stands as it was written
 
@@ -258,7 +269,7 @@ askPerson(talk, main.querySelector('#question')!);
 | What it may return | Text, or anything that is JSON. All results that wait may have 1 MiB together. For more, return an address or a part |
 | A tool that throws | The page hears the error through `reportError`, and the agent only that the tool failed |
 | The person says no | The tool does not run, and the agent hears `the person did not allow it` |
-| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS` |
+| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS`. After a tool, every outcome has `afterTool`, and a person is never told to try again, or that nothing was done: the agent may have acted already |
 
 The server has a description of its own of each tool that a page may answer, and a type that the result has to
 read as:

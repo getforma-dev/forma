@@ -106,7 +106,7 @@ describe('versioned application size budgets', () => {
     expect(page(30_900, 60_000).budget!.severity).toBe('ok');
     expect(page(31_000, 60_000).budget!.metrics.forma).toMatchObject({ effective: { warning: 31_000, error: 31_000 }, severity: 'ok' });
     expect(page(31_001, 60_000).budget!.metrics.forma.severity).toBe('error');
-    expect(page(30_900, 67_500).budget!.metrics.agentUi!.severity).toBe('warning');
+    expect(page(30_900, 68_200).budget!.metrics.agentUi!.severity).toBe('warning');
     // A route without that code still hears in time that it grows, and so does one with a limit of its own.
     const plain = route(27_000, 27_000), own = page(30_900, 60_000);
     applySizeBudgets([plain], undefined, 'application');
@@ -114,19 +114,20 @@ describe('versioned application size budgets', () => {
     applySizeBudgets([own], { version: 1, defaults: { forma: { error: 33_000 } } }, 'application');
     expect(own.budget!.metrics.forma).toMatchObject({ effective: { warning: 29_700, error: 33_000 }, severity: 'warning' });
   });
-  it('warns of agent UI code from 98 % of its limit on, also of a limit of your own, and of everything else from nine tenths on (FORMA-626)', () => {
+  it('warns of agent UI code from 99.5 % of its limit on, also of a limit of your own, and of everything else from nine tenths on (FORMA-626)', () => {
     const page = (agentUi: number, config?: SizeBudgets, application = 0) => {
       const size = assembleRoute('/chat', 'page-script', false, [{ file: 'chat.hash.js', ...bytes(24_000 + agentUi + application), forma: bytes(24_000), agentUi: bytes(agentUi) }]);
       applySizeBudgets([size], config, 'application');
       return size.budget!;
     };
-    for (const [actual, severity] of [[61_651, 'ok'], [67_130, 'ok'], [67_131, 'warning'], [68_500, 'warning'], [68_501, 'error']] as const) {
-      expect(page(actual).metrics.agentUi).toMatchObject({ actual, severity, default: { warning: 67_130, error: 68_500 }, effective: { warning: 67_130, error: 68_500 } });
+    // 67,131 was the first size that was warned of, at 98 %: a page with a question, a table and a tool is above it.
+    for (const [actual, severity] of [[61_651, 'ok'], [67_131, 'ok'], [68_157, 'ok'], [68_158, 'warning'], [68_500, 'warning'], [68_501, 'error']] as const) {
+      expect(page(actual).metrics.agentUi).toMatchObject({ actual, severity, default: { warning: 68_157, error: 68_500 }, effective: { warning: 68_157, error: 68_500 } });
     }
-    expect(page(67_130).severity).toBe('ok');
+    expect(page(68_157).severity).toBe('ok');
     const own: SizeBudgets = { version: 1, defaults: { agentUi: { error: 80_000 } } };
-    expect(page(78_400, own).metrics.agentUi).toMatchObject({ effective: { warning: 78_400, error: 80_000 }, severity: 'ok' });
-    expect(page(78_401, own).metrics.agentUi!.severity).toBe('warning');
+    expect(page(79_600, own).metrics.agentUi).toMatchObject({ effective: { warning: 79_600, error: 80_000 }, severity: 'ok' });
+    expect(page(79_601, own).metrics.agentUi!.severity).toBe('warning');
     // The rest of such a page: all of its JavaScript is still said from nine tenths on.
     const javascript = page(60_000, undefined, 39_121).metrics.javascript;
     expect(javascript).toMatchObject({ effective: { warning: 123_120, error: 136_800 }, severity: 'warning', warningExcess: 1 });

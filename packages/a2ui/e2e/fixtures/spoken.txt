@@ -1109,8 +1109,8 @@ question-default:
   StaticText "The report of March is ready. Three people have read it."
 status [live=polite]
   StaticText "Assistant is waiting for your answer."
-region "Assistant: question 1 of 1"
-  StaticText "Assistant: question 1 of 1"
+region "Assistant"
+  StaticText "Assistant"
   StaticText "Shall I send the report to the whole team?"
   button "Approve"
     StaticText "Approve"
@@ -1120,8 +1120,8 @@ question-form:
   StaticText "The night train to Porto has two seats left."
 status [live=polite]
   StaticText "Assistant is waiting for your answer."
-region "Assistant: question 1 of 1"
-  StaticText "Assistant: question 1 of 1"
+region "Assistant"
+  StaticText "Assistant"
   StaticText "Shall I book the train to Porto?"
   StaticText "Your booking"
   StaticText "Name"
@@ -1171,8 +1171,8 @@ question-rtl:
   StaticText "تقرير مارس جاهز."
 status [live=polite]
   StaticText "Assistant is waiting for your answer."
-region "Assistant: question 1 of 1"
-  StaticText "Assistant: question 1 of 1"
+region "Assistant"
+  StaticText "Assistant"
   StaticText "هل أرسل التقرير إلى الفريق كله؟"
   button "Approve"
     StaticText "Approve"
