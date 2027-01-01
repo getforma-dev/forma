@@ -141,14 +141,19 @@ test('the assistant: with scripts off the first response shows the subscriptions
   await tab.press('No, keep it');
   await tab.heard(1);
   assert.deepEqual([await tab.question(), await question.getByRole('button').count()], ['', 0]);
-  assert.deepEqual(await tab.said(), ['Films stays.']);
+  assert.deepEqual(await tab.said(), ['Films stays as it is.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
+  // The sentence that waited in the field. What a year costs is another sum after the yes, so that screen goes with it.
+  await tab.page.locator('#words').press('Enter');
+  await tab.page.getByRole('button', { name: 'Done' }).waitFor();
+  assert.deepEqual(await tab.lines('year'), YEAR);
   await tab.over();
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.press('Yes, cancel it');
-  await tab.heard(2);
-  assert.equal((await tab.said())[1], 'Films is cancelled. You pay 50.98 a month now.');
+  await tab.heard(3);
+  assert.equal((await tab.said())[2], 'Films is cancelled. You pay 50.98 a month now.');
   assert.equal((await tab.lines('plans'))[0], '4 subscriptions, 50.98 a month');
+  assert.deepEqual(await tab.lines('year'), []);
   assert.equal(await tab.question(), '');
   assert.deepEqual([...reader.problems, ...person.problems], []);
   await Promise.all([reader.context.close(), person.context.close()]);
@@ -222,7 +227,7 @@ test('the assistant: a sentence in a tab that did not know of the question stays
   assert.deepEqual([await silent.page.locator('#words').inputValue(), await silent.said()], ['hello', []]);
   await silent.press('No, keep it');
   await silent.heard(1);
-  assert.deepEqual([await silent.said(), await silent.notice()], [['Gym stays.'], '']);
+  assert.deepEqual([await silent.said(), await silent.notice()], [['Gym stays as it is.'], '']);
   await silent.page.locator('#words').press('Enter');
   await silent.heard(3);
   await silent.taken();
@@ -250,15 +255,32 @@ test('the assistant: a sentence in a tab that did not know of the question stays
 const NOW = { NOW: String(Date.UTC(2027, 0, 10, 23, 30) / 1000) };
 const FIELDS = 'UntilFrom 2027-01-11 to 2028-01-10Why (optional)I am awayIt costs too muchI do not use itNo answerPause itNo, keep it';
 const PAUSE = `Pause Gym until which day?${FIELDS}`;
-const ONCE_MORE = `Only a day after today, and within a year, can be taken. ${PAUSE}`;
+// By their names: "after today" would be untrue for who has the tenth still, when the server has the eleventh.
+const ONCE_MORE = `Only a day from 2027-01-11 to 2028-01-10 can be taken. ${PAUSE}`;
 /** What stands in the form: the day, and the reason that is picked. */
 const entered = tab => tab.page.evaluate(() => [document.querySelector('#question input[type="date"]').value, document.querySelector('#question label:has(:checked)').textContent]);
 /** The first line of the list, and what stands beside the gym. */
 const gym = async tab => (await tab.lines('plans')).filter((_, at) => at === 0 || at === 2);
+/**
+ * Types a day into the field that has the focus, part by part in the order in which the field shows them. That is the
+ * order of the language that the browser itself has, and the `locale` of a context does not change it.
+ */
+async function typeDay(page, day) {
+  const session = await page.context().newCDPSession(page);
+  await session.send('DOM.enable');
+  const { nodes } = await session.send('DOM.getFlattenedDocument', { depth: -1, pierce: true });
+  await session.detach();
+  const order = nodes.flatMap(({ attributes = [] }) => /-webkit-datetime-edit-(year|month|day)-field/.exec(attributes.join(' '))?.[1] ?? []);
+  assert.deepEqual([...order].sort(), ['day', 'month', 'year']);
+  const [year, month, date] = day.split('-');
+  // After the last digit of a part the field goes on to the next one by itself.
+  await page.keyboard.type(order.map(part => ({ year, month, day: date })[part]).join(''));
+}
 
 test('the assistant: it pauses a subscription until a day that a form asks for, says at the field what is missing, asks once more for a day that it does not take, and the list and both sums leave the pause out', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant, NOW);
-  // Where it is the eleventh already, and a day is written in another order. What goes out is the day that was picked.
+  // Where it is the eleventh already. What goes out is the day that was picked. The language is the one that the page is
+  // told: the field shows a day in the order of the browser's own.
   const person = await visitor(server, { locale: 'de-DE', timezoneId: 'Pacific/Auckland' });
   const tab = await person.open();
   await tab.over();
@@ -297,14 +319,17 @@ test('the assistant: it pauses a subscription until a day that a form asks for, 
   // A year from now has 73 days without the gym.
   await tab.say('what does a year cost');
   await tab.page.getByRole('button', { name: 'Done' }).waitFor();
-  assert.deepEqual((await tab.lines('year')).filter(line => /^(?:Gym|All)/.test(line)), ['Gym: 278.40', 'All of them: 710.04']);
+  const sums = async () => (await tab.lines('year')).filter(line => /^(?:Gym|All)/.test(line));
+  assert.deepEqual(await sums(), ['Gym: 278.40', 'All of them: 710.04']);
 
-  // In words, with another day in place of the first one, the last that there is, and without a reason. A no changes nothing.
+  // In words, with another day in place of the first one, the last that there is, and without a reason. A no changes
+  // nothing. After a yes the sums of the year are old ones, so that screen goes, and no reload brings it back.
   await tab.say('pause the gym');
   await tab.asks(PAUSE);
   await tab.press('No, keep it');
   await tab.heard(4);
-  assert.equal((await tab.said())[3], 'Gym stays.');
+  assert.equal((await tab.said())[3], 'Gym stays as it is.');
+  assert.deepEqual(await sums(), ['Gym: 278.40', 'All of them: 710.04']);
   assert.deepEqual(await gym(tab), ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']);
   await tab.say('pause the gym');
   await tab.asks(PAUSE);
@@ -312,6 +337,10 @@ test('the assistant: it pauses a subscription until a day that a form asks for, 
   await tab.press('Pause it');
   await tab.heard(6);
   assert.equal((await tab.said())[5], 'Gym is paused until 2028-01-10. You pay 35.97 a month now.');
+  assert.deepEqual(await tab.lines('year'), []);
+  await tab.reload();
+  await tab.heard(6);
+  assert.deepEqual(await tab.lines('year'), []);
 
   // The first response has the pause, so a page without scripts shows it. What is asked needs the script.
   const reader = await visitor(server, { scripts: false, name: person.name });
@@ -428,8 +457,7 @@ test('the assistant: a form that is half filled in comes back empty after a relo
 
 test('the assistant: a person pauses a subscription with the keyboard alone, and is back where they were', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant, NOW);
-  // The order in which a date is typed is that of the browser's language.
-  const person = await visitor(server, { locale: 'en-US' });
+  const person = await visitor(server);
   const tab = await person.open();
   const { keyboard } = tab.page;
   /** What has the focus: its label for a screen reader, or its words, or what kind of field it is. */
@@ -446,17 +474,18 @@ test('the assistant: a person pauses a subscription with the keyboard alone, and
   await keyboard.press('Enter');
   await tab.page.getByText('Please answer this.').waitFor();
   assert.equal(await at(), 'date');
-  await keyboard.type('01102027');
+  await typeDay(tab.page, '2027-01-10');
   await go('radio');
   await keyboard.press('ArrowDown');
   await go('Pause it');
   await keyboard.press('Space');
   await tab.asks(ONCE_MORE);
-  const [, reason] = await entered(tab);
+  const [typed, reason] = await entered(tab);
+  assert.equal(typed, '2027-01-10');
   await tab.over();
   await tab.page.waitForTimeout(600);
   await go('date');
-  await keyboard.type('03242027');
+  await typeDay(tab.page, '2027-03-24');
   assert.deepEqual(await entered(tab), ['2027-03-24', reason]);
   await go('Pause it');
   await keyboard.press('Enter');
@@ -491,6 +520,10 @@ test('the assistant: on a phone with text of twice the size the form is as wide 
   await tab.heard(1);
   assert.equal(await tab.page.evaluate(() => document.documentElement.scrollWidth), 390);
   assert.deepEqual(await gym(tab), ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']);
+  // With text of the usual size too, no button of a row stands on a line without the other one.
+  await tab.reload();
+  const top = name => tab.page.getByRole('button', { name, exact: true }).evaluate(button => button.getBoundingClientRect().top);
+  for (const name of ['Gym', 'Films', 'Music', 'News', 'Cloud storage']) assert.equal(await top(`Cancel ${name}`), await top(`Pause ${name}`), name);
   assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();

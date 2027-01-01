@@ -57,9 +57,13 @@ schema that a form reads, and a request need not come from a form. So `reply` re
                 }
 ```
 
-The days are those of the server, in UTC, and the line under the field names the first and the last one. When the day has
+The days are those of the server, in UTC. For a person in another time zone "tomorrow" can be another day, so the line
+under the field names the first and the last one, and so does the sentence for a day that is not taken. When the day has
 come, the subscription counts again: the thread keeps the day, and each screen and each sum compares it with the clock.
 With `NOW=1800000000` the clock stands still at that many seconds after 1970, which is how the tests set the day.
+
+A pause cannot be ended early in this example. It can only be moved to another day, and the earliest is the first one
+that the form names.
 
 On the page one line draws both kinds, with words of the page on the buttons. The form is in a file of its own, which
 comes with the first question. An agent that only ever asks for a yes or a no needs no form, and has `askYesOrNo`.
@@ -75,6 +79,9 @@ And the second screen is written like this, one message of the standard after an
     // Written to its end: only now can its button be used.
     turn.written("year", &page).await
 ```
+
+It has the sums of the moment in which it was asked for. So an answer that changes a subscription takes it off the page,
+and a no leaves it there.
 
 ## What a person sees when the page is loaded again
 

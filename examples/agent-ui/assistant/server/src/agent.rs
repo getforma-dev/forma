@@ -84,9 +84,11 @@ pub(crate) fn screen(plans: &Plans, now: SystemTime, catalogs: &[Arc<Catalog>]) 
         .add("root", Column::new().children(["sum", "rows"]))?
         .add("sum", Text::new().text(format!("{} subscriptions, {} a month", rows.len(), month(plans, now))))?
         .add("rows", List::new().children(path("/plans").each("row")))?
-        .add("row", Row::new().children(["name", "price", "pause", "cancel"]).align(RowAlign::Center))?
+        .add("row", Row::new().children(["name", "price", "buttons"]).align(RowAlign::Center))?
         .add("name", Text::new().text(path("name")).weight(1))?
         .add("price", Text::new().text(path("price")))?
+        // In a row of their own: where a phone has no room for all of it, both go to the next line, and not one alone.
+        .add("buttons", Row::new().children(["pause", "cancel"]))?
         .data("/plans", json!(rows))?;
     // The button of a row says which row: its context is bound to the row's own data, and so is the name that a
     // screen reader says, where five buttons with the word "Cancel" would sound the same.
@@ -112,8 +114,10 @@ fn question(run: &str, reason: &str, name: &str, message: String) -> Interrupt {
 
 /// The question with two fields, as a schema. What was `entered` stands in them when it is asked once more.
 fn until_when(run: &str, name: &str, now: SystemTime, entered: (&str, Option<&str>)) -> Interrupt {
-    let why = if entered.0.is_empty() { "" } else { "Only a day after today, and within a year, can be taken. " };
-    let days = format!("From {} to {}", day(now, 1), day(now, YEAR));
+    // By their names, because "tomorrow" is another day for a person whose calendar is not at UTC.
+    let (first, last) = (day(now, 1), day(now, YEAR));
+    let why = if entered.0.is_empty() { "" } else { &format!("Only a day from {first} to {last} can be taken. ") };
+    let days = format!("From {first} to {last}");
     let schema = json!({
         "type": "object",
         "required": ["day"],
@@ -134,12 +138,15 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
     // An answer that comes a second time, as from an older tab, is none of these: the page is shown the screen as it is.
     if let Some(answer) = turn.input.answers().first().cloned() {
         let name = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("name")?.as_str()).unwrap_or_default();
-        let words = match (&answer.entry.status, answer.interrupt.reason.as_str()) {
-            (ResumeEntryStatus::Resolved, "approval") => {
+        let resolved = answer.entry.status == ResumeEntryStatus::Resolved;
+        let words = match answer.interrupt.reason.as_str() {
+            // Also for one that is paused: the pause stays too.
+            _ if !resolved => format!("{name} stays as it is."),
+            "approval" => {
                 turn.state.plans.retain(|plan| plan.name != name);
                 format!("{name} is cancelled. You pay {} a month now.", month(&turn.state, now))
             }
-            (ResumeEntryStatus::Resolved, _) => {
+            _ => {
                 // No form holds what a page sends: the day is any short text, and the reason is one of ours or none.
                 let sent = answer.entry.payload.as_ref().unwrap_or(&Value::Null);
                 let until = sent["day"].as_str().filter(|day| day.len() <= 10).unwrap_or_default();
@@ -154,9 +161,11 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
                 let why = reason.map(|reason| format!(" The reason: {reason}.")).unwrap_or_default();
                 format!("{name} is paused until {until}.{why} You pay {} a month now.", month(&turn.state, now))
             }
-            _ => format!("{name} stays."),
         };
         turn.show().await?;
+        if resolved && turn.shown().surface("year").is_some() {
+            turn.remove("year").await?; // its sums are those from before the answer
+        }
         turn.say(words).await?;
         // And on: a sentence can come with the answer, from a page that did not know of the question when it was said.
     }
