@@ -1,0 +1,394 @@
+{
+  "format": "forma-a2ui-recording",
+  "version": 1,
+  "scrubbed": true,
+  "catalogs": [
+    "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+  ],
+  "startedAt": "2001-01-01T00:00:00.000Z",
+  "locale": "en-US",
+  "timeZone": "UTC",
+  "labels": [],
+  "before": [],
+  "steps": [
+    {
+      "at": 4.7,
+      "call": 1,
+      "by": "agent",
+      "message": {
+        "version": "1.0",
+        "createSurface": {
+          "surfaceId": "xxxxxx",
+          "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+          "dataModel": {
+            "xxxxxx": [
+              {
+                "name": "Xxxxx"
+              }
+            ],
+            "xxxx": ""
+          }
+        }
+      }
+    },
+    {
+      "at": 6.1,
+      "call": 1,
+      "by": "agent",
+      "message": {
+        "version": "1.0",
+        "updateComponents": {
+          "surfaceId": "xxxxxx",
+          "components": [
+            {
+              "id": "root",
+              "component": "Column",
+              "children": [
+                "xxxxx",
+                "xxxy",
+                "xxxx"
+              ]
+            },
+            {
+              "id": "xxxxx",
+              "component": "Text",
+              "text": "Xxxxxx"
+            },
+            {
+              "id": "xxxy",
+              "component": "List",
+              "children": {
+                "path": "/xxxxxx",
+                "componentId": "xxxxy"
+              }
+            },
+            {
+              "id": "xxxxy",
+              "component": "Text",
+              "text": {
+                "@path": "name"
+              }
+            },
+            {
+              "id": "xxxx",
+              "component": "TextField",
+              "label": "Xxxx",
+              "value": {
+                "@path": "/xxxx"
+              }
+            }
+          ]
+        }
+      },
+      "drawn": {
+        "built": 0,
+        "changed": 0,
+        "left": 0,
+        "gone": 0,
+        "builtNames": [],
+        "changedNames": []
+      }
+    },
+    {
+      "at": 15.7,
+      "call": 2,
+      "by": "page",
+      "end": "complete",
+      "drawn": {
+        "built": 0,
+        "changed": 0,
+        "left": 0,
+        "gone": 0,
+        "builtNames": [],
+        "changedNames": []
+      }
+    },
+    {
+      "at": 17,
+      "call": 3,
+      "by": "person",
+      "message": {
+        "version": "1.0",
+        "updateDataModel": {
+          "surfaceId": "xxxxxx",
+          "path": "/xxxx",
+          "value": "Xxxxx xx xx xxx xxxx"
+        }
+      },
+      "surfaceId": "xxxxxx"
+    },
+    {
+      "at": 21.5,
+      "call": 4,
+      "by": "agent",
+      "message": {
+        "version": "1.0",
+        "updateDataModel": {
+          "surfaceId": "xxxxxx",
+          "path": "/xxxxxx/1",
+          "value": {
+            "name": "Xxxy"
+          }
+        }
+      },
+      "drawn": {
+        "built": 0,
+        "changed": 0,
+        "left": 0,
+        "gone": 0,
+        "builtNames": [],
+        "changedNames": []
+      }
+    },
+    {
+      "at": 24,
+      "call": 5,
+      "by": "page",
+      "end": "complete"
+    }
+  ],
+  "runs": [
+    {
+      "at": 0.2,
+      "ended": 15.5,
+      "status": "finished",
+      "bytes": 1044,
+      "missing": 0,
+      "warnings": [],
+      "events": [
+        {
+          "at": 0.8,
+          "event": {
+            "type": "RUN_STARTED",
+            "threadId": "x",
+            "runId": "x1"
+          }
+        },
+        {
+          "at": 0.9,
+          "event": {
+            "type": "TEXT_MESSAGE_START",
+            "messageId": "x2"
+          }
+        },
+        {
+          "at": 1,
+          "event": {
+            "type": "TEXT_MESSAGE_CONTENT",
+            "messageId": "x2",
+            "delta": "Xxxx xxx xxxx xxxxxx."
+          }
+        },
+        {
+          "at": 1.9,
+          "event": {
+            "type": "TEXT_MESSAGE_END",
+            "messageId": "x2"
+          }
+        },
+        {
+          "at": 2.2,
+          "event": {
+            "type": "ACTIVITY_SNAPSHOT",
+            "messageId": "y",
+            "activityType": "a2ui-surface",
+            "replace": true,
+            "content": {
+              "a2ui_operations": [
+                {
+                  "version": "1.0",
+                  "createSurface": {
+                    "surfaceId": "xxxxxx",
+                    "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                    "dataModel": {
+                      "xxxxxx": [
+                        {
+                          "name": "Xxxxx"
+                        }
+                      ],
+                      "xxxx": ""
+                    }
+                  }
+                },
+                {
+                  "version": "1.0",
+                  "updateComponents": {
+                    "surfaceId": "xxxxxx",
+                    "components": [
+                      {
+                        "id": "root",
+                        "component": "Column",
+                        "children": [
+                          "xxxxx",
+                          "xxxy",
+                          "xxxx"
+                        ]
+                      },
+                      {
+                        "id": "xxxxx",
+                        "component": "Text",
+                        "text": "Xxxxxx"
+                      },
+                      {
+                        "id": "xxxy",
+                        "component": "List",
+                        "children": {
+                          "path": "/xxxxxx",
+                          "componentId": "xxxxy"
+                        }
+                      },
+                      {
+                        "id": "xxxxy",
+                        "component": "Text",
+                        "text": {
+                          "@path": "name"
+                        }
+                      },
+                      {
+                        "id": "xxxx",
+                        "component": "TextField",
+                        "label": "Xxxx",
+                        "value": {
+                          "@path": "/xxxx"
+                        }
+                      }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "at": 15.5,
+          "event": {
+            "type": "RUN_FINISHED",
+            "threadId": "x",
+            "runId": "x1"
+          }
+        }
+      ],
+      "id": "x1",
+      "request": {
+        "threadId": "x",
+        "runId": "x1",
+        "messages": [
+          {
+            "id": "x3",
+            "role": "user",
+            "content": "Xxxx xx xxxxxx"
+          }
+        ],
+        "forwardedProps": {
+          "forma": {
+            "a2ui": {
+              "version": 1,
+              "a2uiRendererCapabilities": {
+                "1.0": {
+                  "supportedCatalogIds": [
+                    "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "context": [
+          {
+            "description": "X1XX Xxxxxxxxx Xxxxxx x xxxxxxxxx xxxxxxxxxx xxx xxxxxxxxxx XX xxxxxxxx. Xxx xxxxx xxxxxxxxx xxxxx xxx xxxxxxxxxx xxxx xxxxxxxx X1XX xxxxxxxxxx.",
+            "value": "{\"xxxxxxxXx\":\"xxxxx://x1xx.xxx/xxxxxxxxxxxxx/x1_1/xxxxxxxx/xxxxx/xxxxxxx.xxxx\",\"xxxxxxxxXxxxxxx\":\"1.1\",\"xxxxxxxxxx\":{\"Xxxx\":{},\"Xxxxx\":{},\"Xxxx\":{},\"Xxxxx\":{},\"XxxxxXxxxxx\":{},\"Xxx\":{},\"Xxxxxx\":{},\"Xxxx\":{},\"Xxxx\":{},\"Xxxx\":{},\"Xxxxx\":{},\"Xxxxxxx\":{},\"Xxxxxx\":{},\"XxxxXxxxx\":{},\"XxxxxXxx\":{},\"XxxxxxXxxxxx\":{},\"Xxxxxx\":{},\"XxxxXxxxXxxxx\":{}}}"
+          }
+        ],
+        "protocolVersion": "1.0"
+      }
+    },
+    {
+      "at": 17.5,
+      "ended": 23.9,
+      "status": "finished",
+      "bytes": 357,
+      "missing": 0,
+      "warnings": [],
+      "events": [
+        {
+          "at": 18.7,
+          "event": {
+            "type": "RUN_STARTED",
+            "threadId": "x",
+            "runId": "x4"
+          }
+        },
+        {
+          "at": 20.8,
+          "event": {
+            "type": "ACTIVITY_DELTA",
+            "messageId": "y",
+            "activityType": "a2ui-surface",
+            "patch": [
+              {
+                "op": "add",
+                "path": "/a2ui_operations/-",
+                "value": {
+                  "version": "1.0",
+                  "updateDataModel": {
+                    "surfaceId": "xxxxxx",
+                    "path": "/xxxxxx/1",
+                    "value": {
+                      "name": "Xxxy"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "at": 23.9,
+          "event": {
+            "type": "RUN_FINISHED",
+            "threadId": "x",
+            "runId": "x4"
+          }
+        }
+      ],
+      "id": "x4",
+      "request": {
+        "threadId": "x",
+        "runId": "x4",
+        "messages": [
+          {
+            "id": "x5",
+            "role": "user",
+            "content": "Xxx xxxx"
+          }
+        ],
+        "forwardedProps": {
+          "forma": {
+            "surface": {
+              "version": 1,
+              "surfaceId": "xxxxxx"
+            },
+            "a2ui": {
+              "version": 1,
+              "a2uiRendererCapabilities": {
+                "1.0": {
+                  "supportedCatalogIds": [
+                    "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "context": [
+          {
+            "description": "X1XX Xxxxxxxxx Xxxxxx x xxxxxxxxx xxxxxxxxxx xxx xxxxxxxxxx XX xxxxxxxx. Xxx xxxxx xxxxxxxxx xxxxx xxx xxxxxxxxxx xxxx xxxxxxxx X1XX xxxxxxxxxx.",
+            "value": "{\"xxxxxxxXx\":\"xxxxx://x1xx.xxx/xxxxxxxxxxxxx/x1_1/xxxxxxxx/xxxxx/xxxxxxx.xxxx\",\"xxxxxxxxXxxxxxx\":\"1.1\",\"xxxxxxxxxx\":{\"Xxxx\":{},\"Xxxxx\":{},\"Xxxx\":{},\"Xxxxx\":{},\"XxxxxXxxxxx\":{},\"Xxx\":{},\"Xxxxxx\":{},\"Xxxx\":{},\"Xxxx\":{},\"Xxxx\":{},\"Xxxxx\":{},\"Xxxxxxx\":{},\"Xxxxxx\":{},\"XxxxXxxxx\":{},\"XxxxxXxx\":{},\"XxxxxxXxxxxx\":{},\"Xxxxxx\":{},\"XxxxXxxxXxxxx\":{}}}"
+          }
+        ],
+        "protocolVersion": "1.0"
+      }
+    }
+  ],
+  "reports": []
+}
