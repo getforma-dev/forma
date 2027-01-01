@@ -7,8 +7,8 @@
 use std::time::Duration;
 
 use forma_a2ui::agent::{
-    DrawError, Drawing, Message, ModelKit, ModelRequest, Piece, Provider, Reply, ReplyParts, StreamingProvider,
-    ToolCall, Usage,
+    Attempt, DrawError, Drawing, Message, ModelKit, ModelRequest, Piece, Provider, Reply, ReplyParts,
+    StreamingProvider, ToolCall, Usage,
 };
 use forma_a2ui::agui::Asks;
 use forma_a2ui::basic;
@@ -73,10 +73,10 @@ impl Model {
         surface_id: &str,
         place: impl FnOnce(Drawing) -> Drawing,
     ) -> Result<(), Failed> {
-        let (drawing, mut attempts) = (place(Drawing::new(surface_id, asked(turn))), Vec::new());
+        let (drawing, mut log) = (place(Drawing::new(surface_id, asked(turn))), Log::default());
         turn.show().await?; // the screen of the application first, in this run
         let mut shown = turn.shown();
-        let mut parts = self.kit.stream(&self.api, &mut shown, &drawing, &mut attempts);
+        let mut parts = self.kit.stream(&self.api, &mut shown, &drawing, &mut log.0);
         let drawn = loop {
             match parts.next().await {
                 Ok(Some(messages)) => turn.write(surface_id, parts.page(), &messages).await?,
@@ -87,13 +87,23 @@ impl Model {
         drop(parts);
         // Whole, or back to what was there before: either way the surface can be used again.
         turn.written(surface_id, &shown).await?;
-        for attempt in &attempts {
-            tracing::info!("{attempt}"); // tokens and codes, and no word that was said
-        }
         if let Err(DrawError::Provider(why)) = &drawn {
             tracing::warn!("{why}"); // why the API did not answer, in this file's own words
         }
         drawn.map_err(Failed::other)
+    }
+}
+
+/// What each request cost. It writes its lines when it is dropped, so also when the person leaves: then the run ends
+/// where it waits, and no line below that is reached.
+#[derive(Default)]
+struct Log(Vec<Attempt>);
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        for attempt in &self.0 {
+            tracing::info!("{attempt}"); // tokens and codes, and no word that was said
+        }
     }
 }
 

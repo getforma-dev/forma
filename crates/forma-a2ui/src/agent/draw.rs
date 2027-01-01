@@ -194,7 +194,8 @@ impl ModelKit {
     /// a screen, and nothing has to be taken back from a page.
     ///
     /// `attempts` gets one entry for each call, as soon as it is answered. It is an argument and not a
-    /// part of the result, so that a run that is dropped halfway still leaves what the calls before cost.
+    /// part of the result, so that a drawing that is dropped halfway still leaves what the calls before cost. Where the
+    /// list itself is dropped with the run, write it to your log when it is dropped.
     ///
     /// # Errors
     ///

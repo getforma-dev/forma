@@ -1,9 +1,15 @@
 //! The Rust of `docs/agent-ui/models.md`, word for word, and tests that hold what the guide says of it. No test here
 //! calls a model: `Client` answers from a list, as `forma_a2ui::agent::Recorded` does for an application's own tests.
 
-use forma_a2ui::agent::{Recorded, RecordedParts};
+use std::cell::RefCell;
+use std::future::pending;
+use std::sync::Arc;
+
+use forma_a2ui::agent::{Piece, Recorded, RecordedParts};
 use forma_a2ui::testing::SurfacePage;
 use forma_a2ui::{ValidationConfig, Validator};
+
+use tokio::sync::Notify;
 
 use crate::kit::{kinds, Server};
 
@@ -17,17 +23,36 @@ struct Answered {
     tokens_out: Option<u64>,
 }
 
-/// Stands in for the client of a provider that an application writes: it answers from a list.
-struct Client(Recorded);
+/// Stands in for the client of a provider that an application writes: it answers from a list, and then does this.
+struct Client(Recorded, Then);
+
+/// What a provider does when its list is at the end. Each silence says when it begins.
+#[derive(Clone)]
+enum Then {
+    Fails,
+    /// It takes one more request and never answers it.
+    TakesARequest(Arc<Notify>),
+    /// It stops in the middle of the last answer, which it gives as a stream.
+    StopsInTheMiddle(Arc<Notify>),
+}
+
+/// Nothing more comes, and somebody hears of it.
+async fn silence<T>(began: &Notify) -> T {
+    began.notify_one();
+    pending().await
+}
 
 impl Client {
     /// The answers of a recording, each the arguments of one call of the tool.
     fn recorded<'a>(answers: impl IntoIterator<Item = &'a str>) -> Self {
-        Self(Recorded::new(answers.into_iter().map(reply)))
+        Self(Recorded::new(answers.into_iter().map(reply)), Then::Fails)
     }
 
     async fn ask(&self, request: &ModelRequest<'_>) -> Result<Answered, String> {
-        let reply = self.0.answer(request).await.map_err(|error| error.to_string())?;
+        let reply = match (self.0.answer(request).await, &self.1) {
+            (Err(_), Then::TakesARequest(began)) => return silence(began).await,
+            (reply, _) => reply.map_err(|error| error.to_string())?,
+        };
         Ok(Answered {
             calls: reply.calls.into_iter().map(|call| (call.name, call.arguments)).collect(),
             stopped_at_the_limit: reply.cut_off,
@@ -43,14 +68,29 @@ fn reply(arguments: &str) -> Reply {
     Reply { calls, cut_off: false, usage: Usage::new(Some(9_816), Some(888)) }
 }
 
+thread_local! {
+    /// What the code of the guide has written to its log. A test and its server run on one thread.
+    static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Stands for the logger of an application, under the name that the guide calls: it keeps each line for the test.
+macro_rules! eprintln {
+    ($($words:tt)*) => { LOGGED.with_borrow_mut(|lines| lines.push(format!($($words)*))) };
+}
+
+/// The lines of the log since the last call.
+fn logged() -> Vec<String> {
+    LOGGED.take()
+}
+
 /// The first block of the guide: the kit, the one call, and a `reply` that has the model draw.
 mod smallest {
-    use super::Client;
+    use super::{Client, LOGGED};
     use crate::kit::You;
 
     use std::error::Error;
 
-    use forma_a2ui::agent::{Drawing, Message, ModelKit, ModelRequest, Provider, Reply, ToolCall, Usage};
+    use forma_a2ui::agent::{Attempt, Drawing, Message, ModelKit, ModelRequest, Provider, Reply, ToolCall, Usage};
     use forma_a2ui::basic;
     use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
 
@@ -84,6 +124,19 @@ mod smallest {
         }
     }
 
+    /// What each request cost, for your log. It writes its lines when it is dropped, so also when the person leaves: then
+    /// the run ends where it waits, and no line below that is reached.
+    #[derive(Default)]
+    struct Log(Vec<Attempt>);
+
+    impl Drop for Log {
+        fn drop(&mut self) {
+            for attempt in &self.0 {
+                eprintln!("{attempt}"); // tokens and codes, and no word that was said
+            }
+        }
+    }
+
     struct Gardener {
         kit: ModelKit,
         model: Hosted,
@@ -104,11 +157,8 @@ mod smallest {
             let drawing = Drawing::new("answer", vec![Message::User(words.to_owned())]);
             turn.show().await?; // the screen of the application first, in this run
             let mut shown = turn.shown(); // the page as the thread was shown it: the model draws on that
-            let mut attempts = Vec::new();
-            let drawn = self.kit.draw(&self.model, &mut shown, &drawing, &mut attempts).await;
-            for attempt in &attempts {
-                eprintln!("{attempt}"); // tokens and codes, and no word that was said
-            }
+            let mut log = Log::default();
+            let drawn = self.kit.draw(&self.model, &mut shown, &drawing, &mut log.0).await;
             if let Ok(messages) = &drawn {
                 turn.write("answer", &shown, messages).await?;
             }
@@ -130,7 +180,7 @@ mod smallest {
 use std::error::Error;
 
 use forma_a2ui::agent::{
-    DrawError, Drawing, Message, ModelKit, ModelRequest, Provider, Reply, StreamingProvider, ToolCall, Usage,
+    Attempt, DrawError, Drawing, Message, ModelKit, ModelRequest, Provider, Reply, StreamingProvider, ToolCall, Usage,
 };
 use forma_a2ui::agui::Asks;
 use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
@@ -181,17 +231,37 @@ impl StreamingProvider for Hosted {
 
     async fn stream(&self, request: &ModelRequest<'_>) -> Result<Pieces, String> {
         let parts = self.client.0.stream(request).await.map_err(|error| error.to_string())?;
-        Ok(Pieces(parts))
+        Ok(Pieces { parts, then: self.client.1.clone() })
     }
 }
 
-struct Pieces(RecordedParts);
+struct Pieces {
+    parts: RecordedParts,
+    then: Then,
+}
 
 impl forma_a2ui::agent::ReplyParts for Pieces {
     type Error = String;
 
-    async fn next(&mut self) -> Result<forma_a2ui::agent::Piece, String> {
-        forma_a2ui::agent::ReplyParts::next(&mut self.0).await.map_err(|error| error.to_string())
+    async fn next(&mut self) -> Result<Piece, String> {
+        let piece = forma_a2ui::agent::ReplyParts::next(&mut self.parts).await.map_err(|error| error.to_string())?;
+        match (&piece, &self.then) {
+            (Piece::End { .. }, Then::StopsInTheMiddle(began)) => silence(began).await,
+            _ => Ok(piece),
+        }
+    }
+}
+
+/// What each request cost, for your log. It writes its lines when it is dropped, so also when the person leaves: then
+/// the run ends where it waits, and no line below that is reached.
+#[derive(Default)]
+struct Log(Vec<Attempt>);
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        for attempt in &self.0 {
+            eprintln!("{attempt}"); // tokens and codes, and no word that was said
+        }
     }
 }
 
@@ -255,8 +325,8 @@ impl Gardener {
     async fn draw(&self, turn: &mut Turn<'_, Self>, drawing: &Drawing) -> Result<(), Failed> {
         turn.show().await?; // the screen of the application first, in this run
         let mut shown = turn.shown();
-        let mut attempts = Vec::new();
-        let mut parts = self.kit.stream(&self.model, &mut shown, drawing, &mut attempts);
+        let mut log = Log::default();
+        let mut parts = self.kit.stream(&self.model, &mut shown, drawing, &mut log.0);
         let drawn = loop {
             match parts.next().await {
                 Ok(Some(messages)) => turn.write("answer", parts.page(), &messages).await?,
@@ -267,9 +337,6 @@ impl Gardener {
         drop(parts);
         // Whole, or back to what was there before: either way the surface can be used again.
         turn.written("answer", &shown).await?;
-        for attempt in &attempts {
-            eprintln!("{attempt}");
-        }
         if let Err(DrawError::Provider(why)) = &drawn {
             eprintln!("{why}"); // why your provider did not answer, in the words of your own client
         }
@@ -313,7 +380,11 @@ impl Conversation for Gardener {
 
 /// The conversation of the guide with a model that gives these answers, in pieces of seven bytes.
 fn gardener<'a>(answers: impl IntoIterator<Item = &'a str>) -> Gardener {
-    let client = Client(Recorded::new(answers.into_iter().map(reply)).in_pieces_of(7));
+    gardener_then(answers, Then::Fails)
+}
+
+fn gardener_then<'a>(answers: impl IntoIterator<Item = &'a str>, then: Then) -> Gardener {
+    let client = Client(Recorded::new(answers.into_iter().map(reply)).in_pieces_of(7), then);
     Gardener { kit: kit().expect("the kit"), model: Hosted { client } }
 }
 
@@ -573,6 +644,46 @@ async fn an_answer_that_breaks_off_takes_the_page_back_to_where_it_was() {
     let events = tab.run(tab.saying("How do I repot a fern?")).await.unwrap();
     assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_ERROR"));
     assert_eq!(tab.surface_ids().count(), 0);
+}
+
+/// A person asks, and leaves when the provider has fallen silent. Gives what is in the log when the run is over.
+async fn left_in(app: impl Conversation<Owner = You>, silent: &Notify) -> Vec<String> {
+    let server = Server::start(app);
+    let mut tab = server.tab("plants").await;
+    logged();
+    tokio::select! {
+        _ = tab.run(tab.saying("How do I repot a fern?")) => panic!("the provider is silent"),
+        () = silent.notified() => assert!(logged().is_empty(), "the run is still open"),
+    }
+    // The page that is loaded next has the thread to itself, so the run of the first one is over.
+    server.tab("plants").await;
+    logged()
+}
+
+#[tokio::test]
+async fn what_a_drawing_cost_is_in_the_log_also_when_the_person_leaves_in_the_middle() {
+    let refused = r#"refused ["VALIDATION_FAILED"] in a component that no catalog has, 9816 tokens in, 888 out"#;
+    let silent = Arc::new(Notify::new());
+    // The first answer was wrong and is paid for, and the person leaves during the repair.
+    let client = Client(Recorded::new([reply(CAROUSEL)]), Then::TakesARequest(Arc::clone(&silent)));
+    assert_eq!(left_in(smallest::gardener(client), &silent).await, [refused]);
+    let app = gardener_then([CAROUSEL], Then::TakesARequest(Arc::clone(&silent)));
+    assert_eq!(left_in(app, &silent).await, [refused, "unfinished, ? tokens in, ? out"]);
+    // The person leaves in the middle of the first answer.
+    let app = gardener_then([REPOT], Then::StopsInTheMiddle(Arc::clone(&silent)));
+    assert_eq!(left_in(app, &silent).await, ["unfinished, ? tokens in, ? out"]);
+
+    // Nobody leaves: each request has its line, once.
+    for app in [gardener([CAROUSEL, REPOT]), gardener([REPOT])] {
+        let server = Server::start(app);
+        let mut tab = server.tab("plants").await;
+        logged();
+        tab.run(tab.saying("How do I repot a fern?")).await.unwrap();
+        let asked = server.talk.app().model.client.0.asked().len();
+        let lines = logged();
+        assert_eq!(lines.len(), asked, "{lines:?}");
+        assert_eq!(lines.last().map(String::as_str), Some("valid, 9816 tokens in, 888 out"));
+    }
 }
 
 #[tokio::test]

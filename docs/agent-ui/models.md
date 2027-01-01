@@ -55,6 +55,23 @@ impl Provider for Hosted {
 | `cut_off` | Whether the answer ended at a length limit. Such an answer is not used, also when it can be read |
 | `usage` | The tokens of the request and of the answer, as your provider counted them. `None` for a count that it did not give |
 
+Each request costs money, so what it cost goes to your log, also when the person leaves in the middle:
+
+```rust
+/// What each request cost, for your log. It writes its lines when it is dropped, so also when the person leaves: then
+/// the run ends where it waits, and no line below that is reached.
+#[derive(Default)]
+struct Log(Vec<Attempt>);
+
+impl Drop for Log {
+    fn drop(&mut self) {
+        for attempt in &self.0 {
+            eprintln!("{attempt}"); // tokens and codes, and no word that was said
+        }
+    }
+}
+```
+
 Then `reply` has the model draw. The agent keeps the kit and the provider, as `kit` and `model`:
 
 ```rust
@@ -65,11 +82,8 @@ async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     let drawing = Drawing::new("answer", vec![Message::User(words.to_owned())]);
     turn.show().await?; // the screen of the application first, in this run
     let mut shown = turn.shown(); // the page as the thread was shown it: the model draws on that
-    let mut attempts = Vec::new();
-    let drawn = self.kit.draw(&self.model, &mut shown, &drawing, &mut attempts).await;
-    for attempt in &attempts {
-        eprintln!("{attempt}"); // tokens and codes, and no word that was said
-    }
+    let mut log = Log::default();
+    let drawn = self.kit.draw(&self.model, &mut shown, &drawing, &mut log.0).await;
     if let Ok(messages) = &drawn {
         turn.write("answer", &shown, messages).await?;
     }
@@ -161,8 +175,8 @@ that sends each part as it comes:
 async fn draw(&self, turn: &mut Turn<'_, Self>, drawing: &Drawing) -> Result<(), Failed> {
     turn.show().await?; // the screen of the application first, in this run
     let mut shown = turn.shown();
-    let mut attempts = Vec::new();
-    let mut parts = self.kit.stream(&self.model, &mut shown, drawing, &mut attempts);
+    let mut log = Log::default();
+    let mut parts = self.kit.stream(&self.model, &mut shown, drawing, &mut log.0);
     let drawn = loop {
         match parts.next().await {
             Ok(Some(messages)) => turn.write("answer", parts.page(), &messages).await?,
@@ -173,9 +187,6 @@ async fn draw(&self, turn: &mut Turn<'_, Self>, drawing: &Drawing) -> Result<(),
     drop(parts);
     // Whole, or back to what was there before: either way the surface can be used again.
     turn.written("answer", &shown).await?;
-    for attempt in &attempts {
-        eprintln!("{attempt}");
-    }
     if let Err(DrawError::Provider(why)) = &drawn {
         eprintln!("{why}"); // why your provider did not answer, in the words of your own client
     }
@@ -214,7 +225,9 @@ sentence of the person and of the agent, from `turn.input.history()`, and a pres
 
 **A button that a model wrote can raise any name, with any context, behind any label.** The checks hold the screen to
 the catalog, and not to the truth. So `reply` decides by the name and the context of a press, never by what the button
-said, and looks up what the context names:
+said, and looks up what the context names. A model learns from you which names there are. So for the button of this
+page `ABOUT` gets one more sentence:
+`The application handles the action "watered", with the name of the plant as "name".`
 
 ```rust
 if let Some(press) = turn.pressed("watered").filter(|press| press.surface_id == "answer") {
@@ -270,7 +283,7 @@ The model reads `{plants: {every_days: number; last: string; name: string}[] /* 
 |---|---|
 | What the model is told | The names of the members, their types, and how long each list is. So do not use the data of a person as names. An object with more than 100 members is told without its names |
 | What the model cannot do | Write under `/app`, or bind to a path that is not there. Both are refused, and repaired |
-| What comes back | A press brings what the page has at the bound place. `asked` tells the model the context of a press, so the model reads that one name then. Leave the context out of the sentence where that is too much |
+| What the model reads after a press | The context of the press, which `asked` tells it: here the name of that one plant. Leave the context out of the sentence if that is too much |
 | A field that is bound under `/app` | The page has what the person typed, and the server has your value. Each drawing with `with_data` sends the data again, and so takes back what was typed. What comes back from there is the person's: check it as any input |
 | A sentence about the data | The model has seen no value, so it cannot say which plant is next. Say that yourself, in a message of the `Drawing`, or sort the records before you place them |
 
@@ -314,15 +327,15 @@ the call of `conversation`, with `dataCatalog` of `@getforma/a2ui-data`.
 
 | | |
 |---|---|
-| What one drawing places | Is all that stands under `/app` afterwards. A drawing that changes such a screen places again every table and value that the screen still shows. A table whose rows were left out shows nothing, the answer is valid all the same, and the log has `valid, without data: Table.data "/app/plants", 9816 tokens in, 888 out` |
+| What one drawing places | Is all that stands under `/app` afterwards. So a drawing that changes the screen places again every table and value that the screen still shows |
+| A table whose rows were not placed again | Shows nothing. The answer is valid all the same, and the log has `valid, without data: Table.data "/app/plants", 9816 tokens in, 888 out` |
 | A heading | Is told to the model. So do not make columns out of the data of a person |
 | A table that is cut | Is told as such, as in `200 of 12,400 rows`, so that a model does not name a part as the whole |
 | What it costs | 1,563 tokens more in each request than the Basic Catalog alone, in our recordings |
 
 ## What the model is told about your application
 
-Your words are `ABOUT`. With the button of this page it gets one more sentence:
-`The application handles the action "watered", with the name of the plant as "name".`
+Your words are `ABOUT`: here what the application is for, what the page has, and the action of the button above.
 
 | It helps to say | Why |
 |---|---|
@@ -342,8 +355,9 @@ every setting, with `.whole_schema()` on the kit. Neither schema is the judge, a
 
 ## The log of an attempt
 
-`attempts` gets one entry for each request to your provider, as soon as it is answered. So a run that is dropped
-halfway still leaves what the requests before it cost. One drawing with a repair:
+The kit writes each request to your provider into the list that you give it, and `Log` prints the list when it is
+dropped. So the lines come also when the person leaves and the run is dropped with them. A plain `Vec` with a loop
+below the drawing prints nothing then. One drawing with a repair:
 
 ```text
 refused ["VALIDATION_FAILED"] in a component that no catalog has, 9816 tokens in, 888 out
@@ -357,7 +371,7 @@ valid, 9816 tokens in, 888 out
 | `in Button.action` | The component and the setting of the first problem, in the words of the catalog. A name that the model made up is not written: `a component that no catalog has`, `a setting that Button does not take` |
 | `unreadable` | Text that is no JSON, an answer that was cut off or is too large, or no call of the tool |
 | `no answer, ? tokens in, ? out` | Your provider failed. A `?` is a count that was not reported |
-| `unfinished` | The drawing was dropped while the answer still arrived, because the person left |
+| `unfinished` | The person left while the answer still arrived. Only `stream` has this line, with the tokens that your provider had counted until then. `draw` hears of an answer when it is whole, and has no line for the one it waited for |
 | `without data:` | A valid answer, after which a component points at data that this drawing did not place |
 
 No line has a word that a person said or that the model wrote, so the lines can go where your other logs go. The
