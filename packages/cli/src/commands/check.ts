@@ -451,7 +451,6 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       }
       const config = readBuildConfig(project);
       const lint = lintLayer(project, config, pathCtx, {
-        cwd: ctx.cwd,
         compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
         ...(config ? { bundle: await pagesBundle(project, config, pathCtx, toolchain, compiler, { project, cwd: ctx.cwd }) } : {}),
       });

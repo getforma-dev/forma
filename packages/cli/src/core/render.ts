@@ -523,7 +523,7 @@ export interface RawDiagnostic {
   line: number;
   column: number;
   message: string;
-  /** In place of the code's own fix line: this CLI's words, with no more of the project than a name that npm takes. */
+  /** In place of the code's own fix line: this CLI's words, and none of the project's. */
   fix?: string;
   /** The file whose text esbuild's or TypeScript's message may quote; not shown (BB-177). */
   quotes?: string;

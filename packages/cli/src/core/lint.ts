@@ -74,9 +74,9 @@ import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type Bun
 import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT, SHEET_FIX } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
-import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, installerLine, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
+import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { ODD_REASON, oddSourceFrom } from './source-guard.js';
-import { addCommand, versionInText } from './versions.js';
+import { versionInText } from './versions.js';
 import {
   guardBoundInfo,
   isInsideRel,
@@ -1006,8 +1006,6 @@ export interface LintOptions {
   compilerReportsReactiveReads?: string | null;
   /** The bundle of the pages. Absent: the files are those of the layer's own walk, which judges nothing. */
   bundle?: PagesBundle;
-  /** The folder that the command runs in, for an install line; else the app root. */
-  cwd?: string;
 }
 
 /** A name of build.ts, or of an import, in a message: in quotes, projectText's own when it has them. */
@@ -1408,12 +1406,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       const analysis = isSource(file) && own.has(file) ? analyzeCached(file) : null;
       return analysis !== null && !analysis.parseError;
     };
-    /** Whether the app's package.json, or the nearest one above a file's folder inside the app, names a package; or may, since it was not read. */
-    const namedFrom = (dir: string, pkg: string): boolean => {
-      const at = (folder: string) => path.join(folder, 'package.json');
-      let near = dir;
-      while (near !== project.root && !existsSync(at(near))) near = path.dirname(near);
-      return [project.npmDir, near].some((folder) => existsSync(at(folder)) && declaresPackage(at(folder), (name) => name === pkg) !== false);
+    /** What is there by this name in the nearest folder, from a file's up to the app root. */
+    const above = (dir: string, name: string): string | null => {
+      const at = path.join(dir, name);
+      return existsSync(at) ? at : dir === project.root || dir === path.dirname(dir) ? null : above(path.dirname(dir), name);
     };
     const refuse = (d: RawDiagnostic, e: BundleError, kind: RefusedKind = 'other') => layer.refused.push({ d, kind, raw: e.text, parsed: parsed(e.file) });
     const inWords = (e: BundleError): string => esbuildWords(e.text, e.file, project, ctx);
@@ -1465,10 +1461,15 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             if (packages.folder(project.npmDir, pkg) !== null) {
               // BB-295: the app has it, in a folder that an import from there does not reach.
               refuse({ ...words(`it is installed in ${shown('node_modules')}, which an import from ${projectPath(dir, ctx)}/ does not reach`), fix: 'Move the file into admin/, or map the package under "paths" in a tsconfig.json beside the file' }, e);
-            } else if (!namedFrom(dir, pkg)) {
-              // BB-301: no install brings it. Forma's old name is not one to install.
-              const fix = `Correct the name, or install it: ${installerLine(project, options.cwd ?? project.root, addCommand(project.npmDir, '', pkg))}`;
-              refuse(CORE_SOURCES.has(pkg) ? placed(e) : { ...words(`${pkg} is not installed, and ${shown('package.json')} does not name it`), fix }, e, 'link');
+            } else if (![path.join(project.npmDir, 'package.json'), above(dir, 'package.json')].some((file) => file && declaresPackage(file, (name) => name === pkg) !== false)) {
+              // BB-301: neither the app's package.json nor the nearest one above the file names it, and both were read.
+              // BB-304: no command that installs it. A name that somebody made up can be anybody's package.
+              const folder = above(dir, pkg);
+              const fix = /^forma(?:js)?$/.test(pkg) ? "Forma's package is @getforma/core."
+                : /(?:^|[@/-])(?:react(?!iv)|vue)/.test(pkg) ? 'Forma is not React: React or Vue component libraries do not work.'
+                : 'Correct the name. If it is a package that you know and want, install it.';
+              const also = folder ? `; ${projectPath(folder, ctx)} is a folder of the app, and a path needs ./ or an alias` : '';
+              refuse({ ...words(`${pkg} is not installed, and ${shown('package.json')} does not name it${also}`), fix }, e, 'link');
             }
             continue;
           }

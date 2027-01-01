@@ -10,7 +10,6 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { build, check, DOORS, lintApp, tsconfig, type Given } from '../lint-app.js';
-import { forma } from '../scaffold-app.js';
 
 const HOME = 'admin/src/home/app.tsx';
 const MISSING = (name: string, pkg: string) => `Could not resolve "${name}": ${pkg} is not installed, and admin/package.json does not name it`;
@@ -26,13 +25,12 @@ const quiet = async (home: string, given: Given = {}) => {
 };
 
 describe('BB-301: a package that is not installed, and that package.json does not name', () => {
-  it.each(DOORS)('%s: CHECK-001 at the import, and the line that installs it', async (_door, door) => {
+  it.each(DOORS)('%s: CHECK-001 at the import', async (_door, door) => {
     for (const ssr of [false, true]) {
       const root = lintApp(LEAFLET, { ssr });
       expect(await build(root)).toEqual({ errors: ['Could not resolve "leaflet/dist/leaflet.css"'] });
       const r = await check(root, door);
       expect(r.found).toEqual([['CHECK-001', HOME, 1, 8, MISSING('leaflet/dist/leaflet.css', 'leaflet')]]);
-      expect(r.data.diagnostics[0].fix).toBe('Correct the name, or install it: npm --prefix admin i leaflet');
     }
   });
 
@@ -43,16 +41,6 @@ describe('BB-301: a package that is not installed, and that package.json does no
       ['CHECK-001', 'admin/src/home/part.js', 1, 17, MISSING('left-pad', 'left-pad')],
       ['CHECK-001', 'admin/src/home/page.css', 1, 9, MISSING('leaflet/dist/leaflet.css', 'leaflet')],
     ]);
-    expect(r.data.diagnostics[0].fix).toMatch(/npm --prefix admin i @acme\/chart$/);
-  });
-
-  it.each([
-    ['admin/', 'admin', {}, 'npm i leaflet'],
-    ['the app root, installed by pnpm', '', { 'pnpm-lock.yaml': "lockfileVersion: '9.0'\n", 'node_modules/.modules.yaml': '' }, 'cd admin && pnpm add leaflet'],
-  ])('the line is for the folder that the command runs in, and for who installed the app: %s', async (_where, cwd, files, line) => {
-    const root = lintApp(LEAFLET, { files });
-    const { diagnostics } = JSON.parse((await forma(path.join(root, cwd), ['check', '--json', '--no-types'])).out);
-    expect(diagnostics).toMatchObject([{ code: 'CHECK-001', fix: `Correct the name, or install it: ${line}` }]);
   });
 
   it('once: not where the types layer reports that import', async () => {
@@ -68,11 +56,9 @@ describe('BB-301: a package that is not installed, and that package.json does no
     expect(await said({ noUncheckedSideEffectImports: true })).toEqual([['CHECK-001', 'admin/src/home/part.js', 1], ['TS2307', HOME, 1], ['TS2307', HOME, 2]]);
   }, 60_000);
 
-  it("Forma's old name is not one to install, and stays silent where package.json names it", async () => {
+  it("Forma's old name is as any other, and stays silent where package.json names it", async () => {
     const home = "import { h } from 'formajs';\nconsole.log(h);\n";
-    const r = await check(lintApp(home));
-    expect(r.found).toEqual([['CHECK-001', HOME, 1, 19, 'Could not resolve "formajs"']]);
-    expect(r.data.diagnostics[0].fix).not.toContain('npm');
+    expect((await check(lintApp(home))).found).toEqual([['CHECK-001', HOME, 1, 19, MISSING('formajs', 'formajs')]]);
     await quiet(home, { files: { 'package.json': names('formajs') } });
   });
 });
