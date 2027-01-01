@@ -76,8 +76,8 @@ server, by the line `tracing::warn!("{why}")` in `src/model.rs`.
 
 - **Everybody is one person.** `You` in `src/main.rs` stands in for your sign-in, so every visitor has the same
   bill. Give `owner_key` what your sign-in knows, and each person has a conversation of their own.
-- **`origin` in `src/main.rs` is the address that people open.** At another one the screen is drawn twice and what was
-  typed is lost. Any other name than it and this machine's own gets a 403, so no site can point its name here and read the bill.
+- **`origin` in `src/main.rs` is the address that people open.** The page is drawn for it, and `localhost` is sent there.
+  Any name but it and this machine's own gets a 403, so no site can point its name here and read the bill.
 - **The conversations are in memory**, and are gone when the server stops. `MemoryThreadStore` is the line to change.
 - **With a model, whoever reaches the page spends your key.** Sign people in first, and give the endpoint a budget.
 - Commit both lockfiles, and build the page before the server: the binary embeds `admin/dist`.

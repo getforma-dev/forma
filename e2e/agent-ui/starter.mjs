@@ -115,21 +115,27 @@ export function buildServer(app, name, features = []) {
 const asked = (server, host, { path = '/', method = 'GET' } = {}) => new Promise((resolve, reject) => {
   const sent = request(`${server.origin}${path}`, { method, headers: { host, origin: `http://${host}`, 'content-type': 'application/json' } }, answer => {
     let body = '';
-    answer.setEncoding('utf8').on('data', text => { body += text; }).on('end', () => resolve({ status: answer.statusCode, cookie: answer.headers['set-cookie'], body }));
+    answer.setEncoding('utf8').on('data', text => { body += text; }).on('end', () => resolve({ status: answer.statusCode, cookie: answer.headers['set-cookie'], to: answer.headers.location, body }));
   });
   sent.on('error', reject).end(method === 'POST' ? '{}' : undefined);
 });
 
-/** A site that has pointed its own name at this machine is of one origin with what it finds here. So only the names of this machine find anything. */
+/**
+ * A site that has pointed its own name at this machine is of one origin with what it finds here. So only the names of this
+ * machine find anything, and those that are not the page's address are sent there: a page is drawn for one address.
+ */
 export async function answersToItsNames(server) {
-  const { port } = new URL(server.origin);
-  for (const name of ['localhost', '127.0.0.1', '[::1]']) for (const host of [name, `${name}:${port}`]) {
+  const { hostname, port } = new URL(server.origin);
+  for (const host of [hostname, `${hostname}:${port}`]) {
     const { status, body } = await asked(server, host);
     assert.deepEqual([status, body.includes('data-forma-place')], [200, true], host);
     assert.notEqual((await asked(server, host, { path: '/agent', method: 'POST' })).status, 403, host);
   }
+  for (const host of ['localhost', `localhost:${port}`, `[::1]:${port}`]) {
+    assert.deepEqual(await asked(server, host, { path: '/?a=1' }), { status: 307, cookie: undefined, to: `${server.origin}/?a=1`, body: '' }, host);
+  }
   for (const host of ['evil.example', `evil.example:${port}`, `localhost.evil.example:${port}`, `127.0.0.1.evil.example:${port}`, `localhost@evil.example:${port}`]) {
-    for (const to of [{}, { path: '/agent', method: 'POST' }]) assert.deepEqual(await asked(server, host, to), { status: 403, cookie: undefined, body: '' }, host);
+    for (const to of [{}, { path: '/agent', method: 'POST' }]) assert.deepEqual(await asked(server, host, to), { status: 403, cookie: undefined, to: undefined, body: '' }, host);
   }
 }
 

@@ -123,7 +123,6 @@ test('nothing in the first minute looks like a fault: the build of the page and 
 
 test('the address of the README is the one that the page is drawn for, and under a name that is not this machine\'s there is nothing to read', { timeout: 900_000 }, async () => {
   assert.match(readme(), /Open \[http:\/\/127\.0\.0\.1:3000\]\(http:\/\/127\.0\.0\.1:3000\)/);
-  assert.doesNotMatch(readme(), /localhost/);
   const server = await serve(rules);
   await answersToItsNames(server);
   const person = await visit(server);
