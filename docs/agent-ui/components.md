@@ -225,9 +225,7 @@ And in `admin/src/catalogs/club/Goal.tsx`:
 +import type { GoalDerive, GoalHandlers, GoalProps } from './generated/types';
 @@
 -      <p>{() => props.raised} of {() => props.target} euros</p>
-+      <svg class="goal-bar" viewBox="0 0 100 4" aria-hidden="true">
-+        <rect width={() => props.filled} height="4" />
-+      </svg>
++      <progress class="goal-bar" max="100" value={() => props.filled} aria-label={() => props.label} />
 +      <p>{() => props.raised} of {() => props.target} {() => props.unit}</p>
 @@
 -          <input type="number" min="1" value={() => props.amount as number} aria-label="Gift" data-control />
@@ -245,7 +243,8 @@ And in `admin/src/catalogs/club/Goal.tsx`:
 ```
 
 Above the line there is now a bar that is a quarter full, and the arrows of the field move by 5. For a goal with
-`"unit": "hours"` the line ends in `hours`, and the field moves by 1.
+`"unit": "hours"` the line ends in `hours`, and the field moves by 1. The bar is a `progress`, the element of HTML for
+how far something is: a screen reader says it as a progress bar with the name of the goal, and 25 percent.
 
 | Rule | What it gives | Who works it out |
 |---|---|---|

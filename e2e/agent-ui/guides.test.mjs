@@ -628,7 +628,9 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   // What a person sees now: the bar, the field and the button, what the builder drew, and the press with its amount.
   server = await start(run, app);
   person = await visit(server.origin);
-  assert.equal(await goal().locator('rect').getAttribute('width'), '25');
+  // The bar is a quarter full for the browser too, which draws it by its value, and it has the name of the goal.
+  assert.deepEqual(await goal().locator('progress').evaluate(bar => [bar.value, bar.position, bar.max]), [25, 0.25, 100]);
+  assert.equal(await goal().getByRole('progressbar', { name: 'A new roof' }).count(), 1);
   assert.equal(await person.page.locator('[data-a2ui-id="hours"] p').textContent(), '12 of 40 hours');
   assert.equal(await person.page.locator('[data-a2ui-id="hours"] button').count(), 0, 'no button without `give`');
   await goal().getByRole('spinbutton').fill('20');
@@ -769,7 +771,9 @@ test("the stylesheet of 'look.md' in a browser: its colours for a light and a da
     assert.equal(await style(BOOK, 'backgroundColor'), colours['--accent'][at], colorScheme);
     // As a browser writes what the sheet works out: white, or black.
     assert.match(await style(BOOK, 'color'), at ? /^(rgb\(0, 0, 0\)|oklch\(0 0 0\))$/ : /^(rgb\(255, 255, 255\)|oklch\(1 0 0\))$/, colorScheme);
-    assert.equal(await style('.goal-bar rect', 'fill'), colours['--accent'][at], 'a component of the application has the names of the page');
+    // A component of the application has what the surface worked out, by the public names alone: the accent, and the words on it.
+    assert.equal(await style('.goal-bar', 'accentColor'), colours['--accent'][at], colorScheme);
+    assert.deepEqual([await style('.goal-give button', 'backgroundColor'), await style('.goal-give button', 'color')], [await style(BOOK, 'backgroundColor'), await style(BOOK, 'color')], colorScheme);
   }
   await page.emulateMedia({ colorScheme: 'light' });
   // The font is the page's, the corners are square, and the headings have their family.
@@ -825,7 +829,7 @@ test("the stylesheet of 'look.md' in a browser: its colours for a light and a da
   assert((await box(GIVE)).height >= 24, 'with the smallest text too');
   await height('');
   assert((await box(GIVE)).height >= 24 && await style(GIVE, 'fontFamily') === await style('body', 'fontFamily'));
-  const isRule = await page.evaluate(() => [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map((rule, at) => [sheet, rule, at])).filter(([, rule]) => rule.selectorText?.startsWith('.goal-give button')).map(([sheet, , at]) => sheet.deleteRule(at)).length);
+  const isRule = await page.evaluate(() => [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map((rule, at) => [sheet, rule, at])).filter(([, rule]) => rule.selectorText === '.goal-give button, .goal-give input').map(([sheet, , at]) => sheet.deleteRule(at)).length);
   assert.equal(isRule, 1);
   said('Without it a browser draws the button in its own small font, and lower than 24 pixels');
   assert((await box(GIVE)).height < 24 && await style(GIVE, 'fontFamily') !== await style('body', 'fontFamily'));
@@ -853,9 +857,13 @@ test("the stylesheet of 'look.md' in a browser: its colours for a light and a da
   const system = await page.evaluate(() => { const probe = document.body.appendChild(document.createElement('i')); probe.style.color = 'ButtonText'; const { color } = getComputedStyle(probe); probe.remove(); return color; });
   assert.equal(await style(BOOK, 'borderTopColor'), system);
   await page.emulateMedia({ forcedColors: 'none' });
-  // Print: the package has no rule for it, so a dark page would print dark. The rule of the guide prints on paper, and keeps a screen together.
+  // Print: dark on white for a dark page too, with no rule of the guide's own, and no button on the paper. The
+  // component of the application has the same from the public names: its bar and its button are black, with white words.
   await page.emulateMedia({ colorScheme: 'dark', media: 'print' });
-  assert.deepEqual([await style('.a2ui-surface', 'backgroundColor'), await style('.a2ui-surface', 'breakInside')], [colours['--bg'][0], 'avoid']);
+  said('| Print | Dark on white, whatever your page is and whatever colours it names.');
+  assert.deepEqual([await style('.a2ui-surface', 'backgroundColor'), await style('.a2ui-surface', 'color')], ['rgb(255, 255, 255)', 'rgb(0, 0, 0)']);
+  assert.equal(await style(BOOK, 'display'), 'none');
+  assert.deepEqual([await style('.goal-bar', 'accentColor'), await style('.goal-give button', 'backgroundColor'), await style('.goal-give button', 'color')], ['rgb(0, 0, 0)', 'rgb(0, 0, 0)', 'rgb(255, 255, 255)']);
   await page.emulateMedia({ colorScheme: 'light', media: 'screen' });
   assert.deepEqual(problems, []);
   await context.close();

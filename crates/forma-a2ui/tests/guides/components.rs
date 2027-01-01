@@ -217,7 +217,7 @@ async fn the_first_html_has_the_goal_as_the_view_draws_it_with_what_only_the_pag
     assert!(goal.contains("euros") && goal.contains("step=\"5\""), "{goal}");
     says("`step` is in the first HTML");
     // What a function of the page works out is what the catalog says that it is until then.
-    assert!(goal.contains("<rect height=\"4\" width=\"0\">"), "{goal}");
+    assert!(goal.contains("<progress class=\"goal-bar\" max=\"100\" value=\"0\" aria-label=\"A new roof\">"), "{goal}");
     says("the bar is empty in the first HTML until the script of the page has run");
     // The child stands where the view puts it.
     let (before, after) = goal.split_once("Every gift is on the board in the hall.").expect("the note");

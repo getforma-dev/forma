@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D69, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D70, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -2394,9 +2394,9 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 **D63. The starter and the two examples are a page and a script, and the build is silent about them (FORMA-626).** Whoever starts, copies one of the three. So they are written as the guides say, and nothing in them does by hand what a package does.
 
 - **The page has what the server draws and sends no line of itself.** Its form is plain HTML with a button that is sent disabled, and the script, an entry with `ssr: false`, enables it. None of the three has an island, because only the agent's surface is live.
-- **The early warning of the build for agent UI code begins at 98 % of the limit**, 67,130 of 68,500 bytes, and at the same share of a limit that an application sets. It began at nine tenths, 61,650. The page of the guides has about 66,300 by itself, so the warning named nothing that its author could change. Every other metric warns from nine tenths on, and no limit moved.
+- **The early warning of the build for agent UI code begins at 99.5 % of the limit**, 68,157 of 68,500 bytes, and at the same share of a limit that an application sets. It began at nine tenths, 61,650, and then at 98 %, 67,130 (FORMA-626). The page of the guides has about 66,300 by itself, and with a question, a table and a tool of the page, each as the guides teach it, more than 67,130: the warning named nothing that its author could change. So no page that the guides teach is warned of, and `scripts/agent-ui-guide-pages.test.mjs` builds the seven of them and holds that (FORMA-654). Every other metric warns from nine tenths on, and no limit moved.
 - **With a model, the board draws with both catalogs** (D59). The board itself stays the store's, and a model answers under the question, bound to figures and tables that the application placed. It is told no cell. What is pressed on the board does not reach the model. The answer to one question leaves the page when the next is asked, so it never stands under a question that it does not answer, also when the model fails.
-- Cost if wrong: a route hears of its limit 2,055 bytes before it, and not 6,850.
+- Cost if wrong: a route hears of its limit 343 bytes before it, and not 6,850.
 
 **D65. The guides are in `docs/agent-ui`, and every block of code in them is held by a test (FORMA-529).** The five READMEs were right, tested, and 3,170 lines: too long for somebody who comes for the first time. The guides take what the READMEs teach, in the order in which a person needs it, and the website imports them at a commit. A guide that shows what does not work is worse than none, so nothing in one is only written.
 
@@ -2442,7 +2442,7 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 | The page of the ceiling, with every family | 66,485 | 64,409 |
 | The file that comes with the first call | | 7,474 bytes, 3,597 gzip |
 
-- **Not reached:** the build warns from 67,130 bytes, and the page with a tool and 6,000 characters is 695 over that. What the tools add was to be under 900, and is 1,272. The 372 between are `selectToolCalls` with the reader of arguments (224), the four things of `messages.ts` that the file is handed (about 90), and what the registry does for a call that is run by hand before the file is there.
+- **Not reached:** the build warned from 67,130 bytes when this was written, and the page with a tool and 6,000 characters was 695 over that. It warns from 68,157 since FORMA-654 (D63). What the tools add was to be under 900, and is 1,272. The 372 between are `selectToolCalls` with the reader of arguments (224), the four things of `messages.ts` that the file is handed (about 90), and what the registry does for a call that is run by hand before the file is there.
 - **Cost if wrong:** a stream that stops for one request at the first call of a visit, and a run that fails where a call was answered as failed before, when the file does not come. Taking it back is the import in `families/tools.ts`: with a static import of `tool-calls.ts` a page has everything from the start, and `load` gives nothing.
 
 ### 9.8 A page that draws again says why (FORMA-639)
@@ -2489,6 +2489,22 @@ Since then the sign that a request is on its way (FORMA-624) and what a review o
 | Plural forms and numbers | As before: the two sentences with a number have it in braces, and the standard's `pluralize` asks `Intl.PluralRules`. Nothing was added |
 
 - Cost if wrong: a list that is a file beside the code can fall behind it. The test that compares them is the guard, and it runs with the unit tests of the package.
+
+### 9.11 A surface on paper, and the colours of a component of the application (FORMA-654)
+
+**D70. On paper a surface is dark on white whatever the page is, and a surface sets seven names that a component of the application reads.** `basic.css` had no rule for print: a dark page printed dark, a list that scrolls printed what was in view, and a button printed as if one could press it. And a view of the application could not use what the surface had worked out, such as the colour of the words on the accent, because the names were private.
+
+| Question | Decided |
+|---|---|
+| Which colours on paper? | A fixed palette in `@media print`, set on the private names where they are resolved: white, black, two greys and one dark red. No name of the page is read there, the `--a2ui-color-*` ones included: a colour that was chosen for a screen, and a dark scheme above all, is not chosen for paper, and a printer leaves fills out. The accent is black, so nothing rests on a fill. `data.css` does the same for its own names |
+| What is whole? | A Row, a List in either direction, the row of tabs and a block of code have no end that is out of sight: what stood beside the rest goes to the next line. The label of the frame is a line of it and sticks to nothing. A Card, a picture and a heading stay on one sheet where they fit. A table has its headings as a group that a browser repeats on each sheet, and no row is cut in two |
+| What is not there? | What only a press makes sense of: a Button, the tabs that are not open, the field that filters a choice with the count under it, and the button for more rows of a table. What a person entered or chose is there: a field, a ticked box, a chosen option, a slider. The open tab is the heading of what stands under it |
+| A link with its address | No component of the package draws a link: a Text shows one as its words, and no address is in the page (D60). So the rule, `a[href^="http"]::after`, is for a link that a view of the application draws on a surface. An address of the page itself or of a mail is not repeated |
+| A dialog that is open | Prints as it stands on the screen. The renderer places it with styles of its own on the element, which a sheet without `!important` does not move (D34). The guide says so under what does not work yet |
+| Which names does a surface set? | Seven, in the same block that resolves the private ones: `--a2ui-text`, `--a2ui-text-quiet`, `--a2ui-accent`, `--a2ui-on-accent`, `--a2ui-line`, `--a2ui-surface` and `--a2ui-error`. Each is one `var()` of a private name, so it holds for a light and a dark page, under `.a2ui-light` and `.a2ui-dark`, and on paper. A Card sets `--a2ui-surface` and `--a2ui-text` again for what stands in it. No rule of the sheet reads one, so nothing that a surface shows has changed, and the pictures of the gallery are what they were. They are no `--a2ui-color-*`: those are what a page gives, and these are what a surface gives back |
+| `<progress>` and `<meter>` | The JSX types of `@getforma/core` have `value` and `max` for a progress, and the six attributes of a meter. Nothing else changed: the compiler takes both, a server writes the attribute, and for these two elements the attribute is the value in all three engines, since they have no state of their own beside it as a field has. A test in each engine holds that |
+
+- Cost if wrong: an application that wants its own colours on paper writes a rule in no layer for print, as it does for the screen. A view that paints a fill with `--a2ui-accent` under words in `--a2ui-on-accent` prints white on nothing where a printer leaves fills out: such a view says `print-color-adjust: exact`.
 
 ## 10. Seams for tickets that own no module above
 

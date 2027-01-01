@@ -368,9 +368,13 @@ properties of the standard's web renderers, which you set on `:root` or on anyth
 | `--a2ui-top` | The height of a header that stays at the top of your page, such as `64px`. The label of a surface stays in sight below it. Without it a sticky or fixed header covers the label | `0px` |
 | `--a2ui-line-height-body`, `--a2ui-line-height-headings`, `--a2ui-font-family-title`, `--a2ui-font-family-monospace` | Lines and families | Your page's, 1.2 for a heading, and a monospace family for code |
 | `--a2ui-color-muted`, `--a2ui-color-error`, `--a2ui-color-focus` | A caption and a hint, a failed rule, the focus ring. These three are Forma's | `--muted` of a Forma page; a red; the text colour |
+| `--a2ui-text`, `--a2ui-text-quiet`, `--a2ui-accent`, `--a2ui-on-accent`, `--a2ui-line`, `--a2ui-surface`, `--a2ui-error` | Nothing of a surface. The stylesheet sets them on each surface, for a component of your own that stands on one: the text and quiet text, the accent and the words on it, a line, what is behind the component, and an error, as the surface worked them out for a light or a dark page, under a class, and on paper | |
 
 In one element the surfaces come first, then what is being made, then what the agent asks. They stand apart by a margin above
 each but the first. If the element has a `gap`, take the margin away: `.a2ui-surface, .a2ui-status, .a2ui-questions { margin: 0; }`.
+
+On paper a surface is dark on white whatever your page is: it reads none of these names there. All of a row and of a
+list prints, and a button does not. [How it looks](../../docs/agent-ui/look.md) has the rest.
 
 `.a2ui-dark` or `.a2ui-light` on a surface or on anything around it fixes its scheme. Of two, one inside the other, the
 nearer one wins. The five names of a Forma page are not read under a class, since your page wrote them for its own scheme.

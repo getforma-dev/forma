@@ -6,9 +6,7 @@ export function Goal(props: GoalProps) {
   return (
     <div class="goal">
       <strong>{() => props.label}</strong>
-      <svg class="goal-bar" viewBox="0 0 100 4" aria-hidden="true">
-        <rect width={() => props.filled} height="4" />
-      </svg>
+      <progress class="goal-bar" max="100" value={() => props.filled} aria-label={() => props.label} />
       <p>{() => props.raised} of {() => props.target} {() => props.unit}</p>
       {createShow(() => props.give, () => (
         <p class="goal-give">

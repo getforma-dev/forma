@@ -605,7 +605,18 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   // Every name of the guide is read by the stylesheet, and each default that the guide gives is the one there.
   const names = [...new Set(proseOf(text.replaceAll('`', '')).match(/--a2ui-[a-z-]+[a-z]/g))];
   assert(names.length >= 18, `${names.length} names`);
-  for (const name of names) assert(sheet.includes(`var(${name}`) || name === '--a2ui-color-' || name === '--a2ui-spacing-xs', name);
+  /** The names that a surface sets, for a component of the application to read: each from what the sheet worked out, and read by no rule of it. */
+  const SET = ['--a2ui-text', '--a2ui-text-quiet', '--a2ui-accent', '--a2ui-on-accent', '--a2ui-line', '--a2ui-surface', '--a2ui-error'];
+  for (const name of names) assert(SET.includes(name) || sheet.includes(`var(${name}`) || name === '--a2ui-color-' || name === '--a2ui-spacing-xs', name);
+  for (const name of SET) {
+    assert(names.includes(name) && new RegExp(`\\n {4}${name}: var\\(--_a2ui-[a-z-]+\\);`).test(sheet) && !new RegExp(`var\\(${name}[,)]`).test(sheet), name);
+    assert(read('packages/a2ui/README.md').includes(`\`${name}\``), `the README names ${name}`);
+  }
+  says('A surface sets these and reads none of them');
+  // The component of the guide is styled with them alone: no name of the page, and no colour of its own.
+  const own = text.split('### A component of your own')[1].split('\n## ')[0];
+  const rules = blocksOf(own).filter(({ language }) => language === 'css').map(({ code }) => code).join('');
+  assert(rules.includes('var(--a2ui-accent)') && rules.includes('var(--a2ui-on-accent)') && !/var\(--(?:bg|fg|muted|accent|border)\b|#[0-9a-f]{3}/.test(rules), rules);
   for (const range of ['--a2ui-spacing-xs', '--a2ui-spacing-l', '--a2ui-color-on-secondary', '--a2ui-color-on-surface', '--a2ui-color-on-input']) assert(sheet.includes(`var(${range}`), range);
   for (const [name, fallback] of [['--a2ui-border-radius', '0.5rem'], ['--a2ui-border-width', '1px'], ['--a2ui-grid-base', '0.5rem'], ['--a2ui-font-scale', '1.2'], ['--a2ui-line-height-headings', '1.2'], ['--a2ui-top', '0px']]) assert(sheet.replaceAll(/\s+/g, '').includes(`var(${name},${fallback})`), `${name}: ${fallback}`);
   for (const name of ['--bg', '--fg', '--muted', '--accent', '--border']) assert(sheet.includes(`var(${name}`) && text.includes(`\`${name}\``), name);
@@ -615,8 +626,11 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   // The layer, the classes, and that it has no rule for print.
   assert.match(sheet, /@layer a2ui\s*\{/);
   for (const name of text.match(/`a2ui-[a-z-]+`/g)) assert(sheet.includes(`.${name.slice(1, -1)}`), name);
-  assert(!/print/.test(sheet));
-  says('`basic.css` has no rule for print');
+  // On paper: the sheet has its rules, and the guide says what they do and asks for none of the page's own.
+  assert(/@media print \{/.test(sheet) && !/@media print/.test(text));
+  says('| Print | Dark on white, whatever your page is and whatever colours it names.');
+  says('A dialog that is open prints as it stands on the screen');
+  for (const paper of ['--_a2ui-bg: #fff;', '--_a2ui-fg: #000;', '.a2ui-button, .a2ui-tab:not([aria-selected="true"])']) assert(sheet.split('@media print {')[1].includes(paper), paper);
   // What moves: once in 1.6 seconds, after half a second, in an eighth of a second, and only for who did not ask for less.
   says('once in about three seconds');
   const moves = [...sheet.matchAll(/(?<![\w-])(animation|transition): ([^;}]+)/g)];

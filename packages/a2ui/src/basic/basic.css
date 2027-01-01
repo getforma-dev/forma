@@ -39,6 +39,19 @@
     --_a2ui-error: var(--a2ui-color-error, light-dark(#b3261e, #ffb4ab));
     --_a2ui-focus: var(--a2ui-color-focus, var(--_a2ui-fg));
 
+    /*
+     * The colours as they are worked out here, for a component of the application that stands on a surface: its text and
+     * its quiet text, the accent and the words on it, a line, what is behind it, and an error. They hold for a light and
+     * a dark page, under a class that fixes the scheme, and on paper. The sheet sets them and reads none of them.
+     */
+    --a2ui-text: var(--_a2ui-fg);
+    --a2ui-text-quiet: var(--_a2ui-muted);
+    --a2ui-accent: var(--_a2ui-primary);
+    --a2ui-on-accent: var(--_a2ui-on-primary);
+    --a2ui-line: var(--_a2ui-line);
+    --a2ui-surface: var(--_a2ui-bg);
+    --a2ui-error: var(--_a2ui-error);
+
     --_a2ui-radius: var(--a2ui-border-radius, 0.5rem);
     --_a2ui-stroke: var(--a2ui-border-width, 1px);
 
@@ -76,6 +89,34 @@
       --_a2ui-muted: var(--a2ui-color-muted, color-mix(in oklab, var(--_a2ui-fg) 68%, var(--_a2ui-bg)));
       --_a2ui-line: var(--a2ui-color-border, color-mix(in oklab, var(--_a2ui-fg) 14%, var(--_a2ui-bg)));
       --_a2ui-primary: var(--a2ui-color-primary, light-dark(#2f55c8, #a9bcff));
+    }
+
+    /*
+     * On paper a sheet is white whatever the page is. Dark on white, for a dark page too and for one with colours of
+     * its own: a colour that was chosen for a screen is not chosen for paper, and a printer leaves a background out. So
+     * no name of the page is read here. The accent is the colour of the text, so that nothing rests on a fill.
+     */
+    @media print {
+      --_a2ui-bg: #fff;
+      --_a2ui-fg: #000;
+      --_a2ui-muted: #444;
+      --_a2ui-line: #999;
+      --_a2ui-edge: #666;
+      --_a2ui-surface: #fff;
+      --_a2ui-on-surface: #000;
+      --_a2ui-input: #fff;
+      --_a2ui-on-input: #000;
+      --_a2ui-primary: #000;
+      --_a2ui-on-primary: #fff;
+      --_a2ui-secondary: #fff;
+      --_a2ui-on-secondary: #000;
+      --_a2ui-error: #8c1d18;
+      --_a2ui-focus: #000;
+
+      /* Also under a class that makes the surface dark: what a browser draws itself, such as a box to tick, is light. */
+      &:is(.a2ui-surface, .a2ui-status, .a2ui-questions) { color-scheme: light; }
+      /* What the page says beside its surfaces has no ground of its own, and paper is white. */
+      > :is(.a2ui-questions-text, .a2ui-status-text) { color: var(--_a2ui-fg); }
     }
 
     /*
@@ -477,6 +518,9 @@
       border-radius: var(--_a2ui-radius);
       background: var(--_a2ui-surface);
       color: var(--_a2ui-on-surface);
+      /* For a component of the application in a card: what is behind it there, and its text. */
+      --a2ui-surface: var(--_a2ui-surface);
+      --a2ui-text: var(--_a2ui-on-surface);
 
       /* As high as the card too, if the card is stretched. Not a picture or an icon, which would lose its shape. */
       > :not(img, svg) { flex-grow: 1; }
@@ -934,6 +978,37 @@
       /* A forced palette draws a transparent line too. Only the open tab has one that is seen. */
       .a2ui-tab:not([aria-selected="true"]) { border-block-end-color: Canvas; }
       .a2ui-choice[aria-invalid="true"] > .a2ui-options { border-inline-start-color: CanvasText; }
+    }
+
+    /* On paper nothing can be pressed, and nothing can be moved into sight. */
+    @media print {
+      /* The label is a line of the frame, and no request is on its way. */
+      > .a2ui-surface-label { position: static; }
+      > .a2ui-surface-label::after { display: none; }
+
+      /* All of a row and of a list: what stood beside the rest and out of sight goes to the next line. */
+      .a2ui-row, .a2ui-list, .a2ui-list[data-direction="horizontal"], .a2ui-tabs-list, .a2ui-text > pre { overflow: visible; }
+      .a2ui-row, .a2ui-list[data-direction="horizontal"] { flex-wrap: wrap; }
+      .a2ui-text > pre { white-space: pre-wrap; }
+      .a2ui-text-field textarea { max-block-size: none; }
+      /* One thing stays on one sheet where it fits there. */
+      .a2ui-card, .a2ui-image, .a2ui-checkbox, .a2ui-text > :is(h1, h2, h3, h4, h5, h6) { break-inside: avoid; }
+      .a2ui-text > :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
+
+      /*
+       * What only a press makes sense of is not there: a button, the tabs that are not open, the field that filters the
+       * options of a choice. What a person entered or chose is: a field, a box that is ticked, a slider.
+       */
+      .a2ui-button, .a2ui-tab:not([aria-selected="true"]), .a2ui-choice > input[type="search"], .a2ui-choice > .a2ui-count { display: none; }
+
+      /*
+       * A link with where it leads, which nobody can follow on paper. No component of the package draws one: a Text
+       * shows a link as its words. This is for a component of the application that stands on the surface.
+       */
+      a[href^="http"]::after {
+        content: " (" attr(href) ")";
+        overflow-wrap: anywhere;
+      }
     }
   }
 

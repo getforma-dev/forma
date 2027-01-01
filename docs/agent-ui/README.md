@@ -60,14 +60,15 @@ So an agent, or a model behind it, can arrange what you built and cannot bring a
 
 ## What it costs a page
 
-Measured on the page of the quickstart, by its own build, on 2026-12-26.
+Measured on the page of the quickstart, by its own build, on 2026-12-26. The stylesheet was measured again on
+2027-01-01, with its rules for paper.
 
 | | Bytes, gzip |
 |---|---|
 | The two agent UI packages, with all 18 components | 64,071 |
 | `@getforma/core`, which draws them | 24,350 |
 | All script of the page, with its service worker | 90,743 |
-| The stylesheet of the components, with the page's own | 5,781 |
+| The stylesheet of the components, with the page's own | 6,132 |
 
 A page that only shows a sentence needs none of this, which is the first point of the list above. On the server each
 person has a thread for each conversation, in a store that you choose. With a model, each press and each sentence is

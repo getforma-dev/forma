@@ -25,6 +25,24 @@ const press = (page: Page): Promise<void> => page.evaluate(() => globalThis.stag
 const reports = (page: Page): Promise<string[]> => page.evaluate(() => globalThis.stage.codes());
 const field = (page: Page): Promise<unknown> => page.evaluate(() => { const { value, selectionStart } = document.activeElement as HTMLInputElement; return [value, selectionStart]; });
 
+test('a progress and a meter of a view show a value that changes: core writes the attribute, and the browser draws by it', async ({ page }) => {
+  const read = await page.evaluate(() => {
+    const { h, createSignal, createRoot } = rig.core;
+    const [raised, setRaised] = createSignal(25);
+    const [bar, gauge] = createRoot(() => [
+      h('progress', { max: '100', value: () => raised() }) as HTMLProgressElement,
+      h('meter', { min: 0, max: 200, low: 50, high: 150, optimum: 100, value: () => raised() }) as HTMLMeterElement,
+    ]);
+    document.body.append(bar!, gauge!);
+    const now = (): unknown[] => [bar!.value, bar!.position, bar!.getAttribute('value'), gauge!.value, gauge!.getAttribute('value')];
+    const first = now();
+    setRaised(80);
+    return [first, now(), [gauge!.min, gauge!.max, gauge!.low, gauge!.high, gauge!.optimum]];
+  });
+  // The element has no value of its own beside the attribute, as a field has: what a server wrote and what the page writes are one.
+  expect(read).toEqual([[25, 0.25, '25', 25, '25'], [80, 0.8, '80', 80, '80'], [0, 200, 50, 150, 100]]);
+});
+
 test.describe('two-way binding', () => {
   const FORM = [
     { id: 'root', component: 'Column', children: ['name', 'shown', 'list'] }, { id: 'name', component: 'Entry', label: 'Name', value: at('/form/name') }, text('shown', at('/form/name')),
