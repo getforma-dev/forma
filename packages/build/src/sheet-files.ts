@@ -13,7 +13,7 @@
  */
 import type { Plugin } from 'esbuild';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { addressesIn, lineAt, withAddresses } from './css-read.js';
 
@@ -60,8 +60,9 @@ export class SheetFiles {
       if (!SHEET_FILE.test(file.toLowerCase())) return unanswered(`${shownPath(file)} is neither a picture nor a font (${KINDS.join(', ')})`);
       const [installed] = /^.*?[\\/]node_modules[\\/]/.exec(realpathSync(sheet)) ?? [];
       if (installed !== undefined && !real.startsWith(installed)) return unanswered(`${shownPath(real)} is no file of an installed package, and the sheet of a package can name no other`);
-      // A page preloads the copy. Under a second name the browser would load the same font twice.
-      if (this.copies(real)) return SERVED + encodeURIComponent(basename(real)) + rest;
+      // A page preloads the copy. Under a second name the browser would load the same font twice. `native` spells the name
+      // as the folder does, where a file system ignores case and the address has another.
+      if (this.copies(real)) return SERVED + encodeURIComponent(basename(realpathSync.native(real))) + rest;
       return SERVED + this.nameOf(real, file) + rest;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? String(error);
@@ -70,7 +71,7 @@ export class SheetFiles {
     // The output is one folder, so the name of a font that `fontDir` copies there has always led to it.
     const [, name] = /^(?:\.\/)?([^/?#]+)/.exec(address) ?? [];
     const copy = this.fontDir !== undefined && name !== undefined && basename(file) === decoded(name) ? join(this.fontDir, decoded(name)) : undefined;
-    return copy !== undefined && existsSync(copy) && this.copies(realpathSync(copy)) ? address : unanswered(`there is no file ${shownPath(file)}`);
+    return copy !== undefined && existsSync(copy) && readdirSync(this.fontDir!).includes(basename(copy)) && this.copies(realpathSync(copy)) ? address : unanswered(`there is no file ${shownPath(file)}`);
   }
 
   /** Whether the build copies this font from `fontDir` under its own name. */
@@ -78,13 +79,16 @@ export class SheetFiles {
     return this.fontDir !== undefined && real.endsWith('.woff2') && existsSync(this.fontDir) && dirname(real) === realpathSync(this.fontDir);
   }
 
-  /** The name in the output: that of the file in plain letters, so that it is the same in an address, and the hash. */
+  /**
+   * The name in the output: that of the file in plain letters, so that it is the same in an address, and the hash. In small
+   * ones, because two names that differ in nothing else are one file on many systems, and a server compares them exactly.
+   */
   private nameOf(real: string, file: string): string {
     const known = this.watch ? undefined : this.read.get(file);
     if (known !== undefined) return known;
     const bytes = readFileSync(real);
     const ending = extname(file);
-    const plain = basename(file, ending).replace(/[^\w-]+/g, '-').slice(0, 100);
+    const plain = basename(file, ending).replace(/[^\w-]+/g, '-').slice(0, 100).toLowerCase();
     const name = `${plain}.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}${ending.toLowerCase()}`;
     this.files.set(name, bytes);
     this.read.set(file, name);
@@ -111,7 +115,7 @@ export class SheetFiles {
         builder.onResolve({ filter: /^/, namespace: 'file' }, ({ kind, path, importer }) => {
           if (kind === 'import-rule') return path.startsWith('/') ? { path, external: true } : undefined;
           if (kind !== 'url-token') return undefined;
-          if (!isRelative(path)) return /^(?:\/|$)/.test(path) ? { path, external: true } : undefined;
+          if (!isRelative(path)) return { path, external: true };
           const found = this.addressOf(path, importer), watchFiles = [fileOf(path, importer).file];
           if (typeof found === 'string') return { path: found, external: true, watchFiles };
           if (!unanswered) return { errors: [{ text: `url(${path}): ${found.reason}` }], watchFiles };
@@ -123,7 +127,8 @@ export class SheetFiles {
           const css = readFileSync(path, 'utf8');
           if (!/image-set\(/i.test(css)) return undefined;
           const contents = withAddresses(css, ({ kind, value }) => (kind === 'image' ? `url(${cssString(value)})` : undefined));
-          return { contents, loader: path.endsWith('.module.css') ? 'local-css' : 'css' };
+          // The class names of a module are the bundler's to change only where the one who bundles lets it.
+          return { contents, loader: path.endsWith('.module.css') ? builder.initialOptions.loader?.['.module.css'] ?? 'local-css' : 'css' };
         });
       },
     };

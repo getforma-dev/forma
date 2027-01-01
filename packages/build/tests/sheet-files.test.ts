@@ -120,7 +120,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
 `);
       if (way === 'tailwind') tailwind(app);
       const { manifest } = await from(app.root, () => build(way === 'page' ? page(app, "import './main.css';\n") : entries(app, sheet, { tailwind: way === 'tailwind' })));
-      const names = ['a-b.png', 'c-1-.png', 'd-e.png', 'F.png', 'g.webp', 'h.avif', 'i.svg', '-.gif', '50-.jpg'].map((name, i) => hashed(name, files[i]!));
+      const names = ['a-b.png', 'c-1-.png', 'd-e.png', 'f.png', 'g.webp', 'h.avif', 'i.svg', '-.gif', '50-.jpg'].map((name, i) => hashed(name, files[i]!));
       expect(brought(app), way).toEqual([...names].sort());
       const css = app.text(manifest.routes['/'].css[0]!);
       for (const name of names) expect(css, `${way} ${name}`).toContain(`/_assets/${name}`);
@@ -232,7 +232,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
     app.write('src/pin.png', 'x'.repeat(1234));
     const lines: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((...args) => { lines.push(...args.join(' ').split('\n')); });
-    const line = '      pictures and fonts that its sheets name: 1, 1,234 B in all; not counted, a browser loads those that the page shows';
+    const line = '      pictures and fonts that its sheets name: 1, 1,234 B in all; not counted, a browser loads those that the page shows. The row of each in sw.js, about 60 B gzip, is counted in the JavaScript of every route that has any';
     await build(page(app, "import './map.css';\n"));
     expect(lines.filter(each => each.includes('pictures and fonts'))).toEqual([line]);
     expect(JSON.parse(app.text('size-report.json')).routes[0].sheetFiles).toEqual({ count: 1, raw: 1234 });
@@ -243,6 +243,71 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect(app.text('size-report.json')).not.toContain('sheetFiles');
     expect(app.text('sw.js')).toContain('cache.match(request)');
     expect(app.text('sw.js')).not.toMatch(/image|font/);
+  });
+
+  it('have a row each in the worker, which is JavaScript of every route: a build that is over for it says so, and the number of the report is right', async () => {
+    const app = application();
+    const sheet = (count: number): void => {
+      app.write('src/flags.css', Array.from({ length: count }, (_, i) => `.f${i} { background: url(./f/${i}.svg); }\n`).join(''));
+      for (let i = 0; i < count; i++) app.write(`src/f/${i}.svg`, `<svg id="${i}"/>`);
+    };
+    const config = (app: Application): BuildConfig => page(app, "import './flags.css';\n", { sizeBudgets: { version: 1, routes: { '/': { javascript: { error: 9000 } } } } });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    sheet(1);
+    const one = (await build(config(app))).sizes[0]!.worker.gzip;
+    sheet(101);
+    const many = (await build(config(app))).sizes[0]!.worker.gzip;
+    expect((many - one) / 100).toBeGreaterThan(55);
+    expect((many - one) / 100).toBeLessThan(65);
+    sheet(200);
+    await expect(build(config(app))).rejects.toThrow(/BUILD-819 .*, the largest parts \(estimated\) sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B, /);
+  }, 60_000);
+
+  it('have one name whatever the case of an address, and it is the name of the file that is there', async () => {
+    const app = application();
+    // One file where the system ignores case, and two with one content where it does not.
+    for (const file of ['src/img/Pin.png', 'src/img/pin.png']) app.write(file, 'pin');
+    for (const file of ['src/fonts/Inter.woff2', 'src/fonts/inter.woff2']) app.write(file, 'inter');
+    app.write('src/main.css', '.a { background: url(img/Pin.png); }\n.b { background: url(img/pin.png); }\n@font-face { font-family: a; src: url(fonts/inter.woff2); }\n');
+    const { manifest } = await build({ ...entries(app, app.at('src/main.css')), fontDir: app.at('src/fonts') });
+    const named = [...app.text(manifest.routes['/'].css[0]!).matchAll(/\/_assets\/([^)"']+)/g)].map(([, name]) => name!);
+    expect(named.slice(0, 2)).toEqual([hashed('pin.png', 'pin'), hashed('pin.png', 'pin')]);
+    expect(named).toHaveLength(3);
+    const there = readdirSync(app.dist);
+    for (const name of named) {
+      expect(there, name).toContain(name);
+      expect(Object.keys(manifest.assets)).toContain(name);
+    }
+    // A copy that is found by its name alone is found by that name exactly, on every system.
+    const sheet = app.write('src/styles/other.css', '@font-face { font-family: a; src: url(INTER.woff2); }\n');
+    await expect(build({ ...entries(app, sheet), fontDir: app.at('src/fonts') })).rejects.toThrow('INTER.woff2: there is no file');
+  });
+
+  it('leave every address that is not relative as it is, beside one that is', async () => {
+    const addresses = ['?x', '#x', '?x#y', '/static/a.png', '//example.com/a.png', 'https://example.com/a.png', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'about:invalid', 'blob:x'];
+    for (const way of ['page', 'inputs']) {
+      const app = application();
+      app.write('src/pin.png', 'pin');
+      const sheet = app.write('src/main.css', addresses.map((address, i) => `.a${i} { background: url("${address}"); }\n`).join('') + '.pin { background: url(pin.png); }\n');
+      const { manifest } = await build(way === 'page' ? page(app, "import './main.css';\n") : entries(app, sheet));
+      const css = app.text(manifest.routes['/'].css[0]!).replaceAll(/["']/g, '');
+      addresses.forEach((address, i) => expect(css, `${way} ${address}`).toContain(`.a${i}{background:url(${address})}`));
+      expect(brought(app), way).toEqual([hashed('pin.png', 'pin')]);
+    }
+  });
+
+  it('leave the class names of a module in cssEntries as they are, with image-set() too, and a page has its own', async () => {
+    const app = application();
+    app.write('src/a.png', 'a');
+    app.write('src/card.module.css', '.card { background: image-set("a.png" 1x); }\n.plain { background: url(a.png); }\n');
+    for (const input of [app.at('src/card.module.css'), app.write('src/main.css', '@import "./card.module.css";\n')]) {
+      const { manifest } = await build(entries(app, input));
+      expect(app.text(manifest.routes['/'].css[0]!)).toMatch(/^\.card\{background:image-set\(.+\)\}\.plain\{/);
+    }
+    const { manifest } = await build(page(app, "import styles from './card.module.css';\ndocument.title = styles.card;\n"));
+    const [, name] = /^\.([\w-]+)\{background:image-set/.exec(app.text(manifest.routes['/'].css[0]!)) ?? [];
+    expect(name).not.toBe('card');
+    expect(app.text(manifest.routes['/'].js[0]!)).toContain(`"${name}"`);
   });
 
   it('in watch mode: a changed picture, a missing one that comes, and the sheet of the last good build until then', async () => {

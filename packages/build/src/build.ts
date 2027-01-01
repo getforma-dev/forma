@@ -1313,7 +1313,8 @@ async function buildInto(config: BuildConfig, shownDir: string, { css, files: sh
     // swapped in, so the previous output stays as it was (L-21).
     // Verified by: packages/build/tests/route-size.test.ts > "fails the build with BUILD-819 when a route's Forma code is over the ceiling, leaving no output"
     // Verified by: packages/build/tests/route-size.test.ts > "fails the build with BUILD-819 when a route's JavaScript is over 75 KiB, unless the route is declared a canvas, and a canvas is held to 365 KiB"
-    const workerSource = workerSourceFor(config, manifest, frameFile ? [frameFile] : [], [...sheetFiles.files.keys(), ...[...retained].filter(file => SHEET_FILE.test(file))]);
+    const listed = [...sheetFiles.files.keys(), ...[...retained].filter(file => SHEET_FILE.test(file))];
+    const workerSource = workerSourceFor(config, manifest, frameFile ? [frameFile] : [], listed);
     const worker = workerSize(workerSource);
     const sizes = routeSizes(manifest.routes, metafiles, assets, distDir, {
       classes,
@@ -1336,7 +1337,7 @@ async function buildInto(config: BuildConfig, shownDir: string, { css, files: sh
     };
     console.log(`\n${formatSizeReport(sizeReport).join('\n')}`);
     for (const notice of developmentNotices(metafiles)) console.log(`\n   ${notice}`);
-    const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets));
+    const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets, listed.length));
     // Retain measurements outside the staged product even if publication is refused.
     mkdirSync(dirname(config.sizeReportJson!), { recursive: true });
     writeFileAtomic(config.sizeReportJson!, serializeSizeReport(sizeReport));

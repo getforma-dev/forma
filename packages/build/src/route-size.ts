@@ -203,7 +203,8 @@ export interface RouteSize extends ByteSizes {
   worker: ByteSizes;
   /**
    * The pictures and fonts that the route's sheets name (sheet-files.ts), and their bytes as written. In no other
-   * figure: a browser loads one when something on the page needs it. Absent where the sheets name none.
+   * figure: a browser loads one when something on the page needs it. What `worker` has of them is the row of each in
+   * `sw.js`. Absent where the sheets name none.
    */
   sheetFiles?: { count: number; raw: number };
   /** All the JavaScript the route ships: `files` and `worker`. The class's JavaScript ceiling is measured on `javascript.gzip`. */
@@ -521,7 +522,7 @@ const time = (ms: number): string => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).to
 const classOf = (size: RouteSize): string => `${CLASS_LABEL[size.class]}${size.canvas && size.class !== 'no-interactive-region' && size.class !== 'navigation-group' ? ', canvas' : ''}`;
 
 const sheetFilesLine = ({ sheetFiles }: RouteSize): string[] => (sheetFiles
-  ? [`      pictures and fonts that its sheets name: ${sheetFiles.count}, ${bytes(sheetFiles.raw)} B in all; not counted, a browser loads those that the page shows`] : []);
+  ? [`      pictures and fonts that its sheets name: ${sheetFiles.count}, ${bytes(sheetFiles.raw)} B in all; not counted, a browser loads those that the page shows. The row of each in ${WORKER_FILE}, about 60 B gzip, is counted in the JavaScript of every route that has any`] : []);
 
 /** The report as the build prints it: one line per route, then the worker, the frame document and the times. */
 export function formatSizeReport(report: SizeReport): string[] {
@@ -594,8 +595,11 @@ export interface RoutePart {
   gzip: number;
 }
 
-/** The source files in a route's scripts, the largest first. For a route that is over: what to look at. */
-export function routeParts(size: Pick<RouteSize, 'files'>, metafiles: readonly Metafile[], assets: Record<string, string>): RoutePart[] {
+/**
+ * The source files in a route's scripts, and the worker that it registers, the largest first. For a route that is over:
+ * what to look at. `listed` is how many pictures and fonts of sheets have a row in the worker.
+ */
+export function routeParts(size: Pick<RouteSize, 'files' | 'worker'>, metafiles: readonly Metafile[], assets: Record<string, string>, listed = 0): RoutePart[] {
   const packages = new Map<string, string | undefined>();
   const parts = new Map<string, RoutePart>();
   for (const [path, output] of metafiles.flatMap((metafile) => Object.entries(metafile.outputs))) {
@@ -608,7 +612,9 @@ export function routeParts(size: Pick<RouteSize, 'files'>, metafiles: readonly M
       parts.set(input, part);
     }
   }
-  return [...parts.values()].sort((a, b) => b.gzip - a.gzip);
+  const rows = listed > 0 ? ` (with a row for each of ${bytes(listed)} pictures and fonts that style sheets name)` : '';
+  const worker: RoutePart[] = size.worker.gzip > 0 ? [{ name: WORKER_FILE + rows, metric: 'javascript', gzip: size.worker.gzip }] : [];
+  return [...worker, ...parts.values()].sort((a, b) => b.gzip - a.gzip);
 }
 
 /** A dependency's file by its package, wherever it is installed; the application's own by its path. */
