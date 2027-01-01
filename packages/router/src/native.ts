@@ -13,6 +13,7 @@ type Owner = { id: string; parent: string | null; contract: string; reuseKey: st
 const PAGE = 'application/vnd.forma.navigation+json';
 const IDENTITIES = ['app', 'build', 'group', 'layout', 'context', 'policy', 'policyProfile'] as const;
 const statuses = new Set([200, 404, 410, 500, 503]);
+const OWNER = ['id', 'parent', 'contract', 'reuseKey', 'propsDigest', 'outlet'] as const;
 function ownerRecords(value: unknown, allowed: readonly string[]): Owner[] {
   if (!Array.isArray(value) || value.length < 1 || value.length > 32) throw new NavigationError('ROUTER_OWNER_LIMIT');
   const seen = new Set<string>();
@@ -22,7 +23,7 @@ function ownerRecords(value: unknown, allowed: readonly string[]): Owner[] {
     seen.add(item.id);
     for (const key of ['contract', 'reuseKey', 'propsDigest']) if (typeof item[key] !== 'string' || !/^[a-f0-9]{64}$/.test(item[key])) throw new NavigationError('ROUTER_OWNER_DIGEST');
     if (index < value.length - 1 ? typeof item.outlet !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(item.outlet) : item.outlet !== null) throw new NavigationError('ROUTER_OUTLET');
-    return { id: item.id, parent: item.parent, contract: item.contract, reuseKey: item.reuseKey, propsDigest: item.propsDigest, outlet: item.outlet, ...(item.html === undefined ? {} : { html: item.html, state: item.state }) };
+    return { ...Object.fromEntries(OWNER.map(key => [key, item[key]])), ...(item.html === undefined ? {} : { html: item.html, state: item.state }) } as Owner;
   });
 }
 function outletOf(node: HTMLElement, owner: Owner, initial = false): HTMLElement | undefined {
@@ -31,7 +32,7 @@ function outletOf(node: HTMLElement, owner: Owner, initial = false): HTMLElement
   if (candidates.length !== 1 || candidates[0].tagName !== 'DIV' || candidates[0].getAttribute('data-forma-outlet') !== owner.outlet || (!initial && candidates[0].childNodes.length)) throw new NavigationError('ROUTER_OUTLET');
   return candidates[0];
 }
-function sameOwner(a: Owner, b: Owner) { return ['id', 'parent', 'contract', 'reuseKey', 'propsDigest', 'outlet'].every(k => a[k as keyof Owner] === b[k as keyof Owner]); }
+function sameOwner(a: Owner, b: Owner) { return OWNER.every(k => a[k] === b[k]); }
 function islandCount(scope: NativeScope) { return [...scope.root.querySelectorAll('[data-forma-island]')].filter(host => !scope.outlet?.contains(host)).length; }
 function release(scopes: readonly NativeScope[]) {
   const errors: unknown[] = []; for (const scope of [...scopes].reverse()) try { scope.dispose(); } catch (error) { errors.push(error); }
