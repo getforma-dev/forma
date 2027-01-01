@@ -2597,10 +2597,12 @@ The whole rule, entry by entry of what a context can hold. Each row is tried by 
 | Where is it asked? | In `RunRequest::respond`, which `respond_as` and the two of `ThreadRequest` end in, after every refusal and before anything is saved. The trait, the code `BUDGET_SPENT` and its status 429 are as they were |
 | What takes one? | The table in the documentation of `RunBudget` has every way a request can end, and `crates/forma-ag-ui/tests/ledger.rs` holds each row with a ledger that counts. Nothing is taken by a refusal, by a request for the thread and by open questions that are asked once more. A run takes one however it ends |
 | The thread cannot be saved after the yes | The request has taken one, and nothing gives it back. A way back would be a second call into the application at the moment when its store has just failed |
+| The page leaves before its run has begun | While the ledger is asked, its question is dropped, and a ledger that takes before it answers has taken one. After the yes, while the thread is saved, one is taken and the work is not called. Nothing gives it back |
+| What a handler does before `respond` | It is done before the ledger is asked, also for a person who has nothing left. So what costs something belongs into the work. A `Conversation` only reads the state and the request there |
 | Two requests at one moment with one run left | Both are asked. That one of them hears yes is the ledger's to hold, by taking and answering in one step |
 | A ledger that does not answer | It is asked in the future of the request, and not in the task that saves: when the connection goes, the question goes with it, and the thread is free |
 
-- Cost if wrong: an application that counted requests in `allow`, and not runs, counts fewer.
+- Cost if wrong: an application that counted requests in `allow`, and not runs, counts fewer. One whose handler pays for something before `respond` pays for it also when the ledger then says no.
 
 **D81. A run keeps a bounded value under one name.** `Run::keep` had no cap, so one later field of what a conversation keeps could grow a thread without end, and a thread is read and saved with every request.
 
@@ -2619,17 +2621,22 @@ The whole rule, entry by entry of what a context can hold. Each row is tried by 
 
 | Question | Decided |
 |---|---|
-| The rule | The bridge's, from `follow`, `draw`, `paint`, `heirsIn` and `inherit` of `packages/a2ui/src/bridge/index.ts`: an activity that is gone takes its surfaces with it, one that is new or says something else is drawn from its start, and one that says the same is left alone. Of two activities that make one surface the later one of the conversation has it |
+| The rule | The bridge's, from `follow`, `draw`, `paint`, `heirsIn` and `inherit` of `packages/a2ui/src/bridge/index.ts`: an activity that is gone takes its surfaces with it, one that is new or says something else is drawn from its start, and one that says the same is left alone. A full paint that only says again what its activity said is decided for each surface: one that is there and is the activity's own stays, and the others are made anew. Of two activities that make one surface the later one of the conversation has it |
 | How are the two held together? | By one file of steps, `packages/a2ui/tests/fixtures/second-tab.json`: the test page in `crates/forma-a2ui/tests/testing.rs`, and the bridge with a client, the surfaces and a keyboard in `packages/a2ui/e2e/second-tab.spec.ts`, in three engines |
 | A page that is loaded again | `SurfacePage::reload` is a new page and has nothing that anybody typed, as before. A page that stays open sends the request for its thread with `run` |
 | What else differed, and is the bridge's now | A snapshot of the messages that carries an activity of any kind names them all. A full paint without messages, and one of another kind of activity, takes the surfaces of its activity away. A snapshot with `replace: false` changes nothing of an activity that is there. A surface belongs to the activity that drew it last, and a message of another activity for it fails the test. A change that creates a surface of another activity takes it over with a full paint |
-| What still differs | Which surface a request names after a run that painted none: the test page names the last one by its id, and the bridge the one that was painted last and is not in doubt. A server answers both with the same surfaces, in full paints or in changes |
+| What still differs: the surface that a request names | After a run that painted none the test page names the last one by its id, and the bridge the one that was painted last and is not in doubt. A server answers both with the same surfaces, in full paints or in changes |
+| What still differs: a surface that another activity drew since | A full paint that only says its activity again takes it back. The test page makes it anew. The bridge can keep the surface that is there, and then leaves the data of the other activity in it |
+| What still differs: an activity of another kind | The page's store keeps it, and the test page does not. So `replace: false` on its id draws a surface in the test page and nothing on a page. And one that turns into a surface keeps its place in the conversation on a page, and goes to the end in the test page, so another activity can have a surface that both make |
+| Who meets the last two? | Only an agent written by hand. This crate gives each surface an activity of its own, and its activities are of no other kind |
 
 - Cost if wrong: a test that relied on a field being empty after another tab's run finds what a person has there.
 
 **D83. An answer to a question is taken when its run begins, also when that run fails before anything was shown.** A newcomer found that a run which fails before `show` saved anything has taken the answer all the same. It stays so. The server cannot know whether the application had done its deed by then, and a yes that is taken twice may order twice. So the question is closed with the request, the page sends the answer again where it did not hear of the run, and `Turn::answers` gives it again, with the question as the server kept it and so with an id that is used once on a thread. That id is what an application keeps with its deed, to look at its own record first. To take the answer only when `show` has saved would leave a question open that an order has already gone out for.
 
-- Cost if wrong: an application that does its deed on `turn.input.answers()` alone, and fails before `show`, never does it. `Turn::answers` is what the guides teach.
+Only a page that still has the answer sends it again. A person who says yes and then closes or reloads the page before the run begins leaves a thread that has taken the answer, a deed that is not done and no open question, and nobody sends the answer again. So an agent that finds its deed undone asks anew, with a new id.
+
+- Cost if wrong: an application that does its deed on `turn.input.answers()` alone, and fails before `show`, never does it. `Turn::answers` is what the guides teach. And one that only waits for the answer to come again never does the deed of a person who reloaded the page in that moment.
 
 ## 10. Seams for tickets that own no module above
 

@@ -531,6 +531,10 @@ impl<C: Conversation> Turn<'_, C> {
     /// asks the question no more, and the server cannot know what the run had done by then. So an answer that is to
     /// do something once comes here a second time, and never to `turn.input.answers()` alone.
     ///
+    /// **Only a page that still has the answer sends it again.** One that was closed or loaded again has it no more,
+    /// and the thread asks nothing, so nobody sends it. An agent that finds then that its deed is not done asks anew,
+    /// with a new id.
+    ///
     /// That earlier run may have done what its answers allow, or a part of it, or nothing: it is stopped when the
     /// page goes away. So look at your own state, which [`show`](Self::show) saved, and do what is missing. Where
     /// the state cannot say it, keep the id of the question with what was done: an id is used once on a thread.

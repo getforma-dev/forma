@@ -408,7 +408,8 @@ impl WebOrigin {
 ///
 /// The [`RunBudget`] is asked after all of these and after whatever your handler refuses
 /// itself: by [`respond`](Self::respond), at the moment when the run is about to be opened.
-/// So a request that starts no run takes nothing from the ledger.
+/// So a request that starts no run takes nothing from the ledger, and what your handler does
+/// before `respond` runs also for an owner whose ledger is empty.
 ///
 /// # A page that does not know what was asked
 ///
@@ -852,7 +853,8 @@ impl<O> RunRequest<O> {
     ///
     /// The application's [`RunBudget`] is asked here, and nowhere before: when `work` is about
     /// to be called and nothing is saved yet. A request that was refused until now has taken
-    /// nothing from the ledger.
+    /// nothing from the ledger. What your handler did before this call it did without the
+    /// ledger's yes, so what costs something belongs into `work`.
     ///
     /// # Errors
     ///

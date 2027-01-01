@@ -67,6 +67,11 @@ impl Default for Limits {
 /// | Hears no from the ledger: `BUDGET_SPENT` | Asked. Whether a no takes something is the ledger's own |
 /// | Opens its run, however that run ends | Takes one |
 /// | Was allowed, and its thread could not be saved in that moment: `STORE_FAILED` or `THREAD_CHANGED` | Has taken one. Nothing gives it back |
+/// | Is left by its page before its run has begun: while the ledger is asked, or after the yes while the thread is saved | May have taken one. The work is not called, and nothing gives it back |
+///
+/// What your handler does before `RunRequest::respond` is done before the ledger is asked, also
+/// for an owner who has nothing left. So put what costs something, such as a call to a paid
+/// service, into the work that you give to `respond`.
 ///
 /// Two requests at the same moment with one run left are both asked, each on its own. That
 /// only one of them hears yes is the ledger's to hold: take one and answer in one step, as
