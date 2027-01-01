@@ -298,6 +298,12 @@ export function stackAround(project: Project): string | null {
   return project.mode === 'stack' ? null : (ancestors(project.root).slice(1).find(isFormaStack) ?? null);
 }
 
+/** What `command`, which needs a Forma Stack app, says in this TypeScript-only one; its next line is STACK_APP_LINE (BB-057). */
+export function needsStackApp(command: string, project: Project): string {
+  const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
+  return `${command} needs a Forma Stack app: ${why}`;
+}
+
 /** What an answer about a TypeScript-only app says of the Stack app around it. */
 export const INSIDE_STACK_INFO = "this package is a TypeScript-only app inside a Forma Stack app; this answer is not about that app's admin/ or its server";
 

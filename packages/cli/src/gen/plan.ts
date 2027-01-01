@@ -5,7 +5,7 @@
 
 import { CliRefusal, UsageError } from '../core/codes.js';
 import { readBuildConfig, type BuildConfig } from '../core/entries.js';
-import { findProject, STACK_APP_LINE, stackAround, type Project } from '../core/project.js';
+import { findProject, needsStackApp, STACK_APP_LINE, type Project } from '../core/project.js';
 import { showInvisible } from '../core/render.js';
 import { assertVersionsMatch, readVersions } from '../core/versions.js';
 import type { Door } from './door.js';
@@ -58,10 +58,7 @@ export function shownDiff(diff: string): { text: string; replaced: number } {
 /** Plans what `req` adds to the app around `cwd`, or refuses, in the door's words. */
 export function planAdd(req: AddRequest, cwd: string, cliVersion: string, door: Door): AddPlan {
   const project = findProject(cwd);
-  if (project.mode !== 'stack') {
-    const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
-    throw new CliRefusal('CLI-003', `forma add needs a Forma Stack app: ${why}`, [STACK_APP_LINE]);
-  }
+  if (project.mode !== 'stack') throw new CliRefusal('CLI-003', needsStackApp('forma add', project), [STACK_APP_LINE]);
   assertVersionsMatch(readVersions(project, cliVersion, cwd));
   const config = readBuildConfig(project);
   return req.kind === 'page' ? addPage(project, config, req, door) : addIsland(project, config, req, door);

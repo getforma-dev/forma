@@ -42,7 +42,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, ownInstall, readJsonFile, restoreCommand, type Project } from './core/project.js';
+import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, needsStackApp, ownInstall, readJsonFile, restoreCommand, STACK_APP_LINE, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { adminLinked } from './core/install-links.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
@@ -180,10 +180,12 @@ interface Started {
 /**
  * CLI-015's next lines in a Stack app: the launch, and before it the install
  * where admin/ has no CLI (BB-241), each for the folder forma ran in (BB-259).
- * None anywhere else, where the code's own line stands. `note`: what the
- * message says of a link that is in the way of that install (BB-292).
+ * In a TypeScript-only app, which has no admin/, no line runs a file there, and
+ * `needs` is the message (BB-296). In no app the code's own line stands.
+ * `note`: what the message says of a link that is in the way of that install
+ * (BB-292).
  */
-function installThenLaunch({ cwd, cliVersion }: Started): { next?: string[]; note?: string } {
+function installThenLaunch({ cwd, cliVersion }: Started): { next?: string[]; note?: string; needs?: string } {
   let project: Project;
   let from: string;
   try {
@@ -192,7 +194,7 @@ function installThenLaunch({ cwd, cliVersion }: Started): { next?: string[]; not
   } catch {
     return {};
   }
-  if (project.mode !== 'stack') return {};
+  if (project.mode !== 'stack') return { next: [STACK_APP_LINE], needs: needsStackApp('forma mcp', project) };
   const bin = path.join(project.root, ...BIN_UNDER_ROOT);
   // Only from outside the root (a linked admin/) does a folder's name stand in the way there: one that is not plain gives the root's own line.
   const there = path.relative(from, bin).split(path.sep).join('/');
@@ -243,10 +245,10 @@ export function mcpLaunch(bin: string, started?: Started): { root: string; modul
     }
   }
   if (realRoot === null) {
-    const { next, note } = started ? installThenLaunch(started) : {};
+    const { next, note, needs } = started ? installThenLaunch(started) : {};
     throw new CliRefusal(
       'CLI-015',
-      binMessage(
+      needs ?? binMessage(
         `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; ${note || "install @getforma/cli in the app's admin/ and launch it from the app root"}`,
         'the bin is at ',
         real,

@@ -33,6 +33,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `forma verify full` compiled a crate again in every run where the crate had a
   `build.rs` once, and `target/` was then copied from another checkout. It now
   compiles it once.
+- `forma mcp` says in a TypeScript-only app that it needs a Forma Stack app, as
+  `forma agents` does. It suggested a command that runs a file in `admin/`, a
+  folder that such an app does not have.
 - The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]
