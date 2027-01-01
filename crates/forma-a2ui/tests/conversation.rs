@@ -1564,6 +1564,12 @@ async fn an_origin_that_a_browser_writes_otherwise_stops_the_start_and_the_error
         "http://localhost:3000",
         "http://127.0.0.1:3000",
         "http://[::1]:3000",
+        "http://[::ffff:102:304]",
+        "http://[::102:304]",
+        "http://[1:0:0:2::3]",
+        "http://[1:0:2:3:4:5:6:7]",
+        // A last part that is no number in hexadecimal either.
+        "https://shop.0xyz",
     ] {
         assert_eq!(start(origin), None, "{origin}");
     }
@@ -1579,6 +1585,9 @@ async fn an_origin_that_a_browser_writes_otherwise_stops_the_start_and_the_error
         ("http://shop.example:080", "http://shop.example"),
         ("https://shop.example:", "https://shop.example"),
         ("http://[0:0:0:0:0:0:0:1]:3000", "http://[::1]:3000"),
+        ("http://[::ffff:1.2.3.4]", "http://[::ffff:102:304]"),
+        ("http://[::1.2.3.4]", "http://[::102:304]"),
+        ("http://[1:0:2:3:4:5:6::]", "http://[1:0:2:3:4:5:6:0]"),
     ] {
         let says = start(origin).unwrap_or_else(|| panic!("{origin:?} was taken"));
         let named = says.contains(&format!("Setup::origin is {origin:?}"));
@@ -1605,6 +1614,10 @@ async fn an_origin_that_a_browser_writes_otherwise_stops_the_start_and_the_error
         "https://shop.example:+80",
         "https://shop example",
         "https://127.1",
+        "http://0x7f000001",
+        "http://127.0.0.0x1",
+        "http://127.0.0.0X1",
+        "http://127.0.0.0x",
         "https://[::1",
         "https://gr\u{f6}\u{df}e.example",
         "https://shop.example\nhttps://evil.example",
@@ -1615,6 +1628,9 @@ async fn an_origin_that_a_browser_writes_otherwise_stops_the_start_and_the_error
             named && says.contains("\"https://shop.example\""),
             "{origin}: {says}"
         );
+        // Who wrote a name as people read it is told how to find the spelling of a browser.
+        let is_international = origin.contains("gr\u{f6}\u{df}e");
+        assert_eq!(says.contains("xn--"), is_international, "{says}");
     }
 }
 

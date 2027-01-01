@@ -1192,13 +1192,16 @@ fn location_origin(text: &str) -> Option<String> {
     let authority: Authority = rest.get(..end)?.parse().ok()?;
     let host = authority.host().to_ascii_lowercase();
     let host = match host.strip_prefix('[').and_then(|it| it.strip_suffix(']')) {
-        Some(address) => format!("[{}]", address.parse::<std::net::Ipv6Addr>().ok()?),
+        Some(address) => format!("[{}]", ipv6(address.parse().ok()?)),
         None => host,
     };
     let is_name = |byte: u8| byte.is_ascii_alphanumeric() || b"-._".contains(&byte);
     // A name whose last part is a number is an address, which a browser writes as four numbers.
     let last = host.trim_end_matches('.').rsplit('.').next()?;
-    let is_address = last.bytes().all(|byte| byte.is_ascii_digit());
+    let is_address = match last.strip_prefix("0x") {
+        Some(digits) => digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => last.bytes().all(|byte| byte.is_ascii_digit()),
+    };
     if authority.as_str().contains('@')
         || host.is_empty()
         || !(host.starts_with('[') || host.bytes().all(is_name))
@@ -1219,6 +1222,29 @@ fn location_origin(text: &str) -> Option<String> {
     }
 }
 
+/// An address as a browser writes it: its eight numbers in hexadecimal, with the first of the longest runs of zeros left
+/// out. `Display` writes the last two of some addresses as `1.2.3.4`, which no browser does.
+fn ipv6(address: std::net::Ipv6Addr) -> String {
+    let numbers = address.segments();
+    let zeros = |from: usize| numbers[from..].iter().take_while(|it| **it == 0).count();
+    let (mut start, mut length) = (0, 0);
+    for from in 0..numbers.len() {
+        if zeros(from) > length {
+            (start, length) = (from, zeros(from));
+        }
+    }
+    let write = |numbers: &[u16]| {
+        let numbers: Vec<String> = numbers.iter().map(|it| format!("{it:x}")).collect();
+        numbers.join(":")
+    };
+    // One zero alone is written.
+    if length < 2 {
+        return write(&numbers);
+    }
+    let (before, after) = (&numbers[..start], &numbers[start + length..]);
+    format!("{}::{}", write(before), write(after))
+}
+
 /// Holds [`Setup::origin`] to the text that a browser writes: the page compares it with its own `location.origin`,
 /// and with another spelling it would draw every surface anew, which nobody sees.
 fn check_origin(origin: &str) -> Result<(), StartError> {
@@ -1227,10 +1253,25 @@ fn check_origin(origin: &str) -> Result<(), StartError> {
         Some(written) => {
             let path = origin.get(written.len()..).unwrap_or_default();
             let has_path = origin.starts_with(&written) && path.starts_with('/') && path.len() > 1;
-            let path = if has_path { ". The path of the page goes into Setup::path" } else { "" };
+            let path = if has_path {
+                ". The path of the page goes into Setup::path"
+            } else {
+                ""
+            };
             format!("Setup::origin is {origin:?}, and a browser writes that origin as {written:?}: write it so, because the page compares it with its own location.origin{path}")
         }
-        None => format!("Setup::origin is {origin:?}, which is no origin: write the scheme and the host that people open, and the port where it is not the scheme's own, as in \"https://shop.example\" or \"http://localhost:3000\""),
+        None => {
+            let address = origin
+                .split_once("://")
+                .map_or(origin, |(_, address)| address);
+            let host = address.split(['/', '?', '#']).next().unwrap_or_default();
+            let spelling = if host.is_ascii() {
+                ""
+            } else {
+                ". A browser writes a name with such letters in its xn-- form, which location.origin in the console of the page shows"
+            };
+            format!("Setup::origin is {origin:?}, which is no origin: write the scheme and the host that people open, and the port where it is not the scheme's own, as in \"https://shop.example\" or \"http://localhost:3000\"{spelling}")
+        }
     };
     Err(StartError::Origin(says))
 }
