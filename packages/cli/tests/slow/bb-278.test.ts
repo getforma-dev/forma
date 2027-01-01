@@ -110,7 +110,11 @@ describe.skipIf(process.platform === 'win32')('BB-278: no stale crate of another
       const at = feature(main, null);
       rmSync(path.join(at, 'apps/bakery/build.rs'));
       expect(await verify(at, runEnv)).toEqual({ clean: [expect.stringContaining('-p shop')], rust: [] });
-      expect(await verify(at, runEnv)).toEqual({ clean: [], rust: [] });
+      const next = await verify(at, runEnv);
+      expect(next.rust).toEqual([]);
+      if (runEnv === env) expect(next.clean).toEqual([]);
+      // In a folder that checkouts share, a program that does not say where it was built is built again each time: this app's, on Linux.
+      else expect(next.clean.join('\n')).not.toMatch(/-p (?:shop|apart)\b/);
     }
     // Beside what main's build script left, main's library is found as before.
     for (const [rel, name] of [['crates/shop/src/lib.rs', 'shop'], ['apart/src/lib.rs', 'apart']]) {
