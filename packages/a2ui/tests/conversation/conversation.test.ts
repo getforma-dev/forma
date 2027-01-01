@@ -443,30 +443,62 @@ describe('what must not happen to a person', () => {
     const loop = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place="list"]'), tools: pageTools(registry2), tell: outcome => told.push(outcome) });
     const before = agent.requests.length;
     const outcome = await loop.say('Go on');
-    expect([outcome.kind, outcome.code, 'result' in outcome]).toEqual(['failed', 'TOOL_ROUNDS', false]);
+    expect([outcome.kind, outcome.code, 'result' in outcome, outcome.afterTool]).toEqual(['failed', 'TOOL_ROUNDS', false, true]);
     expect(agent.requests.length - before).toBe(9);
     talk.dispose();
     loop.dispose();
   });
 
-  it('once a tool of the page has run, the outcome is that of the request with its results, and the agent had the words of the person before it', async () => {
-    const call = [...message('m1', 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c1' })];
-    const ends: [Answer | 'lost', string, string][] = [[() => refuse(500, 'STORE_FAILED'), 'failed', 'http'], ['lost', 'failed', 'network'], [() => refuse(409, 'THREAD_BUSY'), 'busy', 'http']];
-    for (const [end, kind, failure] of ends) {
-      const { agent, asked, place } = page(marked(), call, ...(end === 'lost' ? [] : [end]));
-      const sent: typeof fetch = (url, init) => (end === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
+  it('after a tool of the page nobody is told to try again: an agent that is down, one that is busy, one that names a time, a network that is gone, and eight rounds', async () => {
+    const LOOK = 'The assistant could not finish. Look at the page before you try again.';
+    const called = (id: string) => [...message(`m-${id}`, 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: id, toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: id, delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: id })];
+    const later = (): Response => new Response(JSON.stringify({ error: 'Too many requests.', code: 'TOO_MANY_REQUESTS' }), { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '42' } });
+    let n = 0;
+    const again: Answer = () => called(`again-${n += 1}`);
+    /** What the agent does with the results, what the outcome is, and what a person read of the same before any tool ran. */
+    const ends: [name: string, answers: (Answer | Response)[], kind: string, failure: string | undefined, code: string | undefined, before: string][] = [
+      ['down', [() => refuse(503, 'STORE_FAILED')], 'failed', 'http', 'STORE_FAILED', 'The assistant did not get that. Try again.Load the page again'],
+      ['busy', [() => refuse(409, 'THREAD_BUSY')], 'busy', 'http', 'THREAD_BUSY', 'The assistant is still answering. Try again in a moment.'],
+      ['a time', [later()], 'busy', 'http', 'TOO_MANY_REQUESTS', 'Not right now. Try again in 42 seconds.'],
+      ['lost', [], 'failed', 'network', undefined, 'The assistant did not get that. Try again.Load the page again'],
+      ['rounds', Array.from({ length: 8 }, () => again), 'failed', undefined, 'TOOL_ROUNDS', ''],
+    ];
+    for (const [name, answers, kind, failure, code, before] of ends) {
+      const { agent, asked, place, notice } = page(marked(), called('c1'), ...answers as Answer[]);
+      const sent: typeof fetch = (url, init) => (name === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
       const registry = createToolRegistry();
-      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
-      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: () => undefined });
+      const seats = vi.fn(() => '4');
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, seats, 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: tellPerson(notice) });
       const outcome = await talk.say('Book a table');
-      // By its kind nothing tells it from a request that never came to the agent.
-      expect([outcome.kind, outcome.result?.failure?.kind], String(end)).toEqual([kind, failure]);
-      // And the agent had the words, and had answered them.
-      expect(asked()).toEqual(end === 'lost' ? ['words'] : ['words', 'results']);
+      // By its kind nothing tells it from a request that never came to the agent. The mark does.
+      expect([outcome.kind, outcome.result?.failure?.kind, outcome.code, outcome.afterTool], name).toEqual([kind, failure, code, true]);
+      // The agent had the words, and had answered them, and the tool has run.
+      expect(asked().slice(0, 2), name).toEqual(name === 'lost' ? ['words'] : ['words', 'results']);
       expect(agent.requests[0]?.messages.at(-1)?.content).toBe('Book a table');
       expect(selectMessages(talk.client.store).map(({ content }) => content)).toContain('Your table is booked.');
+      expect(seats.mock.calls.length, name).toBe(name === 'rounds' ? 9 : 1);
+      expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent], name).toEqual([LOOK, 'Load the page again']);
+      expect(notice.textContent, name).not.toMatch(/Try again|did not get/);
       talk.dispose();
+
+      // The same end of the first request, before any tool: the agent has nothing, and the sentences are as they were.
+      if (name === 'rounds') continue;
+      const plain = page(marked(), ...(name === 'a time' ? [later()] : answers) as Answer[]);
+      const first = conversation({ url: '/agent', catalogs: [basicCatalog], place: plain.place, ...(name === 'lost' && { fetch: () => Promise.reject(new TypeError('Failed to fetch')) }), tools: pageTools(registry), tell: tellPerson(plain.notice) });
+      const early = await first.say('Book a table');
+      expect([early.kind, 'afterTool' in early, plain.notice.textContent], name).toEqual([kind, false, before]);
+      first.dispose();
     }
+    // An answer after a tool has the mark too, and nothing is said of it.
+    const { place, notice } = page(marked(), called('c9'), message('m9', 'Four seats are free.'));
+    const registry = createToolRegistry();
+    registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
+    expect(await talk.say('Book a table')).toMatchObject({ kind: 'done', afterTool: true });
+    expect(notice.textContent).toBe('');
+    expect('afterTool' in await talk.say('Thanks')).toBe(false);
+    talk.dispose();
   });
 
   it('dispose ends a wait for a run of another page, and nothing is sent after it', async () => {

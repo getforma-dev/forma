@@ -94,11 +94,12 @@ while the agent waits for an answer to its question. Each gives an `Outcome`, an
 | `waiting`, `behind` | While the conversation opens: a run of another page is open and this one asks again; the thread did not come, so the page may not show everything. |
 | `missing` | Something of the page is not there: a surface that the server drew is not live, or the page names no thread. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again |
 
-Once a tool of the page has run, the outcome is that of the request which carried its results. The agent got what the
-person asked for with the request before, and may have done a part of it, also after `busy` and where `failure.kind` is
-`http` or `network`. An agent that is stopped after eight rounds gives `failed` with the code `TOOL_ROUNDS`, and no
-`outcome.result`. Nothing in an outcome says that a tool ran, so in a page with tools a `tell` of your own should not
-ask for the same thing again after these: let the person look at the page first.
+Once a tool of the page has been called, the outcome is that of the request which carried its results, and it has
+`outcome.afterTool`. The agent got what the person asked for with the request before, and may have done a part of it.
+So `tellPerson` tells nobody to try again there: after `busy`, after `failed` of any kind, and for an agent that is
+stopped after eight rounds, which gives `failed` with the code `TOOL_ROUNDS`, and no `outcome.result`, the person reads
+"The assistant could not finish. Look at the page before you try again." A `tell` of your own does the same where
+`outcome.afterTool` is there.
 
 `TOO_LARGE` and `STATE_NOT_KEPT` come as `failed` when the agent's code passed the error of `turn.show()` on, which is the usual
 `turn.show().await?`, and as `refused` when it went on after it. Nothing was changed either way.

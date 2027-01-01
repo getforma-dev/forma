@@ -17,7 +17,7 @@ const WORDS = {
   waiting: 'The assistant is still working.',
   /** An answer broke off. What the agent did may be on the page already, and is on the server. */
   cut: 'The connection was lost. Look at the page before you try again.',
-  /** The agent began, and stopped with an error, or the page could not read its answer to the end. It may have done a part, or all of it, and the page may show it. */
+  /** The agent began, and stopped with an error, or the page could not read its answer to the end, or a request failed after the agent had called a tool of the page. It may have done a part, or all of it, and the page may show it. */
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
@@ -82,19 +82,20 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  */
 export function tellPerson(element: Element, words: Partial<PersonWords> = {}): (outcome: Outcome) => void {
   const all = { ...WORDS, ...words };
-  return ({ kind, code = '', status = 0, result }) => {
+  return ({ kind, code = '', status = 0, result, afterTool }) => {
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
-    // Only these two say that nothing of the agent came, and only of the last request: once a tool of the page has run,
-    // that is the one with its results, and the agent had the person's words before it. An outcome does not say so, and
-    // the sentence is `failed` all the same. After every other failure the agent may have done what it was asked.
-    const hasBegun = kind === 'failed' && result && !/^(?:http|network)$/.test(result.failure?.kind ?? '');
+    // Only these two say that nothing of the agent came, and only of the last request: once the agent has called a tool
+    // of the page, that is the one with the results, and the agent had the person's words before it. So nothing after
+    // a tool says "try again". After every other failure the agent may have done what it was asked.
+    const hasBegun = kind === 'failed' && (afterTool || result && !/^(?:http|network)$/.test(result.failure?.kind ?? ''));
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
     // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.
-    const word: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
+    const found: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
+    const word = afterTool && found === 'busy' ? 'stopped' : found;
     // An outcome of `busy` without a result was never sent, and has no such time.
-    const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
+    const seconds = !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
     const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word) && !isCutOff();
     if (sentence === undefined) return element.replaceChildren();

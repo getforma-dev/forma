@@ -480,12 +480,12 @@ answer that the page could not read to its end, as when the page is older than y
 runs its tools is gone: the agent may have done what it was asked. In a `tell` of your own you know both by
 `outcome.result.failure.kind`, which is neither `http` nor `network`.
 
-With [tools of the page](questions.md) there is an exception. Once a tool has run, the outcome is that of the request
-which carried its results. The agent got the person's words with the request before, and may have acted on them, also
-after `busy` and where `failure.kind` is `http` or `network`. An agent that is stopped after eight rounds gives
-`failed` with the code `TOOL_ROUNDS`, and no `outcome.result`. Nothing in an outcome says that a tool ran, and
-`tellPerson` writes the sentences of the table there too. In a page with tools, give `failed` and `busy` words of your
-own that ask the person to look at the page first.
+With [tools of the page](questions.md), a sentence of a person can take several requests. Once a tool has been called,
+the outcome is that of the request which carried its results, and it has `outcome.afterTool`. The agent got the
+person's words with the request before, and may have acted on them. So after a tool nobody is told to try again: after
+`busy`, after `failed` of any kind, and without a network, the person reads the sentence above, that the assistant
+could not finish. So they do when an agent is stopped after eight rounds, which gives `failed` with the code
+`TOOL_ROUNDS`, and no `outcome.result`. In a `tell` of your own, do the same where `outcome.afterTool` is there.
 
 The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
 it: the page would be gone, with what was typed. The page never loads itself again.

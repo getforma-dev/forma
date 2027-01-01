@@ -257,7 +257,7 @@ askPerson(talk, main.querySelector('#question')!);
 | What it may return | Text, or anything that is JSON. All results that wait may have 1 MiB together. For more, return an address or a part |
 | A tool that throws | The page hears the error through `reportError`, and the agent only that the tool failed |
 | The person says no | The tool does not run, and the agent hears `the person did not allow it` |
-| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS` |
+| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS`. After a tool, every outcome has `afterTool`, and a person is never told to try again: the agent may have acted already |
 
 The server has a description of its own of each tool that a page may answer, and a type that the result has to
 read as:

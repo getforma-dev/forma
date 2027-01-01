@@ -17,15 +17,16 @@ import type { ComponentImplementation } from '../renderer/types.js';
 import type { PageTools } from './tools.js';
 
 /**
- * What became of something that was to go to the agent. Once a tool of the page has run, this speaks of the request that
- * carried its results, and no longer of the first one: the agent got what the person asked for with that one, and may
- * have done a part, also after `busy` and after a failure of the kind `http` or `network`. Nothing in here says that a tool ran.
+ * What became of something that was to go to the agent. Once the agent has called a tool of the page, this speaks of
+ * the request that carried the results, and no longer of the first one: the agent got what the person asked for with
+ * that one, and may have done a part, also after `busy` and after a failure of the kind `http` or `network`. Then
+ * `afterTool` is there.
  * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
  * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
  * - `busy`, `asked`: the agent has nothing of it. Another request is under way, or the server has one. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
- * - `failed`: the agent did not get it, or it stopped with an error, or the page could not read its answer to the end: then `result.failure.kind` is neither `http` nor `network`, and it may have done a part or all of it. `code` and `status` say why, where the server did. `TOOL_ROUNDS`, for an agent that called the page's tools again and again, has no `result`.
+ * - `failed`: the agent did not get it, or it stopped with an error, or the page could not read its answer to the end: then `result.failure.kind` is neither `http` nor `network`, and it may have done a part or all of it. `code` and `status` say why, where the server did. `TOOL_ROUNDS`, for an agent that called the page's tools again and again, has no `result`, and has `afterTool`.
  * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything.
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
@@ -37,6 +38,8 @@ export interface Outcome {
   readonly status?: number;
   /** What the client gave, when a request went out. */
   readonly result?: RunResult;
+  /** The agent called a tool of the page for this, so it had the request of the person, and may have acted on it, whatever `kind` says of the request with the results. Not to be asked for again before the person has looked at the page. */
+  readonly afterTool?: true;
 }
 
 /** The surfaces of the page. */
@@ -265,12 +268,12 @@ export function conversation(options: ConversationOptions): Conversation {
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
     halves = [];
     let outcome = await once(asks, more);
-    for (let round = 0; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
+    let round = 0;
+    for (; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
       if (isDisposed) break;
-      if (round === MAX_ROUNDS) return { kind: 'failed', code: 'TOOL_ROUNDS' };
-      outcome = await once();
+      outcome = round === MAX_ROUNDS ? { kind: 'failed', code: 'TOOL_ROUNDS' } : await once();
     }
-    return whole(outcome);
+    return whole(round ? { ...outcome, afterTool: true } : outcome);
   };
 
   const told = (outcome: Outcome): Outcome => {
