@@ -269,9 +269,16 @@ scroll records, 32 automatic recovery keys per public build identity and 60
 history writes per 10s. Error codes contain no private query/form values. Storage
 failure or an exhausted recovery journal stops automatic recovery visibly.
 
+The journal allows one automatic document GET for each address and reason, and
+it counts only what a page does by itself. What the reader did in a document
+starts the count anew and needs no storage: a trusted click, pointerdown or
+keydown, a return to the tab after the document's first second, and Back or
+Forward to an entry that a router wrote.
+
 Document GET boundaries include unsupported routes/profile/adapter switches,
 unknown history positions, build/policy/assets/context mismatch, 401/403, invalid
 native responses, failed adoption after history commit and BFCache restoration.
-They can lose in-memory page/layout state. A fallback is never counted as a
+Each is a GET of the address with its fragment, also where that is the
+document's own address. They can lose in-memory page/layout state. A fallback is never counted as a
 passing smooth native transition. Public exports and source tests are described
 in [implementation and evidence](../../docs/design/router/README.md).

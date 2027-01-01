@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased]
+
+- A page no longer goes blank when its reader comes back to the tab a second
+  time, and a link to an address outside the routes works at every click
+  (FORMA-658). The guard against reload loops allows one automatic reload for
+  each address and reason in a tab, and it counted what the reader did as if
+  the page had done it. So the second return to the tab left an empty page with
+  "Recovery stopped. Refresh this page", the second click on such a link did
+  nothing, and Back after a reload could show one page under the address of
+  another. Now only what a page does by itself is counted. A click or a key
+  press of the reader, a return to the tab, Back and Forward always get their
+  fresh page, also where sessionStorage cannot be used. A loop is stopped as
+  before.
+- A reload that the router asks for also arrives where the address has a
+  fragment, such as `/about#team`. Before, a return to the tab or Back to such
+  an address emptied the page and loaded nothing.
+
 ## [3.2.0] - 2026-10-27
 
 - Release optional owned routing with browser, generated-HTML and typed native
