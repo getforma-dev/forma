@@ -74,11 +74,12 @@ describe('BB-253: what is said of an import from outside is true', () => {
     expect((await check(root)).unread).toEqual([]);
   });
 
-  it('control: an import that the build drops, and files that the lint would not read, get no line', async () => {
+  // FORMA-586 (review, m2): a style sheet outside the app got no line while only scripts were named. It is left out of the bundle, not read, so it is named as any file there is.
+  it('control: an import that the build drops, and a file that esbuild reads as text, get no line; a style sheet that is left out has its own', async () => {
     const root = lintApp(`import { type Shape } from '${FROM_HOME}';\nimport '@shared/clock/sheet.css';\nimport words from '@shared/clock/words.md' with { type: 'text' };\nconsole.log(words);\n`, {
       files: { ...MAIN, ...ALIAS, [`${CLOCK}/sheet.css`]: 'p { color: red }', [`${CLOCK}/words.md`]: 'hi' },
     });
     expect(await build(root)).toEqual({ files: [`${CLOCK}/sheet.css`, expect.stringContaining(`${CLOCK}/words.md`)] });
-    expect(await check(root)).toMatchObject({ found: [], unread: [] });
+    expect(await check(root)).toMatchObject({ found: [], unread: [expect.stringMatching(/^lint layer skipped "<outside-root>\/sheet\.css".*outside the app root/)] });
   });
 });
