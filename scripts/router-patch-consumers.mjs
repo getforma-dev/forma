@@ -19,25 +19,28 @@ import { join } from 'node:path';
 import { withOwnedServer } from './owned-server.mjs';
 import { commandInvocation } from './portable-command.mjs';
 
-// What a reader sees, as "address heading". A "-" is a page without its heading.
+// What a reader sees after each step, as "address heading". A "-" is a page without
+// its heading. A step for which the browser loaded no other page says so, or a router
+// that does nothing at all could pass for a repaired one.
+const SAME = ', same document';
 const apps = [
   { template: 'native-router', build: 'build:ssr', packages: ['core', 'build', 'compiler'], cases: [
     { name: 'two returns to the tab', act: returns('/', 2),
-      fault: ['/ Home', '/ -'], repaired: ['/ Home', '/ Home'] },
+      fault: ['/ Home', '/ -' + SAME], repaired: ['/ Home', '/ Home'] },
     { name: 'a reload, then Back, Forward and Back', act: backAfterReload('/about', 'About'),
-      fault: ['/ Home', '/about About', '/ About'], repaired: ['/ Home', '/about About', '/ Home'] },
+      fault: ['/ Home', '/about About', '/ About' + SAME], repaired: ['/ Home', '/about About', '/ Home'] },
     { name: 'two clicks on a link outside the routes', act: outsideLink,
-      fault: ['/sw.js -', '/ Home'], repaired: ['/sw.js -', '/sw.js -'] },
+      fault: ['/sw.js -', '/ Home' + SAME], repaired: ['/sw.js -', '/sw.js -'] },
     { name: 'a return to the tab at a fragment', act: returns('/about#x', 1),
-      fault: ['/about#x -'], repaired: ['/about#x About'] },
+      fault: ['/about#x -' + SAME], repaired: ['/about#x About'] },
   ] },
   // A page that the browser renders stays as it is when its reader returns to the tab.
   { template: 'dashboard', build: 'build', packages: ['core', 'build'], cases: [
     { name: 'a reload, then Back, Forward and Back', act: backAfterReload('/servers', 'Server Fleet'),
-      fault: ['/ Infrastructure Overview', '/servers Server Fleet', '/ Server Fleet'],
+      fault: ['/ Infrastructure Overview', '/servers Server Fleet', '/ Server Fleet' + SAME],
       repaired: ['/ Infrastructure Overview', '/servers Server Fleet', '/ Infrastructure Overview'] },
     { name: 'two clicks on a link outside the routes', act: outsideLink,
-      fault: ['/sw.js -', '/ Infrastructure Overview'], repaired: ['/sw.js -', '/sw.js -'] },
+      fault: ['/sw.js -', '/ Infrastructure Overview' + SAME], repaired: ['/sw.js -', '/sw.js -'] },
   ] },
 ];
 const json = path => JSON.parse(readFileSync(path, 'utf8'));
@@ -63,8 +66,8 @@ function run(cwd, executable, argv) {
   return result.stdout;
 }
 
-const see = page => page.evaluate(() =>
-  `${location.pathname}${location.hash} ${document.querySelector('#app h1')?.textContent ?? '-'}`);
+const see = page => page.evaluate(same =>
+  `${location.pathname}${location.hash} ${document.querySelector('#app h1')?.textContent ?? '-'}${window.before ? same : ''}`, SAME);
 const ready = page => page.waitForFunction(() =>
   document.querySelector('[data-forma-router-status]')?.textContent === 'Page ready');
 
@@ -81,8 +84,9 @@ async function after(page, act) {
   return see(page);
 }
 
-// The event that a browser fires when a reader comes back. A headless browser has
-// no other tab to go to. In the router's first second a return does nothing.
+// A reader leaves the tab and comes back. A headless browser has no other tab to go
+// to, so the two events are fired here; a tab that was never left is not returned to.
+// In the router's first second a return does nothing.
 function returns(path, times) {
   return async (page, origin) => {
     const seen = [];
@@ -91,7 +95,9 @@ function returns(path, times) {
       await ready(page);
       await page.waitForTimeout(1_100);
       seen.push(await after(page, () => page.evaluate(() => {
-        document.dispatchEvent(new Event('visibilitychange'));
+        let state;
+        Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+        for (state of ['hidden', 'visible']) document.dispatchEvent(new Event('visibilitychange'));
       })));
     }
     return seen;
