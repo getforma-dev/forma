@@ -188,11 +188,10 @@ sentence of the person and of the agent, and a press as one more sentence.
 
 **A press tells the model what the model wrote and what the person typed, and names the rest.** An entry of the
 context that the model wrote out, or bound to its own data or to a field, is told with its value. One that reads your
-records under `/app`, in any way, is named and not told:
-`The person pressed "watered". It also brought "name", from the application's data, which you are not shown.` So a
-record that you placed for the page does not reach your provider by a press. On a surface of your own screen only
-what a person typed into a field that you left empty is told. What `reply` wants the model to know beyond that, it
-says in a `Message::User` of its own.
+records under `/app`, in any way, is named and not told: `The person pressed "watered". It also brought "name", from
+the application's data, which you are not shown.` So a record that you placed for the page does not reach your
+provider by a press. On a surface of your own screen only what a person typed into a field that you always left empty
+is told. What `reply` wants the model to know beyond that, it says in a `Message::User` of its own.
 
 **A button that a model wrote can raise any name, with any context, behind any label.** The checks hold the screen to
 the catalog, and not to the truth. So `reply` decides by the name and the context of a press, never by what the button

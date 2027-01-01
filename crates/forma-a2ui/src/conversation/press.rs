@@ -17,24 +17,74 @@ use crate::agent::{one_line, quoted, APP, MAX_SHAPE};
 use crate::eval::{parse_template, Part};
 use crate::pointer;
 
-/// The name under which a thread keeps, for each surface of its screen, the members of the data that hold something
-/// of the application's.
+/// The name under which a thread keeps, for each surface of its screen, the members of the data that have held
+/// something of the application's.
 pub(super) const PLACED: &str = "forma.conversation.placed";
 
-/// For each surface of the screen, the members of its data that hold something of the application's.
-pub(super) type Placed = BTreeMap<String, Vec<String>>;
+/// How many surfaces a thread keeps that of, how many members of one, and how long the name of a member may be. Past
+/// the first the record of a surface that the screen does not make goes, and nothing on it is told. Past the other two
+/// every member of the surface counts as the application's.
+const MAX_SURFACES: usize = 64;
+const MAX_NAMED: usize = 100;
+const MAX_NAME: usize = 64;
+
+/// For each surface of the screen, the members of its data that have held something of the application's since the
+/// thread has had the surface. `None` for a surface with more of them than a record names: all of its data is taken
+/// for the application's.
+pub(super) type Placed = BTreeMap<String, Option<Vec<String>>>;
 
 pub(super) fn placed_of(kept: Option<&Value>) -> Placed {
     let placed = kept.and_then(|kept| Placed::deserialize(kept).ok());
     placed.unwrap_or_default()
 }
 
-/// The members of a surface's data that hold something of the application's, now that the screen wrote `model`.
+/// The members of a surface that the record has, if it has the surface and can name them.
+pub(super) fn members<'a>(placed: &'a Placed, surface_id: &str) -> Option<&'a [String]> {
+    placed.get(surface_id)?.as_deref()
+}
+
+/// Notes what the screen wrote into the data of a surface: `model`, on a page that `returned` this for it.
 ///
-/// A member holds nothing of it while the screen writes nothing there, or an empty text. Then what a page sends
-/// back from there was typed. It stays so when the screen writes back what the page `returned`, as a screen does that
-/// is drawn again while a person types. Anything else that the screen writes cannot be told from a record.
-pub(super) fn placed_now(
+/// A member holds nothing of the application's while the screen writes nothing there, or an empty text. Then what a
+/// page sends back from there was typed. It stays so when the screen writes back what the page returned, as a screen
+/// does that is drawn again while a person types. Anything else that the screen writes cannot be told from a record,
+/// **and the member counts as the application's from then on**: a page may still show the surface as it was, and what
+/// such a page brings from there is the record.
+pub(super) fn note(
+    placed: &mut Placed,
+    surface_id: &str,
+    model: &Value,
+    returned: Option<&BTreeMap<String, Value>>,
+) {
+    let before = placed.get(surface_id);
+    if matches!(before, Some(None)) {
+        return;
+    }
+    let before = before.and_then(Option::as_ref);
+    let mut now = placed_now(model, returned, before);
+    now.extend(before.into_iter().flatten().cloned());
+    now.sort_unstable();
+    now.dedup();
+    let names_all = now.len() <= MAX_NAMED && now.iter().all(|name| name.len() <= MAX_NAME);
+    placed.insert(surface_id.to_owned(), names_all.then_some(now));
+}
+
+/// Lets the record of surfaces go that the screen does not make, when a thread has had very many: a press on one of
+/// them is told nothing of.
+pub(super) fn bound(placed: &mut Placed, made: &[String]) {
+    let gone: Vec<String> = placed
+        .keys()
+        .filter(|id| !made.contains(id))
+        .cloned()
+        .collect();
+    let over = placed.len().saturating_sub(MAX_SURFACES);
+    for id in gone.into_iter().take(over) {
+        placed.remove(&id);
+    }
+}
+
+/// The members of a surface's data that hold something of the application's now.
+fn placed_now(
     model: &Value,
     returned: Option<&BTreeMap<String, Value>>,
     before: Option<&Vec<String>>,
@@ -57,8 +107,8 @@ pub(super) enum Whose<'a> {
     /// One that `Turn::write` wrote: what stands under `/app` is the application's, and all else the model's or the
     /// person's.
     Models,
-    /// One of the application's own screen, with the members of its data that hold something of the application's.
-    /// `None` when nobody knows them, or the page does not have the screen as the thread left it.
+    /// One of the application's own screen, with the members of its data that have held something of the
+    /// application's. `None` when nobody knows them.
     Screens(Option<&'a [String]>),
 }
 
@@ -204,36 +254,66 @@ mod tests {
     #[test]
     fn a_member_holds_nothing_of_the_application_while_the_screen_writes_nothing_or_what_was_typed()
     {
+        let mut placed = Placed::new();
         let model = json!({ "draft": "", "note": null, "name": "Ann", "rows": [], "paid": false, "echo": "Tea" });
         // The first time nobody knows what a page has: only what is empty was not placed.
-        let first = placed_now(&model, None, None);
-        assert_eq!(first, ["echo", "name", "paid", "rows"]);
+        note(&mut placed, "orders", &model, None);
+        assert_eq!(
+            members(&placed, "orders").unwrap(),
+            ["echo", "name", "paid", "rows"]
+        );
+        assert_eq!(members(&placed, "other"), None);
         // What the screen writes back as the page returned it stays the person's, if it was theirs before.
+        let typed = json!({ "draft": "Tea", "note": "Milk", "name": "Ann" });
         let returned = BTreeMap::from([
-            ("echo".to_owned(), json!("Tea")),
+            ("draft".to_owned(), json!("Tea")),
             ("name".to_owned(), json!("Ann")),
         ]);
-        let before = vec!["name".to_owned()];
-        let then = placed_now(&model, Some(&returned), Some(&before));
-        assert_eq!(then, ["name", "paid", "rows"]);
-        // A record in a field that was the person's is the application's from then on, whatever the page returns.
-        let placed = json!({ "draft": "Invoice 7" });
-        let returned = BTreeMap::from([("draft".to_owned(), json!("Tea"))]);
+        note(&mut placed, "orders", &typed, Some(&returned));
         assert_eq!(
-            placed_now(&placed, Some(&returned), Some(&Vec::new())),
-            ["draft"]
+            members(&placed, "orders").unwrap(),
+            ["echo", "name", "note", "paid", "rows"]
         );
+        // A record in a field that was the person's is the application's from then on: also when the screen empties
+        // the field again, and when a page returns the record. A page may still show the surface as it was.
+        let record = json!({ "draft": "Invoice 7" });
+        note(&mut placed, "orders", &record, Some(&returned));
+        note(&mut placed, "orders", &json!({ "draft": "" }), None);
         let returned = BTreeMap::from([("draft".to_owned(), json!("Invoice 7"))]);
-        let before = vec!["draft".to_owned()];
-        assert_eq!(
-            placed_now(&placed, Some(&returned), Some(&before)),
-            ["draft"]
-        );
-        assert_eq!(
-            placed_of(Some(&json!({ "orders": ["name"] })))["orders"],
-            ["name"]
-        );
+        note(&mut placed, "orders", &record, Some(&returned));
+        assert!(members(&placed, "orders")
+            .unwrap()
+            .contains(&"draft".to_owned()));
+        // The record is read back as it is kept, and what is no record is none.
+        assert_eq!(placed_of(Some(&json!(placed))), placed);
         assert!(placed_of(Some(&json!("no map"))).is_empty() && placed_of(None).is_empty());
+    }
+
+    #[test]
+    fn a_record_of_what_was_placed_is_bounded_and_past_its_bounds_nothing_is_the_persons() {
+        // More members than a record names, or one with a very long name: all of the surface is the application's,
+        // and stays so.
+        let many: serde_json::Map<String, Value> = (0..=MAX_NAMED)
+            .map(|n| (format!("m{n}"), json!(n)))
+            .collect();
+        let long = json!({ "n".repeat(MAX_NAME + 1): 1 });
+        for model in [Value::Object(many), long] {
+            let mut placed = Placed::new();
+            note(&mut placed, "wide", &model, None);
+            assert_eq!(placed.get("wide"), Some(&None));
+            note(&mut placed, "wide", &json!({ "draft": "" }), None);
+            assert_eq!(members(&placed, "wide"), None);
+        }
+        // Very many surfaces: those that the screen does not make go first, and then nothing of them is known.
+        let mut placed = Placed::new();
+        for n in 0..MAX_SURFACES + 5 {
+            note(&mut placed, &format!("s{n:03}"), &json!({ "a": 1 }), None);
+        }
+        let made = ["s000".to_owned(), "s068".to_owned()];
+        bound(&mut placed, &made);
+        assert_eq!(placed.len(), MAX_SURFACES);
+        assert!(members(&placed, "s000").is_some() && members(&placed, "s068").is_some());
+        assert_eq!(members(&placed, "s001"), None);
     }
 
     fn press(context: Value) -> (DecodedAction, Offered) {

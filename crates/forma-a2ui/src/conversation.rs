@@ -473,7 +473,7 @@ pub struct Turn<'a, C: Conversation> {
     /// What the press of this request brought, as a model is told it. It was decided when the request was taken.
     #[cfg(feature = "agent")]
     press: Option<String>,
-    /// For each surface of the screen, the members of its data that hold something of the application's.
+    /// For each surface of the screen, the members of its data that have held something of the application's.
     #[cfg(feature = "agent")]
     placed: press::Placed,
 }
@@ -614,7 +614,7 @@ impl<C: Conversation> Turn<'_, C> {
         self.surfaces.keep(&mut self.run);
         self.run.keep(SCREEN, json!(made));
         #[cfg(feature = "agent")]
-        let placed = self.placed_by(&screen);
+        let placed = self.placed_by(&screen, &made);
         #[cfg(feature = "agent")]
         self.run.keep(press::PLACED, json!(placed));
         if let Err(error) = self.run.save_state(state.clone()).await {
@@ -654,18 +654,18 @@ impl<C: Conversation> Turn<'_, C> {
         Ok(())
     }
 
-    /// For each surface of a screen, the members of its data that hold something of the application's: what a press
-    /// brings from any other member was typed into a field.
+    /// The record of what the application placed, with this screen in it: what a press brings from any other member
+    /// of a surface's data was typed into a field.
     #[cfg(feature = "agent")]
-    fn placed_by(&self, screen: &Screen) -> press::Placed {
+    fn placed_by(&self, screen: &Screen, made: &[String]) -> press::Placed {
         let returned = self.page.data.as_ref();
-        let surfaces = screen.0.iter().map(|(_, surface)| {
-            let id = surface.id();
-            let returned = returned.and_then(|data| data.surfaces.get(id));
-            let placed = press::placed_now(&surface.model(), returned, self.placed.get(id));
-            (id.to_owned(), placed)
-        });
-        surfaces.collect()
+        let mut placed = self.placed.clone();
+        for (_, surface) in &screen.0 {
+            let returned = returned.and_then(|data| data.surfaces.get(surface.id()));
+            press::note(&mut placed, surface.id(), &surface.model(), returned);
+        }
+        press::bound(&mut placed, made);
+        placed
     }
 
     /// Says in the log what the agent set in `entered` for nothing: the field stands on the page as it was, and
@@ -775,10 +775,8 @@ impl<C: Conversation> Turn<'_, C> {
             .filter(|call| call.function.name == tool)
             .map(|call| call.id.as_str())
             .collect();
-        let results = self.input.results().into_iter().rev();
-        results
-            .into_iter()
-            .find(|result| of_tool.contains(&result.tool_call_id.as_str()))
+        let mut results = self.input.results().into_iter().rev();
+        results.find(|result| of_tool.contains(&result.tool_call_id.as_str()))
     }
 
     /// Tells the person that what they asked was not done, with a code that the page has words for, such as
@@ -814,7 +812,8 @@ impl<C: Conversation> Turn<'_, C> {
     /// what was there before, and that can be used again. The thread is saved with the end of the run. If that fails,
     /// the first press on the surface takes it off the page.
     ///
-    /// A model writes a plan beside the surfaces of the screen (with the feature `agent`):
+    /// A model writes a plan beside the surfaces of the screen (with the feature `agent`). `Turn::draw` does all of
+    /// this in one call, and this is the same by hand, for an agent that does something between the parts:
     ///
     #[cfg_attr(feature = "agent", doc = "```no_run")]
     #[cfg_attr(not(feature = "agent"), doc = "```ignore")]
@@ -1439,10 +1438,8 @@ impl<C: Conversation> Conversations<C> {
             #[cfg(feature = "agent")]
             let press = match (&page.asks, page.offered()) {
                 (Asks::Action(action), Some(offered)) => {
-                    let is_current = input.page_shows(&Value::Null);
-                    let of_screen = placed.get(&action.surface_id).filter(|_| is_current);
                     let whose = if screen.contains(&action.surface_id) {
-                        press::Whose::Screens(of_screen.map(Vec::as_slice))
+                        press::Whose::Screens(press::members(&placed, &action.surface_id))
                     } else {
                         press::Whose::Models
                     };
@@ -1625,11 +1622,10 @@ impl<C: Conversation> Conversations<C> {
             }
             // A document brings its fields as the screen wrote them: what is empty there, a person fills.
             #[cfg(feature = "agent")]
-            let placed: press::Placed = {
+            let placed = {
                 let mut placed = press::placed_of(thread.kept(press::PLACED));
                 for (_, surface) in &screen.0 {
-                    let now = press::placed_now(&surface.model(), None, None);
-                    placed.insert(surface.id().to_owned(), now);
+                    press::note(&mut placed, surface.id(), &surface.model(), None);
                 }
                 placed
             };

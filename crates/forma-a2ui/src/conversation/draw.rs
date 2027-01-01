@@ -35,7 +35,7 @@ impl<C: Conversation> Turn<'_, C> {
     /// | The press was on | An entry of its context is told when |
     /// |---|---|
     /// | A surface that [`write`](Self::write) wrote, as [`draw`](Self::draw) does | It reads nothing under `/app`: it is written out, or bound to data that the model wrote or that a person typed into a field. An entry that reads `/app` in any way is named: by a path, from a row of a list that is there, in the arguments of a call, in a text with `${…}`, or as a whole object above it |
-    /// | A surface of your own screen | It is bound, and nothing else, to a member of the data where the screen wrote nothing or an empty text, or what the page returned from there: then what comes back was typed into a field. What you wrote out, or bound to anything that you placed, is named. So is everything on a page that does not have the screen as the thread left it |
+    /// | A surface of your own screen | It is bound, and nothing else, to a member of the data where the screen never wrote anything but an empty text, or what the page returned from there: then what comes back was typed into a field. What you wrote out, or bound to a member that you ever placed something in, is named |
     ///
     /// What cannot be told apart is not told. It is decided when the request is taken, from what the thread kept of
     /// the surface, so it holds after a restart too. A value that is told is bounded as the shape of your data is

@@ -7,6 +7,7 @@
 
 use std::convert::Infallible;
 use std::future::pending;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -139,6 +140,8 @@ struct Desk {
     model: Model,
     /// Whether the screen has the desk, or nothing.
     has_desk: bool,
+    /// The desk has a record in the field for the question.
+    places: AtomicBool,
     /// What `turn.asked()` gave in each request, each message with its role.
     asked: Mutex<Vec<Vec<String>>>,
     /// What `attempted` and `failed` heard.
@@ -159,6 +162,7 @@ impl Desk {
                 order: Order::default(),
             },
             has_desk: false,
+            places: AtomicBool::new(false),
             asked: Mutex::default(),
             attempts: Mutex::default(),
             log: Mutex::default(),
@@ -191,7 +195,7 @@ impl Desk {
 }
 
 /// The desk: a field that starts empty, one that starts with a record, a record as a text, and two buttons.
-fn desk(showing: &Showing<'_, Desk>) -> Result<Surface, Failed> {
+fn desk(app: &Desk, showing: &Showing<'_, Desk>) -> Result<Surface, Failed> {
     let ask = json!({ "event": { "name": "ask", "context": {
         "both": { "@call": "formatString", "args": { "value": "${/question}" } },
         "customer": { "@path": "/customer" },
@@ -200,6 +204,10 @@ fn desk(showing: &Showing<'_, Desk>) -> Result<Surface, Failed> {
         "topic": "billing",
     } } });
     let watered = json!({ "event": { "name": "watered", "context": { "name": "Desk literal" } } });
+    let question = match app.places.load(Ordering::Relaxed) {
+        true => "Record Secret",
+        false => showing.entered.text("desk", "question"),
+    };
     let mut surface = Surface::new("desk", showing.catalogs)?;
     surface
         .component(
@@ -230,7 +238,7 @@ fn desk(showing: &Showing<'_, Desk>) -> Result<Surface, Failed> {
         )?
         .component("label", "Text", json!({ "text": "Go" }))?
         // What the person typed so far is written back, as a screen does that is drawn again.
-        .data("/question", json!(showing.entered.text("desk", "question")))?
+        .data("/question", json!(question))?
         .data("/name", json!("Ann Secret"))?
         .data("/customer", json!("Bob Secret"))?
         .send_data_model();
@@ -244,7 +252,7 @@ impl Conversation for Desk {
     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
         self.model.order.lock().unwrap().push("screen");
         if self.has_desk {
-            return Ok(desk(showing)?.into());
+            return Ok(desk(self, showing)?.into());
         }
         Ok(Screen::empty())
     }
@@ -632,7 +640,7 @@ async fn a_press_tells_a_model_what_the_model_wrote_and_what_was_typed_and_names
 }
 
 #[tokio::test]
-async fn on_the_applications_own_screen_a_model_is_told_what_was_typed_into_an_empty_field_and_nothing_else(
+async fn on_the_applications_own_screen_a_model_is_told_what_was_typed_into_a_field_that_was_always_empty_and_nothing_else(
 ) {
     let server = Server::start(Desk::new([]).with_desk());
     let mut tab = server.tab(&[]).await;
@@ -674,9 +682,23 @@ async fn on_the_applications_own_screen_a_model_is_told_what_was_typed_into_an_e
         server.app().asked.lock().unwrap()
     );
 
-    // A page that does not have the screen as the thread left it is told nothing of: nobody knows what it shows.
+    // A tab that missed a run of another one has the field as the person left it there, and that is told too.
     let mut other = server.tab(&[]).await;
     other.run(other.saying("from another tab")).await.unwrap();
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    assert_eq!(server.app().last_asked().1, last);
+
+    // The screen places a record in the field once. From then on nobody can say whether what comes from there was
+    // typed: a page may still show the record. So the member is the application's for good.
+    server.app().places.store(true, Ordering::Relaxed);
+    tab.run(tab.saying("look it up")).await.unwrap();
+    assert_eq!(tab.surface("desk").data()["question"], "Record Secret");
+    // Also after the field was emptied, and the screen wrote it empty again.
+    server.app().places.store(false, Ordering::Relaxed);
+    tab.write("desk", "/question", "");
+    tab.run(tab.saying("thanks")).await.unwrap();
+    assert_eq!(tab.surface("desk").data()["question"], "");
+    tab.write("desk", "/question", "Typed after a record");
     tab.run(tab.pressing("desk", "ask")).await.unwrap();
     let all = named(r#""both", "customer", "name", "question", "topic""#);
     assert_eq!(
@@ -693,6 +715,19 @@ async fn a_document_brings_empty_fields_and_what_is_typed_into_one_is_told() {
     assert!(
         html.into_parts_unchecked().html.contains("Question"),
         "the document has the desk"
+    );
+    // The thread has what the document placed before any run: the first press of that page may be its first request.
+    let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+    let stored = server
+        .talk
+        .endpoint()
+        .store()
+        .load("you", id.as_str())
+        .await;
+    let thread = stored.expect("the store works").expect("a thread").thread;
+    assert_eq!(
+        thread.kept("forma.conversation.placed"),
+        Some(&json!({ "desk": ["customer", "name"] }))
     );
     let mut tab = server.tab(&[]).await;
     tab.write("desk", "/question", "From a document");
