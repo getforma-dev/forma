@@ -942,6 +942,13 @@ describe('what the person is told', () => {
       expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
       vi.advanceTimersByTime(200);
       expect(status.childNodes).toHaveLength(0);
+      // One second is said as two, and stands for two.
+      tell(waits(1));
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(1_900);
+      expect(status.textContent).toBe('Not right now. Try again in 2 seconds.');
+      vi.advanceTimersByTime(200);
+      expect(status.childNodes).toHaveLength(0);
       // The time of an earlier sentence ends nothing that was said since: another sentence, or the same one anew.
       tell(waits(2));
       tell({ kind: 'cut' });

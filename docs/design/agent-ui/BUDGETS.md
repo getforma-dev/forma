@@ -20,9 +20,9 @@ This page has every budget once, and the main limits on what may come in. `node 
 | What a page loads, gzip | Budget | Today | Held by |
 | --- | --- | --- | --- |
 | Both packages with every component | 68,500 B | 64,409 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/approvals` adds to that | 4,950 B | 4,922 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/approvals` adds to that | 4,950 B | 4,943 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `@getforma/a2ui/adopt` adds to that | 2,100 B | 1,984 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/conversation` adds to that | 5,150 B | 5,123 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/conversation` adds to that | 5,150 B | 5,126 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `@getforma/a2ui-data` adds to that | 3,500 B | 3,344 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | Each of the 17 entries by itself, raw, gzip and brotli | Its line in `scripts/agent-ui-size.json` | The same line | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 <!-- end -->

@@ -112,7 +112,8 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     }
     // Neither is true for long. Each goes only while it is what stands there: another sentence may have come since.
     const goes = (): void => { if (element.firstChild?.nodeValue === sentence) element.replaceChildren(); };
-    if (seconds) over = setTimeout(goes, seconds * 1000);
+    // One second is said as two.
+    if (seconds) over = setTimeout(goes, Math.max(2, seconds) * 1000);
     else if (word === 'offline') addEventListener('online', goes, { once: true });
     // A page that opens and waits stays where it is: nobody has asked for anything yet.
     if (word !== 'waiting') show(element);

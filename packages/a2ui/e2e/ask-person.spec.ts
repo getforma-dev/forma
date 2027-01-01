@@ -344,6 +344,23 @@ test.describe('an answer that did not come to its end', () => {
     expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
   });
 
+  test('a response that is lost, and then a sign-in that has ended and a limit: the form goes on to say that the first answer may have arrived', async ({ page, problems }) => {
+    const ends: [end: (route: Route) => Promise<void>, beside: string][] = [
+      [route => route.abort('connectionreset'), 'The connection was lost. Look at the page before you try again.Load the page again'],
+      [refuse(401, 'NO_OWNER'), 'You are signed out. Sign in to go on.'],
+      [refuse(429, 'TOO_MANY_REQUESTS', { 'Retry-After': '30' }), 'Not right now. Try again in 30 seconds.'],
+    ];
+    let turn = 0;
+    await asked(page, route => ends[turn]![0](route));
+    for (; turn < ends.length; turn += 1) {
+      await question(page).getByRole('button', { name: 'Approve' }).click();
+      await expect(notice(page)).toHaveText(ends[turn]![1]);
+      await expect(above(page)).toHaveText(UNSURE);
+      await page.waitForTimeout(600);
+    }
+    expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
+  });
+
   /** Takes the network away, or gives it back. Not every engine of the test runner tells its page: there the page is told by hand. */
   async function reach(page: Page, context: BrowserContext, browserName: string, isThere: boolean): Promise<void> {
     await context.setOffline(!isThere);
