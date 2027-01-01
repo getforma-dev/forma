@@ -619,8 +619,8 @@
   "id": "list/dup-key-bucket-collapse",
   "file": "src/dom/list.ts",
   "tags": [],
-  "find": "    const bucket = oldKeyMap.get(k);\n    if (bucket) bucket.push(i);\n    else oldKeyMap.set(k, [i]);",
-  "replace": "    oldKeyMap.set(k, [i]);",
+  "find": "      const bucket = oldKeyMap.get(k);\n      if (bucket) bucket.push(i);\n      else oldKeyMap.set(k, [i]);",
+  "replace": "      oldKeyMap.set(k, [i]);",
   "note": "duplicate keys collapse in the LARGE-list path (the documented regression)"
  },
  {
@@ -698,8 +698,8 @@
   "tags": [
    "correctness"
   ],
-  "find": "        return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));",
-  "replace": "        return untrack(() => renderFn(item, getIndex));",
+  "find": "      return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));",
+  "replace": "      return untrack(() => renderFn(item, getIndex));",
   "note": "list rows added inside an svg are HTML. Verified by: src/dom/__tests__/namespace-resolution.test.ts > \"list rows inside an svg are SVG when first rendered, when added and when moved, 40 and more\""
  },
  {

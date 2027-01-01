@@ -203,127 +203,10 @@ function updateRowNode<T>(
 }
 
 /**
- * Small-list reconciler: uses flat arrays + indexOf instead of Map/Set.
- * For < 32 items, linear scan is faster than hash computation overhead.
- */
-function reconcileSmall<T>(
-  parent: Node,
-  oldItems: T[],
-  newItems: T[],
-  oldNodes: Node[],
-  keyFn: (item: T) => string | number,
-  createFn: (item: T) => Node,
-  updateFn: (node: Node, item: T) => unknown,
-  beforeNode?: Node | null,
-  hooks?: ListTransitionHooks,
-): ReconcileResult<T> {
-  const oldLen = oldItems.length;
-  const newLen = newItems.length;
-
-  // Build flat arrays for old keys/nodes — better cache locality than Map
-  const oldKeys: (string | number)[] = new Array(oldLen);
-  for (let i = 0; i < oldLen; i++) {
-    oldKeys[i] = keyFn(oldItems[i]!);
-  }
-
-  // Classify each new item: find matching old index via linear scan
-  const oldIndices = new Array<number>(newLen);
-  const oldUsed = new Uint8Array(oldLen); // 0 = unused, 1 = used
-
-  for (let i = 0; i < newLen; i++) {
-    const key = keyFn(newItems[i]!);
-    let found = -1;
-    for (let j = 0; j < oldLen; j++) {
-      // SameValueZero, as in the large-path Map: NaN matches itself and
-      // signed zeroes identify the same key.
-      if (!oldUsed[j] && (oldKeys[j] === key || (key !== key && oldKeys[j] !== oldKeys[j]))) {
-        found = j;
-        oldUsed[j] = 1;
-        break;
-      }
-    }
-    oldIndices[i] = found;
-  }
-
-  // Remove old items not reused
-  for (let i = 0; i < oldLen; i++) {
-    if (!oldUsed[i]) {
-      removeRow(oldNodes[i]!, hooks);
-    }
-  }
-
-  // Fast path: same keys, same order -> just update, 0 DOM moves
-  if (oldLen === newLen) {
-    let allSameOrder = true;
-    for (let i = 0; i < newLen; i++) {
-      if (oldIndices[i] !== i) {
-        allSameOrder = false;
-        break;
-      }
-    }
-    if (allSameOrder) {
-      const nodes = new Array<Node>(newLen);
-      for (let i = 0; i < newLen; i++) {
-        nodes[i] = updateRowNode(oldNodes[i]!, newItems[i]!, updateFn);
-      }
-      return { nodes, items: newItems };
-    }
-  }
-
-  // LIS for minimum moves (still needed even for small lists)
-  const reusedIndices: number[] = [];
-  const reusedPositions: number[] = [];
-  for (let i = 0; i < newLen; i++) {
-    if (oldIndices[i] !== -1) {
-      reusedIndices.push(oldIndices[i]!);
-      reusedPositions.push(i);
-    }
-  }
-
-  const lisOfReused = longestIncreasingSubsequence(reusedIndices);
-  // Use Uint8Array as a bitmap instead of Set for small lists
-  const lisFlags = new Uint8Array(newLen);
-  for (const li of lisOfReused) {
-    lisFlags[reusedPositions[li]!] = 1;
-  }
-
-  // Build result: walk right-to-left for stable insertBefore targets
-  const newNodes = new Array<Node>(newLen);
-  let nextSibling: Node | null = beforeNode ?? null;
-
-  for (let i = newLen - 1; i >= 0; i--) {
-    let node: Node;
-    let isNew = false;
-
-    if (oldIndices[i] === -1) {
-      node = createFn(newItems[i]!);
-      isNew = true;
-    } else {
-      node = updateRowNode(oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
-
-      if (lisFlags[i]) {
-        newNodes[i] = node;
-        nextSibling = node;
-        continue;
-      }
-    }
-
-    placeRow(parent, node, nextSibling);
-
-    if (isNew) hooks?.onInsert?.(node);
-
-    newNodes[i] = node;
-    nextSibling = node;
-  }
-
-  return { nodes: newNodes, items: newItems };
-}
-
-/**
  * Reconcile a DOM parent's children to match a new array of items.
  * Uses keyed reconciliation with LIS for minimum DOM operations.
  *
- * For small lists (< 32 items), uses a flat array scan path that avoids
+ * Small lists (< 32 items) are matched by a flat array scan, which avoids
  * Map/Set hash overhead and provides better cache locality.
  *
  * @param parent     - The container DOM element
@@ -373,37 +256,53 @@ export function reconcileList<T>(
     return { nodes, items: newItems };
   }
 
-  // --- Small list path: flat array scan, no Map/Set overhead ---
-  if (oldLen < SMALL_LIST_THRESHOLD) {
-    return reconcileSmall(parent, oldItems, newItems, oldNodes, keyFn, createFn, updateFn, beforeNode, hooks);
-  }
-
-  // --- Large list path: Map-based approach ---
-  // Bucket occurrences per key so DUPLICATE keys are consumed one-per-match
-  // (matching the small-list path). A single index per key collapsed duplicates
-  // to one node, dropping duplicate-keyed rows once a list crossed the threshold.
-  const oldKeyMap = new Map<string | number, number[]>();
-  for (let i = 0; i < oldLen; i++) {
-    const k = keyFn(oldItems[i]!);
-    const bucket = oldKeyMap.get(k);
-    if (bucket) bucket.push(i);
-    else oldKeyMap.set(k, [i]);
-  }
-
   // --- Classify each new item: reuse or create ---
   // Use Uint8Array bitmap instead of Set for O(1) lookup without hash overhead
   const oldIndices = new Array<number>(newLen); // -1 means new item
   const oldUsed = new Uint8Array(oldLen);
-
-  for (let i = 0; i < newLen; i++) {
-    const key = keyFn(newItems[i]!);
-    const bucket = oldKeyMap.get(key);
-    if (bucket && bucket.length > 0) {
-      const oldIdx = bucket.shift()!; // consume next unused occurrence (left-to-right)
-      oldIndices[i] = oldIdx;
-      oldUsed[oldIdx] = 1;
-    } else {
-      oldIndices[i] = -1;
+  if (oldLen < SMALL_LIST_THRESHOLD) {
+    // Small lists: flat arrays and a linear scan. Below 32 items that is
+    // faster than hash computation, with better cache locality than a Map.
+    const oldKeys: (string | number)[] = new Array(oldLen);
+    for (let i = 0; i < oldLen; i++) {
+      oldKeys[i] = keyFn(oldItems[i]!);
+    }
+    for (let i = 0; i < newLen; i++) {
+      const key = keyFn(newItems[i]!);
+      let found = -1;
+      for (let j = 0; j < oldLen; j++) {
+        // SameValueZero, as in the Map below: NaN matches itself and signed
+        // zeroes identify the same key.
+        if (!oldUsed[j] && (oldKeys[j] === key || (key !== key && oldKeys[j] !== oldKeys[j]))) {
+          found = j;
+          oldUsed[j] = 1;
+          break;
+        }
+      }
+      oldIndices[i] = found;
+    }
+  } else {
+    // Large lists: bucket occurrences per key so DUPLICATE keys are consumed
+    // one-per-match, as the scan above does. A single index per key collapsed
+    // duplicates to one node, dropping duplicate-keyed rows once a list
+    // crossed the threshold.
+    const oldKeyMap = new Map<string | number, number[]>();
+    for (let i = 0; i < oldLen; i++) {
+      const k = keyFn(oldItems[i]!);
+      const bucket = oldKeyMap.get(k);
+      if (bucket) bucket.push(i);
+      else oldKeyMap.set(k, [i]);
+    }
+    for (let i = 0; i < newLen; i++) {
+      const key = keyFn(newItems[i]!);
+      const bucket = oldKeyMap.get(key);
+      if (bucket && bucket.length > 0) {
+        const oldIdx = bucket.shift()!; // consume next unused occurrence (left-to-right)
+        oldIndices[i] = oldIdx;
+        oldUsed[oldIdx] = 1;
+      } else {
+        oldIndices[i] = -1;
+      }
     }
   }
 
@@ -595,30 +494,19 @@ function createArrayList<T>(
   // list, whoever wrote the signal that drew it (controlEffect in
   // reactive/effect.ts).
   const renderOwned = (item: T, getIndex: () => number) => {
+    // A factory that throws: the root tears down what it had made, its graph
+    // and its cleanups, before the error leaves it (createRootImpl in
+    // reactive/root.ts).
     let dispose!: () => void;
-    let failure: unknown;
-    let failed = false;
     const element = createUnownedRoot((stop) => {
       dispose = stop;
-      try {
-        return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));
-      } catch (error) {
-        // Finish root setup before disposal so even a partially built row's
-        // graph and user cleanups can be torn down.
-        failed = true;
-        failure = error;
-        return undefined;
-      }
+      return untrack(() => withNamespace(ns, () => renderFn(item, getIndex)));
     });
-    if (failed) {
-      dispose();
-      throw failure;
-    }
     return { element: branchNode(element) as HTMLElement, dispose };
   };
 
   controlEffect(() => {
-    const newItems = items();
+    let newItems = items();
 
     // The parent is discovered lazily: once the fragment has been inserted
     // into the live DOM the markers have a parentNode.
@@ -637,17 +525,7 @@ function createArrayList<T>(
       if ((typeof __FORMA_DEV_BUILD__ === 'boolean' && __FORMA_DEV_BUILD__) || (typeof __FORMA_DEV_BUILD__ !== 'boolean' && __DEV__)) {
         console.warn('[forma] createList: value is not an array, treating as empty');
       }
-      // Remove all nodes between the markers
-      for (const node of currentNodes) {
-        if (node.parentNode === parent) {
-          removeRow(node);
-        }
-      }
-      for (const cached of cache.values()) cached.dispose();
-      cache = new Map();
-      currentNodes = [];
-      currentItems = [];
-      return;
+      newItems = [];
     }
 
     // Filter nullish items — avoid array allocation when no nulls found (common case)
