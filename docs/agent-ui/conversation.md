@@ -331,7 +331,7 @@ changed, and any other page gets all of it.
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
 | `turn.answers()` | The answers to what was asked, with each question as the server kept it. Also those that a page sends a second time |
-| `turn.write(..)`, `turn.written(..)`, `turn.remove(..)` | A second screen, written while the run is open |
+| `turn.write(..)`, `turn.written(..)`, `turn.remove(..)` | A second surface, written while the run is open |
 | `turn.asked()`, `turn.draw(..)` | What was said, for a model, and the screen that it draws: [A model draws the screen](models.md) |
 | `turn.call(..)`, `turn.result(..)` | A tool that the page runs, and what it gave: [Questions](questions.md#a-tool-of-the-page) |
 | `turn.owner`, `turn.thread()` | Who asks, and the name of the thread |
@@ -401,19 +401,19 @@ that the assistant has a question. An agent that asks for more than a yes, such 
 with the label of the conversation. That is the label of your `Setup`, which the server wrote into the place, so
 nobody says it a second time.
 
-## A second screen, written piece by piece
+## A second surface, written piece by piece
 
 The screen of `screen` is made from the state, all at once. An agent can also write a surface while the run is
 open, one message of A2UI after another, and the page shows each piece as it comes. That is how a model draws. Here
 rules do it, so that you see the messages:
 
 ```rust
-/// One more message for the second screen: components that come, or that come anew.
+/// One more message for the second surface: components that come, or that come anew.
 fn later(components: Value) -> Value {
     json!({ "version": "1.0", "updateComponents": { "surfaceId": "forgotten", "components": components } })
 }
 
-/// A second screen, which is written while the run is open: one message of A2UI after another.
+/// A second surface, which is written while the run is open: one message of A2UI after another.
 async fn forgotten(turn: &mut Turn<'_, Packer>) -> Result<(), Failed> {
     turn.show().await?; // the list first, in this run
     if turn.shown().surface("forgotten").is_some() {
@@ -475,7 +475,7 @@ one sentence for each, and after some of them a button that loads the page again
 |---|---|---|---|
 | `sent` | A request goes out. Only `tell` hears this, and what it said of the last request is over | Nothing | No |
 | `done` | The agent has it, and answered | Nothing | No |
-| `done`, with the code `NOT_FINISHED` | The same. And a second screen that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
+| `done`, with the code `NOT_FINISHED` | The same. And a second surface that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
 | `busy` | Not done: another request of this page, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
 | `busy`, with the code `TOO_MANY_REQUESTS` | Not done: the person made more requests in a minute than the server takes. It says when it takes the next one | Not right now. Try again in 30 seconds. | No |
 | `asked` | Not done: the agent waits for an answer to its question, which another tab may have brought up | The assistant has a question. Answer it first. | No |
@@ -563,7 +563,7 @@ components in common with it, or another version of a catalog of your own. `repl
 ### A reload in the middle of an answer
 
 The connection of a request is its run, so the run ends with the page that asked. What `show` has saved is kept. A
-second screen that was half written is not: nothing on half a screen can be used, so the next request takes it
+second surface that was half written is not: nothing on half a screen can be used, so the next request takes it
 away, and the person reads that the assistant did not finish its last answer. Their sentence is still there, and
 they ask again.
 
@@ -643,7 +643,7 @@ Sign people in, keep the threads in a store that outlives the server, and decide
   [Security](security.md) go on with what this page began, and [Testing](testing.md) holds it without a model.
   [The index](README.md#the-guides) lists every guide with its question.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
-  second screen, and a table of what a person sees after a reload in each moment.
+  second surface, and a table of what a person sees after a reload in each moment.
 - Every option of `conversation` has a row in
   [the README of the package](../../packages/a2ui/README.md#what-it-exports), with the guide that explains it. On the
   server the documentation of the crate has every member of `Setup`, of `Options` and of a `Turn`:

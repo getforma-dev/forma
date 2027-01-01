@@ -98,6 +98,11 @@ test('the index names every guide of the plan with its question, and links the o
   for (const name of guides().keys()) assert(name === 'README.md' || PLANNED.includes(name.replace(/\.md$/, '')), `${name} is in the plan`);
 });
 
+test('the screen is all the surfaces that `screen` makes, so no guide speaks of a second screen', () => {
+  assert(guide('conversation.md').replaceAll(/\s+/g, ' ').includes('The **screen** is all the surfaces that `screen` makes from the state'));
+  assert.deepEqual([...guides()].filter(([, text]) => /second\s+screen/i.test(text)).map(([name]) => name), []);
+});
+
 test('outside of the index no guide calls one that is written still to come', () => {
   /** The names of written guides in a sentence that speaks of what is coming. */
   const late = (text, written) => proseOf(text).replaceAll(/\s+/g, ' ').split(/(?<=\.) /).filter(sentence => /\b(coming|to come|will (say|link|have))\b/.test(sentence))

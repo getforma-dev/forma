@@ -191,12 +191,12 @@ impl Conversation for Packer {
     }
 }
 
-/// One more message for the second screen: components that come, or that come anew.
+/// One more message for the second surface: components that come, or that come anew.
 fn later(components: Value) -> Value {
     json!({ "version": "1.0", "updateComponents": { "surfaceId": "forgotten", "components": components } })
 }
 
-/// A second screen, which is written while the run is open: one message of A2UI after another.
+/// A second surface, which is written while the run is open: one message of A2UI after another.
 async fn forgotten(turn: &mut Turn<'_, Packer>) -> Result<(), Failed> {
     turn.show().await?; // the list first, in this run
     if turn.shown().surface("forgotten").is_some() {

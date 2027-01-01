@@ -393,7 +393,7 @@ The answers are recorded, so you can run it again with no key.
 
 ## Where to go from here
 
-- [A conversation](conversation.md#a-second-screen-written-piece-by-piece) has `turn.write` and `turn.written`, and
+- [A conversation](conversation.md#a-second-surface-written-piece-by-piece) has `turn.write` and `turn.written`, and
   what a reload does to a screen that is half written.
 - [The quickstart](quickstart.md#a-model-in-place-of-the-rules) runs the starter with a model, and says what is sent
   with a key and what never is.
