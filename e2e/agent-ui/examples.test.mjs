@@ -40,11 +40,13 @@ after(async () => {
   await model?.stop().catch(() => undefined);
 });
 
+/** A component that has no other one in it. */
+const LEAF = '[data-a2ui-id]:not(:has([data-a2ui-id]))';
 let visitors = 0;
 /** A person with a browser of their own, who is somebody to the server by a cookie. `open()` is a tab. */
-async function visitor(server, { scripts = true } = {}) {
-  const context = await browser.newContext({ javaScriptEnabled: scripts });
-  await context.addCookies([{ name: 'visitor', value: `person-${visitors += 1}`, url: server.origin }]);
+async function visitor(server, { scripts = true, name = `person-${visitors += 1}`, ...options } = {}) {
+  const context = await browser.newContext({ javaScriptEnabled: scripts, ...options });
+  await context.addCookies([{ name: 'visitor', value: name, url: server.origin }]);
   const problems = [];
   async function open() {
     const page = await context.newPage();
@@ -81,15 +83,19 @@ async function visitor(server, { scripts = true } = {}) {
       heard: async count => { await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count); await over(); },
       /** Waits until the field is empty. The page empties it when the answer has ended, and the words of the answer are there before that. */
       taken: () => page.waitForFunction(() => document.querySelector('#words').value === ''),
-      notice: () => text('#notice'), question: () => text('#question'), working: () => text('#working'),
+      notice: () => text('#notice'), working: () => text('#working'),
       /** Waits until an element of the page says this. */
       says: (id, words) => page.waitForFunction(([id, words]) => document.querySelector(id).textContent === words, [id, words]),
+      /** What the form of a question says and what stands on its buttons, or nothing when none is asked. */
+      question: async () => (await page.locator(`#question ${LEAF}`).allTextContents()).join(''),
+      /** Waits until the form says this. */
+      asks: words => page.waitForFunction(([leaf, words]) => [...document.querySelectorAll(`#question ${leaf}`)].map(each => each.textContent).join('') === words, [LEAF, words]),
       /** The lines of a surface, or nothing when the page does not have it. */
-      lines: surface => page.locator(`[data-a2ui-surface="${surface}"] [data-a2ui-id]:not(:has([data-a2ui-id]))`).allTextContents(),
+      lines: surface => page.locator(`[data-a2ui-surface="${surface}"] ${LEAF}`).allTextContents(),
       reload: async () => { await page.reload(); await page.waitForSelector('.talk button:enabled'); },
     };
   }
-  return { context, open, problems };
+  return { name, context, open, problems };
 }
 
 const QUESTION = 'Cancel Gym? It ends today and cannot be brought back.Yes, cancel itNo, keep it';
@@ -113,27 +119,28 @@ test('the assistant: with scripts off the first response shows the subscriptions
   // Nothing is asked yet: no empty box stands there. The question is said when it comes, wherever the person is.
   const question = tab.page.locator('#question');
   assert.equal(await question.isVisible(), false);
-  assert.equal(await question.getAttribute('aria-live'), 'polite');
-  // Nor with `askPerson`, whose empty sentence for a screen reader stands there from the start.
+  assert.equal(await question.locator('[role="status"]').count(), 1);
   const box = child => question.evaluate((place, child) => {
-    place.append(document.createElement(child));
+    const added = place.appendChild(document.createElement(child));
     const { display, borderTopWidth, paddingTop } = getComputedStyle(place);
-    place.replaceChildren();
+    added.remove();
     return [display, borderTopWidth, paddingTop];
   }, child);
   assert.deepEqual([await box('div'), await box('button')], [['flex', '0px', '0px'], ['flex', '1px', '12px']]);
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
-  await tab.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
+  await tab.asks('Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
   assert.equal(await question.isVisible(), true);
-  const looks = name => tab.page.getByRole('button', { name }).evaluate(button => { const { borderRadius, padding, backgroundColor } = getComputedStyle(button); return [borderRadius, padding, backgroundColor]; });
+  const looks = name => tab.page.getByRole('button', { name }).evaluate(button => { const { fontFamily, fontSize, color } = getComputedStyle(button); return [fontFamily, fontSize, color]; });
   assert.deepEqual(await looks('No, keep it'), await looks('Send'), 'the buttons of the question look like the page');
+  // The form has a frame, so the place has none around it.
+  assert.deepEqual(await question.evaluate(place => { const { borderTopWidth, paddingTop } = getComputedStyle(place); return [borderTopWidth, paddingTop]; }), ['0px', '0px']);
   // Until the answer nothing else goes to the agent, and the person is told why.
   await tab.say('what does a year cost');
   await tab.says('#notice', 'The assistant has a question. Answer it first.');
   assert.equal(await tab.page.locator('#words').inputValue(), 'what does a year cost');
   await tab.press('No, keep it');
   await tab.heard(1);
-  assert.equal(await question.isVisible(), false);
+  assert.deepEqual([await tab.question(), await question.getByRole('button').count()], ['', 0]);
   assert.deepEqual(await tab.said(), ['Films stays.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
   await tab.over();
@@ -153,18 +160,18 @@ test('the assistant: a question that is open is there after a reload, after Back
   const person = await visitor(server);
   const first = await person.open();
   await first.say('cancel the gym');
-  await first.says('#question', QUESTION);
+  await first.asks(QUESTION);
   assert.deepEqual(await first.said(), ['cancel the gym']);
 
   await first.reload();
-  await first.says('#question', QUESTION);
+  await first.asks(QUESTION);
   await first.page.goto('about:blank');
   await first.page.goBack();
-  await first.says('#question', QUESTION);
+  await first.asks(QUESTION);
   assert.deepEqual(await first.said(), ['cancel the gym']);
-  assert.equal((await first.lines('plans')).length, 16, 'nothing is cancelled before the answer');
+  assert.equal((await first.lines('plans')).length, 21, 'nothing is cancelled before the answer');
   const second = await person.open();
-  await second.says('#question', QUESTION);
+  await second.asks(QUESTION);
 
   // The second tab says yes. The first one still shows the question: no page is told of another.
   await second.press('Yes, cancel it');
@@ -184,14 +191,14 @@ test('the assistant: a question that is open is there after a reload, after Back
   const again = await visitor(server);
   const [older, newer] = [await again.open(), await again.open()];
   await older.say('cancel the gym');
-  await older.says('#question', QUESTION);
+  await older.asks(QUESTION);
   await newer.reload();
-  await newer.says('#question', QUESTION);
+  await newer.asks(QUESTION);
   await newer.press('Yes, cancel it');
   await newer.heard(2);
   await older.press('Yes, cancel it');
   await older.page.waitForFunction(() => document.querySelector('[data-a2ui-id="sum"]').textContent === '4 subscriptions, 35.97 a month');
-  await older.says('#question', '');
+  await older.asks('');
   await older.reload();
   await older.heard(2);
   assert.deepEqual(await older.said(), ['cancel the gym', 'Gym is cancelled. You pay 35.97 a month now.'], 'nothing was said or done for the second yes');
@@ -207,10 +214,10 @@ test('the assistant: a sentence in a tab that did not know of the question stays
   const person = await visitor(server);
   const [first, silent] = [await person.open(), await person.open()];
   await first.say('cancel the gym');
-  await first.says('#question', QUESTION);
+  await first.asks(QUESTION);
   // The other tab was open before that. The server asks it the question, and keeps nothing of what it said.
   await silent.say('hello');
-  await silent.says('#question', QUESTION);
+  await silent.asks(QUESTION);
   await silent.says('#notice', 'The assistant has a question. Answer it first.');
   assert.deepEqual([await silent.page.locator('#words').inputValue(), await silent.said()], ['hello', []]);
   await silent.press('No, keep it');
@@ -223,7 +230,7 @@ test('the assistant: a sentence in a tab that did not know of the question stays
 
   // Another client than this package's sends the words with the answer, as the standard has it.
   await silent.say('cancel the films');
-  await silent.says('#question', 'Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
+  await silent.asks('Cancel Films? It ends today and cannot be brought back.Yes, cancel itNo, keep it');
   await silent.page.route('**/agent', route => {
     const body = route.request().postDataJSON();
     assert.equal(body.resume.length, 1);
@@ -234,6 +241,256 @@ test('the assistant: a sentence in a tab that did not know of the question stays
   await silent.page.getByRole('button', { name: 'Done' }).waitFor();
   assert.equal((await silent.lines('plans'))[0], '4 subscriptions, 50.98 a month');
   assert.match((await silent.said()).at(-1), /^Films is cancelled/);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+/** Half an hour before midnight on 10 January 2027, by the clock of the server: in UTC, whatever the clock of the page says. */
+const NOW = { NOW: String(Date.UTC(2027, 0, 10, 23, 30) / 1000) };
+const FIELDS = 'UntilFrom 2027-01-11 to 2028-01-10Why (optional)I am awayIt costs too muchI do not use itNo answerPause itNo, keep it';
+const PAUSE = `Pause Gym until which day?${FIELDS}`;
+const ONCE_MORE = `Only a day after today, and within a year, can be taken. ${PAUSE}`;
+/** What stands in the form: the day, and the reason that is picked. */
+const entered = tab => tab.page.evaluate(() => [document.querySelector('#question input[type="date"]').value, document.querySelector('#question label:has(:checked)').textContent]);
+/** The first line of the list, and what stands beside the gym. */
+const gym = async tab => (await tab.lines('plans')).filter((_, at) => at === 0 || at === 2);
+
+test('the assistant: it pauses a subscription until a day that a form asks for, says at the field what is missing, asks once more for a day that it does not take, and the list and both sums leave the pause out', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant, NOW);
+  // Where it is the eleventh already, and a day is written in another order. What goes out is the day that was picked.
+  const person = await visitor(server, { locale: 'de-DE', timezoneId: 'Pacific/Auckland' });
+  const tab = await person.open();
+  await tab.over();
+  await tab.page.getByRole('button', { name: 'Pause Gym', exact: true }).click();
+  await tab.asks(PAUSE);
+  assert.deepEqual(await entered(tab), ['', 'No answer']);
+
+  // Without a day nothing goes out, and the field says what is missing.
+  const sent = [];
+  tab.page.on('request', request => { if (new URL(request.url()).pathname === '/agent') sent.push(request.postDataJSON().resume); });
+  await tab.press('Pause it');
+  await tab.page.getByText('Please answer this.').waitFor();
+  assert.equal(await tab.page.evaluate(() => document.activeElement.type), 'date', 'the person is taken to the field');
+  assert.deepEqual(sent, []);
+
+  // The form knows what a day is, and the server which ones it takes: none that is over, not today, none after a year.
+  await tab.page.getByLabel('It costs too much').check();
+  for (const day of ['2026-12-01', '2027-01-10', '2028-01-11', '2029-03-24']) {
+    await tab.page.getByLabel('Until').fill(day);
+    const before = await tab.page.locator('#question section').getAttribute('data-a2ui-surface');
+    await tab.press('Pause it');
+    await tab.page.waitForFunction(before => document.querySelector('#question section')?.dataset.a2uiSurface !== before, before);
+    await tab.asks(ONCE_MORE);
+    assert.deepEqual(await entered(tab), [day, 'It costs too much'], 'what was entered stands there again');
+    assert.deepEqual(await gym(tab), ['5 subscriptions, 64.97 a month', '29.00']);
+  }
+  assert.deepEqual(sent.map(([{ payload }]) => payload.day), ['2026-12-01', '2027-01-10', '2028-01-11', '2029-03-24']);
+  assert.deepEqual(await tab.said(), []);
+  await tab.page.getByLabel('Until').fill('2027-03-24');
+  await tab.press('Pause it');
+  await tab.heard(1);
+  assert.deepEqual(await tab.said(), ['Gym is paused until 2027-03-24. The reason: It costs too much. You pay 35.97 a month now.']);
+  assert.equal(await tab.question(), '');
+  assert.deepEqual(await gym(tab), ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']);
+
+  // A year from now has 73 days without the gym.
+  await tab.say('what does a year cost');
+  await tab.page.getByRole('button', { name: 'Done' }).waitFor();
+  assert.deepEqual((await tab.lines('year')).filter(line => /^(?:Gym|All)/.test(line)), ['Gym: 278.40', 'All of them: 710.04']);
+
+  // In words, with another day in place of the first one, the last that there is, and without a reason. A no changes nothing.
+  await tab.say('pause the gym');
+  await tab.asks(PAUSE);
+  await tab.press('No, keep it');
+  await tab.heard(4);
+  assert.equal((await tab.said())[3], 'Gym stays.');
+  assert.deepEqual(await gym(tab), ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']);
+  await tab.say('pause the gym');
+  await tab.asks(PAUSE);
+  await tab.page.getByLabel('Until').fill('2028-01-10');
+  await tab.press('Pause it');
+  await tab.heard(6);
+  assert.equal((await tab.said())[5], 'Gym is paused until 2028-01-10. You pay 35.97 a month now.');
+
+  // The first response has the pause, so a page without scripts shows it. What is asked needs the script.
+  const reader = await visitor(server, { scripts: false, name: person.name });
+  const plain = await reader.open();
+  assert.deepEqual(await gym(plain), ['5 subscriptions, 35.97 a month', 'paused until 2028-01-10']);
+  assert.equal(await plain.page.getByRole('button', { name: 'Pause Gym', exact: true }).count(), 1);
+  assert.deepEqual([...reader.problems, ...person.problems], []);
+  await Promise.all([reader.context.close(), person.context.close()]);
+  await server.stop();
+});
+
+test('the assistant: the server holds what comes back to what it asked, whatever the page took', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant, NOW);
+  const person = await visitor(server);
+  const tab = await person.open();
+  await tab.say('pause the gym');
+  await tab.asks(PAUSE);
+  /** Presses the button, and changes on its way what the form sends. */
+  const press = async change => {
+    await tab.page.getByLabel('Until').fill('2027-03-24');
+    await tab.page.getByLabel('I am away').check();
+    const before = await tab.page.locator('#question section').getAttribute('data-a2ui-surface');
+    await tab.page.route('**/agent', route => {
+      const body = route.request().postDataJSON();
+      assert.deepEqual(body.resume[0].payload, { day: '2027-03-24', reason: 'I am away' });
+      change(body.resume[0]);
+      return route.continue({ postData: JSON.stringify(body) });
+    }, { times: 1 });
+    await tab.press('Pause it');
+    await tab.page.waitForFunction(before => document.querySelector('#question section')?.dataset.a2uiSurface !== before, before);
+  };
+  const AWAY = ['', 'I am away'];
+  const NOTHING = ['', 'No answer'];
+  for (const [change, words, stands] of [
+    // A day that is over stands there again. What is no day cannot, and the reason does.
+    [entry => { entry.payload.day = '2026-02-28'; }, ONCE_MORE, ['2026-02-28', 'I am away']],
+    [entry => { entry.payload.day = '2027-02-29'; }, ONCE_MORE, AWAY],
+    [entry => { entry.payload.day = '2027-3-24'; }, ONCE_MORE, AWAY],
+    [entry => { entry.payload.day = 'soon'; }, ONCE_MORE, AWAY],
+    // What no form sends is as if nothing had been entered.
+    [entry => { entry.payload.day = `2027-03-24${' '.repeat(50_000)}`; }, PAUSE, AWAY],
+    [entry => { entry.payload.day = 20270324; }, PAUSE, AWAY],
+    [entry => { entry.payload = ['2027-03-24']; }, PAUSE, NOTHING],
+    [entry => { delete entry.payload; }, PAUSE, NOTHING],
+    [entry => { entry.payload = { day: 'soon', reason: 'Because' }; }, ONCE_MORE, NOTHING],
+  ]) {
+    await press(change);
+    await tab.asks(words);
+    assert.deepEqual(await entered(tab), stands, String(change));
+    assert.deepEqual(await gym(tab), ['5 subscriptions, 64.97 a month', '29.00'], String(change));
+  }
+  // Which subscription it is, is what the server kept with the question. A reason that is none of the three is none.
+  await press(entry => { Object.assign(entry.payload, { reason: 'Because', name: 'Films' }); entry.metadata = { name: 'Films' }; });
+  await tab.heard(2);
+  assert.deepEqual(await tab.said(), ['pause the gym', 'Gym is paused until 2027-03-24. You pay 35.97 a month now.']);
+  assert.deepEqual(await gym(tab), ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']);
+  const tests = run('cargo', ['test', '--locked', '--manifest-path', 'examples/agent-ui/Cargo.toml', '-p', 'forma-example-assistant'], ROOT, { CARGO_TARGET_DIR: targetDir() });
+  assert.match(tests, /test tests::a_subscription_counts_again_on_the_day_until_which_it_was_paused \.\.\. ok/);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('the assistant: a form that is half filled in comes back empty after a reload, after Back and in a second tab, and what was sent and not taken comes back with it', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant, NOW);
+  const person = await visitor(server);
+  const first = await person.open();
+  await first.say('pause the gym');
+  const fill = async (tab, day) => {
+    await tab.page.getByLabel('Until').fill(day);
+    await tab.page.getByLabel('I am away').check();
+    assert.deepEqual(await entered(tab), [day, 'I am away']);
+  };
+  for (const leave of [first.reload, async () => { await first.page.goto('about:blank'); await first.page.goBack(); }]) {
+    await first.asks(PAUSE);
+    await fill(first, '2027-03-24');
+    await leave();
+    await first.asks(PAUSE);
+    assert.deepEqual(await entered(first), ['', 'No answer']);
+  }
+  // A second tab has the question and nothing of what stands in the first one, which keeps it.
+  await fill(first, '2027-03-24');
+  const second = await person.open();
+  await second.asks(PAUSE);
+  assert.deepEqual([await entered(second), await entered(first)], [['', 'No answer'], ['2027-03-24', 'I am away']]);
+
+  // A day that was sent and not taken is with the question, which is a new one: every page that is loaded has it.
+  await fill(second, '2026-12-01');
+  await second.press('Pause it');
+  await second.asks(ONCE_MORE);
+  await second.reload();
+  await second.asks(ONCE_MORE);
+  assert.deepEqual(await entered(second), ['2026-12-01', 'I am away']);
+  // The first tab still shows the question before that. Its answer does not count, and the new question comes with what
+  // the person does next there.
+  await first.press('Pause it');
+  await first.says('#notice', 'This question is not open any more.');
+  await first.asks('');
+  await first.say('hello');
+  await first.asks(ONCE_MORE);
+  assert.deepEqual([await entered(first), await first.page.locator('#words').inputValue()], [['2026-12-01', 'I am away'], 'hello']);
+  await fill(first, '2027-03-24');
+  await first.press('Pause it');
+  await first.heard(2);
+  assert.deepEqual(await first.said(), ['pause the gym', 'Gym is paused until 2027-03-24. The reason: I am away. You pay 35.97 a month now.']);
+  assert.equal(await first.page.locator('#words').inputValue(), 'hello');
+  await second.reload();
+  await second.heard(2);
+  assert.deepEqual([await second.question(), await gym(second)], ['', ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']]);
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('the assistant: a person pauses a subscription with the keyboard alone, and is back where they were', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant, NOW);
+  // The order in which a date is typed is that of the browser's language.
+  const person = await visitor(server, { locale: 'en-US' });
+  const tab = await person.open();
+  const { keyboard } = tab.page;
+  /** What has the focus: its label for a screen reader, or its words, or what kind of field it is. */
+  const at = () => tab.page.evaluate(() => { const { ariaLabel, textContent, type } = document.activeElement; return ariaLabel ?? (textContent || type); });
+  const go = async to => { for (let presses = 0; await at() !== to; presses += 1) { assert(presses < 12, `${to} was not reached, but ${await at()}`); await keyboard.press('Tab'); } };
+  await tab.over();
+  await go('Pause Gym');
+  await keyboard.press('Enter');
+  await tab.asks(PAUSE);
+  await tab.over();
+  assert.equal(await at(), 'The assistant asks', 'the focus is at the question');
+  await tab.page.waitForTimeout(600);
+  await go('Pause it');
+  await keyboard.press('Enter');
+  await tab.page.getByText('Please answer this.').waitFor();
+  assert.equal(await at(), 'date');
+  await keyboard.type('01102027');
+  await go('radio');
+  await keyboard.press('ArrowDown');
+  await go('Pause it');
+  await keyboard.press('Space');
+  await tab.asks(ONCE_MORE);
+  const [, reason] = await entered(tab);
+  await tab.over();
+  await tab.page.waitForTimeout(600);
+  await go('date');
+  await keyboard.type('03242027');
+  assert.deepEqual(await entered(tab), ['2027-03-24', reason]);
+  await go('Pause it');
+  await keyboard.press('Enter');
+  await tab.heard(1);
+  assert.equal((await tab.said())[0], `Gym is paused until 2027-03-24. The reason: ${reason}. You pay 35.97 a month now.`);
+  await tab.page.waitForFunction(() => document.activeElement.ariaLabel === 'Pause Gym');
+  assert.deepEqual(person.problems, []);
+  await person.context.close();
+  await server.stop();
+});
+
+test('the assistant: on a phone with text of twice the size the form is as wide as the screen at the most, and every field and button of it can be used', { timeout: 900_000 }, async () => {
+  const server = await serve(binaries.assistant, NOW);
+  const person = await visitor(server, { viewport: { width: 390, height: 844 }, bypassCSP: true, hasTouch: true });
+  const tab = await person.open();
+  await tab.page.addStyleTag({ content: 'html { font-size: 200%; }' });
+  await tab.over();
+  await tab.page.getByRole('button', { name: 'Pause Gym', exact: true }).tap();
+  await tab.asks(PAUSE);
+  const wide = () => tab.page.evaluate(() => {
+    const beyond = [...document.querySelectorAll('#question :is(input, button, label, span, legend)')].filter(each => { const { left, right } = each.getBoundingClientRect(); return left < 0 || right > 390; });
+    return [document.documentElement.scrollWidth, beyond.length];
+  });
+  assert.deepEqual(await wide(), [390, 0]);
+  await tab.page.getByLabel('Until').fill('2027-01-10');
+  await tab.page.getByText('I am away').tap();
+  await tab.press('Pause it');
+  await tab.asks(ONCE_MORE);
+  assert.deepEqual([await wide(), await entered(tab)], [[390, 0], ['2027-01-10', 'I am away']]);
+  await tab.page.getByLabel('Until').fill('2027-03-24');
+  await tab.press('Pause it');
+  await tab.heard(1);
+  assert.equal(await tab.page.evaluate(() => document.documentElement.scrollWidth), 390);
+  assert.deepEqual(await gym(tab), ['5 subscriptions, 35.97 a month', 'paused until 2027-03-24']);
   assert.deepEqual(person.problems, []);
   await person.context.close();
   await server.stop();
@@ -545,7 +802,7 @@ test('the assistant takes a model the way the starter does, and has it write the
   // Later in the thread the model reads what was said, also a name and a sum in a sentence of the assistant. What is
   // placed for it is still a shape.
   await tab.say('cancel the gym');
-  await tab.says('#question', QUESTION);
+  await tab.asks(QUESTION);
   await tab.press('Yes, cancel it');
   await tab.heard(3);
   await tab.say('what does a year cost');
