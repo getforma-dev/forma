@@ -4,6 +4,13 @@
 or [try the repairs page tutorial](https://getforma.dev/docs/3.2/agents/).
 The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 
+## [3.2.8]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.8) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.8/packages/cli)
+
+- The package is about 29 KB smaller: its program files have no spaces to spare.
+
 ## [3.2.7]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.7) ·
