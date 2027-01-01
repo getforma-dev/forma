@@ -732,6 +732,9 @@
         padding-block: var(--_a2ui-m);
         resize: vertical;
         field-sizing: content;
+
+        /* On paper nobody can scroll to the rest. Here, because a rule of the block for print is weaker than this one. */
+        @media print { max-block-size: none; }
       }
       /*
        * The field over a list of choices narrows it down. A magnifying glass says so without a word: a ring and a
@@ -990,16 +993,16 @@
       .a2ui-row, .a2ui-list, .a2ui-list[data-direction="horizontal"], .a2ui-tabs-list, .a2ui-text > pre { overflow: visible; }
       .a2ui-row, .a2ui-list[data-direction="horizontal"] { flex-wrap: wrap; }
       .a2ui-text > pre { white-space: pre-wrap; }
-      .a2ui-text-field textarea { max-block-size: none; }
       /* One thing stays on one sheet where it fits there. */
       .a2ui-card, .a2ui-image, .a2ui-checkbox, .a2ui-text > :is(h1, h2, h3, h4, h5, h6) { break-inside: avoid; }
       .a2ui-text > :is(h1, h2, h3, h4, h5, h6) { break-after: avoid; }
 
       /*
        * What only a press makes sense of is not there: a button, the tabs that are not open, the field that filters the
-       * options of a choice. What a person entered or chose is: a field, a box that is ticked, a slider.
+       * options of a choice, a player, whose description stays. What a person entered or chose is: a field, a box that
+       * is ticked, a slider.
        */
-      .a2ui-button, .a2ui-tab:not([aria-selected="true"]), .a2ui-choice > input[type="search"], .a2ui-choice > .a2ui-count { display: none; }
+      .a2ui-button, .a2ui-audio-player > audio, .a2ui-tab:not([aria-selected="true"]), .a2ui-choice > input[type="search"], .a2ui-choice > .a2ui-count { display: none; }
 
       /*
        * A link with where it leads, which nobody can follow on paper. No component of the package draws one: a Text

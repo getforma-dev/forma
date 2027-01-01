@@ -205,7 +205,7 @@ Nothing slides, and nothing fades in. The line along the top is
 | Large text | Every size is in the unit of the text, so a surface grows with it. What a person presses in one of the 18 components is at least 24 pixels high. In a component of your own, that is [your rule](#a-component-of-your-own) |
 | Right to left | Space and direction are logical: with `dir="rtl"` on your page a surface is mirrored |
 | A forced palette, as in the high-contrast modes of Windows | Backgrounds are gone, so lines and system colours carry every state: the focus, a chosen tab, a button that is off |
-| Print | Dark on white, whatever your page is and whatever colours it names. All of a row and of a list is on the paper, also what stood out of sight. What only a press makes sense of is not: a button, a tab that is not open, the field that filters a choice |
+| Print | Dark on white, whatever your page is and whatever colours it names. All of a row, of a list and of a long text in a field is on the paper, also what stood out of sight. What only a press makes sense of is not: a button, a tab that is not open, the field that filters a choice, the player of a sound, whose description stays |
 
 On paper a surface reads none of your colours, and the seven names of
 [a component of your own](#a-component-of-your-own) are black, grey and white there. What is around the surface is
@@ -223,9 +223,10 @@ behind each name, and keep what stands in braces, such as `{label}`.
 | The page | `messages` of `conversation`. The surfaces and the forms of `askPerson` are drawn with it |
 | The server | `messages` in the `Options` of its `Setup`, as `Some(include_str!("../admin/src/words.json"))`. It writes two of the sentences into the first HTML |
 
-A name that the file leaves out is said in English, and marked as English for a screen reader. A page that was built
-with `npm run dev` says on the console which names those are. Where your words are in another language than the page
-around them, the file says so as `"lang"`.
+A name that the file leaves out is said in English, and marked as English for a screen reader. So is an icon without a
+word under `icons`, where it is all that a button has. A page that was built with `npm run dev` says on the console
+which names those are. Your words are read in the language of the page around them. Only where they are in another one,
+add a line for it, such as `"lang": "de"`.
 
 Three functions take words of their own, as an argument and not from the file: `tellPerson`, `askPerson` for its two
 sentences, and `askYesOrNo`. So does `createDataCatalog` of `@getforma/a2ui-data`. What an agent writes is in the
@@ -323,6 +324,8 @@ Why a part is missing is never on the page. It is in the inspector, and the reas
 
 - **A dialog that is open prints as it stands on the screen**, in its box. What does not fit into the box is not on
   the paper: close the dialog, or print what opened it.
+- **A film prints with the controls of the browser**, which may cover a part of its picture. They are a part of the
+  player, and no stylesheet reaches them in every browser.
 - **No component of the package draws a link**, so there is no address to print: a `Text` shows a link as its words.
   A link of a component of your own prints with its address after it.
 

@@ -29,7 +29,7 @@ function onPaper(): string[] {
   for (const frame of document.querySelectorAll<HTMLElement>('.a2ui-surface, .a2ui-status, .a2ui-questions')) {
     for (const element of [frame, ...frame.querySelectorAll<HTMLElement>('*')]) {
       // A dialog that is open stands in its box as the renderer placed it, which no sheet of styles moves: see the guide.
-      if (element.closest('svg, video, audio, dialog, [hidden]') || element.getClientRects().length === 0) continue;
+      if (element.closest('svg, video, dialog, [hidden]') || element.getClientRects().length === 0) continue;
       const underDialog = element.matches('.a2ui-surface-label') && frame.querySelector('dialog[open]') !== null;
       const style = getComputedStyle(element);
       // Dark on white: no fill that is dark, and no words that are light.
@@ -41,7 +41,7 @@ function onPaper(): string[] {
       const cuts = (way: string): boolean => way === 'auto' || way === 'scroll' || way === 'hidden';
       if (!(element instanceof HTMLInputElement || element instanceof HTMLImageElement) && ((cuts(style.overflowX) && element.scrollWidth > element.clientWidth + 1) || (cuts(style.overflowY) && element.scrollHeight > element.clientHeight + 1))) wrong.push(`cut off in ${name(element)}`);
       // Nothing that only a press makes sense of.
-      if (element.matches('.a2ui-button, .a2ui-tab:not([aria-selected="true"]), input[type="search"], .a2ui-table-more')) wrong.push(`can only be pressed: ${name(element)}`);
+      if (element.matches('.a2ui-button, .a2ui-tab:not([aria-selected="true"]), input[type="search"], audio, .a2ui-table-more')) wrong.push(`can only be pressed: ${name(element)}`);
       if (style.position === 'sticky' && !underDialog) wrong.push(`sticks: ${name(element)}`);
     }
   }
@@ -74,6 +74,35 @@ test('on the screen the same pages have what paper does not: a button, a list th
   await page.goto('about:blank');
   await openGallery(page, 'button', 'view=sheet&theme=light');
   expect((await page.evaluate(onPaper)).filter(each => each.startsWith('can only be pressed')).length).toBeGreaterThan(3);
+  await page.goto('about:blank');
+  await openGallery(page, 'audio-player', 'view=sheet&theme=light');
+  expect(await page.evaluate(onPaper)).toContain('can only be pressed: audio');
+});
+
+test('a long text that a person wrote into a field prints whole, and a sound prints its description', async ({ page }) => {
+  await openGallery(page, 'text-field', 'view=sheet&theme=dark');
+  await arrived(page);
+  const field = page.locator('.a2ui-text-field textarea').first();
+  await field.fill(Array.from({ length: 60 }, (_, line) => `Line ${line + 1} of what I want to say.`).join('\n'));
+  const size = (): Promise<{ seen: number; all: number }> => field.evaluate(({ clientHeight, scrollHeight }) => ({ seen: clientHeight, all: scrollHeight }));
+  // On the screen the field stops growing, and scrolls.
+  const screen = await size();
+  expect(screen.all).toBeGreaterThan(3 * screen.seen);
+  await page.emulateMedia({ media: 'print' });
+  const paper = await size();
+  expect(paper.seen).toBeGreaterThanOrEqual(screen.all - 1);
+  expect(paper.all).toBeLessThanOrEqual(paper.seen + 1);
+  expect(await page.evaluate(onPaper)).toEqual([]);
+
+  await page.emulateMedia({ media: 'screen' });
+  await page.goto('about:blank');
+  await openGallery(page, 'audio-player', 'view=sheet&theme=light');
+  await arrived(page);
+  const sound = page.locator('.a2ui-audio-player:has(> .a2ui-label:not(:empty)):not([data-state="absent"], [data-state="failed"])').first();
+  await expect(sound.locator('audio')).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  await expect(sound.locator('audio')).toBeHidden();
+  await expect(sound.locator('.a2ui-label')).toBeVisible();
 });
 
 test('a link of a component of the application prints with where it leads, a long line of code wraps, and the open tab is the heading of what is under it', async ({ page }) => {
