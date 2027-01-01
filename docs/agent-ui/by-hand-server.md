@@ -9,7 +9,7 @@ one run, a client that is no page, a handler of your own in front of the agent's
 has the code that runs, and no example grows from one part to the next.
 
 A conversation stands on two crates, and each part of them can be used by itself. The first six rows are of
-`forma-ag-ui` with its feature `axum`, and the last four of `forma-a2ui`.
+`forma-ag-ui` with its feature `axum`, and the last five of `forma-a2ui`.
 
 | A conversation | By hand | Feature |
 |---|---|---|
@@ -20,11 +20,12 @@ A conversation stands on two crates, and each part of them can be used by itself
 | Catches a page up after a reload | [A lost connection, a reload, a second tab](#a-lost-connection-a-reload-a-second-tab) | `axum` |
 | Keeps the state, and knows whose thread it is | [The state is the server's](#the-state-is-the-servers-and-whose-thread-it-is) | `axum` |
 | `turn.show` | [A surface in the runs of `forma-ag-ui`](#a-surface-in-the-runs-of-forma-ag-ui) | `agui` |
+| Knows what the page shows, and which catalogs it has | [What a page holds, and the catalogs that it has](#what-a-page-holds-and-the-catalogs-that-it-has) | None |
 | `turn.pressed`, `turn.entered` | [A press, returned data, and a function](#a-press-returned-data-and-a-function) | None, and `eval` |
 | `turn.draw` | [A kit without `turn.write`](#a-kit-without-turnwrite) | `agent` |
 | `serve` | [The first HTML](#the-first-html) | `ssr` and `server` |
 
-Three parts are of no conversation: [a job with one run](#a-job-with-one-run-and-no-thread), and
+Two more parts are of no conversation: [a job with one run](#a-job-with-one-run-and-no-thread), and
 [a run without the endpoint, and a client that is no page](#a-run-without-the-endpoint-and-a-client-that-is-no-page).
 
 The documentation of the two crates has every item with its cases. In your clone it is
@@ -117,7 +118,8 @@ async fn reply(
 | A failure | `run.fail(sentence, code)`: a sentence for the person and a code for the page, both fixed in your source, and never the text of an error. `run.fail_with` adds metadata for the page, as `[("reports.retryAfter", 300.into())]`: a whole number, a yes or no, or fixed text |
 | A run that sends very much | Ends before a page gives its response up. The write that would go past the bound is an error, and the page hears `RUN_TOO_LARGE`. [The caps](../design/agent-ui/SECURITY.md#6-caps) have the numbers |
 | What belongs to a request | The run is written on a task of its own. A `tokio::task_local!` that your middleware has set is not there, and neither is the current span of `tracing`. Take what you need out before `respond`, and move it into the closure |
-| Time, and a page that leaves | Nothing bounds how long a run takes, and the future that writes it is dropped at its next `await` when the page goes. [What a press may do](security.md#what-a-press-may-do) has a time limit and a task of its own, and both hold here. Such a task gives the run its steps, which `run.step_start` and `run.step_finish` send |
+| Time | Nothing bounds how long a run takes, and the thread is busy until it ends. Put a `tokio::time::timeout` around what may hang, and end with `run.fail` |
+| A page that leaves | The future that writes the run is dropped at its next `await`. So work that writes needs a task of its own, as [What a press may do](security.md#what-a-press-may-do) has it. Such a task gives the run its steps, which `run.step_start` and `run.step_finish` send |
 
 ## What counts of a request
 
@@ -162,10 +164,24 @@ is one line of JSON with the time, the owner, the thread, the run, and one of th
 | `run.began` | The request is saved, and your code runs next | The run that started this one, if the page named one |
 | `approval.asked` | The question is with the thread, before the page has it | Its id, its `reason` as the name, until when |
 | `approval.answered` | An answer came | `outcome`: `approved`, `changed` (a yes with something filled in), `declined`, `expired`, `unjudged` (only you know what the payload means), `tooLate`, `answeredBefore`, `notAsked`, `incomplete`. The last four did not count, and nor did one with a `code` |
-| `approval.used` | Your code begins what an answer allows | The tool. `again` if an earlier run had the same answer |
+| `approval.used` | Your code begins what an answer allows, and says so as below | The tool. `again` if an earlier run had the same answer |
 | `tool.settled` | A tool came to its end, or its call did | Where, the consent, and `outcome`: `ran`, `failed`, `notRun`, `unknown` (dropped halfway), `answered` (your run wrote a result, and nobody said that a tool ran) |
 | `action.taken`, `action.refused` | A person used something on a surface | The action, or the code of the refusal |
 | `run.ended` | The thread is saved | How, who stopped it, the tokens, and the calls that had no result by then |
+
+**Say what an answer allows, where you do it.** The endpoint sees the answer, and not what you do with it. `reply`
+above only deletes, so its record would have the yes and not the deletion. Run the work under the answer:
+
+```rust
+async fn delete_on_record(input: &TrustedInput, answer: &Answer, report: &str, database: &Database) -> io::Result<()> {
+    let deletion = database.try_delete(&answer.interrupt.id, report);
+    input.tool("delete_report").under(answer).run(deletion).await
+}
+```
+
+`approval.used` is then on record before the work begins, and `tool.settled` with `ran` or `failed` after it. Look at
+the answer yourself first: `under` writes it down, and forbids nothing. For a tool that needs no approval, leave
+`under` out.
 
 A record has no text of a message, no state, no argument and no answer: of each it has the size. A name that you did
 not list with `names` is `"unnamed"`, because a model may have made it up, and an id of letters, digits and `-_.:/` is
@@ -459,10 +475,10 @@ Every run has to end as it did: finished, with as many questions or calls that w
 exported file has stand-ins for what was said and for the names of tools, so give your agent a recorded model there,
 and not one that goes by the words. [Testing](testing.md) has the tests of a conversation, and of the page.
 
-## A press, returned data, and a function
+## What a page holds, and the catalogs that it has
 
 `PageSurfaces` holds a page, its presses and the data that it returns for a run. A server that sends its messages
-another way holds them itself. A `Validator` is what one page shows:
+another way holds them itself, with this part and the next one. A `Validator` is what one page shows:
 
 ```rust
 /// Holds what one page shows, for a server that sends its messages by another way than `PageSurfaces`.
@@ -479,8 +495,15 @@ fn held(catalogs: Vec<Arc<Catalog>>, messages: &[Value]) -> Result<Validator, Ve
 A refused message changes nothing, and the error is the list of problems that a page would have. While a run is open a
 child may still be missing, and `complete` reports what is. `ValidationConfig::forma()` is for the messages of another
 agent that you pass on: it also lets through what a newer peer adds. To undo a run, keep a clone from before it.
-`check_message` judges one message by itself, without the page, and `ServedCatalogs::agree` chooses the catalogs for a
-page from what it says that it can draw: an older version of a catalog goes only to a page that names it.
+`check_message` judges one message by itself, without the page.
+
+`ServedCatalogs` has the catalogs that the server draws with, and `agree` chooses those for a page from what the page
+says that it can draw. A page that was built with an older version of a catalog names that version.
+`ServedCatalogs::new(vec![new]).older(old, until)` serves it to such a page until that `SystemTime`, and to no other
+page. A conversation has no such call yet: there
+[a page of an older version is loaded again](components.md#an-older-page-and-a-newer-server).
+
+## A press, returned data, and a function
 
 What a person did is taken only when a surface of this thread offers it:
 

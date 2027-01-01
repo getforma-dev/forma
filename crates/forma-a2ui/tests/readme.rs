@@ -52,6 +52,25 @@ use forma_a2ui::basic::CATALOG;
 use forma_a2ui::{diff, Catalog, Difference};
 use serde_json::json;
 
+/// The names that the table of the README gives, each with its whole path. The compiler holds every one of them to what
+/// the crate exports, and a test holds the table to this list.
+macro_rules! names {
+    ($($($part:ident)::+),+ $(,)?) => {
+        $(
+            #[allow(unused_imports)]
+            use forma_a2ui::$($part)::+ as _;
+        )+
+        const NAMES: &[&str] = &[$(stringify!($($part)::+)),+];
+    };
+}
+
+names! {
+    Surface, diff, Difference, typed, typed::path, typed::Event, typed::Check,
+    typed::Accessibility, dataset, Catalog, check_message, Validator, ServedCatalogs,
+    decode_action, IssuedActions, read_data_model, basic, data, data::Table, data::Figure,
+    build, conversation, agent, agui, eval, ssr, server, testing, testing::SurfacePage,
+}
+
 /// The code of a text, line by line, without its indentation and its empty lines.
 fn lines(text: &str) -> Vec<&str> {
     text.lines()
@@ -152,22 +171,27 @@ fn the_table_of_the_readme_names_every_feature_and_every_module_that_the_crate_g
         });
         assert!(named, "the README has no row for the feature {feature}");
     }
-    // Every name that the table gives is one that the crate exports, or a module of it.
-    let source = include_str!("../src/lib.rs");
-    let is_word = |letter: char| !letter.is_alphanumeric() && letter != '_';
-    let mut named = 0;
+    // The names of the table are those of the list above, each once, and the compiler holds that list. What the third
+    // cell names is in the module of its row, except for a crate, whose name has a hyphen.
+    let mut given: Vec<String> = Vec::new();
     for row in table.lines().skip(2) {
-        let cell = row.split(" | ").nth(1).expect("a row has its names");
-        for name in cell.split('`').skip(1).step_by(2) {
-            let name = name.split("::").next().unwrap_or(name);
-            assert!(
-                source.split(is_word).any(|word| word == name),
-                "the README names `{name}`, which the crate does not export"
-            );
-            named += 1;
-        }
+        let mut cells = row
+            .split(" | ")
+            .skip(1)
+            .map(|cell| cell.split('`').skip(1).step_by(2));
+        let names: Vec<&str> = cells.next().expect("a row has its names").collect();
+        let inside = cells.next().expect("a row says what it is");
+        given.extend(
+            inside
+                .filter(|name| !name.contains('-'))
+                .map(|name| format!("{}::{name}", names[0])),
+        );
+        given.extend(names.into_iter().map(str::to_owned));
     }
-    assert!(named >= 20, "{named} names");
+    given.sort_unstable();
+    let mut exported: Vec<String> = NAMES.iter().map(|name| name.replace(' ', "")).collect();
+    exported.sort_unstable();
+    assert_eq!(given, exported);
     // The number of components that the README gives for the Basic Catalog is the one of its document.
     let document: serde_json::Value = serde_json::from_str(CATALOG).unwrap();
     let components = document["components"].as_object().unwrap().len();

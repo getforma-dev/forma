@@ -1,9 +1,8 @@
 //! The Rust that `docs/agent-ui/by-hand-server.md` shows of this crate alone, word for word, and tests that run it.
 //! `crates/forma-a2ui/tests/guides/main.rs` holds the page to this file, and to the module beside it there for what
 //! draws. The file is formatted as the modules of the guides are: `rustfmt.toml` beside it.
-#![allow(dead_code, clippy::print_stderr)]
+#![allow(clippy::print_stderr)]
 
-use std::fs::OpenOptions;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 use std::{io, thread};
@@ -16,8 +15,8 @@ use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool, UserMessageContent};
 use forma_ag_ui::{
     result_reads_as, rfc3339, Answer, Audit, AuditRecord, AuditSink, ChannelError, ChannelSink, DefaultTrustPolicy,
-    JsonLines, MemoryThreadStore, NoThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest,
-    RunStream, ThreadSink, ThreadSinkError, TrustedInput,
+    MemoryThreadStore, NoThreadStore, Owner, Rejection, Run, RunEndpoint, RunError, RunIds, RunRequest, RunStream,
+    ThreadSink, ThreadSinkError, TrustedInput,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -125,6 +124,7 @@ fn router(database: Database) -> Router {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Booked {
+    #[expect(dead_code, reason = "the policy reads it to check what a page sends")]
     seat: String,
 }
 
@@ -238,23 +238,12 @@ async fn your_model(input: &TrustedInput, settled: &[String]) -> Next {
     }
 }
 
-fn audit_log() -> io::Result<Audit> {
-    let file = OpenOptions::new().create(true).append(true).open("audit.jsonl")?;
-    Ok(Audit::new(JsonLines::new(file)).names(&["approval", "find_report"]))
-}
-
-fn endpoint_with_a_log() -> io::Result<RunEndpoint> {
-    let audit = audit_log()?;
-    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
-    Ok(endpoint)
-}
-
 async fn delete_on_record(input: &TrustedInput, answer: &Answer, report: &str, database: &Database) -> io::Result<()> {
     let deletion = database.try_delete(&answer.interrupt.id, report);
-    input.tool("delete_report").under(answer).run(deletion).await?;
-    Ok(())
+    input.tool("delete_report").under(answer).run(deletion).await
 }
 
+/// The sink of the page for `tracing`, which it names by this one line.
 struct Traced;
 
 impl AuditSink for Traced {
@@ -451,6 +440,116 @@ async fn the_table_by_hand_has_each_record_once_also_after_a_second_try() {
         serde_json::from_str::<Value>(json).unwrap()["event"].take()
     });
     assert_eq!(events.collect::<Vec<_>>(), ["run.began", "run.ended"]);
+}
+
+/// The agent of the page with a record, whose work is done under the answer when `on_record` says so.
+async fn records_of_a_deletion(on_record: bool) -> Vec<Value> {
+    async fn recorded(State(app): State<App>, request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+        request
+            .respond(|input, run| async move {
+                for answer in input.answers() {
+                    if let Some(report) = approved(answer) {
+                        delete_on_record(&input, answer, report, &app.database).await.unwrap();
+                    }
+                }
+                let _ = match input.answers() {
+                    [] => run.interrupt(vec![question("q-1".into(), "spring")]).await.map(drop),
+                    _ => run.complete().await.map(drop),
+                };
+            })
+            .await
+    }
+    let (rows, database) = (Database::default(), Database::default());
+    rows.0.lock().unwrap().push(String::new()); // no write fails here
+    let audit = Audit::new(Table { database: rows.clone(), runtime: Handle::current() });
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new()).audit(audit.clone());
+    let handler = if on_record { post(recorded) } else { post(agent) };
+    let app = App { agent: endpoint, database: database.clone() };
+    let mut page = TestPage::new(Router::new().route("/agent", handler).with_state(app), "/agent");
+    page.run(page.saying("delete spring")).await.unwrap();
+    page.run(page.answering(&ResumeEntryStatus::Resolved, None)).await.unwrap();
+    assert_eq!(database.deleted(), ["spring"]);
+    assert!(audit.flush(Duration::from_secs(20)));
+    let rows = rows.0.lock().unwrap().split_off(1);
+    rows.iter().map(|row| serde_json::from_str(row.splitn(3, ' ').nth(2).unwrap()).unwrap()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_is_on_record_only_where_it_runs_under_its_answer() {
+    let events = |records: &[Value]| -> Vec<String> {
+        records.iter().map(|record| record["event"].as_str().unwrap().to_owned()).collect()
+    };
+    let asked = ["run.began", "approval.asked", "run.ended", "run.began", "approval.answered"];
+    // `reply` of the page: the record has the yes, and not what came of it.
+    assert_eq!(events(&records_of_a_deletion(false).await), [&asked[..], &["run.ended"]].concat());
+    // And under the answer it has both, the use before the work.
+    let records = records_of_a_deletion(true).await;
+    assert_eq!(events(&records), [&asked[..], &["approval.used", "tool.settled", "run.ended"]].concat());
+    assert_eq!(records[5]["tool"], "delete_report");
+    assert_eq!(records[6]["outcome"], "ran");
+}
+
+#[test]
+fn the_sink_for_tracing_is_the_line_that_the_page_gives() {
+    let line = r#"tracing::info!(target: "audit", %json)"#;
+    assert!(PAGE.contains(&format!("the line after its first one is `{line}`")));
+    let here = include_str!("main.rs").split("impl AuditSink for Traced").nth(1).expect("the sink");
+    assert!(here.split("\n}").next().is_some_and(|sink| sink.contains(line)));
+    let _ = Audit::new(Traced);
+}
+
+/// An agent whose model never answers, unless the person wants it with a time limit.
+async fn hanging(request: RunRequest<Session>) -> Result<RunStream, Rejection> {
+    request
+        .respond(|input, run| async move {
+            let words = input.question().map(|question| question.content.clone());
+            let is_limited = words == Some(UserMessageContent::String("with a limit".into()));
+            let limit = if is_limited { Duration::from_secs(60) } else { Duration::MAX };
+            if tokio::time::timeout(limit, std::future::pending::<()>()).await.is_err() {
+                let _ = run.fail("The model took too long.", "MODEL_TOO_SLOW").await;
+            }
+        })
+        .await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_that_hangs_keeps_its_thread_busy_until_a_time_limit_ends_it() {
+    let endpoint = RunEndpoint::new(MemoryThreadStore::new());
+    let router = Router::new().route("/agent", post(hanging)).with_state(endpoint);
+    let tab = |thread: &str| TestPage::new(router.clone(), "/agent").on_thread(thread);
+
+    let (mut one, mut two) = (tab("without"), tab("without"));
+    let (endless, second) = (one.saying("without one"), two.saying("with a limit"));
+    let refused = tokio::select! {
+        _ = one.run(endless) => panic!("nothing ends this run"),
+        refused = async { tokio::time::sleep(Duration::from_secs(240)).await; two.run(second).await } => refused.unwrap_err(),
+    };
+    assert_eq!(refused.code, "THREAD_BUSY");
+
+    let mut page = tab("with");
+    for _ in 0..2 {
+        // The second time finds the thread free.
+        let events = page.run(page.saying("with a limit")).await.unwrap();
+        let end = serde_json::to_value(events.last()).unwrap();
+        assert_eq!((&end["type"], &end["code"]), (&json!("RUN_ERROR"), &json!("MODEL_TOO_SLOW")));
+    }
+    let row = PAGE.lines().find(|line| line.starts_with("| Time |")).expect("the row on time");
+    assert!(row.contains("`tokio::time::timeout`") && row.contains("`run.fail`"), "{row}");
+}
+
+#[tokio::test]
+async fn a_run_without_the_endpoint_says_what_it_has_to_any_request() {
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    let response = Router::new().route("/plain", post(plain));
+    let response = response.oneshot(Request::post("/plain").body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let stream = to_bytes(response.into_body(), 1 << 20).await.unwrap();
+    let stream = String::from_utf8(stream.to_vec()).unwrap();
+    assert!(stream.contains(r#""delta":"Two changes went out today.""#), "{stream}");
+    assert!(stream.trim_end().ends_with(r#""outcome":{"type":"success"}}"#), "{stream}");
 }
 
 #[tokio::test]

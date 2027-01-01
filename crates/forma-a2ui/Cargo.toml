@@ -80,7 +80,7 @@ rust-embed = "8"
 
 [[test]]
 name = "readme"
-required-features = ["basic"]
+required-features = ["agent", "basic", "build", "conversation", "data", "testing"]
 
 [[test]]
 name = "agui"

@@ -84,7 +84,7 @@ required-features = ["testing"]
 
 [[test]]
 name = "readme"
-required-features = ["axum"]
+required-features = ["testing"]
 
 [[test]]
 name = "testing"

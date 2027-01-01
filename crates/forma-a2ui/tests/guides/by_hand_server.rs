@@ -5,7 +5,7 @@
 
 use std::fmt;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::{FromRef, State};
 use axum::routing::post;
@@ -447,6 +447,33 @@ fn a_validator_holds_what_a_page_shows_and_refuses_what_a_page_would() {
 }
 
 #[test]
+fn an_older_version_of_a_catalog_is_served_to_a_page_that_names_it_until_its_day() {
+    let document: Value = serde_json::from_str(basic::CATALOG).unwrap();
+    let version = |number: u32| {
+        let mut document = document.clone();
+        document["catalogId"] = json!(format!("https://example.com/club/v{number}/catalog.json"));
+        Arc::new(Catalog::from_json(&document).unwrap())
+    };
+    let (old, new) = (version(1), version(2));
+    let now = SystemTime::now();
+    let until = now + Duration::from_secs(60);
+    let served = ServedCatalogs::new(vec![new]).older(old, until);
+    assert!(GUIDE.contains("`ServedCatalogs::new(vec![new]).older(old, until)`"));
+
+    let page = |number: u32| json!({ "1.0": { "supportedCatalogIds": [format!("https://example.com/club/v{number}/catalog.json")] } });
+    let given = |page: Option<&Value>, at: SystemTime| {
+        let agreed = served.agree(page, at).ok()?;
+        Some(agreed.iter().map(|catalog| catalog.id().to_owned()).collect::<Vec<_>>())
+    };
+    let (first, second) = ("https://example.com/club/v1/catalog.json", "https://example.com/club/v2/catalog.json");
+    assert_eq!(given(Some(&page(1)), now), Some(vec![first.to_owned()]));
+    assert_eq!(given(Some(&page(2)), now), Some(vec![second.to_owned()]));
+    // A page that names none gets the version of today, and after its day nobody gets the old one.
+    assert_eq!(given(None, now), Some(vec![second.to_owned()]));
+    assert_eq!(given(Some(&page(1)), until), None);
+}
+
+#[test]
 fn a_press_is_taken_once_for_what_was_offered_and_what_was_typed_comes_back_as_data() {
     let catalogs = [catalog().unwrap()];
     let mut issued = IssuedActions::default();
@@ -487,11 +514,11 @@ fn a_binding_and_a_call_are_worked_out_as_a_page_works_them_out() {
 
 #[test]
 fn the_names_and_the_codes_of_the_page_are_those_of_the_crates() {
-    // The kinds of a request, as the page lists them.
+    // The kinds of a request, as the page lists them, and the compiler.
+    let _ = |asks: Asks| matches!(asks, Asks::Action(_) | Asks::Refused(_) | Asks::Question | Asks::Paint);
     for kind in ["Asks::Action", "Asks::Question", "Asks::Paint", "Asks::Refused"] {
         assert!(GUIDE.contains(&format!("`{kind}`")), "{kind}");
     }
-    let _: [Asks; 2] = [Asks::Question, Asks::Paint];
     // The code of a page that has none of the server's catalogs.
     let served = ServedCatalogs::new(vec![catalog().unwrap()]);
     let page = json!({ "1.0": { "supportedCatalogIds": ["https://example.com/other/v1/catalog.json"] } });

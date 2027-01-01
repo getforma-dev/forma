@@ -73,7 +73,7 @@ the whole can show is found by `paint`, before anything is sent: without the lin
 | | `Surface`, `diff`, `Difference` | A screen as components and data, and the least to send to a page that shows the one before | [Screens](../../docs/agent-ui/screens.md) |
 | | `typed` | What a builder takes: `path`, `Event`, `Check`, `Accessibility` | [Screens](../../docs/agent-ui/screens.md#data-beside-the-components) |
 | | `dataset` | A table and a figure made from your records, for the components that show them | [Tables and figures](../../docs/agent-ui/tables.md) |
-| | `Catalog`, `check_message`, `Validator`, `ServedCatalogs` | A catalog document, every reason a page would refuse a message, what one page shows, and the catalogs that a page and a server agree on | [By hand](../../docs/agent-ui/by-hand-server.md#a-press-returned-data-and-a-function) |
+| | `Catalog`, `check_message`, `Validator`, `ServedCatalogs` | A catalog document, every reason a page would refuse a message, what one page shows, and the catalogs that a page and a server agree on | [By hand](../../docs/agent-ui/by-hand-server.md#what-a-page-holds-and-the-catalogs-that-it-has) |
 | | `decode_action`, `IssuedActions`, `read_data_model` | What a person did and typed, taken only when this server offered it | [By hand](../../docs/agent-ui/by-hand-server.md#a-press-returned-data-and-a-function) |
 | `basic` | `basic` | The standard's Basic Catalog: its document, a builder for each of its 18 components and its functions, and the text for a model | [The components](../../docs/agent-ui/screens.md#the-components) |
 | `data` | `data` | The catalog Forma Data in the same way: a `Table` and a `Figure` | [Tables and figures](../../docs/agent-ui/tables.md) |

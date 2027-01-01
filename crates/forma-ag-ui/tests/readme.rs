@@ -61,6 +61,25 @@ mod smallest {
     }
 }
 
+/// The names that the table of the README gives, each with its whole path. The compiler holds every one of them to what
+/// the crate exports, and a test holds the table to this list.
+macro_rules! names {
+    ($($($part:ident)::+),+ $(,)?) => {
+        $(
+            #[allow(unused_imports)]
+            use forma_ag_ui::$($part)::+ as _;
+        )+
+        const NAMES: &[&str] = &[$(stringify!($($part)::+)),+];
+    };
+}
+
+names! {
+    Run, RunIds, Sink, Sequencer, types, schema, check, sse, parse_input, TrustPolicy,
+    DefaultTrustPolicy, TrustedInput, ThreadStore, MemoryThreadStore, NoThreadStore, Thread,
+    types::Interrupt, Answer, rfc3339, Audit, AuditSink, JsonLines, Limits, RunBudget,
+    RunEndpoint, RunRequest, RunStream, Owner, testing::TestPage,
+}
+
 /// The code of a text, line by line, without its indentation and its empty lines.
 fn lines(text: &str) -> Vec<&str> {
     text.lines()
@@ -190,29 +209,21 @@ fn the_table_of_the_readme_names_every_feature_and_every_name_that_the_crate_giv
             "the README has no row for the feature {feature}"
         );
     }
-    // Every name that the README gives in its table is one that the crate exports, or a module of it.
-    let source = include_str!("../src/lib.rs");
+    // The names of the table are those of the list above, each once, and the compiler holds that list.
     let table = README
         .split("## What it has\n\n")
         .nth(1)
         .and_then(|rest| rest.split("\n\n").next())
         .expect("the table");
-    let mut named = 0;
+    let mut given: Vec<&str> = Vec::new();
     for row in table.lines().skip(2) {
         let cell = row.split(" | ").nth(1).expect("a row has its names");
-        for name in cell.split('`').skip(1).step_by(2) {
-            let name = name.split("::").next().unwrap_or(name);
-            let is_exported = source
-                .split(|letter: char| !letter.is_alphanumeric() && letter != '_')
-                .any(|word| word == name);
-            assert!(
-                is_exported,
-                "the README names `{name}`, which the crate does not export"
-            );
-            named += 1;
-        }
+        given.extend(cell.split('`').skip(1).step_by(2));
     }
-    assert!(named >= 20, "{named} names");
+    given.sort_unstable();
+    let mut exported: Vec<String> = NAMES.iter().map(|name| name.replace(' ', "")).collect();
+    exported.sort_unstable();
+    assert_eq!(given, exported);
 }
 
 /// A heading as an address: lower case, without what is neither a letter, a digit, `_`, `-` nor a space, and a `-`
