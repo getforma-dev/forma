@@ -399,8 +399,8 @@ pub struct PageSurfaces {
     #[cfg(feature = "conversation")]
     #[serde(skip)]
     before: BTreeMap<String, Before>,
-    /// The surfaces to which this run sent a component that may write into the data, each with how many components were
-    /// read so far for what such a one wrote: see `wrote_until`.
+    /// The surfaces to which this run sent a component that may write into the data, or an earlier run that left them
+    /// half written, each with how many components were read so far for what such a one wrote: see `wrote_until`.
     #[cfg(all(feature = "conversation", feature = "agent"))]
     #[serde(skip)]
     read: BTreeMap<String, usize>,
@@ -412,6 +412,8 @@ pub struct PageSurfaces {
 struct Before {
     state: Option<SurfaceState>,
     offers: Option<IssuedSurface>,
+    /// Whether an earlier run had left it half written.
+    is_half: bool,
 }
 
 /// What this run sent of a surface that is written message by message.
@@ -832,7 +834,7 @@ impl PageSurfaces {
 
     /// What the application's own components may have written on a surface, when `messages` are about to take one of them
     /// away: a person uses the page while it is written too. [`written`](Self::written) reads only what stands at the
-    /// end, and what stood before this run was read then.
+    /// end. It read what stood before this run too, but not on a surface that an earlier run left half written.
     #[cfg(all(feature = "conversation", feature = "agent"))]
     fn wrote_until(
         &mut self,
@@ -854,6 +856,11 @@ impl PageSurfaces {
             let mut catalogs = request.catalogs.iter();
             return anywhere(catalogs.any(|catalog| !is_known_catalog(catalog.id())));
         };
+        // The first part that this run sends of a surface that an earlier one left half written.
+        let is_half = self.writing.contains(surface_id) && !self.sent.contains_key(surface_id);
+        if is_half && state.component_ids().any(|id| Writes::may_be_by(state, id)) {
+            self.read.entry(surface_id.to_owned()).or_default();
+        }
         // No message deletes a component, and none goes from its place unless one that is there is sent again.
         let may_go = ids_in(messages).any(|id| state.component(id).is_some());
         let may_write = known.is_any() || self.read.contains_key(surface_id);
@@ -880,13 +887,15 @@ impl PageSurfaces {
         let before = Before {
             state: page.and_then(|page| page.surface(surface_id)).cloned(),
             offers: self.issued.surface(surface_id).cloned(),
+            is_half: self.writing.contains(surface_id),
         };
         self.before.insert(surface_id.to_owned(), before);
     }
 
     /// Takes the page back to what the surfaces were that this run began to write, when it may send no more of them
     /// ([`SequenceError::RunTooLarge`](forma_ag_ui::SequenceError::RunTooLarge)). What they offered then is offered
-    /// again. One that does not arrive stays among the [`unwritten`](Self::unwritten).
+    /// again. One that does not arrive, or that an earlier run had left half written, stays among the
+    /// [`unwritten`](Self::unwritten).
     #[cfg(feature = "conversation")]
     pub(crate) async fn take_back<S: Sink>(&mut self, run: &mut Run<S>) {
         for (surface_id, before) in std::mem::take(&mut self.before) {
@@ -894,7 +903,9 @@ impl PageSurfaces {
             let update = match (&before.state, before.offers) {
                 (Some(state), Some(offers)) => {
                     back.issued.put_back(&surface_id, offers);
-                    back.writing.remove(&surface_id);
+                    if !before.is_half {
+                        back.writing.remove(&surface_id);
+                    }
                     back.whole(&surface_id, state, state.leaves_out())
                 }
                 _ => Ok(back.remove(&surface_id)),
@@ -1234,6 +1245,14 @@ mod tests {
             }
         }
 
+        /// The run ends here, and the next one has what the thread kept and what its page shows.
+        fn next_run(&mut self) {
+            let state = self.page.surface("answer").expect("the surface");
+            let drawn = vec![json!(creation("answer", state))];
+            self.surfaces = serde_json::from_value(json!(self.surfaces)).expect("it reads");
+            self.surfaces.drawn.insert("answer".to_owned(), drawn);
+        }
+
         fn part(&mut self, kind: &str, mut body: Value) {
             body["surfaceId"] = json!("answer");
             let messages = [message(kind, body)];
@@ -1336,6 +1355,67 @@ mod tests {
             written.ends();
             assert_eq!(written.wrote(), expected, "{count}");
         }
+    }
+
+    /// A surface whose run ended before it was written to its end, with a component that writes and without one.
+    fn half(own: bool) -> Written {
+        let mut written = Written::new();
+        let other = if own { pick("/selected") } else { text("pick") };
+        written.creates(json!([column(&["pick", "label"]), other]));
+        assert_eq!(written.wrote(), json!({}));
+        written.next_run();
+        assert_eq!(written.surfaces.unwritten(), ["answer"]);
+        written
+    }
+
+    #[test]
+    fn a_component_that_an_earlier_run_left_on_a_half_surface_is_read_before_it_goes() {
+        for (own, expected) in [
+            (true, json!({ "members": ["selected"] })),
+            (false, json!({})),
+        ] {
+            // With the first part of the run, or after a part that takes nothing away.
+            for parts_before in [0, 1] {
+                let mut written = half(own);
+                for _ in 0..parts_before {
+                    written.updates(json!([text("label")]));
+                }
+                written.updates(json!([text("pick")]));
+                written.ends();
+                assert_eq!(written.wrote(), expected, "{parts_before} before");
+            }
+        }
+        // One that nothing of the application's stands on is not read for each part.
+        let mut written = half(false);
+        let ids: Vec<String> = (0..400).map(|at| format!("t{at}")).collect();
+        let many: Vec<Value> = ids.iter().map(|id| text(id)).collect();
+        written.updates(json!(many));
+        for id in &ids {
+            written.updates(json!([text(id)]));
+        }
+        written.ends();
+        assert_eq!(written.wrote(), json!({}));
+    }
+
+    #[tokio::test]
+    async fn a_half_surface_that_a_full_run_goes_back_to_is_still_a_half_one() {
+        let mut written = half(true);
+        written.updates(json!([text("label")]));
+        let ids = forma_ag_ui::RunIds::new("t1", "r2");
+        let run = Run::start(Vec::new(), ids, &[], None).await;
+        let mut run = run.expect("a run");
+        written.surfaces.take_back(&mut run).await;
+        assert_eq!(written.surfaces.unwritten(), ["answer"]);
+        // So the run after it reads what stands there before it goes.
+        written.next_run();
+        written.updates(json!([text("pick")]));
+        written.ends();
+        assert_eq!(written.wrote(), json!({ "members": ["selected"] }));
+        // One that was written to its end is whole again.
+        written.next_run();
+        written.updates(json!([text("label")]));
+        written.surfaces.take_back(&mut run).await;
+        assert_eq!(written.surfaces.unwritten(), Vec::<String>::new());
     }
 
     #[test]

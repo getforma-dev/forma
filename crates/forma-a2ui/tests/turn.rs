@@ -393,6 +393,20 @@ impl Conversation for Desk {
                 turn.call("book", &json!({ "seats": 2 })).await?;
                 Ok(())
             }
+            Some("write half of it") => {
+                turn.show().await?;
+                let mut page = turn.shown();
+                write_answer(turn, &mut page, "createSurface", half_of_it()).await
+            }
+            // By hand, and without `show` first, which would take the half away.
+            Some("write the rest") => {
+                let mut page = turn.shown();
+                for components in [json!([label()]), json!([of_the_workshop(thanks())])] {
+                    let body = json!({ "components": components });
+                    write_answer(turn, &mut page, "updateComponents", body).await?;
+                }
+                turn.written("answer", &page).await
+            }
             Some(words) => turn.say(format!("You said {words}.")).await,
             None => Ok(()),
         }
@@ -2098,6 +2112,53 @@ async fn what_a_component_of_the_application_wrote_while_an_answer_was_written_i
     );
     tab.write("answer", "/selected", "J-104 Secret");
     tab.write("answer", "/form/name", "Ada");
+    assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED);
+}
+
+/// Writes one message of the surface `answer`, as an agent does that has no kit.
+async fn write_answer(
+    turn: &mut Turn<'_, Desk>,
+    page: &mut forma_a2ui::Validator,
+    kind: &str,
+    mut body: Value,
+) -> Result<(), Failed> {
+    body["surfaceId"] = json!("answer");
+    let message = json!({ "version": "1.0", kind: body });
+    page.check(&message)?;
+    turn.write("answer", page, &[message]).await
+}
+
+/// A component with the catalog that it is of, as a kit writes it.
+fn of_the_workshop(mut component: Value) -> Value {
+    component["@catalogId"] = json!(WORKSHOP_ID);
+    component
+}
+
+/// The table with the form beside it, as the message that creates the surface.
+fn half_of_it() -> Value {
+    let mut body: Value = serde_json::from_str(&jobs_with_a_form()).unwrap();
+    for component in body["components"].as_array_mut().unwrap() {
+        if component["id"] == "root" || component["id"] == "jobs" {
+            *component = of_the_workshop(component.take());
+        }
+    }
+    body["catalogId"] = json!("https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json");
+    body
+}
+
+/// A reply ended in order and never said that the surface is written. The person can press a row of the table on it.
+#[tokio::test]
+async fn what_a_component_of_the_application_wrote_on_a_surface_that_was_left_half_written_is_named_when_it_goes(
+) {
+    let server = Server::start_workshop(Desk::new([]).with_workshop());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("write half of it")).await.unwrap();
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/form/name", "Ada");
+    tab.run(tab.saying("write the rest")).await.unwrap();
+    let answer = tab.surface("answer");
+    assert_eq!(answer.component("jobs").unwrap()["component"], "Note");
+    assert_eq!(answer.data()["selected"], "J-104 Secret");
     assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED);
 }
 
