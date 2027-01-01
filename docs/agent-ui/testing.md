@@ -29,10 +29,13 @@ export default defineConfig({
 ```
 
 The screen of the shed says what is out, and has a field and a button. One file of the tests has it as the agent
-sends it, and the page as the server sends it before anything is drawn:
+sends it, and the page as the server sends it before anything is drawn. `servedPlace` of `@getforma/a2ui/testing`
+writes the place of such a page:
 
 ```ts
 // tests/shelf.ts
+import { servedPlace } from '@getforma/a2ui/testing';
+
 const borrow = { event: { name: 'borrow', context: { tool: { '@path': '/tool' } } } };
 
 /** The shelf as the agent of the shed sends it: what is out, a field for a tool, and a button. */
@@ -47,9 +50,9 @@ export const shelf = (out: string) => ({
   dataModel: { out, tool: '' },
 });
 
-/** The page as the server sends it before anything is drawn: the thread, the label, and that the thread has more. */
+/** The page as the server sends it before anything is drawn: the place with its thread and its label. */
 export const PAGE = `<main>
-  <div data-forma-place="shelf"><template data-forma-thread="shelf.1f" data-label="Shed" data-more></template></div>
+  ${servedPlace('shelf', { label: 'Shed' })}
   <p id="notice" role="status"></p>
 </main>`;
 ```
@@ -94,6 +97,7 @@ component as an agent would. [`goal.test.ts`](../../e2e/agent-ui/guides/componen
 | `screen.write(path, value)`, `screen.send(...messages)` | The agent changes the data, or speaks again. Both wait until the page is ready |
 | `screen.data(path)`, `screen.actions()` | What the page holds, and what it would tell the agent, the oldest first |
 | `screen.reports()`, `screen.dispose()` | What the page reported. And what takes the surface away at the end of a test |
+| `servedPlace(name, options)` | For a test of your whole page: the place as a server writes it, with the thread and the label. The page asks its agent for the screen. With `{ screen: false }` the thread has nothing to ask for |
 
 **What the page reports as an error fails the test**, with the code, the component and the place. That can be a
 setting that the catalog does not have, a component that never came, or a view that threw. So a test that only draws a
@@ -247,12 +251,11 @@ replay still draws the same components. Each run ends as it did: also one that w
 On the server, a page for a test is a struct, `SurfacePage`. It sends what the page's package sends, to your router
 and without a socket, and holds what a page would show. One line under `[dev-dependencies]` of `Cargo.toml` brings it:
 `forma-a2ui = { version = "=0.1.0", features = ["testing"] }`. The server carries the page that was built, so run
-`npm run build` in `admin` first. In the module with the tests, three names are new:
+`npm run build` in `admin` first. In the module with the tests, two names are new:
 
 ```rust
 use forma_a2ui::testing::SurfacePage;
 use forma_ag_ui::testing::TestPage;
-use serde_json::json;
 ```
 
 `src/main.rs` of the starter makes the page and its conversation in one function, `app`. `main` gives it the address
@@ -276,16 +279,13 @@ async fn tab(talk: &Conversations<Shed>) -> SurfacePage {
     let router = Router::new().route("/agent", talk.agent());
     let page = TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs();
     let mut tab = SurfacePage::new(page, talk.catalogs().to_vec());
-    tab.reload().await.expect("the thread");
-    // Then the screen as it is, which a page asks for after its thread.
-    let mut paint = tab.request();
-    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-    tab.run(paint).await.expect("the screen");
+    // The thread, and then the screen as it is.
+    tab.open().await.expect("the page opens");
     tab
 }
 ```
 
-A second page on the same thread is a second tab. Then a test says what a person does, and looks at the page:
+Then a test says what a person does, and looks at the page:
 
 ```rust
 #[tokio::test]
@@ -299,13 +299,33 @@ async fn what_a_person_types_and_presses_is_out_and_the_agent_says_so() {
 }
 ```
 
+A second page on the same thread is a second tab. What the agent refused is on the page as the code that a person
+is told a sentence for:
+
+```rust
+#[tokio::test]
+async fn a_second_tab_cannot_borrow_what_the_first_one_has() {
+    let talk = shed();
+    let mut first = tab(&talk).await;
+    first.run(first.saying("Saw")).await.unwrap();
+
+    // A second page on the same thread is a second tab.
+    let mut second = tab(&talk).await;
+    second.run(second.saying("Saw")).await.unwrap();
+    assert_eq!(second.refused(), Some("ALREADY_OUT"));
+    assert_eq!(second.surface("shelf").data()["out"], "Out: Saw");
+}
+```
+
 | Call | What it is for |
 |---|---|
 | `page.write(surface, path, value)` | The person types or chooses: the data at a path changes |
 | `page.pressing(surface, component)` | The request of a press, with its context worked out from the data |
 | `page.raising("shelf", "tool", "borrow", "/tools/1")` | The same for one in a row of a list, or with several actions: the surface, the component, the setting of the action, and the path of the row. Outside of a list the path is `/` |
 | `page.saying(words)`, `page.run(request)` | The request of a sentence. And what sends a request: it gives the events of the answer, or the refusal with its status and code |
+| `page.open()` | What the script of a page does when it opens: it asks for its thread, and then for the screen |
 | `page.surface(id)`, `page.last_words()` | The components and the data of a surface, and what the agent said last |
+| `page.refused()` | The code with which the last run said that something was not done: `PRESS_REFUSED`, or a code of your agent. `None` when it refused nothing |
 
 **A breach of the protocol fails the test**, whatever the test is about. That is an event that the standard does not
 allow at its place, a surface that is not whole when its run has ended, or a message that a page would refuse. A press
@@ -401,9 +421,6 @@ Then export the run, and make it the test of the section above.
 
 ## What does not work yet
 
-- **Three things are written by hand in a test, and have no call of their own.** They are the place of a page with its
-  `template`, as in `shelf.ts`, and the three lines with which `tab` asks for the screen. The third is the code of a
-  refusal, which is read from the events of a run.
 - **No recording is replayed against your server here.** `TestPage::replay` of `forma-ag-ui` takes a file of the
   inspector: [its README](../../crates/forma-ag-ui/README.md#test-your-handler) has how.
 - **What a screen reader says is not tested by any of this.** [Listen to your page](look.md#listen-to-your-page)

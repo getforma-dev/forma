@@ -1148,6 +1148,10 @@ async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_
         }
     }
     assert_eq!(old.surface_ids().count(), 0);
+    // What a page of a test does when it opens is refused at its first request, which is the one for the thread.
+    let refused = old.open().await.expect_err("a page that opens");
+    assert_eq!(refused.code, "A2UI_CATALOG_MISMATCH");
+    assert_eq!(server.talk.app().log().len(), 1);
     // Nothing of it was answered for the person: the page of this release still has the question, and its yes counts.
     let yes = current.answering(&ResumeEntryStatus::Resolved, None);
     current.run(yes).await.expect("the answer");
@@ -1209,6 +1213,69 @@ async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_
         (422, "A2UI_CATALOG_MISMATCH")
     );
     assert_eq!(server.talk.app().log(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_page_of_a_test_opens_as_a_page_does_and_has_the_code_of_what_the_agent_refused() {
+    let server = shop();
+    let runs = |events: &[Event]| {
+        kinds(events)
+            .iter()
+            .filter(|kind| *kind == "RUN_FINISHED")
+            .count()
+    };
+    // Two requests, as the script of a page makes them: the thread, and then the screen as it is.
+    let mut page = server.tab("ann", "week").await;
+    let events = page.open().await.expect("it opens");
+    assert_eq!(runs(&events), 2, "{:?}", kinds(&events));
+    assert_eq!((rows(&page), page.refused()), (Vec::<String>::new(), None));
+    add(&mut page, "Milk").await;
+
+    // What the agent refuses in a run that came to its end is the code that a person is told a sentence for.
+    let events = say(&mut page, "full").await;
+    assert_eq!(page.refused(), Some("LIST_FULL"));
+    assert_eq!(
+        refused(&events),
+        ["LIST_FULL"],
+        "the event of `REFUSED` is what the page reads it from"
+    );
+    // It is that of the last run: the next one refuses nothing.
+    say(&mut page, "hello").await;
+    assert_eq!(page.refused(), None);
+    // A button that the server does not offer any more: a second tab asked for a plan, and the first still shows its own.
+    let mut second = server.tab("ann", "week").await;
+    second.open().await.expect("it opens");
+    assert_eq!(
+        (rows(&second), second.last_words()),
+        (vec!["Milk".to_owned()], "Hello.")
+    );
+    let mut gone = second.pressing("orders", "add");
+    gone.forwarded_props.as_mut().expect("a press")["a2uiAction"]["userAction"]
+        ["sourceComponentId"] = json!("nobody");
+    second.run(gone).await.expect("a run");
+    assert_eq!(second.refused(), Some("PRESS_REFUSED"));
+
+    // While a question of the agent is open a page paints nothing: it has the question, and one request did it.
+    say(&mut page, "clear the list").await;
+    let mut third = server.tab("ann", "week").await;
+    let events = third.open().await.expect("it opens");
+    assert_eq!(
+        (runs(&events), third.questions().len()),
+        (1, 1),
+        "{:?}",
+        kinds(&events)
+    );
+    // A thread that nobody opened is refused at the first request, and the page has nothing.
+    let router = Router::new().route("/agent", server.talk.agent());
+    let stranger = TestPage::new(router, "/agent")
+        .header("x-visitor", "ann")
+        .naming_runs();
+    let mut stranger = SurfacePage::new(stranger, vec![Arc::clone(&server.catalog)]);
+    let refused = stranger
+        .open()
+        .await
+        .expect_err("no request makes a thread");
+    assert_eq!((refused.status, stranger.surface_ids().count()), (403, 0));
 }
 
 /// A conversation whose screen has a rule that an address does not pass, and no sentence of the agent for it.

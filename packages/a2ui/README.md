@@ -775,7 +775,9 @@ inspector. To give the same run to your whole page, with its client, take
 [`recordedAnswers`](../ag-ui/README.md#test-your-page-without-an-agent) of `@getforma/ag-ui/testing`.
 
 **Your whole page** is tested with an agent that you write down, `scriptAgent` of the same entry. `paint(messages)` makes the
-event that carries a surface. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
+event that carries a surface. For a page of `conversation`, `servedPlace(name, { label })` writes the place as a server
+writes it, with the thread in it, so no test writes that mark by hand: the page then asks the agent of the test for
+its thread and for its screen. The page here is the one of [the section above](#carry-it-on-ag-ui), which exports its `views`
 so that the test can take them away. Such a page draws as a real one does, and nothing in it waits for a file. If a
 surface has a rule or a value with a pattern, load what reads one before the page: `await basicCatalog.functions.regex?.load?.()`.
 Without that line a button with such a rule is still held back when the test presses it. A surface with a date needs

@@ -49,7 +49,12 @@ pub struct SurfacePage {
     drawn: BTreeMap<String, Vec<Value>>,
     /// The surface that was painted or used last, while the page knows that it is what the server has.
     sure: Option<String>,
+    /// The code with which the last run said that something was not done.
+    refused: Option<String>,
 }
+
+/// The name of the custom event with which a conversation says that something was not done: `conversation::REFUSED`.
+const REFUSED: &str = "forma.conversation.refused";
 
 impl Deref for SurfacePage {
     type Target = TestPage;
@@ -70,7 +75,40 @@ impl SurfacePage {
             owned: BTreeMap::new(),
             drawn: BTreeMap::new(),
             sure: None,
+            refused: None,
         }
+    }
+
+    /// Does what the script of a page does when it opens: it asks for its thread, with what the thread has of words,
+    /// questions and surfaces, and then for the screen as it is now. While a question of the agent is open nothing is
+    /// painted, as on a page: the answer brings the screen. Gives the events of both requests.
+    ///
+    /// No request makes a thread. Make it first, as the handler of the page does: `Conversations::open`.
+    ///
+    /// # Errors
+    ///
+    /// As [`run`](Self::run): the first refusal. A page of another release than the server is refused here.
+    ///
+    /// # Panics
+    ///
+    /// As [`run`](Self::run).
+    pub async fn open(&mut self) -> Result<Vec<Event>, Refused> {
+        let mut events = self.reload().await?;
+        if self.questions().is_empty() {
+            let mut paint = self.request();
+            paint.forwarded_props = Some(json!({ FORMA: { "paint": { "version": VERSION } } }));
+            events.extend(self.run(paint).await?);
+        }
+        Ok(events)
+    }
+
+    /// The code with which the last run told the person that something was not done, in a run that came to its end all
+    /// the same: `PRESS_REFUSED` for a button that the server does not offer any more, or the code that your agent
+    /// gave to `Turn::refuse`. `None` when the run refused nothing. A request that started no run is the error of
+    /// [`run`](Self::run), with its status and its code.
+    #[must_use]
+    pub fn refused(&self) -> Option<&str> {
+        self.refused.as_deref()
     }
 
     /// Sends a request with what the page says about its surfaces, and shows what comes back.
@@ -86,12 +124,14 @@ impl SurfacePage {
     pub async fn run(&mut self, mut input: RunAgentInput) -> Result<Vec<Event>, Refused> {
         self.speak(&mut input);
         self.sure = None;
+        self.refused = None;
         let events = self.page.run(input).await?;
         self.show(&events);
         Ok(events)
     }
 
-    /// Loads the page again, as [`TestPage::reload`] does: the surfaces come back from the thread.
+    /// Loads the page again, as [`TestPage::reload`] does: the surfaces come back from the thread. The request names
+    /// the catalogs of the page, as every request of a page does. [`open`](Self::open) asks for the screen too.
     ///
     /// # Errors
     ///
@@ -104,10 +144,8 @@ impl SurfacePage {
         self.shown = empty(&self.catalogs);
         self.owned.clear();
         self.drawn.clear();
-        self.sure = None;
-        let events = self.page.reload().await?;
-        self.show(&events);
-        Ok(events)
+        let input = self.page.reloading();
+        self.run(input).await
     }
 
     /// A surface on the page: its components, and its data with what the person typed.
@@ -283,6 +321,9 @@ impl SurfacePage {
         let mut painted = None;
         for event in events {
             match event {
+                Event::Custom(event) if event.name == REFUSED => {
+                    self.refused = event.value["code"].as_str().map(str::to_owned);
+                }
                 Event::ActivitySnapshot(event) if event.activity_type == ACTIVITY => {
                     let messages = event.content.get(OPERATIONS).and_then(Value::as_array);
                     if let Some(messages) = messages {

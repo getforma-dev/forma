@@ -527,13 +527,16 @@ let page = TestPage::new(app(), "/agent").header("cookie", "visitor=ada");
 let mut page = SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), vec![basic()]);
 ```
 
-A second page on the same thread is a second tab.
+A second page on the same thread is a second tab. `page.reload()` names the catalogs of the page, as every request of a
+page does.
 
 | | |
 |---|---|
 | `page.write(surface, path, value)` | The data at a path changes, as when the person types or chooses. The server hears of it with an action, and with each request if the surface sends its data. It does not look for a field that is bound there, so test in the page that yours writes where the action reads |
 | `page.pressing(surface, component)` | The request of a press, with the context worked out from the data. `raising(surface, component, setting, row)` is for a component with several actions, and for one in a list, whose row is a path such as `/items/0` |
+| `page.open()` | What the script of a page of a conversation does when it opens: it asks for its thread, and then for the screen as it is. While a question of the agent is open it paints nothing. A page of another release than the server is refused here |
 | `page.surface(id)` | The components and the data, for your assertions |
+| `page.refused()` | The code with which the last run told the person that something was not done, in a run that came to its end: `PRESS_REFUSED`, or the code of your `turn.refuse`. `None` when it refused nothing |
 | A message that a page would refuse | Fails the test with the component, the place and the reason. So does a surface that is not whole when its run has finished, and a press that no person could make, because a check rule stands against it |
 | What is not there | The functions that only a browser computes, such as `formatDate`. A press whose context needs one fails and says so. How a component looks, and which data its field changes, is tested in the page: [`@getforma/a2ui/testing`](../../packages/a2ui/README.md#test-your-components) |
 

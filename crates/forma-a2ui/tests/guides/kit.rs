@@ -151,13 +151,10 @@ impl<C: Conversation<Owner = You>> Server<C> {
 /// the run of that one is over first: until then the thread is busy.
 pub(crate) async fn open(tab: &mut SurfacePage) {
     for _ in 0..1_000 {
-        match tab.reload().await {
+        match tab.open().await {
             Err(refused) if refused.code == "THREAD_BUSY" => tokio::time::sleep(Duration::from_millis(5)).await,
-            thread => {
-                thread.expect("the thread");
-                let mut paint = tab.request();
-                paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-                tab.run(paint).await.expect("the screen");
+            opened => {
+                opened.expect("the page opens");
                 return;
             }
         }

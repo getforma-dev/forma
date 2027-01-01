@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `TestPage::reloading()` gives the request of `reload()`, for a page that says more with it: `SurfacePage` of `forma-a2ui` adds what a page says of its surfaces (FORMA-653).
 - The end of a run that only asked an open question again has `metadata.forma.askedAgain`, so a page can tell that nothing of its request was kept (FORMA-597). Such a run is not the thread's last one for a page that did not follow the run before it: that page may still lack what the run brought.
 - A run that is full takes an activity as a whole, and no change of one: the page may lack the change before it (FORMA-598).
 - `Thread::keep` and `Thread::is_cut` are there without the feature `axum`. `forma-a2ui` with `agui` alone did not build without it (FORMA-628).
