@@ -26,9 +26,9 @@ All notable changes to this project will be documented in this file.
   back. And a keyed row whose key is removed and given again inside one batch
   is drawn again for its new item, where it kept reading the old one. A row
   that has left is no longer reachable from the owner of its list. No public
-  name changes. The core entry measures 49,321 B gzip, 157 B more than before,
-  against its unchanged 49,926 B limit; the CDN runtime bundle is 57 B smaller,
-  the hardened one and the preview frame 12 B larger.
+  name changes. The core entry measures 49,187 B gzip, 23 B more than before,
+  against its unchanged 49,926 B limit; every other bundle is 43 to 108 B
+  smaller, because small and large lists now share one reconciler.
 - Add `dist/forma.global.js` for [offline pages](docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
   opened from disk ([#221](https://github.com/getforma-dev/forma/issues/221)).
   Load it with a classic script tag to use the browser module's exports on
