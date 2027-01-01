@@ -246,6 +246,8 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     // What stands below the table: an agent that stopped with an error, and a code of your own without its sentence.
     const [, stopped] = /then stopped with an error is `failed` too, and the person reads\s+`([^`]+)`, with the button/.exec(table);
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
+    assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
+    assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
     assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
     // So the guide gives a sentence to every code with which its agent refuses.
     const scripts = [...scriptsOf(text).values()].join('');

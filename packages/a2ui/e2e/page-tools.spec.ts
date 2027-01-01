@@ -14,14 +14,15 @@ declare const app: App;
 const SCRIPT = `
   import { createToolRegistry } from '@getforma/ag-ui';
   import { basicCatalog } from '@getforma/a2ui/basic';
-  import { conversation, pageTools } from '@getforma/a2ui/conversation';
+  import { conversation, pageTools, tellPerson } from '@getforma/a2ui/conversation';
   const app = globalThis.app = { told: [], ran: 0 };
   const registry = createToolRegistry();
   registry.register({ name: 'clock', description: 'The time of the page.', parameters: { type: 'object', properties: {}, additionalProperties: false } }, () => { app.ran += 1; return 'noon'; }, 'read-only');
-  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place]'), tools: pageTools(registry), tell: ({ kind }) => app.told.push(kind) });
+  const say = tellPerson(document.querySelector('#notice'));
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place]'), tools: pageTools(registry), tell(outcome) { app.told.push(outcome.kind); say(outcome); } });
   app.say = async words => (await talk.say(words)).kind;`;
 
-const DOCUMENT = '<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main><div data-forma-place="list"><template data-forma-thread="list.1f"></template></div></main><script type="module" src="/app/main.js"></script>';
+const DOCUMENT = '<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main><div data-forma-place="list"><template data-forma-thread="list.1f"></template></div><p id="notice" role="status"></p></main><script type="module" src="/app/main.js"></script>';
 
 type Coming = 10 | 3_000 | 'never';
 let files: Promise<Map<string, string>> | undefined;
@@ -31,7 +32,7 @@ test.describe('what runs the tools of a page', () => {
   test.describe.configure({ timeout: 60_000 });
 
   /**
-   * Opens the page. Its agent calls the tool when a person says "time", and says a word to anything else and to the
+   * Opens the page. Its agent calls the tool when a person says "time", after a sentence when they say "book", and says a word to anything else and to the
    * result of the tool. Gives the files that the page asked for after its own script, by the start of their names,
    * and each request that reached the agent.
    */
@@ -48,8 +49,9 @@ test.describe('what runs the tools of a page', () => {
       requests.push(body);
       const { threadId, runId } = body;
       const last = body.messages.at(-1);
-      const events = last?.role === 'user' && last.content === 'time'
-        ? [{ type: 'TOOL_CALL_START', toolCallId: `call-${requests.length}`, toolCallName: 'clock' }, { type: 'TOOL_CALL_ARGS', toolCallId: `call-${requests.length}`, delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: `call-${requests.length}` }]
+      const isBooking = last?.content === 'book';
+      const events = last?.role === 'user' && (isBooking || last.content === 'time')
+        ? [...(isBooking ? [{ type: 'TEXT_MESSAGE_START', messageId: 'booked', role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'booked', delta: 'Your table is booked.' }, { type: 'TEXT_MESSAGE_END', messageId: 'booked' }] : []), { type: 'TOOL_CALL_START', toolCallId: `call-${requests.length}`, toolCallName: 'clock' }, { type: 'TOOL_CALL_ARGS', toolCallId: `call-${requests.length}`, delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: `call-${requests.length}` }]
         : [{ type: 'TEXT_MESSAGE_START', messageId: `said-${requests.length}`, role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: `said-${requests.length}`, delta: 'Yes.' }, { type: 'TEXT_MESSAGE_END', messageId: `said-${requests.length}` }];
       return route.fulfill({ contentType: 'text/event-stream', body: [{ type: 'RUN_STARTED', threadId, runId }, ...events, { type: 'RUN_FINISHED', threadId, runId }].map(event => `data: ${JSON.stringify(event)}\n\n`).join('') });
     });
@@ -97,6 +99,18 @@ test.describe('what runs the tools of a page', () => {
       // The next call finds the file there.
       expect(await page.evaluate(() => app.say('time'))).toBe('done');
       expect([await page.evaluate(() => app.ran), asked, problems]).toEqual([2, ['tool-calls'], []]);
+    });
+  }
+
+  for (const isOnline of [true, false]) {
+    test(`that does not come after the agent has done something: the person reads to look at the page first, and not that nothing was sent, ${isOnline ? 'with' : 'without'} a network`, async ({ page, problems }) => {
+      const { requests } = await open(page, { file: 'never' });
+      if (!isOnline) await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { value: false }));
+      expect(await page.evaluate(() => app.say('book'))).toBe('failed');
+      // To load the page without a network would lose it, so the button is there only with one.
+      await expect(page.locator('#notice')).toHaveText(`The assistant could not finish. Look at the page before you try again.${isOnline ? 'Load the page again' : ''}`);
+      expect(requests.length).toBe(1);
+      problems.length = 0;
     });
   }
 

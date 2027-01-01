@@ -459,7 +459,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `refused` | The agent got it and did not do it. `outcome.code` says why | That was not done. | No |
 | `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
 | `cut` | The answer broke off. The agent may have done it all the same | The connection was lost. Look at the page before you try again. | Yes |
-| `failed` | The agent did not get it. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
+| `failed` | The agent did not get it, or had begun: then the person reads another sentence, which stands below. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
 | `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
 | `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone. And not 401, which reads as signed out | That cannot be done from this page right now. | Yes |
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
@@ -475,7 +475,10 @@ the person reads `No more can be asked for now.`, without the button. After a `f
 wait, in `Retry-After`, the person reads that time instead, also without the button.
 
 An agent that began and then stopped with an error is `failed` too, and the person reads
-`The assistant could not finish. Look at the page before you try again.`, with the button.
+`The assistant could not finish. Look at the page before you try again.`, with the button. They read the same after an
+answer that the page could not read to its end, as when the page is older than your last deployment and the file that
+runs its tools is gone: the agent may have done what it was asked. In a `tell` of your own you know both by
+`outcome.result.failure.kind`, which is neither `http` nor `network`.
 
 The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
 it: the page would be gone, with what was typed. The page never loads itself again.

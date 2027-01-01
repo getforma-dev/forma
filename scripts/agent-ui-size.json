@@ -1,5 +1,5 @@
 {
-  "@getforma/ag-ui": {"raw": 33963, "gzip": 12744, "brotli": 11530},
+  "@getforma/ag-ui": {"raw": 33987, "gzip": 12759, "brotli": 11515},
   "@getforma/ag-ui/forma": {"raw": 375, "gzip": 271, "brotli": 224},
   "@getforma/ag-ui/testing": {"raw": 5615, "gzip": 2647, "brotli": 2363},
   "@getforma/a2ui": {"raw": 91336, "gzip": 35680, "brotli": 31863},
@@ -8,8 +8,8 @@
   "@getforma/a2ui/basic.css": {"raw": 23576, "gzip": 5018, "brotli": 4481},
   "@getforma/a2ui/ag-ui": {"raw": 8205, "gzip": 3702, "brotli": 3309},
   "@getforma/a2ui/approvals": {"raw": 91876, "gzip": 36017, "brotli": 32341},
-  "@getforma/a2ui/adopt": {"raw": 61527, "gzip": 24257, "brotli": 21941},
-  "@getforma/a2ui/conversation": {"raw": 129958, "gzip": 50053, "brotli": 43550},
+  "@getforma/a2ui/adopt": {"raw": 61527, "gzip": 24256, "brotli": 21863},
+  "@getforma/a2ui/conversation": {"raw": 130006, "gzip": 50080, "brotli": 43609},
   "@getforma/a2ui/define": {"raw": 7318, "gzip": 3223, "brotli": 2867},
   "@getforma/a2ui/build": {"raw": 101863, "gzip": 32830, "brotli": 28588},
   "@getforma/a2ui/inspector": {"raw": 259, "gzip": 202, "brotli": 151},

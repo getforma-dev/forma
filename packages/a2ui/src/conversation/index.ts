@@ -23,7 +23,7 @@ import type { PageTools } from './tools.js';
  * - `busy`, `asked`: the agent has nothing of it. Another request is under way, or the server has one. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
- * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
+ * - `failed`: the agent did not get it, or it stopped with an error, or the page could not read its answer to the end: then `result.failure.kind` is neither `http` nor `network`, and it may have done a part or all of it. `code` and `status` say why, where the server did.
  * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything.
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */

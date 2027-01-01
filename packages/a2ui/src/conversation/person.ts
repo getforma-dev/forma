@@ -17,7 +17,7 @@ const WORDS = {
   waiting: 'The assistant is still working.',
   /** An answer broke off. What the agent did may be on the page already, and is on the server. */
   cut: 'The connection was lost. Look at the page before you try again.',
-  /** The agent began, and stopped with an error. It may have done a part, and the page may show it. */
+  /** The agent began, and stopped with an error, or the page could not read its answer to the end. It may have done a part, or all of it, and the page may show it. */
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
@@ -61,7 +61,7 @@ const WORDS = {
 export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string>> };
 
 type Word = Exclude<keyof typeof WORDS, 'wait'>;
-/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
+/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it or the page could not read its answer to the end, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
   THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', REDIRECTED: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
   TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken', NOT_FINISHED: 'notFinished',
@@ -86,9 +86,11 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+    // Only these two say that nothing of the agent came. After every other failure it may have done what it was asked.
+    const hasBegun = kind === 'failed' && result && !/^(?:http|network)$/.test(result.failure?.kind ?? '');
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
     // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.
-    const word: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
+    const word: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);

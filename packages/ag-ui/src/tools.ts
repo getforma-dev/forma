@@ -138,7 +138,8 @@ export function openRegistry(options: ToolRegistryOptions = {}, its?: Parameters
       if (!now()) {
         await load().catch((error: unknown) => {
           globalThis.reportError?.(error);
-          waiting.set(id, failedResult(id, NOT_LOADED));
+          // A request that went out meanwhile may have answered it, and then it is done with.
+          if (!answered.has(id)) waiting.set(id, failedResult(id, NOT_LOADED));
         });
       }
       const ready = now()?.run(call);

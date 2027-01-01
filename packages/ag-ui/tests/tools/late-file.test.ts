@@ -3,6 +3,7 @@
 // itself when it comes.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ConsentRequest, Message, Tool, ToolCallView, ToolRegistryOptions } from '../../src/index.js';
+import type { Answer } from '../../src/testing.js';
 import { FINISHED, REQUEST, STARTED } from '../support.js';
 import { answers, call, saysWhy } from './page.js';
 
@@ -24,7 +25,7 @@ async function start(options: ToolRegistryOptions = {}) {
   });
   const own = await import('../../src/index.js');
   const { scriptAgent } = await import('../../src/testing.js');
-  const { TOOLS_PATIENCE, NOT_LOADED } = await import('../../src/families/tools.js');
+  const { TOOLS_PATIENCE, NOT_LOADED, later } = await import('../../src/families/tools.js');
   const asked: ConsentRequest[] = [];
   const registry = own.createToolRegistry({ consent: request => { asked.push(request); return true; }, ...options });
   const ran: unknown[] = [];
@@ -33,13 +34,13 @@ async function start(options: ToolRegistryOptions = {}) {
   /** Until every turn that the file's arrival takes is over. The test runner brings a module in several of them. */
   const settled = async (): Promise<void> => { for (let turn = 0; turn < 10; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
   /** A page of one client, whose agent answers each request with the next list of events. */
-  const page = (...responses: unknown[][]) => {
+  const page = (...responses: Answer[]) => {
     const agent = scriptAgent(...responses);
     const client = own.createAgUiClient({ url: '/run', families: [own.text(), own.tools(registry)], fetch: agent.fetch });
     let count = 0;
     return { client, requests: agent.requests, run: () => client.run({ ...REQUEST, runId: `r${count++}`, messages: client.store.conversation() }) };
   };
-  return { own, registry, asked, ran, coming, page, settled, TOOLS_PATIENCE, NOT_LOADED, arrive: async () => { arrive(); await settled(); } };
+  return { own, registry, asked, ran, coming, page, settled, later, TOOLS_PATIENCE, NOT_LOADED, arrive: async () => { arrive(); await settled(); } };
 }
 
 /** A call as a page has it that made it by hand, or kept it from an earlier visit. */
@@ -123,14 +124,47 @@ describe('the file that reads and runs the calls of a page\'s tools', () => {
     expect(errors).toEqual(['the page could not load what runs its tools']);
   });
 
+  it('that comes after the ten seconds is still taken: the next call is read and run, and nobody asks for the file again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const { own, registry, ran, coming, page, arrive, later, TOOLS_PATIENCE } = await start();
+    reported();
+    const { client, run } = page([STARTED, ...call('c', 'clock', '{}'), FINISHED], [STARTED, ...call('d', 'clock', '{}'), FINISHED]);
+    const running = run();
+    await vi.advanceTimersByTimeAsync(TOOLS_PATIENCE);
+    expect((await running).status).toBe('rejected');
+    await arrive();
+    // The page has it without another call that asks for it.
+    await vi.waitFor(() => expect(later()).toBeDefined());
+    expect(await run()).toEqual({ status: 'finished' });
+    await Promise.all(own.selectPendingToolCalls(client.store).map(registry.run));
+    expect([ran, coming.asked]).toEqual([[{}], 1]);
+  });
+
+  it('is asked for by a result too, when that is the first event of a tool in the stream: for a call that a snapshot brought', async () => {
+    const { own, coming, arrive } = await start();
+    const { scriptAgent } = await import('../../src/testing.js');
+    const held: Message = { id: 'a', role: 'assistant', toolCalls: [{ id: 'c', type: 'function', function: { name: 'search', arguments: '{}' } }] };
+    const agent = scriptAgent([STARTED, { type: 'MESSAGES_SNAPSHOT', messages: [held] }, { type: 'TOOL_CALL_RESULT', messageId: 'r', toolCallId: 'c', content: 'found' }, FINISHED]);
+    const all = own.createAgUiClient({ url: '/run', families: [own.snapshots(), own.tools()], fetch: agent.fetch });
+    const running = all.run(REQUEST);
+    await arrive();
+    expect(await running).toEqual({ status: 'finished' });
+    expect(own.selectToolCalls(all.store)).toMatchObject([{ id: 'c', open: false, result: { id: 'r', role: 'tool', toolCallId: 'c', content: 'found' } }]);
+    expect(coming.asked).toBe(1);
+  });
+
   it('that a run waits for does not keep the page from ending the run', async () => {
+    // The ten seconds never pass here, so only `stop()` can end the wait.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     const { page, settled } = await start();
     const errors = reported();
     const { client, run } = page([STARTED, ...call('c', 'clock', '{}'), FINISHED]);
-    const running = run();
+    let result: unknown;
+    void run().then(ended => { result = ended; });
     await settled();
     client.stop();
-    expect(await running).toEqual({ status: 'aborted' });
+    await settled();
+    expect(result).toEqual({ status: 'aborted' });
     expect(errors).toEqual([]);
   });
 
@@ -184,6 +218,35 @@ describe('a call that is run by hand before the file is there', () => {
     await waits;
     await registry.run(view('c', 'clock'));
     expect([ran, registry.results(), registry.records()]).toEqual([[], [], []]);
+  });
+
+  it('is done with when a request has answered it also where the file then does not come: nothing is answered a second time', async () => {
+    const { registry, ran, coming } = await start();
+    const errors = reported();
+    coming.gone = true;
+    const waits = registry.run(view('c', 'clock'));
+    registry.sent([answerTo('c')]);
+    await waits;
+    expect([ran, registry.results(), errors]).toEqual([[], [], [NOT_FETCHED]]);
+  });
+
+  it('a request that goes out while the file is still not there carries the answers that wait, and turns down for good what has to ask', async () => {
+    const { registry, asked, ran, coming, page, arrive, NOT_LOADED } = await start();
+    reported();
+    coming.gone = true;
+    await registry.run(view('c', 'clock'));
+    coming.gone = false;
+    const waits = registry.run(view('d', 'erase'));
+    // The server refuses it, so no run starts that would close the question as well.
+    const { refuse } = await import('../../src/testing.js');
+    const { requests, run } = page(refuse(503, 'STORE_FAILED'));
+    expect((await run()).status).toBe('rejected');
+    expect(answers(requests[0]?.messages)).toEqual([saysWhy('c', NOT_LOADED)]);
+    await arrive();
+    await waits;
+    expect([asked, ran]).toEqual([[], []]);
+    // No run has started with the first answer, so both go with the next request.
+    expect(registry.results()).toEqual([saysWhy('c', NOT_LOADED), saysWhy('d', 'the person did not allow it')]);
   });
 
   it('runs under a scope that was granted meanwhile, and asks when the scope was withdrawn again', async () => {

@@ -672,6 +672,10 @@ describe('what the person is told', () => {
     // it twice. Whatever its code is, unless that has a sentence of its own.
     const result = { status: 'failed', failure: { kind: 'run-error', message: '' } } as const;
     for (const code of ['REPLY_FAILED', 'STATE_NOT_SHOWN', 'THREAD_NOT_SAVED', 'RUN_ABANDONED', 'A_CODE_OF_SOME_AGENT']) expect(said({ kind: 'failed', code, result }), code).toBe('The assistant could not finish. Look at the page before you try again.');
+    // So may one whose answer the page could not read to the end, whatever the page found. Where nothing came of the agent, it did not get it.
+    const ended = (kind: 'internal' | 'malformed' | 'protocol' | 'limit' | 'network' | 'http'): Outcome => ({ kind: 'failed', result: { status: 'rejected', failure: { kind, message: '' } } });
+    for (const kind of ['internal', 'malformed', 'protocol', 'limit'] as const) expect(said(ended(kind)), kind).toBe('The assistant could not finish. Look at the page before you try again.');
+    for (const kind of ['network', 'http'] as const) expect(said(ended(kind)), kind).toBe('The assistant did not get that. Try again.');
     expect(said({ kind: 'failed', code: 'TOO_LARGE', result })).toBe('That is more than fits here. Nothing was changed.');
     expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
   });
