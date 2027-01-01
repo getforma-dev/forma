@@ -130,9 +130,10 @@ export function createSwitch<T>(
       currentNode = fallback ? branchNode(withNamespace(ns, fallback)) : null;
     }
 
-    if (currentNode) {
-      parent.insertBefore(currentNode, endMarker);
-    }
+    // The case may have taken this switch off its page while it was drawn, or
+    // put it away with the case of another one: it goes to where the markers
+    // are, and nowhere when they have no parent.
+    if (currentNode) endMarker.before(currentNode);
   }, () => {
     // The switch ends, with the owner it was made under or by
     // __switchDispose: dispose every cached branch and drop the references.

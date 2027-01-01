@@ -111,7 +111,7 @@ describe('createKeyedRows: replace inside an effect, after that effect ran again
     t.setItems([B1]);
     expect(t.labels()).toEqual(['b1']);
   });
-  it('a row the effect drew is not repaired by a later replace outside it', () => {
+  it('a row the effect drew follows a later replace outside it', () => {
     const t = setup([A0]); t.setItems([A1]); t.rows.replace([A2, B0]);
     expect(t.labels()).toEqual(['a2', 'b0']);
   });

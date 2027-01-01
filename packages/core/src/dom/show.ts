@@ -81,13 +81,14 @@ export function createShow(
 
     // Remove current node. If it was a DocumentFragment, its children
     // transferred to the DOM on insertion and the fragment is now detached.
-    // In that case, clear everything between the markers.
+    // In that case, clear everything between the markers, wherever they are
+    // now: a cleanup of the branch may have taken this show off its page.
     if (currentNode) {
       if (currentNode.parentNode === parent) {
         parent.removeChild(currentNode);
       } else {
         while (startMarker.nextSibling && startMarker.nextSibling !== endMarker) {
-          parent.removeChild(startMarker.nextSibling);
+          startMarker.parentNode!.removeChild(startMarker.nextSibling);
         }
       }
     }
@@ -108,9 +109,10 @@ export function createShow(
       currentNode = null;
     }
 
-    if (currentNode) {
-      parent.insertBefore(currentNode, endMarker);
-    }
+    // The branch may have taken this show off its page while it was drawn, or
+    // put it away with the case of a switch: it goes to where the markers
+    // are, and nowhere when they have no parent.
+    if (currentNode) endMarker.before(currentNode);
   }, () => {
     // The show ends, with the owner it was made under or by __showDispose:
     // dispose the branch and drop the references to it.

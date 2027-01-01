@@ -13,17 +13,22 @@ All notable changes to this project will be documented in this file.
   that made the write was disposed, with nothing in the console. A `batch()`
   did this even when it wrote nothing, because its end runs every effect that
   waits. What a list, a show or a switch draws now belongs to it, whoever
-  wrote. Three things found with it are repaired too. A list, show or switch
+  wrote. Four things found with it are repaired too. A list, show or switch
   whose render function writes the signal it reads (a redirect in a route's
   render, for one) is drawn again and shows what the signal holds, where it
-  used to keep the old branch. `createEffect` runs again for a write made in
+  used to keep the old branch. One that leaves its own page while it is drawn,
+  as a guard does that sends the visitor to the login page, leaves nothing
+  alive and reports nothing, also where the page is a fragment. It used to
+  report a DOM error and to leave its effects running; in a cached case of a
+  `createSwitch` it kept the old content when the case came back.
+  `createEffect` runs again for a write made in
   its second turn, where it stopped one turn early if it had read the signal
   back. And a keyed row whose key is removed and given again inside one batch
   is drawn again for its new item, where it kept reading the old one. A row
   that has left is no longer reachable from the owner of its list. No public
-  name changes. The core entry measures 49,279 B gzip, 115 B more than before,
-  against its unchanged 49,926 B limit; the three runtime bundles are 12 to
-  66 B smaller.
+  name changes. The core entry measures 49,321 B gzip, 157 B more than before,
+  against its unchanged 49,926 B limit; the CDN runtime bundle is 57 B smaller,
+  the hardened one and the preview frame 12 B larger.
 - Add `dist/forma.global.js` for [offline pages](docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
   opened from disk ([#221](https://github.com/getforma-dev/forma/issues/221)).
   Load it with a classic script tag to use the browser module's exports on

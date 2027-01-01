@@ -211,8 +211,12 @@ reads: the page is drawn again until it shows what the signal holds. A render
 function that changes that signal on every draw never comes to rest; after 100
 draws it stops and the error is reported to `onError`.
 
-Verified by `src/__tests__/flush-ownership.test.ts` > "what the write draws goes on updating after the writer ran again or ended, step after step"
-and > "a helper that is written to while it draws draws again".
+It may also leave its own page, as a guard does that sends the visitor to the
+login page. What it was drawing is then cleaned up with that page.
+
+Verified by `src/__tests__/flush-ownership.test.ts` > "what the write draws goes on updating after the writer ran again or ended, step after step",
+and > "a helper that is written to while it draws draws again",
+and > "a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported".
 
 ### Indexed item replacement
 

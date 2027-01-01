@@ -8,13 +8,17 @@
  *
  * A program has signals, computed values, and two pages built of lists (over an
  * array, over an array with rows rendered again, over createKeyedRows), shows
- * and switches, nested in each other. Its writers are effects in nested roots,
+ * and switches, nested in each other. A branch, a case or a whole page may be a
+ * fragment, whose lists, shows and switches stand in it beside its elements. Its
+ * writers are effects in nested roots,
  * made before or after the pages, and the factories and effects of the rows
  * themselves. They write plainly, in a batch, in a batch inside a batch, in
  * untrack, in a root and under an owner of their own. Roots, owners and pages
  * are disposed in between.
  *
- * Three kinds of program. `all` is the whole of the above. `336` has nothing
+ * Four kinds of program. `all` is the whole of the above. `guard` is the same
+ * with many more pages and branches that are fragments, and factories that
+ * write while they draw: a guard that leaves its own page. `336` has nothing
  * but plain writes and effects that write what the pages read. `659` has
  * effects whose batches reach nothing on a page: what such an effect draws, it
  * draws only because the end of its batch runs the effects that wait.
@@ -34,11 +38,16 @@
  *   pages and the steps take back. Otherwise one branch can ask for the other
  *   for ever. A helper reports such a program after 100 draws, and a program
  *   that reports anything fails here.
+ * - A cleanup writes nothing. One whose write ends its own effect runs more than
+ *   once, and one that makes a root while it writes can leave a dead link in the
+ *   engine's lists. Both are older than this rule.
+ * - Nothing throws, so no flush is cut short by an error.
+ * - Every page is drawn here. None is taken over from a server's HTML.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   batch, createComputed, createEffect, createKeyedRows, createList, createRoot, createShow, createSignal,
-  createSwitch, h, mount, onCleanup, onError, runWithOwner, untrack,
+  createSwitch, Fragment, h, mount, onCleanup, onError, runWithOwner, untrack,
 } from '../index';
 import type { KeyedRows, Owner } from '../index';
 
@@ -90,7 +99,7 @@ interface Scope {
   factoryWrite?: { target: Target; value: number; mode: Mode };
   /** The scope's effect writes this on each run, from the number it reads. */
   effectWrite?: { target: Target; mode: Mode };
-  /** The root is a fragment and not an element. */
+  /** The root is a fragment, which holds the element and beside it what is inside. Never for a row. */
   bare: boolean;
   kids: Spec[];
 }
@@ -202,9 +211,10 @@ class Program {
   // --- the page ---
 
   scope(depth: number): Scope {
-    const r = this.random, reads = this.src(), scope: Scope = { reads, bare: r.chance(0.15), kids: [] };
-    if (this.profile === 'all' && r.chance(0.25)) scope.factoryWrite = { target: this.target(), value: r.int(8), mode: r.pick(MODES) };
-    if (this.profile === 'all' && 'num' in reads && r.chance(0.2)) scope.effectWrite = { target: this.target(reads.num), mode: r.pick(MODES) };
+    const r = this.random, reads = this.src(), isGuard = this.profile === 'guard', isAll = isGuard || this.profile === 'all';
+    const scope: Scope = { reads, bare: r.chance(isGuard ? 0.7 : 0.25), kids: [] };
+    if (isAll && r.chance(isGuard ? 0.5 : 0.25)) scope.factoryWrite = { target: this.target(), value: r.int(8), mode: r.pick(MODES) };
+    if (isAll && 'num' in reads && r.chance(0.2)) scope.effectWrite = { target: this.target(reads.num), mode: r.pick(MODES) };
     for (let count = r.int(3); count > 0; count--) scope.kids.push(this.spec(depth));
     return scope;
   }
@@ -244,12 +254,14 @@ class Program {
   /** A row, a branch or a case: the factory. */
   draw(scope: Scope, fresh: boolean, cached: boolean, name: string, index?: () => number, get?: () => Item): Node {
     if (!fresh && ++this.draws > 5000) throw new Error('the program does not come to rest: one step drew 5,000 times');
+    // A row is one element. A branch, a case or a page may be a fragment.
+    const bare = scope.bare && !index, kids = scope.kids.map(kid => this.build(kid, fresh, cached));
     // A click counts where it lands: rows are in rows, and a click goes up through them.
     const element = h('p', get && !fresh ? { onClick: (event: Event) => { if (event.target === event.currentTarget) this.clicks++; } } : null,
       name, ':', () => String(this.read(scope.reads)),
       index ? h('i', null, () => String(index())) : null,
       get ? h('b', null, () => String(get().v)) : null,
-      ...scope.kids.map(kid => this.build(kid, fresh, cached)));
+      ...(bare ? [] : kids));
     if (!fresh) {
       const instance: Instance = { element, cached, runs: 0, clickable: !!get };
       this.instances.push(instance);
@@ -263,15 +275,16 @@ class Program {
       const job = scope.factoryWrite;
       if (job) this.write(job.mode, () => this.raise(job.target, job.value));
     }
-    // A row is one element. A branch or a case may be a fragment.
-    if (!scope.bare || index) return element;
-    const fragment = document.createDocumentFragment();
-    fragment.append(element);
-    return fragment;
+    return bare ? h(Fragment, null, element, ...kids) : element;
   }
 
+  /** A page that is a fragment is the root of mount() itself. */
+  view(spec: Scope, fresh: boolean): HTMLElement {
+    const page = this.draw(spec, fresh, false, 'page');
+    return spec.bare ? page as HTMLElement : h('main', null, page);
+  }
   mountPage(page: Program['pages'][number]): void {
-    const view = () => h('main', null, this.draw(page.spec, false, false, 'page'));
+    const view = () => this.view(page.spec, false);
     if (this.random.chance(0.5)) page.close = mount(view, page.host);
     else {
       // A page in roots of its own, which mount() does not make.
@@ -303,8 +316,9 @@ class Program {
     const r = this.random, kind = r.int(10);
     this.draws = 0;
     if (kind < 6) {
-      const target = this.profile === 'all' ? this.target() : { num: r.int(this.nums.length) }, n = r.int(8);
-      const mode = this.profile === 'all' ? r.pick(MODES) : 'plain';
+      const isAll = this.profile === 'all' || this.profile === 'guard';
+      const target = isAll ? this.target() : { num: r.int(this.nums.length) }, n = r.int(8);
+      const mode = isAll ? r.pick(MODES) : 'plain';
       this.trace.push(`write ${JSON.stringify(target)} = ${n} ${mode}`);
       this.write(mode, () => this.set(target, n));
     } else if (kind === 6 && this.open.length) {
@@ -328,7 +342,7 @@ class Program {
       let want = '';
       if (page.close) {
         const host = document.createElement('div');
-        const close = mount(() => h('main', null, this.draw(page.spec, true, false, 'page')), host);
+        const close = mount(() => this.view(page.spec, true), host);
         want = host.innerHTML;
         close();
       }
@@ -417,8 +431,8 @@ afterEach(() => { document.body.innerHTML = ''; });
 
 const from = Number(process.env.FORMA_ORACLE_FROM ?? 1);
 const count = process.env.FORMA_ORACLE_PROGRAMS;
-const kinds = (process.env.FORMA_ORACLE_KINDS ?? 'all,336,659').split(',');
-const programs = (kind: string) => Number(count ?? (kind === 'all' ? 240 : 40));
+const kinds = (process.env.FORMA_ORACLE_KINDS ?? 'all,guard,336,659').split(',');
+const programs = (kind: string) => Number(count ?? ({ all: 240, guard: 240 }[kind] ?? 40));
 
 describe('the ownership oracle', () => {
   it.each(kinds)('programs by chance keep the page equal to a fresh render, and leave nothing behind (%s)', async kind => {

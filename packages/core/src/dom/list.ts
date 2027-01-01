@@ -153,16 +153,29 @@ const SMALL_LIST_THRESHOLD = 32;
  * With onBeforeRemove the island teardown is deferred into done() so an island
  * inside an animating row keeps working until the row actually leaves.
  */
-function removeRow(parent: Node, node: Node, hooks?: ListTransitionHooks): void {
-  if (hooks?.onBeforeRemove) {
-    hooks.onBeforeRemove(node, () => {
-      deactivateIslandsIn?.(node);
-      if (node.parentNode) node.parentNode.removeChild(node);
-    });
-    return;
-  }
+function removeRow(node: Node, hooks?: ListTransitionHooks): void {
+  if (hooks?.onBeforeRemove) hooks.onBeforeRemove(node, () => takeRowOut(node));
+  else takeRowOut(node);
+}
+
+/** An island that ends may write a signal that takes the whole list off its page, this row included. */
+function takeRowOut(node: Node): void {
   deactivateIslandsIn?.(node);
-  parent.removeChild(node);
+  node.parentNode?.removeChild(node);
+}
+
+/**
+ * Put a row before `next`, or at the end of `parent` when there is none.
+ *
+ * The code that draws a row may write a signal that takes the whole list off
+ * its page, or puts it away with the cached case of a switch. So the row goes
+ * to where its neighbour is now, and nowhere if that has left.
+ *
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper in a case that is put away while it draws is whole when the case comes back"
+ */
+function placeRow(parent: Node, node: Node, next: Node | null): void {
+  (next ? next.parentNode : parent)?.insertBefore(node, next);
 }
 
 /**
@@ -176,7 +189,6 @@ const REPLACES_ROW = Symbol('forma.replacesRow');
 
 /** A tagged update may return a replacement; anything else keeps the keyed node. */
 function updateRowNode<T>(
-  parent: Node,
   node: Node,
   item: T,
   updateFn: (node: Node, item: T) => unknown,
@@ -184,7 +196,7 @@ function updateRowNode<T>(
   const next = updateFn(node, item);
   if ((updateFn as { [REPLACES_ROW]?: boolean })[REPLACES_ROW] && next instanceof Node && next !== node) {
     deactivateIslandsIn?.(node);
-    parent.replaceChild(next, node);
+    node.parentNode?.replaceChild(next, node);
     return next;
   }
   return node;
@@ -236,7 +248,7 @@ function reconcileSmall<T>(
   // Remove old items not reused
   for (let i = 0; i < oldLen; i++) {
     if (!oldUsed[i]) {
-      removeRow(parent, oldNodes[i]!, hooks);
+      removeRow(oldNodes[i]!, hooks);
     }
   }
 
@@ -252,7 +264,7 @@ function reconcileSmall<T>(
     if (allSameOrder) {
       const nodes = new Array<Node>(newLen);
       for (let i = 0; i < newLen; i++) {
-        nodes[i] = updateRowNode(parent, oldNodes[i]!, newItems[i]!, updateFn);
+        nodes[i] = updateRowNode(oldNodes[i]!, newItems[i]!, updateFn);
       }
       return { nodes, items: newItems };
     }
@@ -287,7 +299,7 @@ function reconcileSmall<T>(
       node = createFn(newItems[i]!);
       isNew = true;
     } else {
-      node = updateRowNode(parent, oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
+      node = updateRowNode(oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
 
       if (lisFlags[i]) {
         newNodes[i] = node;
@@ -296,11 +308,7 @@ function reconcileSmall<T>(
       }
     }
 
-    if (nextSibling) {
-      parent.insertBefore(node, nextSibling);
-    } else {
-      parent.appendChild(node);
-    }
+    placeRow(parent, node, nextSibling);
 
     if (isNew) hooks?.onInsert?.(node);
 
@@ -348,7 +356,7 @@ export function reconcileList<T>(
   // --- Trivial: new is empty -> remove all ---
   if (newLen === 0) {
     for (let i = 0; i < oldLen; i++) {
-      removeRow(parent, oldNodes[i]!, hooks);
+      removeRow(oldNodes[i]!, hooks);
     }
     return { nodes: [], items: [] };
   }
@@ -358,11 +366,7 @@ export function reconcileList<T>(
     const nodes = new Array<Node>(newLen);
     for (let i = 0; i < newLen; i++) {
       const node = createFn(newItems[i]!);
-      if (beforeNode) {
-        parent.insertBefore(node, beforeNode);
-      } else {
-        parent.appendChild(node);
-      }
+      placeRow(parent, node, beforeNode ?? null);
       hooks?.onInsert?.(node);
       nodes[i] = node;
     }
@@ -406,7 +410,7 @@ export function reconcileList<T>(
   // --- Remove old items not in new array ---
   for (let i = 0; i < oldLen; i++) {
     if (!oldUsed[i]) {
-      removeRow(parent, oldNodes[i]!, hooks);
+      removeRow(oldNodes[i]!, hooks);
     }
   }
 
@@ -422,7 +426,7 @@ export function reconcileList<T>(
     if (allSameOrder) {
       const nodes = new Array<Node>(newLen);
       for (let i = 0; i < newLen; i++) {
-        nodes[i] = updateRowNode(parent, oldNodes[i]!, newItems[i]!, updateFn);
+        nodes[i] = updateRowNode(oldNodes[i]!, newItems[i]!, updateFn);
       }
       return { nodes, items: newItems };
     }
@@ -459,7 +463,7 @@ export function reconcileList<T>(
       isNew = true;
     } else {
       // REUSE: update content
-      node = updateRowNode(parent, oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
+      node = updateRowNode(oldNodes[oldIndices[i]!]!, newItems[i]!, updateFn);
 
       if (lisFlags[i]) {
         // LIS item: already in correct relative position, don't move
@@ -470,11 +474,7 @@ export function reconcileList<T>(
     }
 
     // Insert/move into position
-    if (nextSibling) {
-      parent.insertBefore(node, nextSibling);
-    } else {
-      parent.appendChild(node);
-    }
+    placeRow(parent, node, nextSibling);
 
     if (isNew) hooks?.onInsert?.(node);
 
@@ -640,8 +640,7 @@ function createArrayList<T>(
       // Remove all nodes between the markers
       for (const node of currentNodes) {
         if (node.parentNode === parent) {
-          deactivateIslandsIn?.(node);
-          parent.removeChild(node);
+          removeRow(node);
         }
       }
       for (const cached of cache.values()) cached.dispose();
@@ -701,7 +700,7 @@ function createArrayList<T>(
       currentNodes,
       keyFn,
       // createFn: create element + cache entry.
-      // Each item is rendered inside createRoot + untrack so that inner
+      // Each item is rendered inside createUnownedRoot + untrack so that inner
       // effects are owned by the item's root (not the parent), and are
       // disposed when the item is removed from the list.
       (item) => {

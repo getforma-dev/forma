@@ -11,9 +11,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   batch, createEffect, createKeyedRows, createList, createRoot, createShow, createSignal, createSwitch,
-  h, mount, onCleanup, onError, runWithOwner, untrack,
+  Fragment, h, mount, onCleanup, onError, runWithOwner, untrack,
 } from '../index';
 import type { Owner } from '../index';
+import { prepareAdoption } from '../dom/adoption';
 import { closeBatchWithoutRoot, openBatch } from '../reactive/batch';
 
 const open: (() => void)[] = [];
@@ -21,6 +22,14 @@ afterEach(() => {
   for (const close of open.splice(0).reverse()) close();
   document.body.innerHTML = '';
 });
+
+/** Collects what is reported, and keeps the console quiet, until the test ends. */
+const reports = () => {
+  const errors: string[] = [];
+  const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+  open.push(onError(error => { errors.push(String((error as Error).message)); }), () => quiet.mockRestore());
+  return errors;
+};
 
 const texts = (selector = 'p') => Array.from(document.querySelectorAll(selector), node => node.textContent);
 
@@ -513,10 +522,162 @@ describe('a helper that is drawing when the write comes', () => {
     expect(log).toEqual([]);
   });
 
+  /** The same, and two lists that do more to the rows they have: draw them again, or move them. */
+  const MORE: typeof HELPERS = {
+    ...HELPERS,
+    'createList, rows rendered again': (value, during, tag) => createList(() => Array.from({ length: value() }, (_, i) => ({ id: `row${i}` })),
+      row => row.id, row => { if (row.id === 'row0') during(); return part(row.id, tag); }, { updateOnItemChange: 'rerender' }),
+    'createList, rows moved': (value, during, tag) => createList(() => Array.from({ length: value() }, (_, i) => `row${value() % 2 ? i : value() - 1 - i}`),
+      key => key, key => { during(); return part(key, tag); }),
+  };
+  /** A show draws only when its condition turns. The others keep what they have, and add to it. */
+  const before = (name: string) => (name === 'createShow' ? 0 : 1);
+
+  // Each way to draw a page whose markers stand beside its elements, with no element around them:
+  // what takes the page away takes the markers of the helper out of the document too.
+  const PAGES: Record<string, (page: () => Node, leave: { do: () => void }) => void> = {
+    'the branch of a show': (page, leave) => {
+      const [route, setRoute] = createSignal('/home');
+      leave.do = () => setRoute('/login');
+      open.push(mount(() => h('div', null, createShow(() => route() === '/home', page, () => h('p', null, 'login'))), '#app'));
+    },
+    'the root of mount()': (page, leave) => {
+      const unmount = mount(page as () => DocumentFragment, '#app');
+      leave.do = () => { unmount(); document.querySelector('#app')!.replaceChildren(h('p', null, 'login')); };
+    },
+  };
+  describe.each(Object.keys(PAGES).flatMap(place => Object.keys(MORE).flatMap(name =>
+    [[name, 'alone', place], [name, 'beside a heading', place]])))('%s, %s, in a page that is %s', (name, beside, place) => {
+    it('a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported', () => {
+      document.body.innerHTML = '<div id="app"></div>';
+      const errors = reports();
+      const [value, setValue] = createSignal(before(name));
+      const [tag, setTag] = createSignal('t');
+      let isIn = true;
+      const log: string[] = [], leave = { do: () => {} };
+      const helper = () => MORE[name]!(value, () => {
+        createEffect(() => { log.push('run ' + tag()); onCleanup(() => log.push('clean')); });
+        if (!isIn) leave.do();
+      }, tag);
+      PAGES[place]!(beside === 'alone' ? helper : () => h(Fragment, null, h('h1', null, 'home'), helper()), leave);
+      isIn = false;
+      setValue(2);
+      expect(document.querySelector('#app')!.textContent).toBe('login');
+      expect(errors).toEqual([]);
+      const runs = log.filter(line => line.startsWith('run')).length;
+      expect(runs).toBeGreaterThan(0);
+      expect(log.filter(line => line === 'clean')).toHaveLength(runs);
+      log.length = 0;
+      setTag('u'); setValue(3); setValue(0);
+      expect(log).toEqual([]);
+      expect(errors).toEqual([]);
+    });
+  });
+
+  describe.each(Object.entries(MORE))('%s', (name, helper) => it('a helper in a case that is put away while it draws is whole when the case comes back', () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const errors = reports();
+    const [view, setView] = createSignal('a');
+    const [value, setValue] = createSignal(1);
+    const [tag, setTag] = createSignal('t');
+    let during = () => {};
+    const app = document.querySelector('#app')!;
+    open.push(mount(() => h('div', null, createSwitch(view, [
+      { match: 'a', render: () => h(Fragment, null, h('b', null, 'A'), helper(value, () => during(), tag), h('b', null, 'Z')) },
+      { match: 'b', render: () => h('i', null, 'B') },
+    ])), '#app'));
+    for (const next of [2, 3]) {
+      if (name === 'createShow') setValue(0);
+      during = () => setView('b');
+      setValue(next);
+      expect(app.textContent).toBe('B');
+      during = () => {};
+      setView('a');
+      const host = document.createElement('div');
+      const close = mount(() => h('div', null, helper(value, () => {}, tag)), host);
+      expect(app.textContent).toBe(`A${host.textContent}Z`);
+      close();
+    }
+    // What was drawn while it was away is alive.
+    expect(app.textContent).toContain(':t');
+    setTag('u');
+    expect(app.textContent).toContain(':u');
+    expect(app.textContent).not.toContain(':t');
+    expect(errors).toEqual([]);
+  }));
+
+  it('a cleanup that takes its own show off the page while the show changes branches reports nothing', () => {
+    document.body.innerHTML = '<div id="app"></div>';
+    const errors = reports();
+    const [view, setView] = createSignal('a');
+    const [on, setOn] = createSignal(true);
+    open.push(mount(() => h('div', null, createSwitch(view, [
+      { match: 'a', render: () => h(Fragment, null, h('b', null, 'A'), createShow(on,
+        () => { createEffect(() => { onCleanup(() => setView('b')); }); return h('p', null, 'on'); }, () => h('p', null, 'off'))) },
+      { match: 'b', render: () => h('i', null, 'B') },
+    ])), '#app'));
+    setOn(false);
+    const app = document.querySelector('#app')!;
+    expect(app.textContent).toBe('B');
+    setView('a');
+    expect(app.textContent).toBe('Aoff');
+    expect(errors).toEqual([]);
+  });
+
+  it('what a redraw made before it threw is swept, when its owner ended while it drew', () => {
+    const errors = reports();
+    const [rows, setRows] = createSignal<string[]>([]);
+    const [tag, setTag] = createSignal('t');
+    const log: string[] = [];
+    const host = document.createElement('div');
+    const unmount = mount(() => h('div', null, createList(rows, key => key, key => {
+      if (key === 'c') throw new Error('row c');
+      createEffect(() => { log.push(`run ${key}:${tag()}`); onCleanup(() => log.push(`clean ${key}`)); });
+      if (key === 'a') unmount();
+      return h('p', null, key);
+    })), host);
+    setRows(['a', 'b', 'c']);
+    expect(errors).toEqual(['row c']);
+    expect(log.filter(line => line.startsWith('run'))).toEqual(['run a:t', 'run b:t']);
+    expect(log.filter(line => line.startsWith('clean')).sort()).toEqual(['clean a', 'clean b']);
+    log.length = 0;
+    setTag('u'); setRows(['d']);
+    expect(log).toEqual([]);
+  });
+
+  it('a helper in an adopted effect that never comes to rest stops after 100 draws too', () => {
+    const errors = reports();
+    const page = document.implementation.createHTMLDocument();
+    page.body.innerHTML = '<div></div>';
+    const out = page.createElement('div');
+    const [on, setOn] = createSignal(false);
+    let restless = false, draws = 0;
+    const plan = prepareAdoption(page.body.firstElementChild!, () => {
+      // Inside the effect, which runs when the page is taken over: what is made there is real and not a description.
+      createEffect(() => untrack(() => {
+        out.append(createShow(on,
+          () => { draws++; if (restless) setOn(false); return h('p', null, 'on'); },
+          () => { draws++; if (restless) setOn(true); return h('p', null, 'off'); }));
+      }));
+      return h('div', null);
+    });
+    plan.commit();
+    open.push(() => plan.dispose());
+    expect([draws, out.textContent]).toEqual([1, 'off']);
+    restless = true;
+    setOn(true);
+    expect(errors).toEqual(['createEffect exceeded 100 self-triggered re-runs (cycle?)']);
+    expect(draws).toBe(101);
+    restless = false;
+    for (const next of [!on(), on(), !on()]) {
+      setOn(next);
+      expect(out.textContent).toBe(next ? 'on' : 'off');
+    }
+    expect(errors).toHaveLength(1);
+  });
+
   it('a helper that never comes to rest stops after 100 draws and reports it', () => {
-    const errors: string[] = [];
-    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
-    open.push(onError(error => { errors.push(String((error as Error).message)); }), () => quiet.mockRestore());
+    const errors = reports();
     const host = document.createElement('div');
     // Each branch of the show asks for the other one.
     const [on, setOn] = createSignal(false);

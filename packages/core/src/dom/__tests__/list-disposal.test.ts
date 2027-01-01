@@ -2,8 +2,10 @@ import { compiled, emptyRegistry, installState, useFreshDocument } from './helpe
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { h } from '../element.js';
 import { createList, reconcileList } from '../list';
+import { createShow } from '../show';
 import { activateIslands, deactivateAllIslands, deactivateIsland } from '../activate';
 import { createSignal } from '../../reactive/signal';
+import { onError } from '../../reactive/dev';
 import { createEffect } from '../../reactive/effect';
 import { createRoot, registerDisposer } from '../../reactive/root';
 
@@ -214,6 +216,30 @@ describe('island teardown on row removal', () => {
     // Row 1 leaves via the "new list is empty" path.
     setItems([]);
     expect(disposed).toEqual([2, 1]);
+  });
+
+  it('an island that takes the list off its page when it ends leaves its row, and reports nothing', async () => {
+    const errors: unknown[] = [], disposed: number[] = [];
+    const off = onError(error => { errors.push(error); });
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const [items, setItems] = createSignal([{ id: 1 }, { id: 2 }]);
+    const [away, setAway] = createSignal(false);
+    const rows = new Map<number, HTMLElement>();
+    // The list has no element of its own: the markers leave with the page.
+    const host = mountFragment(createShow(away, () => h('p', null, 'away'), () => createList(items, item => item.id, item => {
+      const row = document.createElement('div');
+      rows.set(item.id, row);
+      return row;
+    })));
+    document.body.appendChild(host);
+    for (const id of [1, 2]) activateIslandIn(rows.get(id)!, id, value => { disposed.push(value); setAway(true); });
+    await Promise.all(activationReady);
+    setItems([{ id: 1 }]);
+    expect([...disposed].sort()).toEqual([1, 2]);
+    expect(host.textContent).toBe('away');
+    expect(errors).toEqual([]);
+    off();
+    quiet.mockRestore();
   });
 
   it('deactivates an island that IS the removed row element', async () => {

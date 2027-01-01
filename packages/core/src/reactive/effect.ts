@@ -152,14 +152,18 @@ export function internalEffect(fn: () => void): () => void {
  *   `fn` and write what this helper reads. The engine marks a running
  *   subscriber Pending and never runs it again (see self-write detection
  *   above), so this draws again until nothing arrived, as createEffect does.
- * - The same way, the helper's owner can be disposed while it draws. What it
- *   draws after that is swept when `fn` returns.
+ * - The same way, the helper's owner can be disposed while it draws, and the
+ *   page around it taken away. What it draws after that is swept when `fn`
+ *   returns or throws.
  *
  * Verified by: src/__tests__/flush-ownership.test.ts > "what the write draws goes on updating after the writer ran again or ended, step after step"
  * Verified by: src/__tests__/flush-ownership.test.ts > "a helper that is written to while it draws draws again"
  * Verified by: src/__tests__/flush-ownership.test.ts > "a helper whose owner is disposed while it draws leaves nothing alive"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a guard that leaves its own page while it is drawn: nothing of the page stays alive, and nothing is reported"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "what a redraw made before it threw is swept, when its owner ended while it drew"
  * Verified by: src/__tests__/flush-ownership.test.ts > "rows that a throwing first draw leaves are disposed with the owner"
  * Verified by: src/__tests__/flush-ownership.test.ts > "a helper that never comes to rest stops after 100 draws and reports it"
+ * Verified by: src/__tests__/flush-ownership.test.ts > "a helper in an adopted effect that never comes to rest stops after 100 draws too"
  * Verified by: src/__tests__/ownership-oracle.test.ts > "programs by chance keep the page equal to a fresh render, and leave nothing behind (%s)"
  */
 export function controlEffect(fn: () => void, sweep: () => void): () => void {
@@ -169,10 +173,17 @@ export function controlEffect(fn: () => void, sweep: () => void): () => void {
   registerDisposer(dispose);
   stop = internalEffect(() => {
     const node = getActiveSub()!;
-    for (let reentrantRuns = 0; fn(), !disposed && node.flags & ReactiveFlag.Pending; node.flags &= ~ReactiveFlag.Stale) {
-      if (++reentrantRuns >= EffectLimit.ReentrantRuns) return reportError(cycle(), 'binding');
+    try {
+      for (let reentrantRuns = 0; fn(), !disposed && node.flags & ReactiveFlag.Pending; node.flags &= ~ReactiveFlag.Stale) {
+        if (++reentrantRuns >= EffectLimit.ReentrantRuns) {
+          // An adopted effect has a loop of its own, and would begin again.
+          node.flags &= ~ReactiveFlag.Pending;
+          return reportError(cycle(), 'binding');
+        }
+      }
+    } finally {
+      if (disposed) sweep();
     }
-    if (disposed) sweep();
   });
   // Disposed by its own first draw: there was nothing to stop yet.
   if (disposed) stop();
