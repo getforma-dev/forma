@@ -103,7 +103,8 @@ which you wrote them.
 | `enum`, or an `array` of one | One of a list, or several |
 | `title`, `description`, `default` | The label, a line below the field, what stands there from the start |
 
-The forms take this part of JSON Schema, and
+[The assistant example](../../examples/agent-ui/assistant/README.md) asks with such a form in a whole application, and
+asks once more for a day that it cannot take. The forms take this part of JSON Schema, and
 [the README of the package](../../packages/a2ui/README.md#when-the-agent-asks) has every row. One keyword outside of
 it puts the whole schema outside. The person then gets the question with **Approve** and **Decline**, and reads
 `More was asked for than can be shown here. Your answer goes without it.`

@@ -64,6 +64,13 @@ h1 {
   border-radius: 0.75rem;
 }
 
+/* The forms of `askPerson` have a frame of their own. On a phone with large text they need all the room there is. */
+#question:has(.a2ui-questions) {
+  display: block;
+  padding: 0;
+  border: 0;
+}
+
 .talk,
 .talk > ol {
   display: grid;

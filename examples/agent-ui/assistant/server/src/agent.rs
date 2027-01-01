@@ -3,15 +3,18 @@
 //! | The person | The agent |
 //! |---|---|
 //! | presses **Cancel**, or says `cancel the gym` | Asks first, because it cannot be undone, and cancels in the run that brings a yes |
+//! | presses **Pause**, or says `pause the gym` | Asks until which day, and why, and asks again when it cannot take the day |
 //! | says `what does a year cost` | Writes a second screen piece by piece, while the first one stays |
 //! | says `check the prices` | Takes its time, and then says what it found |
 
 use std::sync::Arc;
+use std::time::{Duration, SystemTime};
 
 use forma_a2ui::basic::{self, Button, ButtonVariant, Column, List, Row, RowAlign, Text};
 use forma_a2ui::conversation::{Failed, Turn};
 use forma_a2ui::typed::{path, Accessibility, Event};
 use forma_a2ui::{Catalog, Problem, Surface};
+use forma_ag_ui::rfc3339;
 use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,25 +25,29 @@ use crate::Assistant;
 #[cfg(feature = "model")]
 pub(crate) const ABOUT: &str = "You help a person look after their monthly subscriptions. When they ask what a year costs, draw a short summary: a List with a line for each of the subscriptions, what all of them cost, and a Button that says Done, with the event year_done. The names and the sums are placed for you. The page has its title already, so begin headings with ##.";
 
-/// What a thread remembers: the subscriptions, and the one that the agent has asked about and not heard of yet.
+/// What a thread remembers: the subscriptions.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Plans {
     plans: Vec<Plan>,
-    asked: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct Plan {
     name: String,
     cents: u64,
+    /// The day until which it was paused, or nothing. It stays here when that day has come, and then says nothing.
+    paused: String,
 }
+
+/// The longest pause, in days.
+const YEAR: u64 = 365;
+const REASONS: [&str; 3] = ["I am away", "It costs too much", "I do not use it"];
 
 impl Default for Plans {
     fn default() -> Self {
         let plans = [("Gym", 29_00), ("Films", 13_99), ("Music", 10_99), ("News", 8_00), ("Cloud storage", 2_99)];
-        let plans = plans.map(|(name, cents)| Plan { name: name.to_owned(), cents });
-        Self { plans: plans.into(), asked: None }
+        Self { plans: plans.map(|(name, cents)| Plan { name: name.into(), cents, paused: String::new() }).into() }
     }
 }
 
@@ -48,72 +55,133 @@ fn money(cents: u64) -> String {
     format!("{}.{:02}", cents / 100, cents % 100)
 }
 
-/// The first screen: every subscription with its price and a button.
-pub(crate) fn screen(plans: &Plans, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
-    let month: u64 = plans.plans.iter().map(|plan| plan.cents).sum();
-    let rows: Vec<Value> = plans
-        .plans
-        .iter()
-        .map(|plan| json!({ "name": plan.name, "price": money(plan.cents), "cancel": format!("Cancel {}", plan.name) }))
-        .collect();
-    // The button of a row says which row: its context is bound to the row's own data, and so is the name that a
-    // screen reader says, where five buttons with the word "Cancel" would sound the same.
-    let cancel = Button::new().child("cancel_label").action(Event::new("cancel").context("name", path("name")));
-    let named = Accessibility::new().label(path("cancel"));
+/// The day that is so many days ahead, in UTC, as a form sends a day: `2027-01-14`.
+fn day(now: SystemTime, ahead: u64) -> String {
+    rfc3339(now + Duration::from_secs(86_400 * ahead)).chars().take(10).collect()
+}
+
+/// How many days ahead this day is, if it is one of the next `YEAR`. What is over, or no day at all, is none of them.
+fn days_until(now: SystemTime, until: &str) -> Option<u64> {
+    (1..=YEAR).find(|&ahead| day(now, ahead) == until)
+}
+
+/// What a month costs, without what is paused.
+fn month(plans: &Plans, now: SystemTime) -> String {
+    money(plans.plans.iter().filter(|plan| days_until(now, &plan.paused).is_none()).map(|plan| plan.cents).sum())
+}
+
+/// The first screen: every subscription with its price, or the day until which it is paused, and two buttons.
+pub(crate) fn screen(plans: &Plans, now: SystemTime, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Problem>> {
+    let row = |plan: &Plan| {
+        let paused = days_until(now, &plan.paused).map(|_| format!("paused until {}", plan.paused));
+        let price = paused.unwrap_or_else(|| money(plan.cents));
+        let (pause, cancel) = (format!("Pause {}", plan.name), format!("Cancel {}", plan.name));
+        json!({ "name": plan.name, "price": price, "pause": pause, "cancel": cancel })
+    };
+    let rows: Vec<Value> = plans.plans.iter().map(row).collect();
     let mut surface = Surface::new("plans", catalogs)?;
     surface
         .add("root", Column::new().children(["sum", "rows"]))?
-        .add("sum", Text::new().text(format!("{} subscriptions, {} a month", rows.len(), money(month))))?
+        .add("sum", Text::new().text(format!("{} subscriptions, {} a month", rows.len(), month(plans, now))))?
         .add("rows", List::new().children(path("/plans").each("row")))?
-        .add("row", Row::new().children(["name", "price", "cancel"]).align(RowAlign::Center))?
+        .add("row", Row::new().children(["name", "price", "buttons"]).align(RowAlign::Center))?
         .add("name", Text::new().text(path("name")).weight(1))?
         .add("price", Text::new().text(path("price")))?
-        .add("cancel", cancel.variant(ButtonVariant::Borderless).accessibility(named))?
-        .add("cancel_label", Text::new().text("Cancel"))?
+        // In a row of their own: where a phone has no room for all of it, both go to the next line, and not one alone.
+        .add("buttons", Row::new().children(["pause", "cancel"]))?
         .data("/plans", json!(rows))?;
+    // The button of a row says which row: its context is bound to the row's own data, and so is the name that a
+    // screen reader says, where five buttons with the word "Cancel" would sound the same.
+    for (event, word) in [("pause", "Pause"), ("cancel", "Cancel")] {
+        let label = format!("{event}_label");
+        let action = Event::new(event).context("name", path("name"));
+        let button = Button::new().child(&*label).action(action).accessibility(Accessibility::new().label(path(event)));
+        surface.add(event, button.variant(ButtonVariant::Borderless))?.add(&label, Text::new().text(word))?;
+    }
     Ok(surface)
+}
+
+/// A question about one subscription. Which one is kept with it on this server, and the answer acts on that.
+fn question(run: &str, reason: &str, name: &str, message: String) -> Interrupt {
+    Interrupt {
+        id: format!("{run}/{reason}"),
+        reason: reason.to_owned(),
+        message: Some(message),
+        metadata: Some([("name".to_owned(), json!(name))].into()),
+        ..Interrupt::default()
+    }
+}
+
+/// The question with two fields, as a schema. What was `entered` stands in them when it is asked once more.
+fn until_when(run: &str, name: &str, now: SystemTime, entered: (&str, Option<&str>)) -> Interrupt {
+    // By their names, because "tomorrow" is another day for a person whose calendar is not at UTC.
+    let (first, last) = (day(now, 1), day(now, YEAR));
+    let why = if entered.0.is_empty() { "" } else { &format!("Only a day from {first} to {last} can be taken. ") };
+    let days = format!("From {first} to {last}");
+    let schema = json!({
+        "type": "object",
+        "required": ["day"],
+        "properties": {
+            "day": { "type": "string", "format": "date", "title": "Until", "description": days, "default": entered.0 },
+            "reason": { "enum": REASONS, "title": "Why", "default": entered.1 },
+        },
+    });
+    Interrupt {
+        response_schema: serde_json::from_value(schema).ok(),
+        ..question(run, "input", name, format!("{why}Pause {name} until which day?"))
+    }
 }
 
 /// What the agent does with one request. An answer to what it asked before comes first.
 pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(), Failed> {
-    // An answer acts on what the thread remembers, so one that comes a second time, as from an older tab, finds
-    // nothing asked: the page is shown the screen as it is, and nothing is done twice.
-    let answer = turn.input.answers().first().map(|answer| answer.entry.status == ResumeEntryStatus::Resolved);
-    if answer.is_some() || !turn.input.repeated_answers().is_empty() {
-        let asked = turn.state.asked.take();
-        if let (Some(true), Some(name)) = (answer, &asked) {
-            turn.state.plans.retain(|plan| &plan.name != name);
-        }
-        turn.show().await?;
-        let month: u64 = turn.state.plans.iter().map(|plan| plan.cents).sum();
-        match (answer, asked) {
-            (Some(true), Some(name)) => {
-                turn.say(format!("{name} is cancelled. You pay {} a month now.", money(month))).await?;
+    let now = assistant.now();
+    // An answer that comes a second time, as from an older tab, is none of these: the page is shown the screen as it is.
+    if let Some(answer) = turn.input.answers().first().cloned() {
+        let name = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("name")?.as_str()).unwrap_or_default();
+        let resolved = answer.entry.status == ResumeEntryStatus::Resolved;
+        let words = match answer.interrupt.reason.as_str() {
+            // Also for one that is paused: the pause stays too.
+            _ if !resolved => format!("{name} stays as it is."),
+            "approval" => {
+                turn.state.plans.retain(|plan| plan.name != name);
+                format!("{name} is cancelled. You pay {} a month now.", month(&turn.state, now))
             }
-            (Some(false), Some(name)) => turn.say(format!("{name} stays.")).await?,
-            _ => {}
+            _ => {
+                // No form holds what a page sends: the day is any short text, and the reason is one of ours or none.
+                let sent = answer.entry.payload.as_ref().unwrap_or(&Value::Null);
+                let until = sent["day"].as_str().filter(|day| day.len() <= 10).unwrap_or_default();
+                let reason = REASONS.into_iter().find(|&reason| sent["reason"] == reason);
+                if days_until(now, until).is_none() {
+                    turn.ask([until_when(turn.input.run_id(), name, now, (until, reason))]);
+                    return Ok(());
+                }
+                for plan in turn.state.plans.iter_mut().filter(|plan| plan.name == name) {
+                    plan.paused = until.to_owned();
+                }
+                let why = reason.map(|reason| format!(" The reason: {reason}.")).unwrap_or_default();
+                format!("{name} is paused until {until}.{why} You pay {} a month now.", month(&turn.state, now))
+            }
+        };
+        turn.show().await?;
+        if resolved && turn.shown().surface("year").is_some() {
+            turn.remove("year").await?; // its sums are those from before the answer
         }
+        turn.say(words).await?;
         // And on: a sentence can come with the answer, from a page that did not know of the question when it was said.
     }
 
     let said = turn.said().map(str::to_lowercase).unwrap_or_default();
-    let pressed = turn.pressed("cancel").map(|press| press.text("name").to_lowercase());
     // By the name that the thread has, and never by what a page sent: a press can name anything.
-    let named = |words: &str| {
-        turn.state.plans.iter().find(|plan| words.contains(&plan.name.to_lowercase())).map(|plan| plan.name.clone())
+    let about = |what: &str| {
+        let pressed = turn.pressed(what).map(|press| press.text("name").to_lowercase());
+        let words = pressed.or_else(|| said.contains(what).then(|| said.clone()))?;
+        Some(turn.state.plans.iter().find(|plan| words.contains(&plan.name.to_lowercase()))?.name.clone())
     };
-    let cancels =
-        pressed.as_deref().and_then(named).or_else(|| said.contains("cancel").then(|| named(&said)).flatten());
-    if let Some(name) = cancels {
-        // Remembered before it is asked: the run ends with the question, and the next one brings the answer.
-        turn.state.asked = Some(name.clone());
-        turn.show().await?;
-        turn.ask([Interrupt {
-            id: format!("{}/cancel", turn.input.run_id()),
-            reason: "approval".to_owned(),
-            message: Some(format!("Cancel {name}? It ends today and cannot be brought back.")),
-            ..Interrupt::default()
-        }]);
+    if let Some(name) = about("cancel") {
+        let message = format!("Cancel {name}? It ends today and cannot be brought back.");
+        turn.ask([question(turn.input.run_id(), "approval", &name, message)]);
+    } else if let Some(name) = about("pause") {
+        turn.ask([until_when(turn.input.run_id(), &name, now, ("", None))]);
     } else if turn.pressed("year_done").is_some() {
         turn.remove("year").await?;
     } else if said.contains("year") {
@@ -125,7 +193,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
         }
         turn.say("No price has changed this month.").await?;
     } else if !said.is_empty() {
-        turn.say("I can cancel a subscription, say what a year costs, or check the prices.").await?;
+        turn.say("I can cancel a subscription, pause one, say what a year costs, or check the prices.").await?;
     }
     Ok(())
 }
@@ -139,7 +207,7 @@ async fn year(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(
         turn.remove("year").await?; // asked a second time: it is written anew
         page = turn.shown();
     }
-    let (lines, all) = costs(&turn.state);
+    let (lines, all) = costs(&turn.state, assistant.now());
     #[cfg(feature = "model")]
     if let Some(model) = &assistant.model {
         // The application places the names and the sums. The model is told the shape of these, and no value. What was
@@ -158,10 +226,11 @@ async fn year(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(
     turn.written("year", &page).await
 }
 
-/// What each subscription costs in a year, by its name, and what all of them do.
-fn costs(plans: &Plans) -> (Vec<(String, String)>, String) {
-    let lines = plans.plans.iter().map(|plan| (plan.name.clone(), money(plan.cents * 12))).collect();
-    (lines, money(plans.plans.iter().map(|plan| plan.cents * 12).sum()))
+/// What each subscription costs in a year from now, by its name, and what all of them do. Paused it costs nothing.
+fn costs(plans: &Plans, now: SystemTime) -> (Vec<(String, String)>, String) {
+    let year = |plan: &Plan| plan.cents * 12 * (YEAR - days_until(now, &plan.paused).unwrap_or(0)) / YEAR;
+    let lines = plans.plans.iter().map(|plan| (plan.name.clone(), money(year(plan)))).collect();
+    (lines, money(plans.plans.iter().map(year).sum()))
 }
 
 /// The second screen as the messages of the standard, in the order that shows something early: the surface with its

@@ -8,7 +8,7 @@ function Home() {
       <h1>Subscriptions</h1>
       <div data-forma-place="screens"></div>
       <section class="talk" aria-label="Conversation">
-        <p>Cancel one, ask what a year costs, or have the prices checked.</p>
+        <p>Cancel or pause one, ask what a year costs, or have the prices checked.</p>
         <ol id="said" role="log" aria-label="What was said"></ol>
         <div id="question" role="group" aria-label="The assistant asks"></div>
         <p id="notice" role="status"></p>

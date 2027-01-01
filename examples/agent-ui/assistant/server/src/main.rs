@@ -6,12 +6,14 @@
 //! ```
 //!
 //! It prints the address it listens on, and `FORMA_PORT` picks the port. With `STEP=1` the agent takes one step for
-//! each line on the standard input, so you can load the page in the middle of an answer.
+//! each line on the standard input, so you can load the page in the middle of an answer. With `NOW=1800000000` the clock
+//! stands still at that many seconds after 1970.
 //!
 //! This file is the application: its conversation, the handler of its page, and how it starts. [`agent`] is what
 //! the agent does.
 
 use std::fmt::Display;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -37,6 +39,8 @@ mod model;
 mod origin;
 #[path = "../../../pace.rs"]
 mod pace;
+#[cfg(test)]
+mod tests;
 #[path = "../../../visitor.rs"]
 mod visitor;
 
@@ -51,8 +55,16 @@ struct Home {}
 /// The conversation of this application.
 pub(crate) struct Assistant {
     pub(crate) pace: Pace,
+    /// Where the clock stands, when it is not the system's.
+    now: Option<SystemTime>,
     #[cfg(feature = "model")]
     pub(crate) model: Option<model::Model>,
+}
+
+impl Assistant {
+    pub(crate) fn now(&self) -> SystemTime {
+        self.now.unwrap_or_else(SystemTime::now)
+    }
 }
 
 impl Conversation for Assistant {
@@ -60,7 +72,7 @@ impl Conversation for Assistant {
     type State = agent::Plans;
 
     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
-        Ok(agent::screen(showing.state, showing.catalogs)?.into())
+        Ok(agent::screen(showing.state, self.now(), showing.catalogs)?.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -109,6 +121,9 @@ async fn main() {
 
     let port = std::env::var("FORMA_PORT").map_or(Ok(3000), |port| port.parse::<u16>());
     let port = port.unwrap_or_else(|_| stop("FORMA_PORT must be a number from 0 to 65535"));
+    let now = std::env::var("NOW")
+        .ok()
+        .map(|now| now.parse::<u32>().unwrap_or_else(|_| stop("NOW must be a number of seconds")));
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await;
     let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
     let origin = listener.local_addr().map(origin::of).unwrap_or_else(|error| stop(error));
@@ -130,6 +145,7 @@ async fn main() {
     };
     let assistant = Assistant {
         pace: Pace::from_env(),
+        now: now.map(|now| SystemTime::UNIX_EPOCH + Duration::from_secs(now.into())),
         #[cfg(feature = "model")]
         model: model::Model::from_env(agent::ABOUT).unwrap_or_else(|error| stop(error)),
     };
