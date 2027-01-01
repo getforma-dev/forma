@@ -23,6 +23,9 @@ afterAll(() => esbuild.stop());
 const BROWSER = BUILD_TS.replace('ssr: true', 'ssr: false');
 
 /** An app of two browser pages, the first holding `home`, with these files beside it. */
+/** An admin/package.json that names left-pad: since BB-301 check is silent about a package that is not installed only there. */
+const NAMED = { '../../package.json': '{ "name": "admin", "dependencies": { "left-pad": "^1.3.0" } }\n' };
+
 function app(home: string, files: Record<string, string> = {}): string {
   const root = makeCheckApp(tempDir(), { home }, BROWSER);
   // FORMA-586: what the build refuses is the app's own esbuild's to say, so the app has the real one.
@@ -82,10 +85,11 @@ describe("BB-169: a relative import that resolves to no file is a browser page's
     ['a file by its other names', "import './real';\nimport './real.js';\nimport './view.jsx';\nimport './real.ts?x';\nimport './folder';\nimport '.';\nimport './sheet';\nimport './data.json';\n"],
     ['a package', "import 'left-pad';\n"],
   ])('control: %s', async (_what, home) => {
-    const root = app(home, { 'only.d.ts': 'export type A = number;\n', 'real.ts': '', 'view.tsx': '', 'folder/index.tsx': '', 'index.ts': '', 'sheet.css': 'p { color: red }\n', 'data.json': '{}\n' });
+    const root = app(home, { ...NAMED, 'only.d.ts': 'export type A = number;\n', 'real.ts': '', 'view.tsx': '', 'folder/index.tsx': '', 'index.ts': '', 'sheet.css': 'p { color: red }\n', 'data.json': '{}\n' });
     expect(await build(root)).toEqual([]);
     const r = await check(root);
-    expect(r.found).toEqual([]);
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect(r.found.map(([code, severity]) => [code, severity])).toEqual(home.includes('./sheet') ? [['CHECK-104', 'note']] : []);
     expect(r.exit).toBe(0);
   });
 });
@@ -99,7 +103,7 @@ describe("BB-169: what only a minified build, or one that leaves packages out, w
     ['import() on a const that is false', "const DEBUG = false;\nexport const a = DEBUG ? import('./gone') : null;\n", 2, 33, GONE],
     ['import() on NODE_ENV', "declare const process: { env: Record<string, string> };\nif (process.env.NODE_ENV !== 'production') import('./gone');\n", 2, 51, GONE],
   ])('%s: the first pass of the build fails, and it is CHECK-001', async (_what, home, line, column, message) => {
-    const root = app(home);
+    const root = app(home, NAMED);
     expect(await firstPass(root)).toMatchObject({ errors: expect.arrayContaining([message]) });
     const r = await check(root);
     expect(r.found).toEqual([['CHECK-001', 'error', 'lint', 'home', 'admin/src/home/app.tsx', line, column, message]]);

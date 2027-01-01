@@ -51,10 +51,13 @@ export function catalogSources(config: BuildConfig | null, npmDir: string): Cata
   });
 }
 
-function knowsBasic(npmDir: string): boolean {
+const knowsBasic = (npmDir: string): boolean => buildIsFrom(npmDir, KNOWS_BASIC);
+
+/** Whether the app's installed @getforma/build is of this minor or a later one. */
+export function buildIsFrom(npmDir: string, from: string): boolean {
   const read = readJsonFile(path.join(npmDir, 'node_modules', '@getforma', 'build', 'package.json'));
   const minor = read.ok && isObject(read.value) && typeof read.value.version === 'string' ? majorMinor(read.value.version) : null;
-  return minor !== null && compareMinor(minor, KNOWS_BASIC) >= 0;
+  return minor !== null && compareMinor(minor, from) >= 0;
 }
 
 /** What the build refuses of the list, in its words, at the place where build.ts gives it. */

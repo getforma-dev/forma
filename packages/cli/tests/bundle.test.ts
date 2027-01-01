@@ -5,7 +5,7 @@
 // real one; what check says of the same apps is in bugbash/bb-288.test.ts.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -346,6 +346,205 @@ describe('FORMA-586: a file that is left out for its mistake keeps its imports',
     const found = await bundled(given);
     expect(said(given, found)).toEqual([['src/broken.ts', 2, 'Unexpected ";"']]);
     expect(names(given, found.own)).toEqual(['src/broken.ts', 'src/main.tsx']);
+  });
+});
+
+describe('FORMA-642: the stand-in of a file keeps each import in the form that the file has it', () => {
+  /** A package that gives a require() one file, and an import another one, which needs Node.js. */
+  const DUAL = {
+    'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { import: './i.mjs', require: './r.cjs' } }),
+    'node_modules/dual/i.mjs': "import fs from 'node:fs';\nexport const where = fs;\n",
+    'node_modules/dual/r.cjs': "exports.where = 'r';\n",
+  };
+  const CONSTANT = 'Cannot assign to "q" because it is a constant';
+  /** Where the imports of a file lead in the clean pass. */
+  const leadsTo = (given: App, found: PageBundle, file: string) => found.inputs!.find((input) => input.file === given.at(file))!.imports.filter((to) => !to.external).map((to) => from(given.admin, to.file));
+
+  it('a require() stays a require(): the package gives it the same file as before', async () => {
+    const given = app({ ...DUAL, 'src/main.tsx': "import './part.js';\n", 'src/part.js': "const dual = require('dual');\nconst q = 1;\nq = 2;\nmodule.exports = dual;\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/part.js', 3, CONSTANT]]);
+    expect(leadsTo(given, found, 'src/part.js')).toEqual(['node_modules/dual/r.cjs']);
+  });
+
+  it('one name by a require() and by an import: both are kept', async () => {
+    const given = app({ ...DUAL, 'src/main.tsx': "import './part.js';\n", 'src/part.js': "import { where } from 'dual';\nconst q = require('dual');\nq = where;\n" });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([['node_modules/dual/i.mjs', 1, 'Could not resolve "node:fs"'], ['src/part.js', 3, CONSTANT]]);
+    expect(leadsTo(given, found, 'src/part.js')).toEqual(['node_modules/dual/i.mjs', 'node_modules/dual/r.cjs']);
+  });
+
+  // esbuild makes a file with no exports of its own a CommonJS module where anything loads it by a call: no name is missing in it then.
+  it.each(['require', 'import'])('%s() of a file whose names another file imports: no name is missing in it, as in the build', async (call) => {
+    const given = app({ 'src/main.tsx': "import './part.js';\nimport { b } from './data.json';\nconsole.log(b);\n", 'src/part.js': `const q = 1;\nq = 2;\n${call}('./data.json');\n`, 'src/data.json': '{ "a": 1 }\n' });
+    expect(said(given, await bundled(given))).toEqual([['src/part.js', 2, CONSTANT]]);
+  });
+
+  it('an import() of a module with a top-level await does not become a part of the file: another file may still require() it', async () => {
+    const given = app({ 'src/main.tsx': "import './user.cjs';\n", 'src/user.cjs': "module.exports = require('./part.js');\n", 'src/part.js': "const q = 1;\nq = 2;\nexport const later = () => import('./waits.js');\n", 'src/waits.js': 'await 0;\n' });
+    expect(said(given, await bundled(given))).toEqual([['src/part.js', 2, CONSTANT]]);
+  });
+
+  it('a require() that esbuild refuses in the stand-in as in the file (a top-level await): one error, a clean last pass, and what is behind it is judged', async () => {
+    const given = app({
+      // The file that requires the refused one is not to blame.
+      'src/main.tsx': "import './first.cjs';\n",
+      'src/first.cjs': "module.exports = require('./user.cjs');\n",
+      'src/user.cjs': "module.exports = [require('./waits.js'), require('./next.js')];\n",
+      'src/waits.js': "import { wrong } from './plain.js';\nawait wrong;\n",
+      'src/next.js': "import { nope } from './plain.js';\nconsole.log(nope);\n",
+      'src/plain.js': 'export const plain = 1;\n',
+    });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([
+      ['src/next.js', 1, 'No matching export in "src/plain.js" for import "nope"'],
+      ['src/user.cjs', 1, 'This require call is not allowed because the imported file "src/waits.js" contains a top-level await'],
+      ['src/waits.js', 1, 'No matching export in "src/plain.js" for import "wrong"'],
+    ]);
+    expect(leadsTo(given, found, 'src/user.cjs')).toEqual(['src/waits.js', 'src/next.js']);
+  });
+});
+
+describe('FORMA-642: a style sheet that is left out for its mistake keeps only the @imports that the build takes', () => {
+  const SHEETS = { 'src/a.css': '.a {}\n', 'src/b.css': '.b {}\n', 'src/c.css': '.c {}\n', 'src/data.json': '{}\n' };
+  /** The errors, and the sheets that src/page.css leads to: those it imports in the build, or those that its stand-in keeps. */
+  const page = async (text: string) => {
+    const given = app({ ...SHEETS, 'src/main.tsx': "import './page.css';\n", 'src/page.css': text });
+    const found = await bundled(given);
+    return { errors: said(given, found).map(([, , words]) => words), imports: found.inputs!.find((input) => input.file === given.at('src/page.css'))!.imports.filter((to) => !to.external).map((to) => from(given.admin, to.file)) };
+  };
+
+  it.each([
+    ['the first rules', "@import './a.css';\n@import url(./b.css) screen;\n@import url( \"./c.css\" ) layer(x) supports(display: grid);", ['a', 'b', 'c']],
+    ['after a comment, @charset and @layer statements', '/* page */\n@charset "utf-8";\n@layer base, page.x;\n@layer more;\n@import "./a.css" layer(base);\n/* and */ @IMPORT \'./b.css\';', ['a', 'b']],
+    ['after a rule', ".y { color: red }\n@import './a.css';", []],
+    ['one before a rule, and one after it', "@import './a.css';\n@media print { .y { color: red } }\n@import './b.css';", ['a']],
+    ['after a @layer block', "@layer base { .y { color: red } }\n@import './a.css';", []],
+    ['after a @layer statement that comes after an @import', "@import './a.css';\n@layer base;\n@import './b.css';", ['a']],
+    ['after another at-rule', "@namespace svg url(http://www.w3.org/2000/svg);\n@import './a.css';", []],
+    ['in a comment, and in a string', "/* @import './a.css'; */\n.y::after { content: \"@import './b.css';\" }", []],
+    ['one that names nothing, before another', "@import a.css;\n@import './b.css';", []],
+    ['a semicolon in a string, and an escape in a name', "@import './a.css' supports(content: ';');\n@import './\\62.css';\n@import './c.css';", ['a', 'b', 'c']],
+  ])('%s', async (_what, head, names) => {
+    const imports = names.map((name) => `src/${name}.css`);
+    expect(await page(`${head}\n.x { color: red }\n`)).toEqual({ errors: [], imports });
+    expect(await page(`${head}\n.x { background: url(./data.json) }\n`)).toEqual({ errors: ['Cannot use "src/data.json" as a URL'], imports });
+  });
+});
+
+describe('FORMA-642: an import by a pattern that matches nothing leaves the rest of its file to be judged', () => {
+  const PLAIN = { 'src/plain.js': 'export const plain = 1;\n' };
+  const NONE = 'Could not resolve import("./none/**/*.json")';
+  const WRONG = 'No matching export in "src/plain.js" for import "wrong"';
+  /** The errors as [line, column, text] of a page that is this text. */
+  const page = async (text: string, files: Record<string, string> = {}) => {
+    const given = app({ ...PLAIN, ...files, 'src/main.tsx': text });
+    const found = await bundled(given);
+    expect(found.inputs).not.toBeNull();
+    expect(found.errors.every((e) => e.file === given.at('src/main.tsx'))).toBe(true);
+    return found.errors.map((e) => [e.line, e.column, e.text]);
+  };
+
+  it('a wrong name in the same file: both in one run, and the file is not replaced', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import { wrong } from './plain.js';\nconst l = location.hash;\nimport(`./none/${l}.json`);\nconsole.log(wrong);\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/main.tsx', 3, NONE], ['src/main.tsx', 1, WRONG]]);
+    expect(names(given, found.replaced)).toEqual(['src/plain.js']);
+    expect(found).toMatchObject({ passes: 3 });
+    expect(found.inputs).not.toBeNull();
+  });
+
+  // TypeScript drops an import of which no name is used, with all that lies below it.
+  it('a name that only the pattern uses is still used', async () => {
+    expect(await page("import { wrong } from './plain.js';\nimport(`./none/${wrong}.json`);\n")).toEqual([[2, 8, NONE], [1, 10, WRONG]]);
+  });
+
+  /** Each argument is followed on its last line by an import of a name that is not there, whose place must be the one in the file. */
+  it.each([
+    ['a template', '`./none/${l}.json`', [NONE]],
+    ['a template over three lines', '`./none/${\n  l\n}.json`', [NONE]],
+    ['strings', "'./none/' + l + '.json'", [NONE]],
+    ['strings over three lines, with comments', "\n  './none/' + // the folder (\n  l /* and its file ) */ + '.json'", [NONE]],
+    ['brackets around its last part', "'./none/' + (l)", ['Could not resolve import("./none/**/*")']],
+    ['brackets around its first parts', "('./none/' + l) + '.json'", [NONE]],
+    ['a call at its end', "'./none/' + String((l))", ['Could not resolve import("./none/**/*")']],
+    ['a member at its end', "'../none/' + location.hash", ['Could not resolve import("../none/**/*")']],
+    ['a type', "('./none/' + (l as string)) as any", ['Could not resolve import("./none/**/*")']],
+    ['one of two', "l ? `./none/${l}.json` : `./gone/${l}.json`", [NONE, 'Could not resolve import("./gone/**/*.json")']],
+  ])('%s', async (_what, argument, refused) => {
+    const text = `const l: string = location.hash;\nconsole.log('件数é'); import(${argument}); import { wrong } from './plain.js'; console.log(wrong);\n`;
+    const found = await page(text);
+    const last = text.slice(0, text.indexOf('wrong')).split('\n');
+    expect(found.map(([, , words]) => words)).toEqual([...refused, WRONG]);
+    expect(found.at(-1)).toEqual([last.length, last.at(-1)!.length + 1, WRONG]);
+  });
+
+  it.each([
+    ['a byte order mark', '\uFEFFimport(`./none/${location.hash}.json`); ', 1],
+    ['lines that end in CRLF, and a line separator in a string', "const a = '\u2028';\r\nimport(`./none/${a}.json`); ", 3],
+  ])('after %s', async (_what, head, line) => {
+    const text = `${head}import { wrong } from './plain.js'; console.log(wrong);\n`;
+    const row = text.split(/\r\n|[\n\u2028]/)[line - 1];
+    expect(await page(text)).toEqual([[line, row.indexOf('`') + 1, NONE], [line, row.indexOf('wrong') + 1, WRONG]]);
+  });
+
+  it('a require() in a .js file, and two patterns in one file', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import './part.js';\n", 'src/part.js': "import { wrong } from './plain.js';\nrequire('./none/' + wrong + '.json');\nimport(`./none/${wrong}.json`);\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/part.js', 2, NONE.replace('import', 'require')], ['src/part.js', 3, NONE], ['src/part.js', 1, WRONG]]);
+  });
+
+  it.each([2, 12])('the same pattern in %i places of a file is one error, as in the build, and the passes end clean', async (places) => {
+    const found = await page(`import { wrong } from './plain.js';\n${'import(`./none/${wrong}.json`);\n'.repeat(places)}`);
+    expect(found[0]).toEqual([2, 8, NONE]);
+    // Each pass shows one more of them; where there are many, the whole file is left out as for any other mistake.
+    expect(found.slice(1)).toEqual(places === 2 ? [[1, 10, WRONG]] : []);
+  });
+
+  it('in a file of an installed package: what that file leads to is judged too', async () => {
+    const given = app({ 'src/main.tsx': "import 'pkg';\n", 'node_modules/pkg/index.js': "require('./none/' + globalThis.x + '.json');\nrequire('./deep');\n", 'node_modules/pkg/deep.js': "import { nope } from './data.js';\nconsole.log(nope);\n", 'node_modules/pkg/data.js': 'export const a = 1;\n' });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['node_modules/pkg/index.js', 1, NONE.replace('import', 'require')], ['node_modules/pkg/deep.js', 1, 'No matching export in "node_modules/pkg/data.js" for import "nope"']]);
+  });
+
+  it('a file that is imported as text too: the text is loaded as it is', async () => {
+    const given = app({ 'src/main.tsx': "import { a } from './part';\nimport code from './part.ts' with { type: 'text' };\nconsole.log(a, code);\n", 'src/part.ts': "export const a = 1;\nimport(`./none/${a}.json`);\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/part.ts', 2, NONE]]);
+    expect(found.inputs).not.toBeNull();
+  });
+});
+
+describe('FORMA-642: what can be left out in the next pass, so that the last one is clean', () => {
+  const PLAIN = { 'src/plain.js': 'export const plain = 1;\n' };
+  const WRONG = 'No matching export in "src/plain.js" for import "wrong"';
+
+  it('files outside the app root that esbuild has no loader for, in a script and in a style sheet', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import logo from '../../../shared/logo.svg';\nimport './page.css';\nimport { wrong } from './plain.js';\nconsole.log(logo, wrong);\n", 'src/page.css': "@font-face { font-family: f; src: url('../../../shared/f.woff2') }\n", '../../shared/logo.svg': '<svg>SECRET</svg>\n', '../../shared/f.woff2': 'SECRET' });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([['src/main.tsx', 1, 'No loader is configured for ".svg" files: ../../shared/logo.svg'], ['src/main.tsx', 3, WRONG], ['src/page.css', 1, 'No loader is configured for ".woff2" files: ../../shared/f.woff2']]);
+    expect(found.inputs).not.toBeNull();
+    expect(JSON.stringify(found)).not.toContain('SECRET');
+  });
+
+  it("an @import of what is no style sheet, which the sheet's stand-in does without: the sheet beside it is still judged", async () => {
+    const given = app({ 'src/main.tsx': "import './page.css';\n", 'src/page.css': "@import './data.json';\n@import './next.css';\n", 'src/data.json': '{}\n', 'src/next.css': "@import 'map/map.css';\n", 'node_modules/map/map.css': '.a{background:url(a.png)}\n', 'node_modules/map/a.png': 'x' });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([['node_modules/map/map.css', 1, 'No loader is configured for ".png" files: node_modules/map/a.png'], ['src/page.css', 1, 'Cannot import "src/data.json" into a CSS file']]);
+    expect(reaches(found.inputs!, [given.at('src/main.tsx')], new Set(found.own)).get(given.at('node_modules/map/map.css'))).toEqual({ entry: 0, from: { file: given.at('src/next.css'), original: 'map/map.css' } });
+  });
+
+  // Windows has no such mode, and root reads any file.
+  it.skipIf(!POSIX || process.getuid?.() === 0)('a file that cannot be read: what imports it is judged in the same run', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import { locked } from './locked';\nimport { wrong } from './plain.js';\nconsole.log(locked, wrong);\n", 'src/locked.ts': 'export const locked = 1;\n' });
+    chmodSync(given.at('src/locked.ts'), 0o000);
+    try {
+      const found = await bundled(given);
+      expect(said(given, found)).toEqual([['src/main.tsx', 1, 'Cannot read file "src/locked.ts": permission denied'], ['src/main.tsx', 2, WRONG]]);
+      expect(found.inputs).not.toBeNull();
+    } finally {
+      chmodSync(given.at('src/locked.ts'), 0o644);
+    }
   });
 });
 

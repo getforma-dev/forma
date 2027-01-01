@@ -42,8 +42,9 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, installLines, leaveLaunchFolder, linkNote, ownInstall, readJsonFile, restoreCommand, type Project } from './core/project.js';
+import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, needsStackApp, ownInstall, readJsonFile, restoreCommand, STACK_APP_LINE, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
+import { adminLinked } from './core/install-links.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
 import { failureJson, failureMessage, failureText, refusalJson, refusalText } from './core/refusal.js';
 import { capKeepEnd, checkAgain, isInsideRel, MESSAGE_CAP, projectText, quote, quoteArg, showInvisible, toJson } from './core/render.js';
@@ -179,30 +180,35 @@ interface Started {
 /**
  * CLI-015's next lines in a Stack app: the launch, and before it the install
  * where admin/ has no CLI (BB-241), each for the folder forma ran in (BB-259).
- * Undefined anywhere else, where the code's own line stands.
+ * In a TypeScript-only app, which has no admin/, no line runs a file there, and
+ * `needs` is the message (BB-296). In no app the code's own line stands.
+ * `note`: what the message says of a link that is in the way of that install
+ * (BB-292).
  */
-function installThenLaunch({ cwd, cliVersion }: Started): string[] | undefined {
+function installThenLaunch({ cwd, cliVersion }: Started): { next?: string[]; note?: string; needs?: string } {
   let project: Project;
   let from: string;
   try {
     project = findProject(cwd);
     from = realpathSync.native(cwd);
   } catch {
-    return undefined;
+    return {};
   }
-  if (project.mode !== 'stack') return undefined;
+  if (project.mode !== 'stack') return { next: [STACK_APP_LINE], needs: needsStackApp('forma mcp', project) };
   const bin = path.join(project.root, ...BIN_UNDER_ROOT);
   // Only from outside the root (a linked admin/) does a folder's name stand in the way there: one that is not plain gives the root's own line.
   const there = path.relative(from, bin).split(path.sep).join('/');
   const launch = `node ${/^[\w./@-]+$/.test(there) ? there : BIN_UNDER_ROOT.join('/')} mcp`;
-  if (existsSync(bin)) return [launch];
+  if (existsSync(bin)) return { next: [launch] };
   // One that the app declares comes with its other packages, as forma agents has it.
   const declared = declaresPackage(path.join(project.npmDir, 'package.json'), (name) => name === '@getforma/cli') !== false;
   // Where a workspace hoists Forma, a plain install puts the CLI above admin/ too: the version gate's own line stands in, or none (BB-195, BB-196).
   const hoisted = hoistedNext(project.npmDir);
-  if (hoisted?.length === 0) return [];
+  if (hoisted?.length === 0) return { next: [] };
   const add = !declared ? addCli(project.npmDir, cliVersion, hoisted !== null) : hoisted === null ? undefined : `npm ${hoisted[0]}`;
-  return [...installLines(project, cwd, add), launch];
+  const lines = installLines(project, cwd, add);
+  // Without a line that installs the CLI there is nothing to launch yet.
+  return { next: adminLinked(project.npmDir) ? lines : [...lines, launch], note: linkNote(project.npmDir) };
 }
 
 /**
@@ -227,24 +233,27 @@ export function mcpLaunch(bin: string, started?: Started): { root: string; modul
     // BB-209: launched as it should be, through a link to a folder in no app; launching it again changes nothing.
     const link = linkBelow(launched);
     if (link !== null) {
-      // An install mends a linked admin/node_modules only: once admin is gone there is no admin/ to run it in, and a file: dependency's link comes back.
+      // An install mends a linked admin/node_modules, or its @getforma, only: once admin is gone there is no admin/ to run it in, and a file: dependency's link comes back.
       const admin = path.join(launched, 'admin');
+      const { line } = restoreCommand(admin);
+      const how: Record<string, string> = { 'admin/node_modules': `remove it, then run ${line}`, 'admin/node_modules/@getforma': `run ${ownInstall(admin, line)}` };
       throw new CliRefusal(
         'CLI-015',
         binMessage(`${link} is a link to a folder in no app, and forma mcp serves only an install inside the app`, 'the bin is at ', real),
-        link === BIN_UNDER_ROOT.slice(0, 2).join('/') ? [`Replace the link ${link} with a real install: remove it, then run ${restoreCommand(admin).line} in admin/`] : [],
+        how[link] === undefined ? [] : [`Replace the link ${link} with a real install: ${how[link]} in admin/`],
       );
     }
   }
   if (realRoot === null) {
+    const { next, note, needs } = started ? installThenLaunch(started) : {};
     throw new CliRefusal(
       'CLI-015',
-      binMessage(
-        `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; install @getforma/cli in the app's admin/ and launch it from the app root`,
+      needs ?? binMessage(
+        `this CLI's bin is not at <app>/${BIN_UNDER_ROOT.join('/')}, so it serves no app; ${note || "install @getforma/cli in the app's admin/ and launch it from the app root"}`,
         'the bin is at ',
         real,
       ),
-      started && installThenLaunch(started),
+      next,
     );
   }
   const root = launched === null ? realRoot : realpathSync.native(launched);
@@ -390,7 +399,7 @@ export function assertOwnInstall(root: string, cliVersion: string): void {
   const next = valid !== null ? [ownInstall(npmDir, addCli(npmDir, valid))] : nextLinesFor(majorMinor(cliVersion), npmDir);
   throw new CliRefusal(
     'CLI-001',
-    `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI; ${linkNote(npmDir, '', '; ')}reinstall it with the next line in admin/`,
+    `this forma mcp is ${cliVersion} but admin/node_modules/@getforma/cli is ${shown}; forma mcp never runs another CLI; ${installHow(npmDir, 'reinstall it with the next line in admin/')}`,
     next,
     { versions: { cli: cliVersion, installed: shown } },
   );

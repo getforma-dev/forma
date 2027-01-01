@@ -6,7 +6,7 @@ signal that would leave the UI stuck on its first value. You can do this in
 the terminal or ask your editor for the same project map, diagnostics and
 diff. Only the CLI can apply the diff or run the app.
 
-**CLI 3.2.6** works with **Forma 3.2.x**, including the **3.2.0** starters.
+**CLI 3.2.7** works with **Forma 3.2.x**, including the **3.2.0** starters.
 It adds `forma add` and `scaffold`, the fifth read-only tool in the project's
 Model Context Protocol (MCP) server. The CLI and framework share a minor
 version and ship on separate schedules. A minor mismatch gives `CLI-001`.
@@ -25,7 +25,7 @@ In the app's `admin/` folder, next to `package.json`, pin the CLI and inspect
 the project.
 
 ```sh
-npm i -D -E @getforma/cli@3.2.6
+npm i -D -E @getforma/cli@3.2.7
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -40,10 +40,10 @@ Omit `--agents claude` to use the CLI on its own, or
 [choose another editor](#connect-an-editor).
 
 ```sh
-npx -y @getforma/cli@3.2.6 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.7 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.6
+npm i -D -E @getforma/cli@3.2.7
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -619,77 +619,55 @@ snippet, except in the shell's text form, which prints all of it.
 
 #### Static checks
 
-`forma check [--no-types] [--cursor N] [--log <file|->]` (steps 1.2-1.5, 2.4) is built in
-`src/commands/check.ts`: a static check that never runs app code. It reads
-`admin/build.ts` without running it and reports three layers, in this order:
+`forma check [--no-types] [--cursor N] [--log <file|->]`
+(`src/commands/check.ts`) never runs app code. It reads `admin/build.ts`
+without running it and reports three layers, in this order:
 
-- `compiler`: each server-rendered entry through the app's own compiler and
-  esbuild (`write:false`);
-- `lint` (`src/core/lint.ts`): what the app's build refuses of any page,
-  `CHECK-001` in esbuild's words. The check makes the first pass of the build
-  itself, in memory: one bundle of every entry of `build.ts` with the app's own
-  esbuild, installed packages included (`src/core/bundle.ts`). It finds a file
-  or an import that is not there, a file type with no loader (`.svg`), a name
-  that another file or a package does not export, syntax that the build does
-  not take (JSX or types in a `.js` file, JSON with a comment or a trailing
-  comma, also in a `package.json` that the build reads), and a package that
-  cannot be bundled for a browser, which is one finding at the app's import of
-  it. A package that is not installed is no finding. A module, a folder or a
-  linked package outside the app root is not read, and an info line names it.
-  `BUILD-808` for a `'use server'` directive. `CHECK-101`, a signal or memo
-  that can change read once as a JSX child or non-event attribute (the rule of
-  the 3.3 compiler's `BUILD-304`, skipped when the installed compiler has it),
-  on every file of the app that this bundle took. Where there is no bundle
-  (esbuild is not installed, or did not answer), one info line says that the
-  imports were not checked, and the layer finds the files for `CHECK-101` by
-  its own walk, which judges nothing (`src/core/app-imports.ts`: a relative
-  path, an alias of `tsconfig.json` or the name of a package that npm links
-  from inside the app; an import that the build drops is not followed);
-  `CHECK-102` (a note), a mounted SSR page
-  missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
-  entries are not a plain literal, or that has no `entryPoints`, so the check
-  could not find the pages without running it and points to `forma verify build`;
-  `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports an entry that `build.ts` declares and that is not there: a browser
-  page's entry, or (a note) a navigation group's client;
+- `compiler`: each server-rendered entry through the app's own compiler;
+- `lint` (`src/core/lint.ts`, whose head has the rules): `CHECK-001`, what the
+  app's build refuses of any page, in esbuild's words. The check makes the
+  first pass of the build itself, in memory, with the esbuild that the build
+  loads and the installed packages (`src/core/bundle.ts`). `CHECK-001` is also
+  an entry of `build.ts` that is not there, (a note) a navigation group's
+  client that is not there, and a package that is not installed, unless
+  `package.json` names it. `BUILD-808`: a `'use server'` directive.
+  `CHECK-101`: a signal or memo that can change, read once as a JSX child or
+  non-event attribute. `CHECK-102` (a note): a mounted SSR page missing from
+  `ssrEntryPoints`. `CHECK-103`: a syntax error in `build.ts`, or (a note)
+  entries that are not a plain literal or not there. `CHECK-104`: a style
+  sheet that a page imports, an error where it replaces one of `cssEntries`
+  (in `forma verify` too) or where the page is in a navigation group, else a
+  note that no route links it. What is outside the app root is not read, and
+  an info line names it;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
-  `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
-  warm on a second call in the same process; `--no-types` skips it. It uses
-  TypeScript's JavaScript API, which TypeScript 5 and 6 have and 7 has not:
-  with `typescript` 7 the layer is `n/a`.
+  `tsconfig.json` with `noEmit`, each error as `TS<number>`; `--no-types`
+  skips it. TypeScript 7 has no JavaScript API: with it the layer is `n/a`.
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no
-compiler, no `build.ts`, no `typescript`) is `n/a`, with one info line; so is
-a types layer that fails (a `typescript` without the JS API, an exception
-inside TypeScript, or its worker out of time or memory), and the compiler and
-lint findings are kept.
+compiler, no `build.ts`, no `typescript`), or a types layer that fails, is
+`n/a` with one info line, and the other findings are kept.
 
-`forma check --log <file|->` (step 2.4, D59) adds a fourth layer, `log`: a
-server startup log the agent captured (the app binary's stderr, or both streams
-as `2>&1` writes them). Its BIND, LOAD, RENDER, MANIFEST, HEAD and FRAME lines
-become findings from tracing on either stdout or stderr through verify's parser (`src/core/bind-parse.ts`), so
-`forma verify full` and `forma check --log` give the same findings for the same
-lines, a BIND finding with its route, props path and both locations (`ts` and
-`rust`). The log is untrusted data (`src/core/log-input.ts`): a file must be
-inside the app root (`CLI-002` otherwise; `CLI-019`, exit 3, when a permission
-denies the file or a folder on its path), `-` reads stdin (the MCP `check`
-tool takes a path only), at most 1 MiB is read (a longer log is cut at its last
-whole line, with an info line), invalid UTF-8 becomes U+FFFD, lines without a
-code are never echoed, and nothing in it runs.
+`forma check --log <file|->` adds a fourth layer, `log`: a server startup log
+the agent captured (stderr, or both streams as `2>&1` writes them). Its BIND,
+LOAD, RENDER, MANIFEST, HEAD and FRAME lines become findings through verify's
+parser (`src/core/bind-parse.ts`), so `forma verify full` gives the same, a
+BIND finding with its route, props path and both locations (`ts` and `rust`).
+The log is untrusted data (`src/core/log-input.ts`): a file must be inside the
+app root (`CLI-002` otherwise; `CLI-019`, exit 3, when a permission denies the
+file or a folder on its path), `-` reads stdin (the MCP `check` tool takes a
+path only), at most 1 MiB is read (a longer log is cut at its last whole line,
+with an info line), invalid UTF-8 becomes U+FFFD, lines without a code are
+never echoed, and nothing in it runs.
 
 No layer opens a file that is not a regular file (a FIFO, a device) or is
-over its size cap, so `check` always answers (`src/core/source-guard.ts`). A
-page whose entry, a module it imports, or a `tsconfig.json`, `jsconfig.json`
-or `package.json` between it and the app root is such a file is skipped with
-one info line (the cap is 4 MiB a file); anything else esbuild would load is
-refused the same way. A `tsconfig.json` like that makes the types layer `n/a`,
-and TypeScript sees any other such file (over 16 MiB there) as missing, named
-in one info line.
+over its size cap (4 MiB, and 16 MiB for TypeScript), so `check` always
+answers (`src/core/source-guard.ts`). A page that needs such a file is
+skipped, and one info line names it.
 
-`forma check` exits 2 only when an error-severity finding exists (D45). Notes
-and warnings (`CHECK-102`, `CHECK-103`, `CHECK-001` of a navigation group's
-client, a non-strict compiler note, a TypeScript warning) are listed, but the
-check exits 0 with `ok: true` (`done` stays false).
+`forma check` exits 2 only for an error. Notes and warnings (a non-strict
+compiler note, a TypeScript warning) are listed, and the check exits 0 with
+`ok: true` (`done` stays false).
 
 #### A2UI catalogs
 
@@ -782,7 +760,7 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.6: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.7: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed

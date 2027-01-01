@@ -10,6 +10,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readd
 import path from 'node:path';
 import { CARGO_LOCK_CAP, crateFolders, readToml, type TomlTable, type TomlValue } from './cargo.js';
 import { CliRefusal, isPermissionError } from './codes.js';
+import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked, isAdmin, linksNote, moduleLinks, unlinkCommand } from './install-links.js';
 import { parseJson } from './json.js';
 import { lacksMember, lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
@@ -297,6 +298,12 @@ export function stackAround(project: Project): string | null {
   return project.mode === 'stack' ? null : (ancestors(project.root).slice(1).find(isFormaStack) ?? null);
 }
 
+/** What `command`, which needs a Forma Stack app, says in this TypeScript-only one; its next line is STACK_APP_LINE (BB-057). */
+export function needsStackApp(command: string, project: Project): string {
+  const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
+  return `${command} needs a Forma Stack app: ${why}`;
+}
+
 /** What an answer about a TypeScript-only app says of the Stack app around it. */
 export const INSIDE_STACK_INFO = "this package is a TypeScript-only app inside a Forma Stack app; this answer is not about that app's admin/ or its server";
 
@@ -442,9 +449,9 @@ export function npmLine(project: Project, cwd: string, args: string): string {
   return folder === null ? `npm ${args}` : `npm --prefix ${folder} ${args}`;
 }
 
-/** For commands whose behavior depends on npm discovering the app's workspace from the working directory. */
+/** For commands whose behavior depends on npm discovering the app's workspace from the working directory. What ownInstall gives in place of a command stays as it is. */
 export function fromNpmDir(project: Project, cwd: string, command: string): string {
-  const folder = npmFolderFrom(project, cwd);
+  const folder = command === ADMIN_LINKED_NEXT ? null : npmFolderFrom(project, cwd);
   return folder === null ? command : `cd ${folder} && ${command}`;
 }
 
@@ -452,6 +459,25 @@ export function fromNpmDir(project: Project, cwd: string, command: string): stri
 export interface RunsIn {
   project: Project;
   cwd: string;
+}
+
+/**
+ * The folder of the esbuild that the app's build loads (BB-294), installed or
+ * not: Node's own lookup from the real folder of the installed
+ * @getforma/build, so the copy that npm or pnpm keeps for it. Only inside the
+ * app's node_modules: else, and where @getforma/build is not there, the one on
+ * top. `of`: that of another package of Forma's.
+ */
+export function esbuildFolder(npmDir: string, of = 'build'): string {
+  const modules = path.join(npmDir, 'node_modules');
+  try {
+    const top = realpathSync.native(modules);
+    for (let dir = realpathSync.native(path.join(modules, '@getforma', of)); isInsideRel(path.relative(top, dir)); dir = path.dirname(dir)) {
+      const copy = path.join(dir, 'node_modules', 'esbuild');
+      if (existsSync(path.join(copy, 'package.json'))) return path.join(modules, path.relative(top, copy));
+    }
+  } catch { /* No @getforma/build. */ }
+  return path.join(modules, 'esbuild');
 }
 
 /**
@@ -463,38 +489,36 @@ export interface RunsIn {
 function foreignLock(npmDir: string): string | null {
   const program = `node_modules/@esbuild/${process.platform}-${process.arch}`;
   const { packages } = (npmLock(npmDir) ?? { packages: {} }) as { packages: Record<string, { optionalDependencies?: Record<string, unknown> } | null> };
-  if (packages['node_modules/esbuild']?.optionalDependencies?.[program.slice('node_modules/'.length)] === undefined) return null;
+  const esbuild = esbuildFolder(npmDir);
+  if (packages[path.relative(npmDir, esbuild).split(path.sep).join('/')]?.optionalDependencies?.[program.slice('node_modules/'.length)] === undefined) return null;
   if (Object.keys(packages).some((key) => key.endsWith(program))) return null;
-  if (['', 'node_modules/esbuild'].some((folder) => existsSync(path.join(npmDir, folder, program)))) return null;
+  if ([path.join(esbuild, '..', '..'), esbuild].some((folder) => existsSync(path.join(folder, program)))) return null;
   return isFile(path.join(npmDir, 'npm-shrinkwrap.json')) ? 'npm-shrinkwrap.json' : 'package-lock.json';
 }
 
-/** Removes a linked node_modules, on Windows a junction too: the link itself, never what it points to. On a real folder it fails. */
-const UNLINK = `node -e "fs.unlinkSync('node_modules')"`;
-
-/** Whether the npm folder's own node_modules is a link, as a worktree that shares another checkout's install has it. */
-function modulesLinked(npmDir: string): boolean {
-  try {
-    return lstatSync(path.join(npmDir, 'node_modules')).isSymbolicLink();
-  } catch {
-    return false;
-  }
-}
-
 /**
- * BB-289: a command that installs in the app's npm folder, for a line that
- * forma prints. Through a linked node_modules npm ci empties the other folder,
- * and pnpm and yarn write there, so the link goes first. Every such line comes
- * through here; a list of them only with its first.
+ * BB-289, BB-292: a command that installs in the app's npm folder, for a line
+ * that forma prints. Through a linked node_modules, or a linked scope folder in
+ * it, an install changes the other folder, so the links go first. Where admin/
+ * itself is another checkout's there is no command: words stand in for it. Every
+ * such line comes through here; a list of them only with its first.
  */
 export function ownInstall(npmDir: string, command: string): string {
-  return modulesLinked(npmDir) ? `${UNLINK} && ${command}` : command;
+  if (adminLinked(npmDir)) return ADMIN_LINKED_NEXT;
+  const links = moduleLinks(npmDir);
+  return links.length === 0 ? command : `${unlinkCommand(links)} && ${command}`;
 }
 
-/** What the message beside such a line says, between `before` and `after`; empty where node_modules is no link. */
+/** What the message beside such a line says of the links, between `before` and `after`; empty where there is none. */
 export function linkNote(npmDir: string, before = '', after = ''): string {
-  const stack = path.basename(npmDir) === 'admin' && isStackRoot(path.dirname(npmDir));
-  return modulesLinked(npmDir) ? `${before}${stack ? 'admin/' : ''}node_modules is a link to another folder, and the next line gives this app an install of its own${after}` : '';
+  if (adminLinked(npmDir)) return `${before}${ADMIN_LINKED}${after}`;
+  const links = moduleLinks(npmDir);
+  return links.length === 0 ? '' : `${before}${linksNote(links, isAdmin(npmDir))}${after}`;
+}
+
+/** How a message says to run such a line: `how`, after what it says of the links; where there is no command, only that. */
+export function installHow(npmDir: string, how: string): string {
+  return adminLinked(npmDir) ? ADMIN_LINKED : `${linkNote(npmDir, '', '; ')}${how}`;
 }
 
 /**
@@ -510,7 +534,9 @@ export function restoreCommand(npmDir: string, env: NodeJS.ProcessEnv = process.
   if (by === 'npm') return { line: `npm ${npmInstallVerb(npmDir)}${flags}`, why: leftOut(flags) };
   const yarn1 = by === 'yarn' && isYarn1(npmDir);
   const dev = !flags.includes('=dev') ? '' : by === 'pnpm' ? ' --prod=false' : yarn1 ? ' --production=false' : '';
-  const look = yarn1 ? ' --check-files' : by === 'pnpm' && gone && !modulesLinked(npmDir) && existsSync(path.join(npmDir, 'node_modules', '.modules.yaml')) ? ' --force' : '';
+  // With a link that ownInstall removes go the packages behind it, or the record too.
+  const [link] = moduleLinks(npmDir);
+  const look = yarn1 ? ' --check-files' : by === 'pnpm' && (gone || link !== undefined) && link !== 'node_modules' && existsSync(path.join(npmDir, 'node_modules', '.modules.yaml')) ? ' --force' : '';
   return { line: `${by} install${look}${dev}`, why: dev === '' ? '' : ` (${by} can leave out dev dependencies)` };
 }
 
@@ -526,7 +552,7 @@ export function installerLine(project: Project, cwd: string, install: string): s
  * step stands in or follows (BB-282).
  */
 export function installLines(project: Project, cwd: string, add?: string): string[] {
-  const step = plugAndPlayStep(project);
+  const step = plugAndPlayStep(project, add === undefined);
   if (add !== undefined) return [installerLine(project, cwd, add), ...(step === null ? [] : [step])];
   return [step ?? installerLine(project, cwd, restoreCommand(project.npmDir).line)];
 }
@@ -538,24 +564,27 @@ export function installLines(project: Project, cwd: string, add?: string): strin
  * `next` changes to it, and `why` for the message's end. Without `at` forma
  * runs in the npm folder. `cause` is what the message says before the line: an
  * npm lockfile of another platform, which npm 11 completes with its versions
- * kept, or a linked node_modules (BB-289). `gone`: a package is missing or broken, not only of another version.
+ * kept, or a link (BB-289, BB-292). `says` puts it before how the line is run,
+ * which it leaves out where there is no line. `gone`: a package is missing or broken, not only of another version.
  */
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
   env: NodeJS.ProcessEnv = process.env,
   gone = true,
-): { line: string; next: string; run: string; why: string; cause: string } {
+): { line: string; next: string; run: string; why: string; cause: string; says: (how: string) => string } {
   const restore = restoreCommand(npmDir, env, gone);
   const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
   const line = ownInstall(npmDir, foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`);
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
+  const cause = `${foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `}${linkNote(npmDir, '', '; ')}`;
   return {
     line,
     next,
     run: next === line ? line : `${line} in ${npmFolderName(at!.project)}`,
     why: restore.why,
-    cause: `${foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `}${linkNote(npmDir, '', '; ')}`,
+    cause,
+    says: (how) => (line === ADMIN_LINKED_NEXT ? ADMIN_LINKED : `${cause}${how}`),
   };
 }
 
@@ -564,8 +593,15 @@ export function npmFolderName(project: Project): string {
   return project.mode === 'stack' ? 'admin/' : 'the app root';
 }
 
-/** The app's own CLI as a command line for the folder the command ran in (BB-171). */
+/**
+ * The app's own CLI as a command line for the folder the command ran in
+ * (BB-171). In an admin/ that is another checkout's it would run for that
+ * one, so from outside that folder it starts by its path (BB-292).
+ */
 export function npxLine(project: Project, cwd: string, args: string): string {
+  // From inside the real folder it is `..` alone.
+  const folder = npmFolderFrom(project, cwd);
+  if (folder?.endsWith('admin') && adminLinked(project.npmDir)) return `node ${folder}/node_modules/@getforma/cli/bin/forma.js ${args}`;
   return fromNpmDir(project, cwd, `npx --offline --no-install @getforma/cli ${args}`);
 }
 
@@ -769,11 +805,12 @@ function denialPoint(from: string, name: string): string | null {
 export function outsideModulesRefusal(npmDir: string, name: string, real: string): CliRefusal {
   if (!real.split(path.sep).includes('.pnpm')) return new CliRefusal('CLI-002', `${name} resolves outside the app's node_modules; it is not loaded`, []);
   const stack = path.basename(npmDir) === 'admin' && isStackRoot(path.dirname(npmDir));
-  const then = `in pnpm-workspace.yaml (the path from that file), then run ${ownInstall(npmDir, 'pnpm install --config.confirmModulesPurge=false')}`;
+  const install = ownInstall(npmDir, 'pnpm install --config.confirmModulesPurge=false');
+  const then = `in pnpm-workspace.yaml (the path from that file), then run ${install}`;
   return new CliRefusal(
     'CLI-002',
-    `pnpm keeps ${name} outside ${stack ? 'admin/node_modules' : "the app's node_modules"}; forma does not load it from there`,
-    ['forma verify build', `Or, for forma check: set virtualStoreDir${stack ? ': admin/node_modules/.pnpm' : " to the app's node_modules/.pnpm"} ${then}`],
+    `pnpm keeps ${name} outside ${stack ? 'admin/node_modules' : "the app's node_modules"}; forma does not load it from there${linkNote(npmDir, '; ')}`,
+    ['forma verify build', install === ADMIN_LINKED_NEXT ? install : `Or, for forma check: set virtualStoreDir${stack ? ': admin/node_modules/.pnpm' : " to the app's node_modules/.pnpm"} ${then}`],
   );
 }
 
