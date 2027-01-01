@@ -269,8 +269,10 @@ options: Options {
 },
 ```
 
-`copy_invitation()` gives a `Tool` of `forma_ag_ui::types` with the name, a description and the parameters in the
-server's own words. `Copied` is a struct with the one member `copied`. A result for a call that the server never
+`DefaultTrustPolicy` and `result_reads_as` are of `forma_ag_ui`. `copy_invitation()` gives a `Tool` of
+`forma_ag_ui::types` with the name, a description and the parameters in the server's own words, and `Copied` is a
+struct with the one member `copied`. Both stand in [`questions.rs`](../../crates/forma-a2ui/tests/guides/questions.rs),
+as does `is_a_day` from above. A result for a call that the server never
 made, a second result, and one that does not read as `Copied` are not taken.
 
 The agent calls the tool with three lines on the run, and only when this page offers it:
@@ -305,9 +307,10 @@ The room is booked before the tool is called, and `turn.show()` has saved it. So
 the tool: a no, a page that was closed, a clipboard that the browser did not give.
 
 **A page with both needs a higher limit today.** `askPerson` and a registry with one tool are more script than the
-68,500 bytes that a route may have of agent UI code, and the build stops with `BUILD-819`. Until the registry comes
-as a file of its own (FORMA-637), raise `agentUi` in the
-[`sizeBudgets`](../../packages/build/README.md#application-size-policy-forma-232) of your build.
+68,500 bytes that a route may have of agent UI code, and the build stops with `BUILD-819`. The page of this guide has
+about 69,900. Until the registry comes as a file of its own (FORMA-637), put this line into the call of `build` in
+`build.ts`, which [the README of the build](../../packages/build/README.md#application-size-policy-forma-232) explains:
+`sizeBudgets: { version: 1, defaults: { agentUi: { error: 75_000 } } },`
 
 ## The record: who approved what
 
@@ -321,7 +324,8 @@ fn record(to: impl Write + Send + 'static) -> Audit {
 }
 ```
 
-In `Setup` it is `endpoint: RunEndpoint::new(store).audit(audit)`. The endpoint sees a question and its answer. It
+`Audit` and `JsonLines` are of `forma_ag_ui`, and so is `Answer` below. In `Setup` it is
+`endpoint: RunEndpoint::new(store).audit(audit)`. The endpoint sees a question and its answer. It
 does not see what you do with the answer, so say it where you do it:
 
 ```rust
@@ -335,11 +339,15 @@ async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Faile
     // On record before it begins: what is done, and under which answer.
     let done = turn.input.tool("cancel_booking").under(answer).run(async {
         bookings.retain(|booking| booking.room != room);
-        Ok(())
+        Ok::<(), Failed>(())
     });
     done.await
 }
 ```
+
+What `run` does is dropped with the run when the page leaves. The bookings are in the thread here, to keep the example
+short. Rooms that others can book too belong in your database, and work on them on
+[a task of its own](security.md#what-a-press-may-do).
 
 A person cancels Room 2, books a room, and lets the page copy the invitation. The record of that, each line with its
 event and what it names:
@@ -373,7 +381,7 @@ run.ended          success
 | In every line | The time, the owner, the thread and the run |
 | `approved`, `declined`, `expired` | What became of a yes or a no. `unjudged` is an answer with fields: only you know what it means |
 | `approval.used` | Is written before the work begins, and `tool.settled` after it: `ran`, `failed`, or `unknown` when the page left in between |
-| A tool of the page | `"place": "page"`. That it ran, and that a person allowed it, is the page's word |
+| A tool of the page | Has `"place": "page"`, and `notRun` when the person said no. That it ran, and that a person allowed it, is the page's word |
 | What is not in it | No text of a question, no answer, no argument and no state. Of each the line has the size, as in `"message": {"bytes": 41}` |
 | A log that cannot be written | Stops no run. What is lost is counted, and `audit.lost()` gives the sum |
 

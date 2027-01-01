@@ -2,7 +2,9 @@
 // is held by a test, and its TypeScript compiles against the built packages. `agent-ui-guides.mjs` says which test
 // holds which block. A new guide is a new file, and this file needs no line for it.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
@@ -349,4 +351,35 @@ test('the sentences that the guides on models, on questions and on security quot
   assert.equal({ 8: 'eight' }[rounds], /stopped after (\w+) rounds/.exec(questions)[1]);
   const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
   assert(questions.includes(`${Number(ceiling.replaceAll('_', '')).toLocaleString('en-US')} bytes`), ceiling);
+});
+
+test('the page of the guide on questions is over the limit of the build, by as much as the guide says, and builds with the line that it gives', { timeout: 120_000 }, () => {
+  const text = guide('questions.md');
+  const [, line] = /^`(sizeBudgets: .+,)`$/m.exec(text);
+  const [, says] = /The page of this guide has about ([\d,]+)\./.exec(text.replaceAll(/\s+/g, ' '));
+  const app = realpathSync(mkdtempSync(join(tmpdir(), 'forma-guide-')));
+  try {
+    // The starter, with the script of the guide in place of its own.
+    cpSync(join(ROOT, STARTER, 'admin'), app, { recursive: true });
+    for (const [file, code] of scriptsOf(text)) writeFileSync(join(app, 'src', file), code);
+    mkdirSync(join(app, 'node_modules/@getforma'), { recursive: true });
+    for (const name of ['a2ui', 'ag-ui', 'build', 'core']) symlinkSync(join(ROOT, 'packages', name), join(app, 'node_modules/@getforma', name), 'junction');
+    const script = readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms');
+    const end = '\n});';
+    assert.equal(script.split(end).length, 2, 'one call of build, which ends the file');
+    const build = more => {
+      writeFileSync(join(app, 'build.ts'), script.replace(end, `\n  ${more}${end}`));
+      const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
+      return { status, said: stdout + stderr };
+    };
+    const over = build('');
+    assert.notEqual(over.status, 0);
+    const [, size] = /BUILD-819 [^\n]*agent UI code ([\d,]+) B against/.exec(over.said) ?? assert.fail(over.said);
+    const [measured, written] = [size, says].map(number => Number(number.replaceAll(',', '')));
+    assert(Math.abs(measured - written) <= 300, `the guide says about ${written} bytes, and it is ${measured}`);
+    const raised = build(line);
+    assert.equal(raised.status, 0, raised.said);
+  } finally {
+    rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
 });

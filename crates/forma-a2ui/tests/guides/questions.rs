@@ -179,7 +179,7 @@ async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Faile
     // On record before it begins: what is done, and under which answer.
     let done = turn.input.tool("cancel_booking").under(answer).run(async {
         bookings.retain(|booking| booking.room != room);
-        Ok(())
+        Ok::<(), Failed>(())
     });
     done.await
 }
@@ -371,10 +371,7 @@ impl<C: Conversation<Owner = You, State = Desk>> Served<C> {
         let page = TestPage::new(self.router.clone(), "/agent").on_thread(id.as_str()).naming_runs();
         let page = if offers_the_tool { page.tool("copy_invitation") } else { page };
         let mut tab = SurfacePage::new(page, vec![Arc::clone(&self.talk.catalogs()[0])]);
-        tab.reload().await.expect("the thread");
-        let mut paint = tab.request();
-        paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-        tab.run(paint).await.expect("the screen");
+        crate::kit::open(&mut tab).await;
         tab
     }
 
@@ -629,4 +626,19 @@ async fn the_record_has_who_approved_what_before_the_work_begins_and_no_word_of_
     for words in ["brought back", "Which day", "2027-02-03", "people.", "Room 2"] {
         assert!(!all.contains(words), "{words} is in the record: {all}");
     }
+
+    // A person who says no to the tool, as the page says it beside the result.
+    let mut tab = server.tab(true).await;
+    tab.run(tab.raising("desk", "cancel", "action", "/bookings/0")).await.unwrap();
+    tab.run(tab.answering(&Status::Resolved, None)).await.unwrap();
+    tab.run(tab.pressing("desk", "book")).await.unwrap();
+    tab.run(tab.answering(&Status::Resolved, Some(&entered))).await.unwrap();
+    let mut no = tab.returning(|_| Err("the person did not allow it".to_owned()));
+    let calls = json!({ tab.calls()[0].id.clone(): "refused" });
+    no.forwarded_props.get_or_insert_with(|| json!({}))["forma"]["consent"] = json!({ "version": 1, "calls": calls });
+    tab.run(no).await.unwrap();
+    let records = server.records();
+    let settled = records.iter().rfind(|record| record["event"] == "tool.settled").expect("the tool is settled");
+    assert_eq!((&settled["place"], &settled["outcome"]), (&json!("page"), &json!("notRun")));
+    assert!(flat().contains("and `notRun` when the person said no"));
 }
