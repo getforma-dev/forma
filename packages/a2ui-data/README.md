@@ -10,7 +10,7 @@ agent points at it. So no model writes a number.
 | Entry | What it is |
 |---|---|
 | `@getforma/a2ui-data` | `dataCatalog`, and `createDataCatalog({ words })` for a page in another language |
-| `@getforma/a2ui-data/data.css` | The stylesheet of the two components. Link it after `@getforma/a2ui/basic.css` |
+| `@getforma/a2ui-data/data.css` | The stylesheet of the two components. Link it after `@getforma/a2ui/basic.css`. With the Forma build the two imports below do that |
 | `@getforma/a2ui-data/views.json` | The compiled views, for a server. The Forma build copies them, and no page loads them |
 | `@getforma/a2ui-data/catalog.json` | The catalog's document, as it is served at its id |
 
@@ -35,6 +35,10 @@ renderSurfaces(processor, document.querySelector('main')!, { label: 'Dispatch as
 processor.onAction(action => { /* `sort_rows` and `more_rows` go to your server, like every action */ });
 // Then, as they arrive: processor.processMessages(messages);
 ```
+
+With Tailwind 4, or with a reset of your own, a file that says the order of the layers has to be imported before the two
+sheets. Without it the reset wins over both: tables, fields and buttons lose their lines and their padding, and the build
+does not say so. [How it looks](../a2ui/README.md#how-it-looks) has the line, and what a page with a reset does.
 
 On the server, with [`forma-a2ui`](../../crates/forma-a2ui/README.md) and its feature `data`, ten lines. `Table` is of the
 module `forma_a2ui::data`, `Dataset` and `Column` are of `forma_a2ui::dataset`, and `path` is of `forma_a2ui::typed`:

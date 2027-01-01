@@ -50,16 +50,17 @@ export function serverDirectiveGuard(legacyImports?: Set<string>): esbuild.Plugi
 }
 
 /** Check the full browser/SSR source graphs before touching output, including initial watch. */
-export async function assertNoServerFunctions(config: BuildConfig, options: esbuild.BuildOptions, legacyImports?: Set<string>): Promise<void> {
+export async function assertNoServerFunctions(config: BuildConfig, options: esbuild.BuildOptions, legacyImports?: Set<string>): Promise<esbuild.Metafile | undefined> {
   const entries = [...new Set([...config.entryPoints.flatMap(entry => {
     const ssrEntry = config.ssr && entry.ssr !== false
       ? config.ssrEntryPoints?.[basename(entry.outfile, '.js')]
       : undefined;
     return ssrEntry ? [entry.entry, ssrEntry] : [entry.entry];
   }), ...(config.navigationGroups ?? []).map(group => group.client)])];
-  if (!entries.length) return;
+  if (!entries.length) return undefined;
   try {
-    await esbuild.build({ ...options, entryPoints: Object.fromEntries(entries.map((entry, i) => [`entry-${i}`, entry])), outdir: config.outputDir, write: false, minify: false, sourcemap: false, logLevel: 'error', plugins: [serverDirectiveGuard(legacyImports), {
+    // The graphs it read are returned: a sheet that only a server entry imports is found in them (page-css.ts).
+    return (await esbuild.build({ ...options, entryPoints: Object.fromEntries(entries.map((entry, i) => [`entry-${i}`, entry])), outdir: config.outputDir, write: false, metafile: true, minify: false, sourcemap: false, logLevel: 'error', plugins: [serverDirectiveGuard(legacyImports), {
       name: 'forma-legacy-imports',
       setup(builder) {
         // onResolve sees the authored specifier before esbuild applies alias.
@@ -69,7 +70,7 @@ export async function assertNoServerFunctions(config: BuildConfig, options: esbu
           return undefined;
         });
       },
-    }] });
+    }] })).metafile;
   } catch (error) {
     const diagnostics = ((error as esbuild.BuildFailure).errors ?? []).map(e => e.detail as BuildDiagnostic).filter(d => d?.code === 'BUILD-808');
     if (diagnostics.length) {

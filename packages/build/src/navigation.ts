@@ -4,6 +4,7 @@ import { parse } from '@babel/parser';
 import type { BuildOptions, BuildResult, Plugin } from 'esbuild';
 import type { BuildConfig, NavigationGroup } from './types.js';
 import type { EntryProducts } from './entry-products.js';
+import { isPageSheet, pageSheet } from './page-css.js';
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 export const navigationFilename = (group: NavigationGroup): string => `forma-navigation-${group.id}.js`;
@@ -22,6 +23,8 @@ export function validateNavigation(config: BuildConfig): void {
     if (!group || typeof group.id !== 'string' || !IDENTIFIER.test(group.id) || ids.has(group.id)) fail('group IDs must be unique ASCII identifiers of 1–128 characters');
     ids.add(group.id);
     if (filenames.has(navigationFilename(group))) fail(`reserved bootstrap filename ${navigationFilename(group)}`);
+    // The sheet of what the owners import (page-css.ts), which a cssEntry of its name would be replaced by.
+    if (config.cssEntries?.some(css => isPageSheet(css.outfile, navigationFilename(group)))) fail(`reserved style sheet filename ${pageSheet(navigationFilename(group))}`);
     if (typeof group.client !== 'string' || !group.client) fail(`group ${group.id} needs its initialization module`);
     if (!Array.isArray(group.owners) || !group.owners.length || group.owners.length > 32) fail(`group ${group.id} needs 1–32 native owners`);
     let assets: string | undefined;
@@ -64,9 +67,11 @@ await initialize(Object.freeze({ registrations, app: ${JSON.stringify(config.app
 /** Consume actual compiler products, never authored labels as proof of an owner. */
 export function validateNavigationProduct(group: NavigationGroup, result: BuildResult, products: EntryProducts): void {
   const scripts = result.outputFiles?.filter(file => file.path.endsWith('.js')) ?? [];
+  // The one file beside the script: the sheet of what the owners import, which runs nothing.
+  const sheet = basename(navigationFilename(group), '.js') + '.css';
   if (scripts.length !== 1 || basename(scripts[0].path) !== navigationFilename(group)
     || !result.metafile || Object.values(result.metafile.outputs).some(output => output.imports.length > 0)
-    || result.outputFiles?.some(file => !file.path.endsWith('.js') && !file.path.endsWith('.ir'))) {
+    || result.outputFiles?.some(file => !file.path.endsWith('.js') && !file.path.endsWith('.ir') && basename(file.path) !== sheet)) {
     throw new Error('BUILD-827 navigation bootstrap must contain its entire executable graph with no external imports or separate assets');
   }
   const names = new Map<string, string>();
