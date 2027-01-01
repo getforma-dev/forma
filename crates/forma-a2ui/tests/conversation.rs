@@ -3564,8 +3564,9 @@ async fn an_answer_is_taken_by_a_run_that_fails_before_show_and_the_same_answer_
             "{fails}"
         );
         // The order went out once, whichever run sent it, and the page shows it.
-        assert_eq!(*app.sent.lock().unwrap(), [id.clone()], "{fails}");
-        assert_eq!(rows(&tab), [id.clone()]);
+        let once = std::slice::from_ref(&id);
+        assert_eq!(*app.sent.lock().unwrap(), once, "{fails}");
+        assert_eq!(rows(&tab), once);
         assert!(tab.questions().is_empty());
         assert_eq!(tab.surface("orders").data()["draft"], "half a wo");
 
@@ -3573,7 +3574,7 @@ async fn an_answer_is_taken_by_a_run_that_fails_before_show_and_the_same_answer_
         let mut late = tab.request();
         late.resume.clone_from(&yes.resume);
         tab.run(late).await.unwrap();
-        assert_eq!(*app.sent.lock().unwrap(), [id], "{fails}");
+        assert_eq!(*app.sent.lock().unwrap(), once, "{fails}");
         assert_eq!(app.answers.lock().unwrap().len(), 3);
     }
 }

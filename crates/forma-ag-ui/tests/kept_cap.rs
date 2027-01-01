@@ -149,9 +149,12 @@ async fn a_name_that_is_kept_with_more_than_its_cap_ends_the_run_with_a_code_and
     assert!(!stored(&store).await.thread.is_cut());
 }
 
+/// What a run keeps under the name `large`, and whether a thread keeps that.
+type Case = (&'static str, fn() -> Value, bool);
+
 #[tokio::test]
 async fn what_is_at_the_cap_of_a_name_is_kept_and_one_more_value_byte_or_level_is_not() {
-    let cases: [(&str, fn() -> Value, bool); 7] = [
+    let cases: [Case; 7] = [
         ("as many values as a name takes", || list_of(VALUES), true),
         ("one value more", || list_of(VALUES + 1), false),
         ("as many bytes as a name takes", || text_of(BYTES), true),
