@@ -1,14 +1,15 @@
-// The first screen of the README: the page that it shows compiles as an application would have it, and whoever reads
-// that screen has the names for both halves of a conversation.
+// The README of the package: the page that it shows compiles as an application would have it, and its tables name every
+// entry of the package and everything that `conversation` takes and gives, each with a guide that is there.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
+import { namedExamples } from '../../../../scripts/agent-ui-readme.mjs';
 
 // With forward slashes, as the compiler names every file, on Windows too.
 const at = (file: string): string => resolve(__dirname, file).replaceAll('\\', '/');
 const readme = readFileSync(at('../../README.md'), 'utf8');
-const section = readme.split('## A conversation, in one call')[1]!.split('\n## ')[0]!;
+const section = readme.split('## The smallest that works')[1]!.split('\n## ')[0]!;
 const CODE = /```ts\n([\s\S]*?)```/.exec(section)![1]!;
 
 function errorsOf(code: string): string[] {
@@ -39,22 +40,36 @@ it('the page of the first screen compiles against the two packages, and not with
   expect(errorsOf(CODE.replace(".kind === 'done'", " === true")).join()).toMatch(/no overlap/);
 }, 60_000);
 
-it('the first screen names what a reader needs for the page, and the README comes to the parts after it', () => {
-  const first = readme.split('\n| Entry | What it is | Today |')[0]!;
-  expect(first.indexOf('## A conversation, in one call')).toBeGreaterThan(0);
-  expect(readme.indexOf('## A conversation, in one call')).toBeLessThan(readme.indexOf('| `@getforma/a2ui/engine`'));
-  for (const name of ['conversation({', 'tellPerson(', 'askPerson(', 'askYesOrNo(', 'hydrate', 'data-forma-place', 'talk.say(', 'talk.answer(', 'talk.send(', 'outcome.kind', 'selectMessages(talk.client.store)', 'pageTools(registry)', 'renderInterrupts(', 'placeOf', 'threadId', 'fetch', 'talk.dispose()', 'forma-a2ui']) expect(first, name).toContain(name);
+it('the README is the page of the package: short, with a row for every entry and for every member of a conversation, each with a guide that is there', () => {
+  expect(readme.split('\n').length).toBeLessThanOrEqual(150);
+  expect(readme).toMatch(/\*\*Experimental, and not published yet\.\*\*/);
+  expect(readme).toMatch(/A2UI 1\.0.*AG-UI 1\.0/s);
+  const rows = readme.split('\n').filter(line => line.startsWith('| `'));
+  const rowOf = (name: string): string => rows.find(row => row.split(' | ')[0]!.includes(`\`${name}\``)) ?? '';
+  // Every entry that the package gives to an application.
+  const { exports } = JSON.parse(readFileSync(at('../../package.json'), 'utf8')) as { exports: Record<string, unknown> };
+  const entries = Object.keys(exports).filter(entry => entry !== './package.json').map(entry => `@getforma/a2ui${entry.slice(1)}`);
+  expect(entries.length).toBeGreaterThanOrEqual(13);
+  expect(entries.filter(entry => !rowOf(entry).includes(']('))).toEqual([]);
+  // Everything that `conversation` takes, and everything that it gives: the members of the two types.
+  const types = readFileSync(at('../../src/conversation/index.ts'), 'utf8');
+  const membersOf = (name: string): string[] => [...new RegExp(`export interface ${name} \\{\\n([\\s\\S]*?)\\n\\}`).exec(types)![1]!.matchAll(/^ {2}(?:readonly )?(\w+)\??[:(]/gm)].map(([, member]) => member!);
+  const [taken, given] = [membersOf('ConversationOptions'), membersOf('Conversation')];
+  expect(taken).toEqual(expect.arrayContaining(['url', 'tell', 'hydrate', 'fetch']));
+  expect(given).toEqual(expect.arrayContaining(['say', 'opened', 'dispose', 'bridge']));
+  expect(taken.filter(member => !rowOf(member).includes(']('))).toEqual([]);
+  expect(given.filter(member => !rows.some(row => row.split(' | ')[0]!.includes('`talk.' + member)))).toEqual([]);
+  for (const name of ['tellPerson(', 'askPerson(', 'askYesOrNo(', 'pageTools(registry)']) expect(rows.join('\n'), name).toContain(name);
+  // scripts/agent-ui-guides.test.mjs follows every link of this file, to its file and to its heading.
 });
 
-/** The block of the README that has `start` in it. */
-const block = (start: string): string => [...readme.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!).find(code => code.includes(start))!;
+/** A script of the page for work by hand. */
+const byHand = (name: string): string => namedExamples(readFileSync(at('../../../../docs/agent-ui/by-hand-page.md'), 'utf8')).get(name)!;
 
-it('the first lines for a page with the parts in hand compile with the message that is there to try them, and so does the catalog of its own', () => {
-  const message = block("const messages = [{ version: '1.0', createSurface");
-  const parts = block('processor.onReport(report =>').replace('const processor', `${message}const processor`);
-  expect(parts).toContain('processor.processMessages(messages);');
+it('the first lines for a page with the parts in hand compile with the message that is there to try them', () => {
+  const parts = byHand('surface.ts');
+  expect(parts).toContain('processor.onReport(report =>');
+  expect(parts).toMatch(/processor\.processMessages\(\[\{ version: '1\.0', createSurface: /);
   expect(errorsOf(parts)).toEqual([]);
-  const catalog = block('// catalog.ts');
-  expect(errorsOf(catalog)).toEqual([]);
-  expect(errorsOf(catalog.replace(/^ {2}description: .*\n/m, '')).join()).toMatch(/Property 'description' is missing/);
+  expect(errorsOf(parts.replace('processor.complete();', 'processor.completed();')).join()).toMatch(/'completed' does not exist/);
 }, 60_000);

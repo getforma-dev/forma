@@ -1,13 +1,12 @@
-// The page of the README: it compiles as an application would have it, and it does what the text says.
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+// The page for work by hand, docs/agent-ui/by-hand-page.md: its scripts compile as an application would have them, with
+// the settings of a strict one and against the source, and they do what the text says.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import ts from 'typescript';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as agUi from '../../../ag-ui/src/index.js';
 import { cut, hang, refuse, scriptAgent, type Answer } from '../../../ag-ui/src/testing.js';
+import { namedExamples } from '../../../../scripts/agent-ui-readme.mjs';
 import * as adopt from '../../src/adopt.js';
 import * as bridging from '../../src/ag-ui.js';
 import * as basic from '../../src/basic.js';
@@ -16,13 +15,21 @@ import { append, components, create, data, label, snapshot, type Fields } from '
 
 // With forward slashes, as the compiler names every file, on Windows too.
 const at = (file: string): string => resolve(__dirname, file).replaceAll('\\', '/');
-const section = readFileSync(at('../../README.md'), 'utf8').split('## Carry it on AG-UI')[1]!.split('\n## ')[0]!;
-const CODE = /```ts\n([\s\S]*?)```/.exec(section)![1]!;
+const GUIDE = readFileSync(at('../../../../docs/agent-ui/by-hand-page.md'), 'utf8');
+const named = namedExamples(GUIDE);
+const script = (name: string): string => {
+  const code = named.get(name);
+  if (code === undefined) throw new Error(`the page for work by hand has no script ${name}`);
+  return code;
+};
+/** The page with a bridge. */
+const CODE = script('page.ts');
 /** The page that arrives drawn. */
-const DRAWN = /```ts\n([\s\S]*?)```/.exec(readFileSync(at('../../README.md'), 'utf8').split('## A page that arrives drawn')[1]!)![1]!;
+const DRAWN = script('drawn.ts');
 
-function errorsOf(code: string): string[] {
-  const files = new Map([[at('snippet.ts'), `${code}\nexport {};`]]);
+/** What the compiler says of these scripts, each under its name, so that one imports another as the page shows it. */
+function errorsOf(scripts: Readonly<Record<string, string>>): string[] {
+  const files = new Map(Object.entries(scripts).map(([name, code]) => [at(name), `${code}\nexport {};`]));
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, types: [],
@@ -40,72 +47,52 @@ function errorsOf(code: string): string[] {
   return [...files.keys()].flatMap(file => ts.getPreEmitDiagnostics(program, program.getSourceFile(file))).map(({ messageText }) => ts.flattenDiagnosticMessageText(messageText, ' '));
 }
 
-it('the page of the README compiles against the two packages', () => {
-  expect(errorsOf(CODE)).toEqual([]);
-  expect(errorsOf(CODE.replace('bridge.settled(result);', 'bridge.settle(result);')).join()).toMatch(/'settle' does not exist/);
+it('the page with a bridge compiles against the two packages, and shows the question in place of a press while one is open', () => {
+  expect(errorsOf({ 'page.ts': CODE })).toEqual([]);
+  expect(errorsOf({ 'page.ts': CODE.replace('bridge.settled(result);', 'bridge.settle(result);') }).join()).toMatch(/'settle' does not exist/);
+  // The family is named, and a press is held back by what it holds.
+  expect(CODE).toContain('state(), interrupts()] });');
+  expect(CODE).toMatch(/if \(selectInterrupts\(client\.store\)\.length > 0\) .*\n +else void run\(\{ action \}\);/);
 }, 60_000);
 
-it('the lines for the inspector take the place of the one that draws, and compile', () => {
-  const [panel, player] = [...readFileSync(at('../../README.md'), 'utf8').split('## See what the agent sent')[1]!.split('\n## ')[0]!.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
-  const [imports, lines] = [panel!, player!].map(code => [code.match(/^import .*$/gm)!.join('\n'), code.replace(/^import .*$/gm, '')]).reduce(([a, b], [c, d]) => [`${a}\n${c}`, `${b}${d}`]);
-  const draws = /^export const views = renderSurfaces\(.*\n/m;
-  expect(CODE).toMatch(draws);
-  const page = CODE.replace(draws, '').replace(/^(?=const bridge)/m, () => `${lines}\ndeclare const text: string;\n`).replace(/^(?=const threadId)/m, () => `${imports}\n`).replace("state, text, type", 'state, text as words, type').replace('text(), activities()', 'words(), activities()');
-  expect(errorsOf(page)).toEqual([]);
-  expect(errorsOf(page.replace('views, client, options', 'view, client, options')).join()).toMatch(/view/);
+it('the lines for the inspector name the parts of that page, and a recording is played as the page says', () => {
+  const panel = script('panel.ts');
+  expect(errorsOf({ 'page.ts': CODE, 'panel.ts': panel })).toEqual([]);
+  expect(errorsOf({ 'page.ts': CODE, 'panel.ts': panel.replace('views, client, options', 'view, client, options') }).join()).toMatch(/view/);
+  // The player is a row of the table there. Its calls compile as the row writes them.
+  const row = GUIDE.split('\n').find(line => line.startsWith('| `replay` |')) ?? '';
+  for (const call of ['`replay(readRecording(text), element, { catalogs })`', '`await player.go(player.length)`']) expect(row).toContain(call);
+  const player = "import { basicCatalog } from '@getforma/a2ui/basic';\nimport { readRecording, replay } from '@getforma/a2ui/inspector';\ndeclare const text: string;\ndeclare const element: HTMLElement;\nconst catalogs = [basicCatalog];\nconst player = replay(readRecording(text), element, { catalogs });\nawait player.go(player.length);\n";
+  expect(errorsOf({ 'player.ts': player })).toEqual([]);
+  expect(errorsOf({ 'player.ts': player.replace('player.length', 'player.size') }).join()).toMatch(/'size' does not exist/);
 }, 60_000);
 
 it('the page that arrives drawn compiles, and holds its three duties', () => {
-  expect(errorsOf(DRAWN)).toEqual([]);
+  expect(errorsOf({ 'drawn.ts': DRAWN })).toEqual([]);
   // The paint for the bridge, the state for the first request, and the request for what could not be taken over.
   for (const duty of ['bridge.served(paint)', '{ state: drawnFrom }', 'run({ paint: true })']) expect(DRAWN).toContain(duty);
-  expect(errorsOf(DRAWN.replace('surfaces.served.find', 'surfaces.refused.find')).join()).toMatch(/'refused' does not exist/);
+  expect(errorsOf({ 'drawn.ts': DRAWN.replace('surfaces.served.find', 'surfaces.refused.find') }).join()).toMatch(/'refused' does not exist/);
 }, 60_000);
 
-it('the lines for a question of the agent compile in that page', () => {
-  const asks = /```ts\n([\s\S]*?)```/.exec(readFileSync(at('../../README.md'), 'utf8').split('## When the agent asks')[1]!)![1]!;
-  const page = CODE.replace('state()] });', 'state(), interrupts()] });').replace(/^(?=const threadId)/m, asks.match(/^import .*$/gm)!.join('\n') + '\n') + asks.replace(/^import .*$/gm, '');
-  expect(page).toContain('interrupts()] });');
-  expect(errorsOf(page)).toEqual([]);
-  expect(errorsOf(page.replace('answer: entries => run', 'answers: entries => run')).join()).toMatch(/'answers' does not exist/);
+it('the lines for a question of the agent compile beside that page', () => {
+  const asks = script('questions.ts');
+  expect(asks).toContain("from './page.js'");
+  expect(errorsOf({ 'page.ts': CODE, 'questions.ts': asks })).toEqual([]);
+  expect(errorsOf({ 'page.ts': CODE, 'questions.ts': asks.replace('answer: entries => run', 'answers: entries => run') }).join()).toMatch(/'answers' does not exist/);
 }, 60_000);
 
-it('the lines for a press while a question is open take the place of the first ones, and compile', () => {
-  const [, first, presses] = [...readFileSync(at('../../README.md'), 'utf8').split('## When the agent asks')[1]!.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!).flatMap((code, index) => (index === 0 ? ['', code] : [code]));
-  const before = 'processor.onAction(action => void run({ action }));\n';
-  expect(CODE).toContain(before);
-  const page = CODE.replace('state()] });', 'state(), interrupts()] });').replace(before, presses!.replace(/^import .*$/gm, ''))
-    .replace(/^(?=const threadId)/m, `${[...first!.match(/^import .*$/gm)!, ...presses!.match(/^import .*$/gm)!].join('\n')}\n`);
-  expect(page).toContain('selectInterrupts(client.store).length');
-  expect(errorsOf(page)).toEqual([]);
-}, 60_000);
-
-it('a component of your own is declared by the lines of the README, and written by them', () => {
-  const own = readFileSync(at('../../README.md'), 'utf8').split('## Components of your own')[1]!.split('\n## ')[0]!;
-  const files = Object.fromEntries([...own.matchAll(/```tsx?\n\/\/ ([\w.]+)[^\n]*\n([\s\S]*?)```/g)].map(([, name, code]) => [name!, code!]));
-  expect(Object.keys(files)).toEqual(['catalog.ts', 'Total.tsx', 'write.ts']);
-  // Outside of the repository: Node takes the types out of no file in `node_modules`. The two entries come from their source.
-  const folder = mkdtempSync(join(tmpdir(), 'forma-readme-'));
-  try {
-    for (const [name, code] of Object.entries(files)) writeFileSync(`${folder}/${name}`, code.replace(/'@getforma\/a2ui\/(define|build)'/, (_, entry: string) => JSON.stringify(pathToFileURL(at(entry === 'define' ? '../../src/define.ts' : '../../src/build/index.ts')).href)));
-    execFileSync(process.execPath, [`${folder}/write.ts`], { cwd: at('../..') });
-    expect(readdirSync(`${folder}/generated`)).toContain('page.ts');
-    expect(readFileSync(`${folder}/generated/types.ts`, 'utf8')).toMatch(/interface TotalProps \{[\s\S]*label: string;[\s\S]*amount\?: string;/);
-    expect(readFileSync(`${folder}/generated/page.ts`, 'utf8')).toContain("import { Total } from '../Total");
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}, 60_000);
-
-const next = readFileSync(at('../../README.md'), 'utf8').split('## When the page is loaded again')[1]!.split('\n## ')[0]!;
-const lines = [...next.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!);
 const FIRST = 'await run(); // the first paint\n';
+/** What a script says without its imports and its exports, to stand in another one. */
+const lines = (name: string): string => script(name).replace(/^import .*$/gm, '').replace(/^export (?=(?:const|async function|function) )/gm, '');
+/** The page that was loaded again: the last line that the text gives it, with the function of `reload.ts` before it. */
+const LAST = 'await openThread(run, bridge);';
+const RELOADED = CODE.replace(FIRST, () => `${lines('reload.ts')}\n${LAST}\n`);
 
-it('the lines for a reload and for the history compile in that page', () => {
-  expect(lines).toHaveLength(2);
-  const page = CODE.replace(FIRST, lines.join('')).replace('import { activities,', 'import { selectState, activities,');
-  expect(page).toContain('replay: true');
-  expect(errorsOf(page)).toEqual([]);
+it('the lines for a reload and for the history compile beside that page', () => {
+  expect(CODE).toContain(FIRST);
+  expect(GUIDE).toContain(`its last line is\nthen \`${LAST}\``);
+  expect(script('reload.ts')).toContain('replay: true');
+  expect(errorsOf({ 'page.ts': CODE.replace(FIRST, `${LAST}\n`).replace(/^(?=const threadId)/m, "import { openThread } from './reload.js';\n"), 'reload.ts': script('reload.ts'), 'history.ts': script('history.ts') })).toEqual([]);
 }, 60_000);
 
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
@@ -116,9 +103,9 @@ interface Page {
   bridge: bridging.SurfaceBridge;
 }
 
-/** The page, run as it stands in the README. */
+/** The page, run as it stands in the guide. */
 function open(code: string, body = '<main></main>'): Promise<Page> {
-  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, '').replace(/^export (?=const )/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
+  const { outputText } = ts.transpileModule(code.replace(/^import .*$/gm, '').replace(/^export (?=(?:const|async function|function) )/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } });
   document.body.innerHTML = body;
   const names = { ...agUi, ...adopt, ...a2ui, ...basic, ...bridging } as Fields;
   const used = Object.keys(names).filter(name => new RegExp(`\\b${name}\\b`).test(outputText) && !new RegExp(`const ${name}\\b`).test(outputText));
@@ -131,7 +118,7 @@ const painted = (n: number): Fields => snapshot([create('s', { sendDataModel: tr
 it.each([
   ['a run of five minutes in another tab', 300_000, 0],
   ['another tab that has used up the requests of the minute', 0, 60],
-])('a page of the README that is opened during %s waits for it, and leaves requests for the others', async (_name, busyFor, before) => {
+])('a page that is loaded again during %s waits for it, and leaves requests for the others', async (_name, busyFor, before) => {
   vi.useFakeTimers();
   const begun = Date.now();
   // The server's own rules: 60 requests in any minute, of which each one counts that is not refused for this, and one run at a time.
@@ -150,7 +137,7 @@ it.each([
   };
   const agent = scriptAgent(serve);
   vi.stubGlobal('fetch', agent.fetch);
-  const opening = open(CODE.replace(FIRST, lines[0]!));
+  const opening = open(RELOADED);
   await vi.advanceTimersByTimeAsync(Math.max(busyFor, 60_000) + 6_000);
   const { processor, bridge } = await opening;
   expect(asked).toEqual([expect.objectContaining({ replay: { version: 1 } })]);
@@ -158,7 +145,7 @@ it.each([
   expect(most).toBeLessThanOrEqual(20);
 });
 
-it('the page of the README paints, takes changes, sends a press once and undoes', async () => {
+it('the page with a bridge paints, takes changes, sends a press once and undoes', async () => {
   const { fetch, requests } = scriptAgent([painted(1)], [append([data('/n', 2)])], [append([data('/n', 1)])]);
   vi.stubGlobal('fetch', fetch);
   const { run, processor, bridge } = await open(CODE);
@@ -181,7 +168,7 @@ it('the page of the README paints, takes changes, sends a press once and undoes'
   expect(requests[2]).toMatchObject({ state: { n: 1 }, forwardedProps: { forma: { paint: { version: 1 }, surface: { version: 1, surfaceId: 's', shows: { n: 2 } } } } });
 });
 
-describe('the page of the README that arrives drawn while a run is open', () => {
+describe('the page that arrives drawn while a run is open', () => {
   /** What the server wrote: the list as it was before the run, and the mark. The page draws the surface itself, from the block. */
   const block = { v: 1, messages: [create('s', { sendDataModel: true, components: [label('root', { '@path': '/n' })], dataModel: { n: 1 } })], messageId: 'a2ui-surface-s', shows: { n: 1 } };
   const BEHIND = `<main data-thread="t" data-behind><section class="a2ui-surface" data-a2ui-surface="s"><div class="a2ui-surface-content"></div><script type="application/json">${JSON.stringify(block)}</script></section></main>`;
@@ -238,9 +225,9 @@ describe('the page of the README that arrives drawn while a run is open', () => 
   });
 });
 
-it('the page of the README that is loaded again paints nothing when the thread did not come', async () => {
+it('the page that is loaded again paints nothing when the thread did not come', async () => {
   const agent = scriptAgent(refuse(502, 'BAD_GATEWAY'), [painted(1)]);
   vi.stubGlobal('fetch', agent.fetch);
-  const { bridge } = await open(CODE.replace(FIRST, lines[0]!));
+  const { bridge } = await open(RELOADED);
   expect([agent.requests.length, bridge.trusted()]).toEqual([1, false]);
 });

@@ -1,5 +1,5 @@
 // The page of streaming.test.mjs: the shopping list and the plan, drawn with the components of the Basic Catalog, as the
-// README of @getforma/a2ui has it. A person can stop a run.
+// page for work by hand has it (docs/agent-ui/by-hand-page.md). A person can stop a run.
 import { createSurfaceBridge } from '../../packages/a2ui/dist/ag-ui.js';
 import { basicCatalog } from '../../packages/a2ui/dist/basic.js';
 import { MessageProcessor, renderSurfaces } from '../../packages/a2ui/dist/index.js';

@@ -250,7 +250,7 @@ plain.describe('a whole conversation with a slow server', () => {
     expect(await run(page, [])).toEqual([good]);
   });
 
-  plain('has one line for the last question where the page asks for that, as in the README', async ({ page }) => {
+  plain('has one line for the last question where the page asks for that, as the page for work by hand says', async ({ page }) => {
     await run(page, [snapshot({ status: 'failed' })]);
     const next = await run(page, [snapshot({ a2ui_operations: [create([text('root', 'Good')])] }, 'b')], { isQuestion: true });
     expect(story(next, 'status')).toEqual([FAILED, '']);

@@ -1,4 +1,4 @@
-// The page's side of a conversation with an agent, as the README has it: the published client and bridge. The test is
+// The page's side of a conversation with an agent, as the page for work by hand has it: the published client and bridge. The test is
 // the agent. It sees each request as it leaves the page, and answers it with events.
 import { createSurfaceBridge } from '@getforma/a2ui/ag-ui';
 import type { MessageProcessor, UserAction } from '@getforma/a2ui';

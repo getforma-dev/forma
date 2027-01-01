@@ -41,6 +41,15 @@ That makes two folders. `tip-calculator` is your application. `archives` beside 
 the clone, packed as a registry will have them. Your application names them by their path, so leave `archives` where
 it is.
 
+An application of your own installs the same files, and commits them: `npm install` with the path of each archive of
+`archives/npm` that it needs. `@getforma/a2ui` and `@getforma/ag-ui` are two, `@getforma/a2ui-data` is a third for
+tables and figures, and `@getforma/core` 3.2 or later stands beside them. A page that a server draws, and a catalog
+of your own, need `catalogs` in the build, which the released `@getforma/build` does not have: install the archives
+of the build and of the compiler too, from the same commit. npm cannot install one folder of a git repository, so a
+git address does not work here. Whoever wants `@getforma/ag-ui` alone packs it in the clone: `npm ci` needs the whole
+repository, `npm run build -w packages/ag-ui` is enough of a build, and `npm pack -w packages/ag-ui` writes the
+archive.
+
 With the first release this section becomes one command of `create-app`, `archives` goes, and Node 22 or later is
 enough.
 

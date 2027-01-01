@@ -268,9 +268,8 @@ A drawing does not hold up other requests: it runs where such work may run, a fe
 
 ## Where to go from here
 
-- [A page that arrives drawn](../../packages/a2ui/README.md#a-page-that-arrives-drawn) in the README of the package
-  has the same takeover by hand, for a page without `conversation`, and every reason for which a page refuses what a
-  server drew.
+- [A surface that a server drew](by-hand-page.md#a-surface-that-a-server-drew) has the same takeover by hand, for a
+  page without `conversation`, and every reason for which a page refuses what a server drew.
 - [The design of server rendering](../design/agent-ui/SSR.md) has what the first HTML holds, element by element, and
   what it costs.
 - [The index](README.md#the-guides) lists the guides. What the policy refuses, and what your server still has to do,

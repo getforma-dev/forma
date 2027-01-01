@@ -240,8 +240,8 @@ the row that the component stands in, and `each("thing")` draws the component `t
 
 A `Text` reads Markdown, also in what a person typed: `1. Socks` becomes a numbered list, and `# Hat` a heading. HTML
 in it stays text. `plainText` turns the Markdown off for a page, and
-[the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way) has the line. The
-first HTML has it all the same, until the page has drawn such a screen anew.
+[Components](components.md#a-part-of-the-basic-catalog-in-your-own-way) has the line. The first HTML has it all the
+same, until the page has drawn such a screen anew.
 
 `screen` of the trait calls the function, with what the person has typed so far:
 
@@ -467,7 +467,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent to a page, as the page of a sign-in | You are signed out. Sign in to go on. | No |
 | `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
 | `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
-| `missing` | Something of the page is not there, such as its place | This cannot be used right now. | Yes |
+| `missing` | Something of the page is not there, such as its place. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again | This cannot be used right now. | Yes |
 
 A code comes before a status, and a few more codes of the server have a sentence of their own. Only the status 401
 comes before a code, unless you gave that code a sentence in `codes`. After `BUDGET_SPENT`
@@ -595,6 +595,7 @@ A press while there is no network at all does not leave the page. The outcome is
   [The index](README.md#the-guides) lists every guide with its question.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
   second screen, and a table of what a person sees after a reload in each moment.
-- The tables of every option are in the READMEs for now:
-  [`conversation` on the page](../../packages/a2ui/README.md#a-conversation-in-one-call) and
-  [`Conversation` on the server](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait).
+- Every option of `conversation` has a row in
+  [the README of the package](../../packages/a2ui/README.md#what-it-exports), with the guide that explains it.
+  [A page without `conversation`](by-hand-page.md) has the parts below it, and
+  [`Conversation` on the server](../../crates/forma-a2ui/README.md#a-conversation-in-one-trait) the other half.

@@ -84,6 +84,6 @@ server, by the line `tracing::warn!("{failure}")` in `src/main.rs`.
 
 ## Where to go next
 
-- [A conversation in one trait](https://github.com/getforma-dev/forma/blob/main/crates/forma-a2ui/README.md#a-conversation-in-one-trait), and [in one call](https://github.com/getforma-dev/forma/blob/main/packages/a2ui/README.md#a-conversation-in-one-call) on the page: everything that `reply` and `conversation` can do.
+- [A conversation](https://github.com/getforma-dev/forma/blob/main/docs/agent-ui/conversation.md): everything that `reply` on the server and `conversation` on the page can do.
 - [Two larger examples](https://github.com/getforma-dev/forma/tree/main/examples): an assistant that asks before it acts and writes a second screen, and a board with tables and figures.
-- [Components of your own](https://github.com/getforma-dev/forma/blob/main/packages/a2ui/README.md#components-of-your-own), when the 18 are not enough.
+- [Components of your own](https://github.com/getforma-dev/forma/blob/main/docs/agent-ui/components.md), when the 18 are not enough.

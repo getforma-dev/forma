@@ -428,7 +428,6 @@ Then export the run, and make it the test of the section above.
 
 ## Where to go from here
 
-- The READMEs have the same tests in a browser, with Playwright: of
-  [a scripted agent](../../packages/ag-ui/README.md#test-your-page-without-an-agent) and of
-  [a component](../../packages/a2ui/README.md#test-your-components).
+- [Test a page by hand](by-hand-page.md#test-a-page-by-hand) has the rest of the two kits, a scripted agent under
+  Playwright, and [what an exported file holds](by-hand-page.md#see-what-travelled) before you commit one.
 - [The index](README.md#the-guides) lists the other guides.

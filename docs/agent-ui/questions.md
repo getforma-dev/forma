@@ -105,7 +105,7 @@ which you wrote them.
 
 [The assistant example](../../examples/agent-ui/assistant/README.md) asks with such a form in a whole application, and
 asks once more for a day that it cannot take. The forms take this part of JSON Schema, and
-[the README of the package](../../packages/a2ui/README.md#when-the-agent-asks) has every row. One keyword outside of
+[What a form is made of](by-hand-page.md#what-a-form-is-made-of) has every row. One keyword outside of
 it puts the whole schema outside. The person then gets the question with **Approve** and **Decline**, and reads
 `More was asked for than can be shown here. Your answer goes without it.`
 
@@ -425,6 +425,6 @@ event, how to keep the words where you must, and a record in a database.
 - [A conversation](conversation.md#a-question-before-something-is-done) has the question in its smallest form, and
   what a reload does to one that is open.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question.
-- [The README of `@getforma/ag-ui`](../../packages/ag-ui/README.md#tools-the-page-runs) has every rule of the
-  registry, and the record that the page itself keeps of each call.
+- [Tools of the page](by-hand-page.md#tools-of-the-page) has every rule of the registry, and the record that the
+  page itself keeps of each call.
 - [The index](README.md#the-guides) lists the other guides.

@@ -284,7 +284,12 @@ export const talk = conversation({
 ```
 
 Without `onOpenUrl` every address that passed the checks opens, in a new window. Set it where a screen shows what
-must not leave: a model that was talked into it can write what is on the screen into an address.
+must not leave: a model that was talked into it can write what is on the screen into an address. The function gets
+the address letter for letter, so a scheme may come in capitals.
+
+An e-mail may name recipients, a subject and a text, and nothing else. The page reads the subject and the text and
+encodes them anew, because [some mail programs](https://nvd.nist.gov/vuln/detail/CVE-2022-4055) would read a comma or
+a quote as the start of another field, such as a file to add.
 
 ## Tools and questions
 

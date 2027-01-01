@@ -252,7 +252,7 @@ describe('a status', () => {
       return !earlier.includes(bridge.statuses()[0]!);
     };
     expect([await isNew([failed], [building, failed]), await isNew([failed], [building]), await isNew([snapshot([bad])], [snapshot([bad])])]).toEqual([true, true, true]);
-    // The README says so beside the filter that goes by it.
+    // The page for work by hand says so of the filter that goes by it.
     expect([await isNew([failed], [failed]), await isNew([snapshot([bad])], [append([bad])])]).toEqual([false, false]);
   });
 

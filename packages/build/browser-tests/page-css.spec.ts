@@ -97,11 +97,12 @@ const TAILWIND = `@layer properties;
 @layer properties { *, ::before, ::after { --tw-shadow: 0 0 #0000; } }
 `;
 
-test('a page that imports basic.css beside Tailwind keeps its look with the line of layers that the README gives, and loses it without', async ({ page }) => {
-  const readme = readFileSync(join(root, 'packages/a2ui/README.md'), 'utf8');
-  // The two imports of the README, and what it says the first file holds.
-  const [, imports, layers] = /^```ts\n(import '\.\/styles\/layers\.css'; \/\/ (@layer [^\n]*;)\nimport '@getforma\/a2ui\/basic\.css';\n)```$/m.exec(readme) ?? [];
+test('a page that imports basic.css beside Tailwind keeps its look with the line of layers that the guide on the look gives, and loses it without', async ({ page }) => {
+  const guide = readFileSync(join(root, 'docs/agent-ui/look.md'), 'utf8').replaceAll('\r\n', '\n');
+  // What the guide says that the first file holds, and the two imports that it gives, in their order.
+  const [, layers, first, second] = /Begin that file with\n`(@layer [^`]+;)`[\s\S]*?imports it in the line before: `(import '\.\/layers\.css';)`, and then\n`(import '@getforma\/a2ui\/basic\.css';)`\./.exec(guide) ?? [];
   expect(layers).toBeTruthy();
+  const imports = `${first}\n${second}\n`;
   const app = mkdtempSync(join(tmpdir(), 'forma-page-css-layers-'));
   const write = (file: string, text: string): string => { mkdirSync(dirname(join(app, file)), { recursive: true }); writeFileSync(join(app, file), text); return join(app, file); };
   /** The edge, the padding and the corner of a button in a surface, and the shadow of an element of the page, under the sheets in the order of the manifest. */
@@ -122,9 +123,10 @@ test('a page that imports basic.css beside Tailwind keeps its look with the line
     write('package.json', '{"type":"module"}');
     write('node_modules/@getforma/a2ui/package.json', readFileSync(join(root, 'packages/a2ui/package.json'), 'utf8'));
     write('node_modules/@getforma/a2ui/dist/basic.css', readFileSync(join(root, 'packages/a2ui/src/basic/basic.css'), 'utf8'));
-    write('src/styles/layers.css', `${layers}\n`);
+    // Beside the script that imports it.
+    write('src/layers.css', `${layers}\n`);
     const shadow = 'rgb(0, 0, 0) 0px 4px 6px 0px';
-    expect(await looks(imports!)).toEqual(['1px', '16px', '8px', shadow]);
+    expect(await looks(imports)).toEqual(['1px', '16px', '8px', shadow]);
     // The line is what does it: without it the reset wins over the whole sheet.
     expect(await looks("import '@getforma/a2ui/basic.css';\n")).toEqual(['0px', '0px', '0px', shadow]);
   } finally { rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }

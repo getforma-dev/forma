@@ -384,8 +384,8 @@ export const basic = createBasicCatalog({ components: { Text: { impl: plainText 
 with `plain: &["Text"]` in the `Options` of its `Setup`, as [the first
 response](first-response.md#what-both-sides-have-to-say-the-same) has it. Without that it writes headings into the
 first HTML, and the page draws the surface again without them. A whole component of your own in place of one of the 18
-is written against the layer below: [the README of the
-package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way).
+is written against the layer below: [a catalog without the Forma
+build](by-hand-page.md#a-catalog-without-the-forma-build).
 
 ## Versions of a catalog
 

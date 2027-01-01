@@ -12,7 +12,7 @@ import ts from 'typescript';
 import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, slugOf } from './agent-ui-guides.mjs';
 
 /** The guides of the plan, in the order of the index. One that is not written yet stands there without a link. */
-const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting'];
+const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'by-hand-page'];
 /** The blocks that no test runs, each with the reason that its fence gives. A new one is a decision: add it here. */
 const NOT_RUN = [
   ['components.md', 'the file is written by the build script of an application'],
@@ -264,9 +264,9 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
     assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
-    // With tools of the page an outcome speaks of the request with the results, and says so by its mark. Nobody is told to try again then. The README has it too.
+    // With tools of the page an outcome speaks of the request with the results, and says so by its mark. Nobody is told to try again then.
     const [, most] = /\bMAX_ROUNDS = (\d+);/.exec(read('packages/a2ui/src/conversation/index.ts'));
-    for (const [name, where] of [['conversation.md', table], ['the README', read('packages/a2ui/README.md')]]) {
+    for (const [name, where] of [['conversation.md', table]]) {
       const after = where.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
       for (const words of ['the outcome is that of the request which carried its results', '`outcome.afterTool`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'to try again']) assert(after.includes(words), `${name}: ${words}`);
       assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(after)[1], name);
@@ -323,6 +323,125 @@ test('the sentence that the guide gives for each outcome, and whether a button s
       else delete globalThis[name];
     }
   }
+});
+
+/** The packages whose README is the page of the package, and no guide. */
+const PACKAGES = ['a2ui', 'ag-ui', 'a2ui-data'];
+
+test('the README of each package is its page: under 150 lines, what it is and is not, that it is experimental, every entry with a guide, and links that lead somewhere', () => {
+  let followed = 0;
+  for (const name of PACKAGES) {
+    const file = `packages/${name}/README.md`;
+    const text = read(file).replaceAll('\r\n', '\n');
+    assert(text.split('\n').length <= 150, `${file} has ${text.split('\n').length} lines`);
+    const [title, is, isNot] = text.split('\n\n');
+    assert.equal(title, `# @getforma/${name}`);
+    assert(is.length > 80 && /\b(not|neither|nothing)\b/.test(isNot), `${file}: what it is, and then what it is not`);
+    assert.match(text, /^\*\*Experimental, and not published yet\.\*\*/m, file);
+    assert.match(text, name === 'ag-ui' ? /AG-UI 1\.0/ : /A2UI 1\.0/, `${file} names the version of the standard that it speaks`);
+    // The five parts, in their order.
+    const headings = headingsOf(text).filter(({ depth }) => depth === 2).map(({ words }) => words);
+    assert.deepEqual(headings, ['The smallest that works', 'What it exports', 'Before the first release', 'License, and the rest'], file);
+    // The smallest thing is whole: what to install, a block of code, and what one sees.
+    const smallest = text.split('## The smallest that works')[1].split('\n## ')[0];
+    assert(/\bInstall\b/.test(smallest) && blocksOf(smallest).some(({ language }) => language === 'ts'), `${file}: what to install, and the code`);
+    // Every entry that the package gives to an application has a row, and a guide beside it.
+    const { exports, license } = JSON.parse(read(`packages/${name}/package.json`));
+    const rows = text.split('\n').filter(line => line.startsWith('| `'));
+    for (const entry of Object.keys(exports).filter(entry => entry !== './package.json')) {
+      const row = rows.filter(row => row.split(' | ')[0].includes(`\`@getforma/${name}${entry.slice(1)}\``));
+      assert.equal(row.length, 1, `${file}: one row for ${entry}`);
+      assert(row[0].includes('](') || name === 'ag-ui' && entry === '.', `${file}: the row of ${entry} names where it is explained`);
+    }
+    assert(text.includes(`\n${license}. `), `${file} names its license`);
+    assert(text.includes('[SECURITY.md](../../SECURITY.md)') && existsSync(join(ROOT, 'SECURITY.md')), `${file} says where a vulnerability is reported`);
+    assert(text.split('## Before the first release')[1].includes('(../../docs/agent-ui/quickstart.md#before-the-first-release)'), `${file}: one link for what to do before the first release`);
+    for (const { href, line } of linksOf(text)) {
+      assert.equal(brokenLink(file, href), undefined, `${file}, line ${line}: ${href}`);
+      followed += /^https?:/.test(href) ? 0 : 1;
+    }
+  }
+  assert(followed >= 60, `${followed} links were followed`);
+  // And the quickstart says what that link promises: the archives, for an application of one's own.
+  const before = guide('quickstart.md').split('### Before the first release')[1].split('\n## ')[0].replaceAll(/\s+/g, ' ');
+  for (const words of ['An application of your own installs the same files', '`archives/npm`', '`@getforma/a2ui-data` is a third', 'the archives of the build and of the compiler too']) assert(before.includes(words), `the quickstart says: ${words}`);
+});
+
+/** The files of a folder of sources, each by its path from the root of the repository. */
+const sourcesIn = (folder, pattern) => readdirSync(join(ROOT, folder), { recursive: true, encoding: 'utf8' }).map(file => `${folder}/${file.replaceAll('\\', '/')}`).filter(file => pattern.test(file));
+
+test('troubleshooting.md has one row for every code that the packages and the crates can say, none for a code that is gone, and the words of the inspector for what the inspector explains', () => {
+  const text = guide('troubleshooting.md');
+  /** The rows by their code: what stands in backticks in the first cell of a row, and the cells after it. */
+  const rows = new Map();
+  for (const line of text.split('\n')) {
+    const [, code, rest] = /^\| `([^`]+)` \| (.*) \|$/.exec(line) ?? [];
+    if (!code) continue;
+    assert(!rows.has(code), `${code} has two rows`);
+    rows.set(code, rest.split(' | '));
+  }
+  /** What a row says that its code means: the cell before what to do, and the only one where nothing is to do. */
+  const meaningOf = code => rows.get(code)?.at(rows.get(code).length === 1 ? 0 : -2);
+  const all = (source, pattern) => [...source.matchAll(pattern)].map(([, code]) => code);
+  /** A word in capitals with a line in it, as every code of the two standards and of ours is written. */
+  const WORD = '[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+';
+
+  // The crates: every such word that their code says as a text. A comment says none, and the names of the events of
+  // AG-UI are no codes: they stand in the generated files of `forma-ag-ui` alone.
+  const spoken = file => read(file).split('\n').filter(line => !/^\s*\/\//.test(line)).join('\n');
+  const crates = [...sourcesIn('crates/forma-ag-ui/src', /\.rs$/).filter(file => !file.includes('/generated/')), ...sourcesIn('crates/forma-a2ui/src', /\.rs$/)];
+  // A variable of the environment that a file reads is none either.
+  const ofCrates = new Set(crates.flatMap(file => all(spoken(file).replaceAll(/\b(?:env!|var(?:_os)?)\(\s*"[A-Z_]+"/g, ''), new RegExp(`"(${WORD})"`, 'g'))));
+  assert(!ofCrates.has('RUN_STARTED') && !ofCrates.has('CARGO_MANIFEST_DIR'), 'no event and no variable of the environment is taken for a code');
+  // The refusals of the endpoint, each with its status, which its row names.
+  const refusals = [...read('crates/forma-ag-ui/src/input.rs').matchAll(/=> \((\d{3}), "([A-Z_0-9]+)", "/g)].map(([, status, code]) => [code, status]);
+  assert(refusals.length >= 25);
+  for (const [code, status] of refusals) {
+    assert(ofCrates.has(code), code);
+    assert.equal(rows.get(code)?.[0], status, `the status of ${code}`);
+  }
+  for (const code of ['RUN_ABANDONED', 'RUN_TOO_LARGE', 'THREAD_NOT_SAVED', 'NOT_ENTERED', 'PRESS_REFUSED', 'ACTION_NOT_ISSUED', 'NESTED_QUANTIFIER', 'INVALID_EMAIL', 'A2UI_CATALOG_MISMATCH']) assert(ofCrates.has(code), `${code} was found in the crates`);
+  // What `failed` of a conversation can hear is what the documentation of its type lists.
+  const [, heard] = /pub struct Failure<'a> \{\n((?:\s*\/\/\/.*\n)+)\s*pub code:/.exec(read('crates/forma-a2ui/src/conversation.rs'));
+  const inLog = all(heard, /`([A-Z_0-9]+)`/g);
+  assert.equal(inLog.length, 11);
+  for (const code of inLog) assert(ofCrates.has(code) && text.split('## Only in your log')[1].split('\n## ')[0].includes(`\`${code}\``), `${code} is named under the log`);
+
+  // The packages: a code that their source gives to an outcome, a report or a failure, and the ones of core that
+  // the takeover explains.
+  const packages = ['a2ui', 'ag-ui', 'a2ui-data'].flatMap(name => sourcesIn(`packages/${name}/src`, /\.tsx?$/));
+  const ofPackages = new Set(packages.flatMap(file => [...all(read(file), /\bcode: '([A-Z_0-9]+)'/g), ...all(read(file), /\b(FORMA_E_[A-Z_]+)\b/g)]));
+  for (const code of ['NOT_FINISHED', 'TOOL_ROUNDS', 'REDIRECTED', 'FORMA_E_HYDRATE_VALUE', 'FORMA_E_CATALOG_PUBLISHED']) assert(ofPackages.has(code), `${code} was found in the packages`);
+
+  // The inspector: every report, kind of failure, code of a server and warning that it explains, in its own words.
+  const explained = new Map();
+  const tables = read('packages/a2ui/src/inspector/explain.ts').split(/^const /m).slice(1).map(table => [/^\w+/.exec(table)[0], table]);
+  for (const [name, table] of tables) {
+    if (!['REPORTS', 'FAILURES', 'SERVER', 'READER', 'WARNINGS'].includes(name)) continue;
+    for (const [, quoted, plain, words] of table.matchAll(/^ {2}(?:'([\w-]+)'|(\w+)): '((?:[^'\\]|\\.)*)',$/gm)) explained.set(quoted ?? plain, words.replaceAll("\\'", "'"));
+  }
+  assert(explained.size >= 80, `${explained.size} sentences of the inspector were read`);
+  for (const [code, words] of explained) assert.equal(meaningOf(code), words, `${code}: the row says what the inspector says`);
+  // The type of a report is the list that the inspector has a sentence for, so no code of a report is missing there.
+  assert.match(read('packages/a2ui/src/inspector/explain.ts'), /const REPORTS: Readonly<Record<ReportCode, string>>/);
+  const [, kinds] = /kind: ((?:'[\w-]+' \| )+'[\w-]+');/.exec(read('packages/ag-ui/src/store.ts'));
+  for (const kind of kinds.match(/[\w-]+/g)) assert(explained.has(kind), `the kind ${kind} of a failure`);
+
+  // The build and the start of a server: the codes that the build's own code for catalogs says, those that the
+  // crate names, and those that another guide names.
+  const BUILD = /\b((?:BUILD|RENDER)-\d{3})\b/g;
+  const ofBuild = new Set([
+    ...['packages/build/src/catalogs.ts', 'packages/build/src/views.ts', ...sourcesIn('crates/forma-a2ui/src', /\.rs$/)].flatMap(file => all(read(file), BUILD)),
+    ...[...guides()].filter(([name]) => name !== 'troubleshooting.md').flatMap(([, guide]) => all(guide, BUILD)),
+  ]);
+  for (const code of ['BUILD-809', 'BUILD-819', 'BUILD-610', 'RENDER-106']) assert(ofBuild.has(code), `${code} was found`);
+
+  const codes = new Set([...ofCrates, ...ofPackages, ...explained.keys(), ...ofBuild]);
+  assert.deepEqual([...rows.keys()].filter(code => !codes.has(code)), [], 'a row has a code that no source says any more');
+  assert.deepEqual([...codes].filter(code => !rows.has(code)), [], 'a code has no row');
+  assert(rows.size >= 100, `${rows.size} rows`);
+  // And each row says what to do, or what it means, in a sentence.
+  for (const [code, cells] of rows) for (const cell of cells.slice(cells.length === 3 ? 1 : 0)) assert(cell.trim().length > 3, `${code} has an empty cell`);
 });
 
 test('what the quickstart says of how long a person waits is what the recordings hold', () => {
@@ -641,7 +760,10 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   assert(sheet.includes('--_a2ui-input: var(--a2ui-color-input, var(--_a2ui-bg));'));
   // The layer, the classes, and that it has no rule for print.
   assert.match(sheet, /@layer a2ui\s*\{/);
-  for (const name of text.match(/`a2ui-[a-z-]+`/g)) assert(sheet.includes(`.${name.slice(1, -1)}`), name);
+  // One class the stylesheet leaves alone, as the guide says of it: the renderer writes the line that is only heard, and hides it itself.
+  const HEARD = 'a2ui-surface-news';
+  assert(read('packages/a2ui/src/renderer/announce.ts').includes(`line.className = '${HEARD}';`) && !sheet.includes(`.${HEARD}`) && text.includes(`| \`${HEARD}\` | The line that is only heard. It hides itself, so leave it alone |`));
+  for (const name of text.match(/`a2ui-[a-z-]+`/g)) assert(sheet.includes(`.${name.slice(1, -1)}`) || name === `\`${HEARD}\``, name);
   // On paper: the sheet has its rules, and the guide says what they do and asks for none of the page's own.
   assert(/@media print \{/.test(sheet) && !/@media print/.test(text));
   says('| Print | Dark on white, whatever your page is and whatever colours it names.');

@@ -429,8 +429,8 @@ A `Column` and a `List` are as wide as what holds them. A `Row` is where a narro
 - Nothing in a row gets narrower than its longest word. A field, a slider and a picture keep a width to be used at.
 - Put the fields of a form under each other. Two side by side are a `Row` of two, each with a `weight`.
 
-[How it looks](../../packages/a2ui/README.md#how-it-looks) in the README of the package has the rules in full, with
-the properties for colours and space.
+[How it looks](look.md#a-telephone-large-text-and-the-other-ways-to-read-a-page) has the rules in full, with the
+names for colours and space.
 
 ## What does not work yet
 

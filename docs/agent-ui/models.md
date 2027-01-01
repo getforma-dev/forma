@@ -273,7 +273,7 @@ fn kit_with_tables() -> Result<ModelKit, Box<dyn Error>> {
 ```
 
 The records go in as a `Dataset`, which `table_of` makes of them with a heading and a kind for each column
-([the README of `@getforma/a2ui-data`](../../packages/a2ui-data/README.md) has how), and with one sentence of yours
+([Tables and figures](tables.md#columns-units-and-a-cell-that-is-empty) has how), and with one sentence of yours
 that says what it is:
 
 ```rust
