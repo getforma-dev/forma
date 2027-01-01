@@ -37,8 +37,9 @@ describe.each(DOORS)('BB-253, %s: a folder outside the app root is named, and no
 });
 
 describe('BB-253: what is said of an import from outside is true', () => {
+  // FORMA-586: the alias was "no findings" while forma alone judged what an alias leads to. esbuild judges it now, and the build fails on both.
   it.each([
-    ['an alias', '@shared/clock', []],
+    ["an alias, which is the page's CHECK-001 too", '@shared/clock', ['CHECK-001']],
     ["a relative path, which is the page's CHECK-001 too", FROM_HOME, ['CHECK-001']],
   ])('a folder that holds nothing for the build is there all the same: %s', async (_how, from, codes) => {
     const root = lintApp(importing(from), { files: { ...ALIAS, [`${CLOCK}/readme.md`]: '' } });
@@ -54,10 +55,11 @@ describe('BB-253: what is said of an import from outside is true', () => {
     expect((await check(root)).unread).toEqual([expect.stringMatching(/package @acme\/clock .*outside the app root/)]);
   });
 
-  it('control: an alias to a place where nothing is there', async () => {
+  // FORMA-586: it was a line, "forma found no file for it". The build's own esbuild says it now, as a finding.
+  it('an alias to a place where nothing is there is CHECK-001, with no line', async () => {
     const root = lintApp(importing('@shared/gone'), { files: { ...MAIN, ...ALIAS } });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "@shared/gone"'] });
-    expect((await check(root)).unread).toEqual([expect.stringContaining('found no file')]);
+    expect(await check(root)).toMatchObject({ found: [['CHECK-001', 'admin/src/home/app.tsx', 1, 22, 'Could not resolve "@shared/gone"']], unread: [] });
   });
 
   it('control: the build goes on to the next target of an alias, and so does the lint', async () => {

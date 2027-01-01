@@ -8,7 +8,7 @@ import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { checkCommand } from '../../src/commands/check.js';
 import { ownVersion } from '../../src/core/versions.js';
-import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
+import { BUILD_TS, installRealEsbuild, makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
 
 const esbuild = await import('esbuild');
@@ -19,6 +19,8 @@ const FILES = { 'logo.svg': '<svg/>\n', 'notes.md': '# notes\n', 'sheet.css': 'p
 
 function app(home: string, files: Record<string, string> = {}): string {
   const root = makeCheckApp(tempDir(), { home }, BROWSER);
+  // FORMA-586: what the build refuses is the app's own esbuild's to say, so the app has the real one.
+  installRealEsbuild(path.join(root, 'admin'));
   for (const [name, text] of Object.entries({ ...FILES, ...files })) write(path.join(root, 'admin', 'src', 'home', ...name.split('/')), text);
   return root;
 }

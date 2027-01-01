@@ -55,10 +55,11 @@ describe('BB-280: a name is found as esbuild finds it', () => {
     expect((await check(root)).found).toHaveLength('errors' in built ? 1 : 0);
   });
 
-  it('an alias in the other form: a line names it, and the file is not read', async () => {
+  // FORMA-586: it was a line, "forma found no file for it". The build's own esbuild says it now, as a finding.
+  it('an alias in the other form: CHECK-001, and the file is not read', async () => {
     const root = app(`import '@/${ONE}';\n`, { [`src/home/${TWO}.tsx`]: READ_ONCE, 'tsconfig.json': tsconfig({ paths: { '@/*': ['./src/home/*'] } }) });
     expect(await build(root)).toEqual({ errors: [`Could not resolve "@/${ONE}"`] });
-    expect(await check(root)).toMatchObject({ found: [], read: [], unread: [expect.stringContaining('forma found no file for it')] });
+    expect(await check(root)).toMatchObject({ found: [['CHECK-001', 'admin/src/home/app.tsx', 1, 8, `Could not resolve "@/${ONE}"`]], read: [], unread: [] });
   });
 
   it('the message says why, where the file opens by both names', async () => {

@@ -1,20 +1,32 @@
 // BB-287 (3.2.6 bug hunt, C.1): a browser page that imports by a pattern, such
 // as import(`./i18n/${lang}.json`). The build bundles every file that matches,
-// and check neither read them nor said so. It says so now, once for each import.
+// and check neither read them nor said so. In 3.2.6 a line said so, once for
+// each import. Since FORMA-586 check bundles the pages with the app's own
+// esbuild, which takes those files as the build does: they are checked, and the
+// line is gone. What these tests protect stays: check says nothing false of the
+// files that a pattern takes, for each form that esbuild expands and no other.
 
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { write } from '../fixtures.js';
 import { build, check, DOORS, lintApp, type Given } from '../lint-app.js';
 
 const LANG = "const lang = String(document.documentElement.lang);\n";
 const files: Given['files'] = { 'src/home/i18n/de.json': '{}\n', 'src/home/i18n/en.json': '{}\n' };
 const BOTH = ['src/home/i18n/de.json', 'src/home/i18n/en.json'];
-const said = (info: string[]) => info.filter((line) => line.includes('by a pattern'));
+const said = (info: string[]) => info.filter((line) => /pattern|not checked/.test(line));
+/** One more file that the pattern takes, which the build refuses. */
+const refuse = (root: string) => write(path.join(root, 'admin/src/home/i18n/xx.json'), '{ "a": 1, }\n');
+const REFUSED = [['CHECK-001', 'admin/src/home/i18n/xx.json', 1, 9, 'JSON does not support trailing commas']];
 
-describe.each(DOORS)('BB-287, %s: an import by a pattern is said not to be checked', (_door, door) => {
-  it('one line, with the place and the command that builds the files', async () => {
-    const { data } = await check(lintApp(`${LANG}import(\`./i18n/\${lang}.json\`);\n`, { files }), door);
-    expect(said(data.info)).toEqual([expect.stringMatching(/^admin\/src\/home\/app\.tsx:2:8 .*not checked.*forma verify build/)]);
+describe.each(DOORS)('BB-287, %s: the files that an import by a pattern takes are checked', (_door, door) => {
+  it('no line says that they are not; one that the build refuses is CHECK-001', async () => {
+    const root = lintApp(`${LANG}import(\`./i18n/\${lang}.json\`);\n`, { files });
+    const { data } = await check(root, door);
+    expect(said(data.info)).toEqual([]);
     expect(data).toMatchObject({ ok: true, total: 0 });
+    refuse(root);
+    expect((await check(root, door)).found).toEqual(REFUSED);
   });
 });
 
@@ -27,10 +39,12 @@ describe('BB-287: the imports that esbuild expands, and no other', () => {
     ['with a type assertion', 'import(`./i18n/${lang}.json` as string);\n'],
     ['with attributes', "import(`./i18n/${lang}.json`, { with: { type: 'json' } });\n"],
     ['in a branch that is not taken, which esbuild expands all the same', 'if (false) import(`./i18n/${lang}.json`);\n'],
-  ])('%s: the build has the files, and one line says so', async (_how, home) => {
+  ])('%s: the build has the files, and so has check', async (_how, home) => {
     const root = lintApp(LANG + home, { files });
     expect(await build(root)).toEqual({ files: BOTH });
-    expect(said((await check(root)).data.info)).toHaveLength(1);
+    expect(said((await check(root)).data.info)).toEqual([]);
+    refuse(root);
+    expect((await check(root)).found).toEqual(REFUSED);
   });
 
   it.each([
@@ -43,15 +57,18 @@ describe('BB-287: the imports that esbuild expands, and no other', () => {
   ])('control: %s: the build has none, and check is quiet', async (_how, home) => {
     const root = lintApp(LANG + home, { files });
     expect(await build(root)).toEqual({ files: [] });
-    expect(said((await check(root)).data.info)).toEqual([]);
+    refuse(root);
+    const r = await check(root);
+    expect(said(r.data.info)).toEqual([]);
+    expect(r.found).toEqual([]);
   });
 
-  it('five lines, then how many more; a module of two pages counts once', async () => {
+  it('seven imports by the pattern in a module of two pages: no line, and a file that the build refuses is one finding', async () => {
     const seven = LANG + 'import(`./i18n/${lang}.json`);\n'.repeat(7);
     const root = lintApp("import './more';\n", { files: { ...files, 'src/home/more.ts': seven, 'src/about/app.tsx': "import '../home/more';\n" } });
-    const lines = said((await check(root)).data.info);
-    expect(lines).toHaveLength(6);
-    expect(lines[5]).toMatch(/^2 more /);
+    expect(said((await check(root)).data.info)).toEqual([]);
+    refuse(root);
+    expect((await check(root)).found).toEqual(REFUSED);
   });
 
   it('a server-rendered page: the compiler layer bundles the files', async () => {

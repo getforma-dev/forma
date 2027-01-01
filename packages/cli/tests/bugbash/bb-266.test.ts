@@ -3,6 +3,7 @@
 // module. npm and esbuild read it as strict JSON, so the build fails; check read
 // it as it reads tsconfig.json, which may hold both, and said "no findings".
 
+import { rmSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { write } from '../fixtures.js';
@@ -91,10 +92,12 @@ describe('BB-266: every package.json that the build reads', () => {
     expect(data.diagnostics.filter((d) => d.code !== 'CHECK-101').map((d) => [d.code, d.file])).toEqual([['CHECK-001', at]]);
   }, 60_000);
 
-  it('where esbuild could not be asked, a line says that the file was not checked', async () => {
+  // FORMA-586: the line named the one file. Where esbuild cannot be asked there is no bundle at all now, and one line says so of every page.
+  it('where esbuild could not be asked, a line says that the imports were not checked', async () => {
     const root = lintApp("import './ui/part';\n", { files: { 'src/home/ui/part.ts': 'export {};\n', 'src/home/ui/package.json': BAD } });
+    rmSync(path.join(root, 'admin/node_modules/esbuild'), { recursive: true });
     const { data } = await check(root);
     expect(data.total).toBe(0);
-    expect(data.info).toContainEqual(expect.stringMatching(/^admin\/src\/home\/ui\/package\.json was not checked/));
+    expect(data.info).toContainEqual(expect.stringMatching(/^the imports, style sheets and packages of the pages were not checked: esbuild is not installed/));
   });
 });

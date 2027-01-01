@@ -77,9 +77,11 @@ describe('BB-257: the file is judged where the build opens it', () => {
     expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
   });
 
-  it('control: what a package from outside the root gives for a name is not known where no such file is there', async () => {
+  // FORMA-586: forma reads no package.json outside the root, so it said nothing of this name. The build's own esbuild says that it leads nowhere.
+  it('what a package from outside the root gives for a name is esbuild\'s to say: a file that is not there is CHECK-001, and the package keeps its line', async () => {
     const root = lintApp(using('@acme/far/gone.svg'), GIVEN);
-    expect(await check(root)).toMatchObject({ found: [], unread: [expect.stringMatching(/package @acme\/far .*outside the app root/)] });
+    expect(await build(root)).toEqual({ errors: ['Could not resolve "@acme/far/gone.svg"'] });
+    expect(await check(root)).toMatchObject({ found: [['CHECK-001', 'admin/src/home/app.tsx', 1, 18, 'Could not resolve "@acme/far/gone.svg"']], unread: [expect.stringMatching(/package @acme\/far .*outside the app root/)] });
   });
 });
 
