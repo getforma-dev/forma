@@ -4,6 +4,26 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- Rows, branches and cases no longer stop updating when the signal that drew
+  them was written inside an effect (FORMA-336, FORMA-659). Before, a list
+  filled by `createEffect(() => rows.replace(items()))`, a `createShow` below
+  an effect that calls `batch()`, or a `createSwitch` driven by an effect drew
+  the new content and then left it frozen: its text, attributes, effects and
+  click listeners went dead the next time that effect ran, or when the root
+  that made the write was disposed, with nothing in the console. A `batch()`
+  did this even when it wrote nothing, because its end runs every effect that
+  waits. What a list, a show or a switch draws now belongs to it, whoever
+  wrote. Three things found with it are repaired too. A list, show or switch
+  whose render function writes the signal it reads (a redirect in a route's
+  render, for one) is drawn again and shows what the signal holds, where it
+  used to keep the old branch. `createEffect` runs again for a write made in
+  its second turn, where it stopped one turn early if it had read the signal
+  back. And a keyed row whose key is removed and given again inside one batch
+  is drawn again for its new item, where it kept reading the old one. A row
+  that has left is no longer reachable from the owner of its list. No public
+  name changes. The core entry measures 49,279 B gzip, 115 B more than before,
+  against its unchanged 49,926 B limit; the three runtime bundles are 12 to
+  66 B smaller.
 - Add `dist/forma.global.js` for [offline pages](docs/CDN-AND-EXPORTS.md#open-an-html-file-offline)
   opened from disk ([#221](https://github.com/getforma-dev/forma/issues/221)).
   Load it with a classic script tag to use the browser module's exports on
