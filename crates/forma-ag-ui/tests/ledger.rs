@@ -4,7 +4,7 @@
 mod support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
@@ -26,14 +26,14 @@ use tower::ServiceExt;
 #[derive(Clone)]
 struct Ledger {
     asked: Arc<AtomicUsize>,
-    left: Arc<AtomicUsize>,
+    left: Arc<Mutex<usize>>,
 }
 
 impl Ledger {
     fn with(left: usize) -> Self {
         Self {
             asked: Arc::default(),
-            left: Arc::new(AtomicUsize::new(left)),
+            left: Arc::new(Mutex::new(left)),
         }
     }
 
@@ -42,7 +42,7 @@ impl Ledger {
     }
 
     fn left(&self) -> usize {
-        self.left.load(Ordering::SeqCst)
+        *self.left.lock().unwrap()
     }
 }
 
@@ -52,10 +52,10 @@ impl RunBudget for Ledger {
             self.asked.fetch_add(1, Ordering::SeqCst);
             // As a ledger that is somewhere else: the answer comes later.
             tokio::task::yield_now().await;
-            let take = |left: usize| left.checked_sub(1);
-            self.left
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, take)
-                .is_ok()
+            let mut left = self.left.lock().unwrap();
+            let has_one = *left > 0;
+            *left -= usize::from(has_one);
+            has_one
         })
     }
 }
