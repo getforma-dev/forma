@@ -200,20 +200,13 @@ for (const [engine, launcher] of Object.entries({chromium,firefox,webkit})) {
   await scenario('foreground context check and persisted pageshow each use a fresh document boundary', ['RT-S05','RT-H03'], async(page,context)=>{
     await open(page);await context.request.post(origin+'/__native/context');await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
     await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);await remember(page);
-    // FORMA-658: the second return to the tab is the reader's again, not a loop. It gets its fresh
-    // document for the same address and reason. (In the router's first second a return is not the reader's.)
-    await context.request.post(origin+'/__native/context');await page.waitForTimeout(1100);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+    // FORMA-658: the second return to the tab is the reader's again, not a loop: the tab was seen, is left and is shown again,
+    // after the router's first second. It gets its fresh document for the same address and reason.
+    await context.request.post(origin+'/__native/context');await page.waitForTimeout(1100);
+    await page.evaluate(()=>{let state='hidden';Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>state});document.dispatchEvent(new Event('visibilitychange'));state='visible';document.dispatchEvent(new Event('visibilitychange'));});
     await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);await remember(page);
     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);
     assert.equal(await page.locator('#route-title').innerText(),'Native route A');
-    // FORMA-658: a page that was emptied and whose counted reload was refused gets its reader back. The context
-    // changes twice with nobody in the tab: the second reload is refused. The return, a second later, takes a fresh document.
-    await remember(page);await page.evaluate(()=>window.__native.router.invalidateContext());await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);
-    await page.evaluate(()=>window.__native.router.invalidateContext());
-    assert.deepEqual(await page.evaluate(()=>({html:document.querySelector('[data-forma-router-root]').innerHTML,status:document.querySelector('[data-forma-router-status]').textContent})),{html:'',status:'Recovery stopped. Refresh this page'});
-    const stopped=documentRequests.get(page);stopped.baseline=stopped.count;await page.evaluate(()=>{window.__document=document;});
-    await page.waitForTimeout(1100);await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
-    await page.waitForFunction(()=>document!==window.__document);await ready(page);await replaced(page);assert.equal(await page.locator('#route-title').innerText(),'Native route A');
   });
   await scenario('held valid context verification blocks new navigation and POST until admission', ['RT-S05','RT-F08'], async(page,context)=>{
     for (const operation of ['navigation','post']) {

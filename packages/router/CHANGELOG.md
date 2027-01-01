@@ -9,21 +9,28 @@
   the page had done it. So the second return to the tab left an empty page with
   "Recovery stopped. Refresh this page", the second click on such a link did
   nothing, and Back after a reload could show one page under the address of
-  another. Now only what a page does by itself is counted. A click or a key
-  press of the reader, a return to the tab, Back and Forward always get their
-  fresh page, also where sessionStorage cannot be used. A loop is stopped as
-  before.
-- In the first second after the router starts, a return to the tab takes no
-  fresh page: the page has just come from the server. Before, a quick second
-  switch of tabs could leave it empty, and a browser that reports a return at
-  each load cost every page a reload. With `checkContext` the check is asked
-  as before.
-- A page that stopped with "Recovery stopped. Refresh this page" takes a fresh
-  page when its reader comes back to the tab. Before, it stayed empty until it
-  was refreshed by hand.
+  another. Now the guard knows three kinds of causes:
+  - A click of the reader and a return to the tab start the count anew and
+    always get their fresh page, also where sessionStorage cannot be used.
+  - Back and Forward get their page however often an address was there before.
+    Each takes one of the guard's 32 places, so a script that goes Back and
+    Forward by itself is stopped after at most 32 reloads.
+  - Everything else is counted as before. A page that reloads by itself is
+    stopped at the second time, and a page that was stopped stays empty with
+    its message until it is refreshed.
+- A return to the tab is a tab that was seen, left and shown again. A browser
+  that reports "visible" by itself no longer costs a page its reload, and in
+  the first second after the router starts a return takes no fresh page: the
+  page has just come from the server. A tab that was opened in the background
+  takes its fresh page at its first view, counted like what a page does by
+  itself. With `checkContext` the check is asked as before.
 - A reload that the router asks for also arrives where the address has a
   fragment, such as `/about#team`. Before, a return to the tab or Back to such
   an address emptied the page and loaded nothing.
+- A move to a fragment outside the router, by a link outside its root or by
+  `location.hash`, is left to the browser, and nothing is loaded. Before, it
+  was counted as a reload and could write "Recovery stopped" into the status
+  region.
 
 ## [3.2.0] - 2026-10-27
 
