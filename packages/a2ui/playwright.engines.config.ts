@@ -18,7 +18,7 @@ export const DIFFER = [
   // Dates and numbers.
   'date-time-input', 'slider',
   // Text in fields.
-  'text-field', 'controls',
+  'text-field', 'controls', 'field-rules',
   // Media, streams, the policy, and a redirect that the browser follows.
   'media', 'streaming', 'policy', 'signed-out',
   // The look, also from right to left and on paper, a page in another language, and the sign that a request is on its way.

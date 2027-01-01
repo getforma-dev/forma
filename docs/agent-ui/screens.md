@@ -285,13 +285,15 @@ A `Check` is a condition and the sentence for when it fails. The condition is a 
 
 | On | What a person sees |
 |---|---|
-| A `TextField` or a `DateTimeInput` | The sentence under it, from the start, as a hint. The field is marked as wrong when the person has changed it and leaves it so, or when a wrong value came from the agent. Who only passes through an empty field sees the hint and no mark, and so does who leaves a time half typed |
-| A `ChoicePicker`, a `CheckBox` or a `Slider` | The sentence under it, and the field marked as wrong, both from the start |
+| Each of the five fields | The sentence under it, from the start, as a hint. The field is marked as wrong, and the sentence is read out, when the person leaves it wrong, or chooses something that fails |
 | A `Button` | It takes no press while one of its rules fails, and says which. The Tab key still finds it, so a screen reader reads the reason there |
 
-A field that a person has used and that the agent then empties, with `turn.entered.set`, is marked as if they had left
-it so. In a form that you empty, or with a `ChoicePicker`, a `CheckBox` or a `Slider` that is not filled in yet, put the
-rule on the button alone.
+Who only passes through an empty `TextField` or `DateTimeInput` has typed nothing, and sees the hint and no mark. So
+does who leaves a time half typed. An empty `ChoicePicker`, `CheckBox` or `Slider` that they passed is marked.
+
+A value that comes from your agent and fails a rule is marked from the start, but for an empty one: `""`, an empty list,
+`false`, and on a `Slider` no number. `0` is a number. And when your agent puts another value into a field, with
+`turn.entered.set`, the field is what it was before the person was in it. So a form that you empty has no mark.
 
 The rules are held by the page, for the person. A request can be written by anybody, so `reply` holds them again,
 and adds what no page can know:

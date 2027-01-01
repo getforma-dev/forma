@@ -173,7 +173,7 @@ export interface TextFieldProps {
   variant: 'longText' | 'number' | 'shortText' | 'obscured';
   weight?: number;
   /** State of the page. */
-  stage: string;
+  stage: number;
   /** Worked out from the others. */
   multiline: boolean;
   /** Worked out from the others. */
@@ -193,7 +193,7 @@ export interface TextFieldProps {
   hint: string;
   domId: string;
 }
-export type TextFieldHandlers = Handlers<TextFieldProps, { label: string; value: string; placeholder: string; stage: string }, never>;
+export type TextFieldHandlers = Handlers<TextFieldProps, { label: string; value: string; placeholder: string; stage: number }, never>;
 export interface TextFieldDerive {
   wrong: (props: TextFieldProps, row: undefined, page: PageLocale) => boolean;
   problem: (props: TextFieldProps, row: undefined, page: PageLocale) => string;
@@ -207,12 +207,28 @@ export interface CheckBoxProps {
   /** The current state of the checkbox (true for checked, false for unchecked). */
   value: boolean;
   weight?: number;
+  /** State of the page. */
+  stage: number;
+  /** Worked out from the others. */
+  wrong: boolean;
+  /** Worked out from the others. */
+  problem: string;
+  /** Worked out from the others. */
+  advice: string;
+  /** Worked out from the others. */
+  quiet: string;
   invalid: boolean;
   error: string;
   hint: string;
   domId: string;
 }
-export type CheckBoxHandlers = Handlers<CheckBoxProps, { label: string; value: boolean }, never>;
+export type CheckBoxHandlers = Handlers<CheckBoxProps, { label: string; value: boolean; stage: number }, never>;
+export interface CheckBoxDerive {
+  wrong: (props: CheckBoxProps, row: undefined, page: PageLocale) => boolean;
+  problem: (props: CheckBoxProps, row: undefined, page: PageLocale) => string;
+  advice: (props: CheckBoxProps, row: undefined, page: PageLocale) => string;
+  quiet: (props: CheckBoxProps, row: undefined, page: PageLocale) => string;
+}
 
 /** A component that allows selecting one or more options from a list. */
 export interface ChoicePickerProps {
@@ -231,6 +247,16 @@ export interface ChoicePickerProps {
   weight?: number;
   /** State of the page. */
   filter: string;
+  /** State of the page. */
+  stage: number;
+  /** Worked out from the others. */
+  wrong: boolean;
+  /** Worked out from the others. */
+  problem: string;
+  /** Worked out from the others. */
+  advice: string;
+  /** Worked out from the others. */
+  quiet: string;
   /** Worked out from the others. */
   group: string;
   /** Worked out from the others. */
@@ -244,8 +270,12 @@ export interface ChoicePickerProps {
   hint: string;
   domId: string;
 }
-export type ChoicePickerHandlers = Handlers<ChoicePickerProps, { label: string; value: string[]; filter: string }, never>;
+export type ChoicePickerHandlers = Handlers<ChoicePickerProps, { label: string; value: string[]; filter: string; stage: number }, never>;
 export interface ChoicePickerDerive {
+  wrong: (props: ChoicePickerProps, row: undefined, page: PageLocale) => boolean;
+  problem: (props: ChoicePickerProps, row: undefined, page: PageLocale) => string;
+  advice: (props: ChoicePickerProps, row: undefined, page: PageLocale) => string;
+  quiet: (props: ChoicePickerProps, row: undefined, page: PageLocale) => string;
   group: (props: ChoicePickerProps, row: undefined, page: PageLocale) => string;
   picked: (props: ChoicePickerProps, row: undefined, page: PageLocale) => string;
   'options.spare': (props: ChoicePickerProps, row: ChoicePickerProps['options'][number], page: PageLocale) => boolean;
@@ -264,6 +294,16 @@ export interface SliderProps {
   /** The number of discrete divisions in the slider range. */
   steps?: number;
   weight?: number;
+  /** State of the page. */
+  stage: number;
+  /** Worked out from the others. */
+  wrong: boolean;
+  /** Worked out from the others. */
+  problem: string;
+  /** Worked out from the others. */
+  advice: string;
+  /** Worked out from the others. */
+  quiet: string;
   /** Worked out from the others. */
   step: string;
   /** Worked out from the others. */
@@ -275,8 +315,12 @@ export interface SliderProps {
   hint: string;
   domId: string;
 }
-export type SliderHandlers = Handlers<SliderProps, { label: string; value: number }, never>;
+export type SliderHandlers = Handlers<SliderProps, { label: string; value: number; stage: number }, never>;
 export interface SliderDerive {
+  wrong: (props: SliderProps, row: undefined, page: PageLocale) => boolean;
+  problem: (props: SliderProps, row: undefined, page: PageLocale) => string;
+  advice: (props: SliderProps, row: undefined, page: PageLocale) => string;
+  quiet: (props: SliderProps, row: undefined, page: PageLocale) => string;
   step: (props: SliderProps, row: undefined, page: PageLocale) => string;
   empty: (props: SliderProps, row: undefined, page: PageLocale) => boolean;
   said: (props: SliderProps, row: undefined, page: PageLocale) => string;
@@ -297,7 +341,7 @@ export interface DateTimeInputProps {
   label?: string;
   weight?: number;
   /** State of the page. */
-  stage: string;
+  stage: number;
   /** State of the page. */
   form: string;
   /** Worked out from the others. */
@@ -321,7 +365,7 @@ export interface DateTimeInputProps {
   hint: string;
   domId: string;
 }
-export type DateTimeInputHandlers = Handlers<DateTimeInputProps, { value: string; min: string; max: string; label: string; stage: string; form: string }, never>;
+export type DateTimeInputHandlers = Handlers<DateTimeInputProps, { value: string; min: string; max: string; label: string; stage: number; form: string }, never>;
 export interface DateTimeInputDerive {
   shown: (props: DateTimeInputProps, row: undefined, page: PageLocale) => string;
   earliest: (props: DateTimeInputProps, row: undefined, page: PageLocale) => string;

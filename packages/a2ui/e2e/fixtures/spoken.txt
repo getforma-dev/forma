@@ -582,10 +582,10 @@ check-box-checked:
   checkbox "Send me the weekly summary" [checked=true]
   StaticText "Send me the weekly summary"
 check-box-invalid:
-  checkbox "I accept the terms" (Accept the terms to go on) [checked=false invalid=true]
-  StaticText "I accept the terms"
+  checkbox "Wrap it as a gift" (We cannot wrap this one) [checked=true invalid=true]
+  StaticText "Wrap it as a gift"
   paragraph [live=polite]
-    StaticText "Accept the terms to go on"
+    StaticText "We cannot wrap this one"
 check-box-long:
   checkbox "I have read the terms of the trial, the privacy notice and the list of sub-processors, and I accept all three on behalf of my organisation" [checked=true]
   StaticText "I have read the terms of the trial, the privacy notice and the list of sub-processors, and I accept all three on behalf of my organisation"
@@ -665,27 +665,27 @@ choice-picker-filterable:
     StaticText "Ghana"
     status [live=polite]
 choice-picker-invalid:
-  radiogroup "Size" (Choose at least one) [invalid=true]
+  radiogroup "Size" (Large is sold out) [invalid=true]
     StaticText "Size"
     radio "Small" [checked=false]
     StaticText "Small"
     radio "Medium" [checked=false]
     StaticText "Medium"
-    radio "Large" [checked=false]
+    radio "Large" [checked=true]
     StaticText "Large"
     paragraph [live=polite]
-      StaticText "Choose at least one"
+      StaticText "Large is sold out"
 choice-picker-invalid-chips:
-  group "Size" (Choose at least one) [invalid=true]
+  group "Size" (Choose at least two) [invalid=true]
     StaticText "Size"
-    checkbox "Small" [checked=false]
+    checkbox "Small" [checked=true]
     StaticText "Small"
     checkbox "Medium" [checked=false]
     StaticText "Medium"
     checkbox "Large" [checked=false]
     StaticText "Large"
     paragraph [live=polite]
-      StaticText "Choose at least one"
+      StaticText "Choose at least two"
 choice-picker-long:
   group "How should we deliver the order, and when would you like it to arrive?"
     StaticText "How should we deliver the order, and when would you like it to arrive?"

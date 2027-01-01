@@ -62,7 +62,7 @@
   },
   "TextField": {
     "state": {
-      "stage": ""
+      "stage": 0
     },
     "derive": {
       "multiline": {
@@ -106,14 +106,46 @@
       }
     }
   },
+  "CheckBox": {
+    "state": {
+      "stage": 0
+    },
+    "derive": {
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
+        "inPage": ""
+      }
+    }
+  },
   "ChoicePicker": {
     "keys": {
       "options": "value"
     },
     "state": {
-      "filter": ""
+      "filter": "",
+      "stage": 0
     },
     "derive": {
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
+        "inPage": ""
+      },
       "group": {
         "inPage": ""
       },
@@ -159,7 +191,22 @@
     }
   },
   "Slider": {
+    "state": {
+      "stage": 0
+    },
     "derive": {
+      "wrong": {
+        "inPage": false
+      },
+      "problem": {
+        "inPage": ""
+      },
+      "advice": {
+        "inPage": ""
+      },
+      "quiet": {
+        "inPage": ""
+      },
       "step": {
         "inPage": "any"
       },
@@ -173,7 +220,7 @@
   },
   "DateTimeInput": {
     "state": {
-      "stage": "",
+      "stage": 0,
       "form": ""
     },
     "derive": {

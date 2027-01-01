@@ -149,7 +149,7 @@ test('a value that comes twice has one option, a value may be empty, and a label
 
 test('its look is a word of the catalog, and its rule is said with the group', async ({ page }) => {
   const checks = [{ condition: at('/enough'), message: 'Choose one more.' }];
-  await draw(page, [picker({ displayStyle: 'chips', '@checks': checks })], { fruit: [], enough: false });
+  await draw(page, [picker({ displayStyle: 'chips', '@checks': checks })], { fruit: ['fig'], enough: false });
   await expect(page.locator('fieldset')).toHaveAttribute('data-style', 'chips');
   expect(await spoken(page, 'radiogroup', 'Fruit')).toMatchObject({ description: 'Choose one more.', states: { invalid: 'true' } });
   await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('Choose one more.');

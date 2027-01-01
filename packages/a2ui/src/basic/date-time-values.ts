@@ -51,10 +51,12 @@ export function toControl(text: string, type: ControlType, missing = '00:00'): s
   return type === 'date' ? date : time;
 }
 
+declare const process: { readonly env: { readonly NODE_ENV?: string } };
+
 /** The same for a limit. One that is no date is none, and the developer hears of it, as of any setting that does not fit. */
 export function limitOf(props: { readonly min?: string; readonly max?: string }, name: 'min' | 'max', type: ControlType, missing?: string): string {
   const text = props[name] ?? '';
-  if (text !== '' && read(text) === undefined) misfit({ context: contextOf(props) }, name, () => 'a date, a time or both, by ISO 8601');
+  if (process.env.NODE_ENV !== 'production' && text !== '' && read(text) === undefined) misfit({ context: contextOf(props) }, name, () => 'a date, a time or both, by ISO 8601');
   return toControl(text, type, missing);
 }
 

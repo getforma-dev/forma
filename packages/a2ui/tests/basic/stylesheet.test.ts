@@ -81,16 +81,19 @@ it('space and direction are logical, so a text that runs from right to left need
 
 it('what a field says has one shape: a box of notes with an error and hints, in every view and in the sheet', () => {
   const views = readdirSync(resolve(ROOT, 'packages/a2ui/src/basic')).filter(name => name.endsWith('.tsx')).map(name => [name, readFileSync(resolve(ROOT, 'packages/a2ui/src/basic', name), 'utf8')] as const);
-  const says = views.filter(([, view]) => /props\.(?:error|hint|problem|advice|quiet)\b/.test(view));
-  expect(says.map(([name]) => name)).toEqual(['Button.tsx', 'CheckBox.tsx', 'ChoicePicker.tsx', 'DateTimeInput.tsx', 'Slider.tsx', 'TextField.tsx']);
+  // The five fields have one piece of markup for it, each once. A Button has its own, for which HTML takes no block.
+  const shared = readFileSync(resolve(ROOT, 'packages/a2ui/src/basic/notes.ts'), 'utf8');
+  expect(views.filter(([, view]) => view.match(/\{notes\(props\)\}/g)?.length === 1).map(([name]) => name)).toEqual(['CheckBox.tsx', 'ChoicePicker.tsx', 'DateTimeInput.tsx', 'Slider.tsx', 'TextField.tsx']);
+  expect(views.filter(([, view]) => /\{\(\) => props\.(?:error|hint|problem|advice|quiet)\}|a2ui-(?:error|hint|notes)/.test(view)).map(([name]) => name)).toEqual(['Button.tsx']);
   // Each sentence in an element of one of the two classes, and those in the one box that the control names.
-  for (const [name, view] of says) {
-    const [, notes = ''] = /class="a2ui-notes" id=\{props\.domId\}[^>]*>\n([\s\S]*?)\n\s*<\/(?:div|span)>\n/.exec(view) ?? [];
-    expect([...notes.matchAll(/<(?:p|span) class="a2ui-(error|hint)"[^>]*>\{\(\) => props\.\w+\}/g)].map(([, kind]) => kind).slice(0, 2), name).toEqual(['error', 'hint']);
-    expect(view.match(/a2ui-(?:error|hint)/g), name).toHaveLength(notes.match(/a2ui-(?:error|hint)/g)!.length);
-  }
+  const kinds = (notes = ''): (string | undefined)[] => [...notes.matchAll(/a2ui-(error|hint)/g)].map(([, kind]) => kind);
+  const button = views.find(([name]) => name === 'Button.tsx')![1];
+  const [, own] = /class="a2ui-notes" id=\{props\.domId\}[^>]*>\n([\s\S]*?)\n\s*<\/span>\n/.exec(button) ?? [];
+  expect([kinds(own), kinds(button), own?.match(/<span class="a2ui-(?:error|hint)">\{\(\) => props\.\w+\}/g)?.length]).toEqual([['error', 'hint'], ['error', 'hint'], 2]);
+  const [, lines] = /^ {2}return h\('div', \{ class: 'a2ui-notes', id: props\.domId \},\n([\s\S]*?)\);\n\}/m.exec(shared) ?? [];
+  expect([kinds(lines), kinds(shared), lines?.match(/h\('p', \{ class: 'a2ui-(?:error|hint)'[^}]*\}, \(\) => props\.\w+\)/g)?.length]).toEqual([['error', 'hint', 'hint'], ['error', 'hint', 'hint'], 3]);
   // And the sheet names no class that nothing draws.
-  const drawn = [...views.map(([, view]) => view), ...['renderer', 'approvals'].flatMap(folder => readdirSync(resolve(ROOT, 'packages/a2ui/src', folder)).map(name => readFileSync(resolve(ROOT, 'packages/a2ui/src', folder, name), 'utf8')))].join('\n').replaceAll('${QUESTIONS}', 'a2ui-questions');
+  const drawn = [shared, ...views.map(([, view]) => view), ...['renderer', 'approvals'].flatMap(folder => readdirSync(resolve(ROOT, 'packages/a2ui/src', folder)).map(name => readFileSync(resolve(ROOT, 'packages/a2ui/src', folder, name), 'utf8')))].join('\n').replaceAll('${QUESTIONS}', 'a2ui-questions');
   const named = [...new Set([...RULES.matchAll(/\.(a2ui-[a-z-]+)/g)].map(([, name]) => name as string))].filter(name => name !== 'a2ui-dark' && name !== 'a2ui-light');
   expect(named.length).toBeGreaterThan(40);
   expect(named.filter(name => !new RegExp(`(?<!-)${name}(?![a-z-])`).test(drawn))).toEqual([]);

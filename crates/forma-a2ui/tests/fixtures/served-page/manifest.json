@@ -2,7 +2,7 @@
   "version": 2,
   "writer": "3.2.0",
   "app": "shop",
-  "build": "dbed54433f3952c7",
+  "build": "dc7d186b23fbfdee",
   "aliases": {
     "orders.ir": "orders.d14a1f7f.ir"
   },
@@ -19,21 +19,21 @@
       "immutable": true,
       "integrity": "sha384-BEE9Ax7ZIWwC2IiqzCRR+pokF7aLO7+wXv+Vcd/ulDMtUsytwiy7uxEb/8CwEs62"
     },
-    "CheckBox.a790ef74.ir": {
+    "CheckBox.e7283dbf.ir": {
       "immutable": true,
-      "integrity": "sha384-oGxIFJy0st+HqdwdZwm4kBZVC2xo6JSZzzsBVNSL4LT6po6z3rK4XzDtx2js9Ss6"
+      "integrity": "sha384-ggElmpvQoO5UVKwgq5iVUhIo1IYGa1pgzjGZdLw/R0bXxXmBglk1DClt+xTLMWvr"
     },
-    "ChoicePicker.e51f7194.ir": {
+    "ChoicePicker.37fb79f1.ir": {
       "immutable": true,
-      "integrity": "sha384-MCsp2p+aYeiA2BnFR1Gvldx97eAbLPLFvKUdfN+pUVJcYn4Sw57C8PFBefPNhUqu"
+      "integrity": "sha384-knJVe1ZlBhZ6THmRiLsdbuKthErxyiqEvRjlkLShsa6MmwM4TvOKzSkIV07P7xdd"
     },
     "Column.d13ddc5a.ir": {
       "immutable": true,
       "integrity": "sha384-VLWurbHvT7FbUmPm9dAGhqeQJ0P0h8cKkVttLn5uKvq2hYMaGptHw3ojA9NuIw8K"
     },
-    "DateTimeInput.0ba99f0a.ir": {
+    "DateTimeInput.302e991d.ir": {
       "immutable": true,
-      "integrity": "sha384-yIpgw+dKWe9bzLeqYdDcHMj8sMNWiPuOEPTCkYAeBqiGm+kLrlNs/KnPmKCJ8UFQ"
+      "integrity": "sha384-xDY1sBh7rUgmKCvQlSBbkR8fEJt/oaHI8cPQhrxcjpTV7rsR8edR2lenCgRrDukL"
     },
     "Divider.7e5ba55f.ir": {
       "immutable": true,
@@ -59,9 +59,9 @@
       "immutable": true,
       "integrity": "sha384-x5LVqZzlIoC1fUAO0F91O2tT2YoD8q+NlPdzw1Q8XpavtHezPg2A8B0j+ImZ1cD3"
     },
-    "Slider.dbdf4fb0.ir": {
+    "Slider.752264a8.ir": {
       "immutable": true,
-      "integrity": "sha384-DbR7btf8nm80/MMuH+6sUAZETD7bYsUCnuA9kXxaAxQZ8qdQ3mFh2uETIH+1ZjHM"
+      "integrity": "sha384-xuZ2gLxEwUtjtryUyq4oMih5hrOgoejfHIDBslCKOCUoYuPrbVrvt+W8zMT0C5Cv"
     },
     "Tabs.ef4cabf9.ir": {
       "immutable": true,
@@ -71,9 +71,9 @@
       "immutable": true,
       "integrity": "sha384-obAO0PKmG4mXixXK8FYNf8+6SFQvO82mB1Gm9SWuwXsGMsKhVEwSVnWQXZtGBKF1"
     },
-    "TextField.ce022321.ir": {
+    "TextField.06c6712b.ir": {
       "immutable": true,
-      "integrity": "sha384-u4N9GugekfUsOnlWFLwO1pme7EWmINaZWkyf0pjCbi12/zEBYci6gO18QJuPC+jU"
+      "integrity": "sha384-QbEaNEvgOW9i4N4JGnRrk3si7cYfyq3motIdMrpfnWd8siZf7Bhu9ebZD3pcaa98"
     },
     "Video.c64acbc2.ir": {
       "immutable": true,
@@ -101,20 +101,20 @@
         "AudioPlayer": "AudioPlayer.13451efa.ir",
         "Button": "Button.feba001b.ir",
         "Card": "Card.56e8ce6a.ir",
-        "CheckBox": "CheckBox.a790ef74.ir",
-        "ChoicePicker": "ChoicePicker.e51f7194.ir",
+        "CheckBox": "CheckBox.e7283dbf.ir",
+        "ChoicePicker": "ChoicePicker.37fb79f1.ir",
         "Column": "Column.d13ddc5a.ir",
-        "DateTimeInput": "DateTimeInput.0ba99f0a.ir",
+        "DateTimeInput": "DateTimeInput.302e991d.ir",
         "Divider": "Divider.7e5ba55f.ir",
         "Icon": "Icon.68c6b253.ir",
         "Image": "Image.fd728083.ir",
         "List": "List.46996d04.ir",
         "Modal": "Modal.12bcb60a.ir",
         "Row": "Row.63e01ddb.ir",
-        "Slider": "Slider.dbdf4fb0.ir",
+        "Slider": "Slider.752264a8.ir",
         "Tabs": "Tabs.ef4cabf9.ir",
         "Text": "Text.09980f79.ir",
-        "TextField": "TextField.ce022321.ir",
+        "TextField": "TextField.06c6712b.ir",
         "Video": "Video.c64acbc2.ir"
       },
       "server": {
@@ -181,7 +181,7 @@
         },
         "TextField": {
           "state": {
-            "stage": ""
+            "stage": 0
           },
           "derive": {
             "multiline": {
@@ -225,14 +225,46 @@
             }
           }
         },
+        "CheckBox": {
+          "state": {
+            "stage": 0
+          },
+          "derive": {
+            "wrong": {
+              "inPage": false
+            },
+            "problem": {
+              "inPage": ""
+            },
+            "advice": {
+              "inPage": ""
+            },
+            "quiet": {
+              "inPage": ""
+            }
+          }
+        },
         "ChoicePicker": {
           "keys": {
             "options": "value"
           },
           "state": {
-            "filter": ""
+            "filter": "",
+            "stage": 0
           },
           "derive": {
+            "wrong": {
+              "inPage": false
+            },
+            "problem": {
+              "inPage": ""
+            },
+            "advice": {
+              "inPage": ""
+            },
+            "quiet": {
+              "inPage": ""
+            },
             "group": {
               "inPage": ""
             },
@@ -278,7 +310,22 @@
           }
         },
         "Slider": {
+          "state": {
+            "stage": 0
+          },
           "derive": {
+            "wrong": {
+              "inPage": false
+            },
+            "problem": {
+              "inPage": ""
+            },
+            "advice": {
+              "inPage": ""
+            },
+            "quiet": {
+              "inPage": ""
+            },
             "step": {
               "inPage": "any"
             },
@@ -292,7 +339,7 @@
         },
         "DateTimeInput": {
           "state": {
-            "stage": "",
+            "stage": 0,
             "form": ""
           },
           "derive": {

@@ -326,7 +326,7 @@ changed, and any other page gets all of it, as one that was just loaded does, on
 | `turn.show().await?` | Saves the state with the thread, and then sends its screen |
 | `turn.said()`, `turn.pressed("add")` | What the person said, or pressed |
 | `turn.refused()` | Why a press was not taken, such as one on a button that is gone. `said` and `pressed` give nothing then. Do nothing of it: the person is told, and is sent the screen as it is |
-| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one. A rule of that field then belongs [on the button alone](screens.md#rules-that-a-field-is-held-to) |
+| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one. A field with a rule is then [not marked as wrong](screens.md#rules-that-a-field-is-held-to) |
 | `turn.say(..).await?` | Words of the agent |
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
