@@ -1238,11 +1238,12 @@ main.push(
     },
   },
   // forma mcp itself: served above; from a bin outside <root>/admin/node_modules
-  // (a TS-only package's node_modules) it refuses at startup (D37, D53).
+  // it refuses at startup (D37, D53), and in a TS-only app, which has no admin/,
+  // it says what it needs (BB-296).
   {
     id: 'ts-only/mcp/CLI-015',
     app: 'ts-only', door: 'cli-text', launch: 'node', command: 'mcp', args: [],
-    expect: { exit: 3, codes: ['CLI-015'], text: ['next: node admin/node_modules/@getforma/cli/bin/forma.js mcp'] },
+    expect: { exit: 3, codes: ['CLI-015'], text: ['needs a Forma Stack app', 'next: cd to a Forma Stack app root (Cargo.toml beside admin/package.json)'] },
   },
 );
 
