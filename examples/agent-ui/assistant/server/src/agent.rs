@@ -97,7 +97,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
     }
 
     let said = turn.said().map(str::to_lowercase).unwrap_or_default();
-    let pressed = turn.pressed("cancel").and_then(|press| press.context.get("name")?.as_str().map(str::to_lowercase));
+    let pressed = turn.pressed("cancel").map(|press| press.text("name").to_lowercase());
     // By the name that the thread has, and never by what a page sent: a press can name anything.
     let named = |words: &str| {
         turn.state.plans.iter().find(|plan| words.contains(&plan.name.to_lowercase())).map(|plan| plan.name.clone())
@@ -146,7 +146,8 @@ async fn year(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(
         // said in the thread it does read, also the sentences of this file that name a subscription or a sum.
         let lines: Vec<Value> = lines.iter().map(|(name, year)| json!({ "name": name, "year": year })).collect();
         let placed = json!({ "subscriptions": lines, "all_of_them": all });
-        return model.draw(turn, "year", |drawing| drawing.with_data(placed)).await;
+        let drawing = forma_a2ui::agent::Drawing::new("year", turn.asked()).with_data(placed);
+        return turn.draw(&model.kit, &model.api, &drawing).await;
     }
     for part in parts(&lines, &all) {
         page.check(&part)?;

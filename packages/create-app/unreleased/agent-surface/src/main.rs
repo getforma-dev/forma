@@ -70,8 +70,7 @@ impl Conversation for Agent {
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         #[cfg(feature = "model")]
         if let Some(model) = &self.model {
-            // `drawing.with_data(..)` gives the model records of yours. It can show them, and is told no value.
-            return model.draw(turn, "answer", |drawing| drawing).await;
+            return agent::ask(turn, model).await;
         }
         agent::reply(turn).await
     }
@@ -79,6 +78,10 @@ impl Conversation for Agent {
     /// Whatever the conversation could not do, with a code and without a word of a person.
     fn failed(&self, failure: &Failure<'_>) {
         tracing::warn!("{failure}");
+    }
+    #[cfg(feature = "model")]
+    fn attempted(&self, attempt: &forma_a2ui::agent::Attempt) {
+        tracing::info!("{attempt}"); // what a request to the model cost, also when the person leaves in the middle
     }
 }
 
@@ -128,7 +131,8 @@ async fn main() {
     let port = port.unwrap_or_else(|_| stop("FORMA_PORT must be a number from 0 to 65535"));
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await;
     let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
-    let origin = format!("http://{}", listener.local_addr().unwrap_or_else(|error| stop(error)));
+    let origin = listener.local_addr().map(|address| format!("http://{address}").trim_end_matches(":80").to_owned());
+    let origin = origin.unwrap_or_else(|error| stop(error));
 
     let app = app(&origin);
     let routes = Router::new()
@@ -144,8 +148,7 @@ async fn main() {
     axum::serve(listener, routes).await.unwrap_or_else(|error| stop(error));
 }
 
-/// The page and its conversation, for the address that the page has: for `main`, and for a test. What is wrong with the
-/// page, such as a view or a place that is missing, stops the server here.
+/// The page and its conversation, for `main` and for a test. What is wrong with the page stops the server here.
 fn app(origin: &str) -> App {
     if Assets::get("manifest.json").is_none() {
         stop("The page is not built yet. Run: cd admin && npm ci && npm run build");
@@ -166,8 +169,7 @@ fn app(origin: &str) -> App {
         // The agent's name, which stands above its screen.
         label: "Assistant",
         locale: "en",
-        // The threads are in memory, and are gone when the server stops.
-        endpoint: RunEndpoint::new(MemoryThreadStore::new()),
+        endpoint: RunEndpoint::new(MemoryThreadStore::new()), // in memory: the threads are gone when the server stops
         options: Options::default(),
     };
     let agent = Agent {

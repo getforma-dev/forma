@@ -11,14 +11,20 @@ use crate::catalog::is_identifier;
 pub(super) const MAX_MEMBERS: usize = 100;
 
 /// The longest text, in bytes: more than the schema of a large catalog would hide the question.
-pub(super) const MAX_SHAPE: usize = 16_384;
+pub(crate) const MAX_SHAPE: usize = 16_384;
 
 /// A text of the application as a JSON string that stays inside its line, whoever reads it. JSON escapes the ASCII
 /// control characters. The others, the two separators of Unicode that end a line, and what turns the direction of
 /// the text around it are written as `\u2028` too.
-pub(super) fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
+    one_line(&Value::from(text).to_string())
+}
+
+/// JSON text that stays inside its line in the same way: what would end the line or turn it stands in a text of the
+/// JSON, where an escape says the same.
+pub(crate) fn one_line(json: &str) -> String {
     let mut written = String::new();
-    for one in Value::from(text).to_string().chars() {
+    for one in json.chars() {
         let breaks_or_turns = matches!(one, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
         if breaks_or_turns || one.is_control() {
             written.push_str(&format!("\\u{:04x}", u32::from(one)));

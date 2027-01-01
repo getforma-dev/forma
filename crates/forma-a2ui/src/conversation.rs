@@ -57,6 +57,11 @@
 //! }
 //! ```
 
+#[cfg(feature = "agent")]
+mod draw;
+#[cfg(feature = "agent")]
+mod press;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
@@ -64,9 +69,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use axum::extract::{FromRequestParts, Request, State};
+use axum::http::uri::Authority;
 use axum::response::IntoResponse;
 use axum::routing::{post, MethodRouter};
-use forma_ag_ui::types::{Interrupt, UserMessageContent};
+use forma_ag_ui::types::{Interrupt, Message, ToolMessage, UserMessageContent};
 use forma_ag_ui::{
     BoxFuture, DefaultTrustPolicy, Owner, Rejection, Run, RunEndpoint, RunError, RunRequest,
     RunStream, SequenceError, StoreError, Stored, Thread, ThreadSink, ThreadSinkError, ThreadStore,
@@ -84,6 +90,7 @@ use crate::agui::{allow_surfaces, is_too_large, Asks, PageRequest, PageSurfaces,
 use crate::capabilities::ServedCatalogs;
 use crate::catalog::Catalog;
 use crate::check::Problem;
+use crate::dataset::DatasetError;
 use crate::server::{views, ViewsError};
 use crate::ssr::{Page, SurfaceHtml, Views};
 use crate::surface::Surface;
@@ -114,8 +121,8 @@ const NAME: &str = "forma.conversation.name";
 /// not yield, so it runs where such work may run, and a few at a time.
 const DRAWN_AT_ONCE: usize = 4;
 
-/// What only the application knows of a conversation. Nothing here has a default, so nothing is decided for it:
-/// an implementation without one of the two types or the three functions does not compile.
+/// What only the application knows of a conversation. The two types and the three functions have no default, so
+/// nothing is decided for the application: an implementation without one of them does not compile.
 pub trait Conversation: Send + Sync + Sized + 'static {
     /// Who somebody is: what your sign-in extracts from a request. Threads are kept by its key.
     type Owner: Owner + Send + Sync + 'static;
@@ -155,11 +162,22 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// another release, a screen that cannot be made or drawn, a state or a surface that is too large, a state that
     /// does not read back, a press that was refused, a state that was changed and never shown, an `entered` that was
     /// set for nothing, a `reply` that gave an error. What the conversation writes itself holds no state and no word of a
-    /// person. An error of yours, in [`Failed::Other`], is there in its own words.
+    /// person. An error of yours, in [`Failed::Other`], is there in its own words, and so is that of your model's
+    /// provider, in [`Failed::Model`].
     ///
     /// Two things are not said here. A panic is in the output of the process, and the page hears that the run broke
     /// off. And a store that never answers has not failed: give it a timeout of its own.
     fn failed(&self, failure: &Failure<'_>);
+
+    /// Your log of what a model cost, with the feature `agent`: each request of [`Turn::draw`] to a model, with its
+    /// tokens and what became of it. It is called when the drawing is over, and also when the run is dropped in the
+    /// middle because the person left: the request that was open then is told as unfinished, with what the provider
+    /// had said of its cost. An attempt holds numbers, codes and names of the catalog, and no word that was said, so
+    /// `tracing::info!("{attempt}")` can go where your other logs go. The default does nothing.
+    #[cfg(feature = "agent")]
+    fn attempted(&self, attempt: &crate::agent::Attempt) {
+        let _ = attempt;
+    }
 }
 
 /// What a screen is made of, for [`Conversation::screen`].
@@ -352,7 +370,10 @@ pub enum Failed {
     /// The run cannot be written: the page has gone, the store failed, an event breaks an order rule, or a page would
     /// read no more of it. In the last case a surface that was being written goes back to what it was.
     Run(RunError<ThreadSinkError>),
-    /// Something else, in the application's words for its log: its database, or its model.
+    /// The model or its provider failed, or gave no valid screen: what [`Turn::draw`] gives then, so that a reply can
+    /// go on by its rules. The words are for the application's log, and never for the page.
+    Model(String),
+    /// Something else, in the application's words for its log: its database, or a service.
     Other(String),
 }
 
@@ -375,6 +396,13 @@ impl From<Vec<Problem>> for Failed {
     }
 }
 
+impl From<DatasetError> for Failed {
+    /// A table or a figure that cannot be made of the records, in its own words for the log.
+    fn from(error: DatasetError) -> Self {
+        Self::other(error)
+    }
+}
+
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -389,7 +417,7 @@ impl fmt::Display for Failed {
                 f.write_str("the state does not read back from the JSON that it was written as")
             }
             Self::Run(error) => error.fmt(f),
-            Self::Other(error) => f.write_str(error),
+            Self::Model(error) | Self::Other(error) => f.write_str(error),
         }
     }
 }
@@ -398,8 +426,8 @@ impl std::error::Error for Failed {}
 
 /// One request to the agent, with its run open. [`Conversation::reply`] gets it.
 ///
-/// Its members are public. An application that needs more than the methods here, such as a tool call or a step,
-/// writes `turn.run` itself, and loses nothing else.
+/// Its members are public. An application that needs more than the methods here, such as a step, writes `turn.run`
+/// itself, and loses nothing else.
 #[allow(missing_debug_implementations)] // the state is the application's, and need not print
 pub struct Turn<'a, C: Conversation> {
     /// Who asks.
@@ -439,7 +467,15 @@ pub struct Turn<'a, C: Conversation> {
     questions: Vec<Interrupt>,
     /// What was not done, for the person: see [`REFUSED`].
     refused: Vec<&'static str>,
+    /// How many sentences and calls of tools this run has written: each has an id of its own.
     words: usize,
+    calls: usize,
+    /// What the press of this request brought, as a model is told it. It was decided when the request was taken.
+    #[cfg(feature = "agent")]
+    press: Option<String>,
+    /// What the thread keeps of whose data stands on its surfaces.
+    #[cfg(feature = "agent")]
+    placed: press::Placed,
 }
 
 impl<C: Conversation> Turn<'_, C> {
@@ -470,15 +506,17 @@ impl<C: Conversation> Turn<'_, C> {
     }
 
     /// The press on a surface, if it is of this name. Whether this person may do it is for you to decide. What
-    /// its context holds from a field is what the page sent.
+    /// its context holds from a field is what the page sent: `press.text("name")` is an entry as text.
+    ///
+    /// It is a copy, so the state can be changed while you hold it.
     ///
     /// **A surface that a model wrote may raise any name, with any context**, behind any label. So where a model
     /// writes ([`write`](Self::write)), look at `surface_id` before you act on a name of your own screen:
     /// `turn.pressed("add").filter(|add| add.surface_id == "shopping")`.
     #[must_use]
-    pub fn pressed(&self, name: &str) -> Option<&DecodedAction> {
+    pub fn pressed(&self, name: &str) -> Option<DecodedAction> {
         match &self.page.asks {
-            Asks::Action(action) if action.name == name => Some(action),
+            Asks::Action(action) if action.name == name => Some(action.clone()),
             _ => None,
         }
     }
@@ -575,10 +613,16 @@ impl<C: Conversation> Turn<'_, C> {
         }
         self.surfaces.keep(&mut self.run);
         self.run.keep(SCREEN, json!(made));
+        #[cfg(feature = "agent")]
+        let placed = self.placed_by(&screen, &made);
+        #[cfg(feature = "agent")]
+        self.run.keep(press::PLACED, json!(placed));
         if let Err(error) = self.run.save_state(state.clone()).await {
             self.surfaces = before;
             self.surfaces.keep(&mut self.run);
             self.run.keep(SCREEN, json!(self.screen));
+            #[cfg(feature = "agent")]
+            self.run.keep(press::PLACED, json!(self.placed));
             if matches!(error, RunError::Sequence(SequenceError::StateTooLarge)) {
                 return Err(self.too_large("the state"));
             }
@@ -587,6 +631,10 @@ impl<C: Conversation> Turn<'_, C> {
             return Err(error.into());
         }
         self.has_shown = true;
+        #[cfg(feature = "agent")]
+        {
+            self.placed = placed;
+        }
         self.settled.clone_from(&state);
         self.saved = Some(state);
         self.unwritten.clear();
@@ -604,6 +652,20 @@ impl<C: Conversation> Turn<'_, C> {
             self.sent.insert(surface.id().to_owned(), surface);
         }
         Ok(())
+    }
+
+    /// The record of what the application placed, with this screen in it: what a press brings from any other member
+    /// of a surface's data was typed into a field.
+    #[cfg(feature = "agent")]
+    fn placed_by(&self, screen: &Screen, made: &[String]) -> press::Placed {
+        let returned = self.page.data.as_ref();
+        let mut placed = self.placed.clone();
+        for (_, surface) in &screen.0 {
+            let returned = returned.and_then(|data| data.surfaces.get(surface.id()));
+            press::note_screen(&mut placed, surface, returned);
+        }
+        press::bound(&mut placed, made);
+        placed
     }
 
     /// Says in the log what the agent set in `entered` for nothing: the field stands on the page as it was, and
@@ -671,6 +733,52 @@ impl<C: Conversation> Turn<'_, C> {
         self.questions.extend(questions);
     }
 
+    /// Has the page run one of its tools: writes the start, the arguments and the end of one call, with an id of its
+    /// own. The run then ends, the page runs the tool, and the next request brings what it gave:
+    /// [`result`](Self::result).
+    ///
+    /// `false`, and nothing is sent, when this page does not offer a tool of that name: a call to it would be one
+    /// that nobody ever answers. Go on without it then.
+    ///
+    /// # Errors
+    ///
+    /// When the run cannot be written.
+    pub async fn call(&mut self, tool: &str, arguments: &Value) -> Result<bool, Failed> {
+        if !self.input.page_tools().iter().any(|it| it.name == tool) {
+            return Ok(false);
+        }
+        self.calls += 1;
+        let id = format!("{}/call-{}", self.input.run_id(), self.calls);
+        self.run.tool_call_start(id.clone(), tool).await?;
+        let arguments = arguments.to_string();
+        self.run.tool_call_args(id.clone(), arguments).await?;
+        self.run.tool_call_end(id).await?;
+        Ok(true)
+    }
+
+    /// What the page's tool of this name gave in this request, as the policy of [`Options::policy`] let it in. Its
+    /// `content` is what the page sent, so read it as anything else that a page sends. When one request brings two
+    /// results of one tool, this is the last of them: `turn.input.results()` has them all.
+    #[must_use]
+    pub fn result(&self, tool: &str) -> Option<&ToolMessage> {
+        // A result names its call and no tool, so the call says which tool it was.
+        let calls = self
+            .input
+            .history()
+            .iter()
+            .filter_map(|entry| match &entry.message {
+                Message::Assistant(message) => message.tool_calls.as_deref(),
+                _ => None,
+            });
+        let of_tool: Vec<&str> = calls
+            .flatten()
+            .filter(|call| call.function.name == tool)
+            .map(|call| call.id.as_str())
+            .collect();
+        let mut results = self.input.results().into_iter().rev();
+        results.find(|result| of_tool.contains(&result.tool_call_id.as_str()))
+    }
+
     /// Tells the person that what they asked was not done, with a code that the page has words for, such as
     /// `LIST_FULL`. The run ends in order, and the page keeps what the person typed.
     pub fn refuse(&mut self, code: &'static str) {
@@ -701,10 +809,16 @@ impl<C: Conversation> Turn<'_, C> {
     /// Sends the next messages of a surface that is written while the run is open, such as those of
     /// `agent::Stream::next`. `page` is the validator that took them. Nothing on the surface can be used until
     /// [`written`](Self::written), which is called also after a model that failed: the kit has taken the page back to
-    /// what was there before, and that can be used again. The thread is saved with the end of the run. If that fails,
-    /// the first press on the surface takes it off the page.
+    /// what was there before, and that can be used again.
     ///
-    /// A model writes a plan beside the surfaces of the screen (with the feature `agent`):
+    /// The thread is saved with the end of the run. If that fails, it still has the surface as it was before. The first
+    /// press on one that it does not know takes that off the page. A press on one that it knows is held to what that
+    /// offered before. With the feature `agent` one thing is saved earlier, the first time that a surface of the thread
+    /// is written: that it was. This is a write to your store before the first part goes out. `Turn::asked` goes by it,
+    /// so a press on the surface tells a model no record, whatever becomes of the run.
+    ///
+    /// A model writes a plan beside the surfaces of the screen (with the feature `agent`). `Turn::draw` does all of
+    /// this in one call, and this is the same by hand, for an agent that does something between the parts:
     ///
     #[cfg_attr(feature = "agent", doc = "```no_run")]
     #[cfg_attr(not(feature = "agent"), doc = "```ignore")]
@@ -737,7 +851,8 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// # Errors
     ///
-    /// When the surface does not fit into one event, or the run cannot be written.
+    /// When the surface does not fit into one event, or the run cannot be written. A store that failed is one of the
+    /// latter: nothing of these messages was sent then, and the run ends with `THREAD_NOT_SAVED`.
     pub async fn write(
         &mut self,
         surface_id: &str,
@@ -747,8 +862,27 @@ impl<C: Conversation> Turn<'_, C> {
         self.has_room()?;
         let update = self.surfaces.add(&self.page, page, surface_id, messages)?;
         self.unwritten.retain(|id| id != surface_id);
+        // Before the thread is given the surface, so that what is saved here has the surfaces as they were.
+        #[cfg(feature = "agent")]
+        self.note_written(surface_id).await?;
         self.surfaces.keep(&mut self.run);
         Ok(update.send(&mut self.run).await?)
+    }
+
+    /// Has the thread know that `write` wrote on this surface, and saves that the first time. The page may show what
+    /// was written for as long as it is open, also when the end of the run is never saved, and a press on it is told
+    /// by this record (AS-29).
+    #[cfg(feature = "agent")]
+    async fn note_written(&mut self, surface_id: &str) -> Result<(), Failed> {
+        let is_new = press::note_model(&mut self.placed, surface_id, &self.screen);
+        self.run.keep(press::PLACED, json!(self.placed));
+        if !is_new {
+            return Ok(());
+        }
+        // The state that the thread has. What `reply` changed since is saved with its screen, by `show`.
+        let state = self.saved.as_ref().unwrap_or(self.input.state());
+        let saved = self.run.save_state(state.clone()).await;
+        Ok(saved.inspect_err(|error| unsaved(self.app, self.input.thread_id(), error))?)
     }
 
     /// The surface is written to its end, or taken back to what it was after a model that failed. It offers something
@@ -989,7 +1123,12 @@ pub struct Setup<'a> {
     /// The names of the places in the page's markup that surfaces stand in:
     /// `<div data-forma-place="NAME"></div>`, outside every island. The first one is the conversation's own.
     pub places: &'a [&'static str],
-    /// Your public origin, from your configuration and never from a request.
+    /// Your public origin, from your configuration and never from a request, as a browser writes `location.origin`:
+    /// the scheme and the host in lower case, the port where it is not the scheme's own, and no path: `https://shop.example`,
+    /// `http://localhost:3000`. The page compares the text with its own, so any other spelling stops the start
+    /// ([`StartError::Origin`]). It is where media may come from, the address of the page with [`path`](Self::path),
+    /// and the one origin whose requests the agent's route takes behind a proxy that changes `Host`, as if the endpoint
+    /// had it from `RunEndpoint::allow_origin`.
     pub origin: &'a str,
     /// The path of the page. A relative address of media continues it.
     pub path: &'a str,
@@ -1046,12 +1185,15 @@ pub enum StartError {
     Page(Box<RenderError>),
     /// No place was named.
     NoPlace,
+    /// [`Setup::origin`] is not an origin as a browser writes it. The words name the value, and what to write in its
+    /// place where it is only written differently.
+    Origin(String),
 }
 
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Catalog(message) => f.write_str(message),
+            Self::Catalog(message) | Self::Origin(message) => f.write_str(message),
             Self::Views(error) => error.fmt(f),
             Self::Page(error) => error.fmt(f),
             Self::NoPlace => f.write_str("Setup::places names no place: write the name of the element that the surfaces stand in, as in <div data-forma-place=\"NAME\"></div>"),
@@ -1060,6 +1202,104 @@ impl fmt::Display for StartError {
 }
 
 impl std::error::Error for StartError {}
+
+/// An origin as a browser writes `location.origin`, or nothing for text that names none: `http` or `https`, a host,
+/// and a port where it is not the scheme's own.
+fn location_origin(text: &str) -> Option<String> {
+    let (scheme, rest) = text.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    let own_port = match scheme.as_str() {
+        "https" => 443,
+        "http" => 80,
+        _ => return None,
+    };
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority: Authority = rest.get(..end)?.parse().ok()?;
+    let host = authority.host().to_ascii_lowercase();
+    let host = match host.strip_prefix('[').and_then(|it| it.strip_suffix(']')) {
+        Some(address) => format!("[{}]", ipv6(address.parse().ok()?)),
+        None => host,
+    };
+    let is_name = |byte: u8| byte.is_ascii_alphanumeric() || b"-._".contains(&byte);
+    // A name whose last part is a number is an address, which a browser writes as four numbers.
+    let last = host.trim_end_matches('.').rsplit('.').next()?;
+    let is_address = match last.strip_prefix("0x") {
+        Some(digits) => digits.bytes().all(|byte| byte.is_ascii_hexdigit()),
+        None => last.bytes().all(|byte| byte.is_ascii_digit()),
+    };
+    if authority.as_str().contains('@')
+        || host.is_empty()
+        || !(host.starts_with('[') || host.bytes().all(is_name))
+        || (is_address && host.parse::<std::net::Ipv4Addr>().is_err())
+    {
+        return None;
+    }
+    // The text and not `Authority::port`, which has nothing both for no port and for one that is no number.
+    let raw = authority.as_str();
+    let port = raw.rsplit_once(':').filter(|_| !raw.ends_with(']'));
+    let is_number = |port: &&str| port.bytes().all(|byte| byte.is_ascii_digit());
+    match port.map(|(_, port)| port).filter(|port| !port.is_empty()) {
+        None => Some(format!("{scheme}://{host}")),
+        Some(port) => match Some(port).filter(is_number)?.parse::<u16>().ok()? {
+            port if port == own_port => Some(format!("{scheme}://{host}")),
+            port => Some(format!("{scheme}://{host}:{port}")),
+        },
+    }
+}
+
+/// An address as a browser writes it: its eight numbers in hexadecimal, with the first of the longest runs of zeros left
+/// out. `Display` writes the last two of some addresses as `1.2.3.4`, which no browser does.
+fn ipv6(address: std::net::Ipv6Addr) -> String {
+    let numbers = address.segments();
+    let zeros = |from: usize| numbers[from..].iter().take_while(|it| **it == 0).count();
+    let (mut start, mut length) = (0, 0);
+    for from in 0..numbers.len() {
+        if zeros(from) > length {
+            (start, length) = (from, zeros(from));
+        }
+    }
+    let write = |numbers: &[u16]| {
+        let numbers: Vec<String> = numbers.iter().map(|it| format!("{it:x}")).collect();
+        numbers.join(":")
+    };
+    // One zero alone is written.
+    if length < 2 {
+        return write(&numbers);
+    }
+    let (before, after) = (&numbers[..start], &numbers[start + length..]);
+    format!("{}::{}", write(before), write(after))
+}
+
+/// Holds [`Setup::origin`] to the text that a browser writes: the page compares it with its own `location.origin`,
+/// and with another spelling it would draw every surface anew, which nobody sees.
+fn check_origin(origin: &str) -> Result<(), StartError> {
+    let says = match location_origin(origin) {
+        Some(written) if written == origin => return Ok(()),
+        Some(written) => {
+            let path = origin.get(written.len()..).unwrap_or_default();
+            let has_path = origin.starts_with(&written) && path.starts_with('/') && path.len() > 1;
+            let path = if has_path {
+                ". The path of the page goes into Setup::path"
+            } else {
+                ""
+            };
+            format!("Setup::origin is {origin:?}, and a browser writes that origin as {written:?}: write it so, because the page compares it with its own location.origin{path}")
+        }
+        None => {
+            let address = origin
+                .split_once("://")
+                .map_or(origin, |(_, address)| address);
+            let host = address.split(['/', '?', '#']).next().unwrap_or_default();
+            let spelling = if host.is_ascii() {
+                ""
+            } else {
+                ". A browser writes a name with such letters in its xn-- form, which location.origin in the console of the page shows"
+            };
+            format!("Setup::origin is {origin:?}, which is no origin: write the scheme and the host that people open, and the port where it is not the scheme's own, as in \"https://shop.example\" or \"http://localhost:3000\"{spelling}")
+        }
+    };
+    Err(StartError::Origin(says))
+}
 
 /// The conversations of an application: one [`Conversation`], with all that a request needs. Clones share
 /// everything.
@@ -1118,13 +1358,15 @@ struct Drawn {
 
 impl<C: Conversation> Conversations<C> {
     /// Before the server listens: reads the catalogs, loads their compiled views and holds each to its digest,
-    /// renders the page once to see that it has every place, and gives the endpoint its policy.
+    /// renders the page once to see that it has every place, and gives the endpoint its policy. The agent's route
+    /// takes the requests of [`Setup::origin`], and of no other origin that the endpoint was not given itself.
     ///
     /// # Errors
     ///
-    /// When a catalog cannot be read, a view is missing or cannot be drawn, or the page lacks a place. Do not start
-    /// then.
+    /// When the origin is not written as a browser writes it, a catalog cannot be read, a view is missing or cannot
+    /// be drawn, or the page lacks a place. Do not start then.
     pub fn new(app: C, setup: Setup<'_>) -> Result<Self, StartError> {
+        check_origin(setup.origin)?;
         let mut catalogs = Vec::new();
         let mut drawn_with = Vec::new();
         for document in setup.catalogs {
@@ -1154,8 +1396,10 @@ impl<C: Conversation> Conversations<C> {
             app: Arc::clone(&app),
             store: setup.endpoint.store(),
         };
+        // Behind a proxy that changes `Host`, a browser without `Sec-Fetch-Site` is known by this alone.
         let endpoint = setup.endpoint.with_store(store);
         let endpoint = endpoint
+            .allow_origin(setup.origin)
             .policy(allow_surfaces(options.policy))
             .state_from_thread();
         Ok(Self {
@@ -1254,6 +1498,29 @@ impl<C: Conversation> Conversations<C> {
             let settled = serde_json::to_value(&state).unwrap_or_default();
             let mut unwritten = surfaces.unwritten();
             unwritten.extend(page.unknown().map(str::to_owned));
+            #[cfg(feature = "agent")]
+            let placed = press::placed_of(input.kept(press::PLACED));
+            // Now, and not when a model is asked: by then `show` may have put another screen on the surface.
+            #[cfg(feature = "agent")]
+            let press = match &page.asks {
+                Asks::Action(action) => {
+                    let id = action.surface_id.as_str();
+                    let whose = if screen.iter().any(|it| it == id) {
+                        let returns_data = surfaces.returns_data(id);
+                        let returned = page.data.as_ref().and_then(|data| data.surfaces.get(id));
+                        press::Whose::Screens {
+                            placed: press::members(&placed, id),
+                            returned: returns_data.then(|| returned.cloned().unwrap_or_default()),
+                        }
+                    } else {
+                        press::Whose::Models {
+                            is_current: input.page_shows(&Value::Null),
+                        }
+                    };
+                    Some(press::sentence(action, page.offered(), &whose))
+                }
+                _ => None,
+            };
             let mut turn = Turn {
                 owner: &owner,
                 thread,
@@ -1278,6 +1545,11 @@ impl<C: Conversation> Conversations<C> {
                 questions: Vec::new(),
                 refused: Vec::new(),
                 words: 0,
+                calls: 0,
+                #[cfg(feature = "agent")]
+                press,
+                #[cfg(feature = "agent")]
+                placed,
             };
             let result = if is_paint {
                 turn.show().await
@@ -1422,6 +1694,15 @@ impl<C: Conversation> Conversations<C> {
                     shown.push(surface.id().to_owned());
                 }
             }
+            // A document brings its fields as the screen wrote them: what is empty there, a person fills.
+            #[cfg(feature = "agent")]
+            let placed = {
+                let mut placed = press::placed_of(thread.kept(press::PLACED));
+                for (_, surface) in &screen.0 {
+                    press::note_screen(&mut placed, surface, None);
+                }
+                placed
+            };
             let Some((written, html)) = self.write(surfaces, screen, &say).await else {
                 break;
             };
@@ -1434,6 +1715,8 @@ impl<C: Conversation> Conversations<C> {
             // Beside what was there: an older tab may still show that. One that offers nothing any more is forgotten.
             shown.retain(|id| surfaces.issued().sends_data_model(id).is_some());
             thread.keep(SCREEN, json!(shown));
+            #[cfg(feature = "agent")]
+            thread.keep(press::PLACED, json!(placed));
             if thread == before {
                 (drawn.html, is_whole) = (html, true);
                 break;

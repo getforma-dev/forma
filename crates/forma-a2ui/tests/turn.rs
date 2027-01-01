@@ -1,0 +1,1448 @@
+//! What a reply no longer writes by hand (FORMA-646): a model draws in one call, a press is told to a model without
+//! the application's records, and the page runs a tool in one line. No test here calls a model: `Recorded` answers
+//! from a list.
+//!
+//! `fixtures/served-page` is what `@getforma/build` writes for an application whose page has the place `orders`.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::convert::Infallible;
+use std::future::pending;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use axum::extract::FromRequestParts;
+use axum::http::request::Parts;
+use axum::Router;
+use forma_a2ui::agent::{
+    Attempt, Drawing, Message, ModelKit, ModelRequest, Piece, Provider, Recorded, RecordedParts,
+    Reply, ReplyParts, StreamingProvider, ToolCall, Usage,
+};
+use forma_a2ui::conversation::{
+    Conversation, Conversations, Failed, Failure, Options, Screen, Setup, Showing, Turn,
+};
+use forma_a2ui::dataset::{Column, Dataset};
+use forma_a2ui::testing::SurfacePage;
+use forma_a2ui::Surface;
+use forma_ag_ui::testing::TestPage;
+use forma_ag_ui::types::{Event, Tool};
+use forma_ag_ui::{
+    BoxFuture, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, RunEndpoint, StoreError,
+    Stored, Thread, ThreadStore,
+};
+use forma_ir::PageProps;
+use forma_server::{assets, load_ir_modules, PageHandle, RenderCtx};
+use rust_embed::Embed;
+use serde_json::{json, Value};
+use tokio::sync::Notify;
+
+#[derive(Embed)]
+#[folder = "tests/fixtures/served-page/"]
+struct Built;
+
+const CATALOG: &str =
+    include_str!("../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json");
+const INSTRUCTIONS: &str =
+    include_str!("../../../packages/a2ui/src/generated/basic-instructions.md");
+
+#[derive(PageProps)]
+struct Orders {}
+
+/// Everybody is one person.
+struct You;
+
+impl Owner for You {
+    fn owner_key(&self) -> String {
+        "you".to_owned()
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for You {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(_: &mut Parts, _: &S) -> Result<Self, Infallible> {
+        Ok(Self)
+    }
+}
+
+/// A model that answers from a list, and then fails. With `stops` it never ends its last answer, and says when it
+/// has written all of it.
+struct Model {
+    recorded: Recorded,
+    stops: Option<Arc<Notify>>,
+    /// What happened, in its order: the model was asked, and the application made its screen.
+    order: Order,
+}
+
+type Order = Arc<Mutex<Vec<&'static str>>>;
+
+impl Provider for Model {
+    type Error = String;
+
+    async fn answer(&self, request: &ModelRequest<'_>) -> Result<Reply, String> {
+        let answer = self.recorded.answer(request).await;
+        answer.map_err(|_| "the provider is down, key sk-secret".to_owned())
+    }
+}
+
+impl StreamingProvider for Model {
+    type Parts = Pieces;
+
+    async fn stream(&self, request: &ModelRequest<'_>) -> Result<Pieces, String> {
+        self.order.lock().unwrap().push("model");
+        let parts = self.recorded.stream(request).await;
+        let parts = parts.map_err(|_| "the provider is down, key sk-secret".to_owned())?;
+        Ok(Pieces(parts, self.stops.clone()))
+    }
+}
+
+struct Pieces(RecordedParts, Option<Arc<Notify>>);
+
+impl ReplyParts for Pieces {
+    type Error = String;
+
+    async fn next(&mut self) -> Result<Piece, String> {
+        let piece = self.0.next().await.map_err(|error| error.to_string())?;
+        match (&piece, &self.1) {
+            (Piece::End { .. }, Some(stopped)) => {
+                stopped.notify_one();
+                pending().await
+            }
+            _ => Ok(piece),
+        }
+    }
+}
+
+/// One answer of a model: a call of the tool with these arguments.
+fn reply(arguments: &str) -> Reply {
+    Reply {
+        calls: vec![ToolCall {
+            name: "draw_surface".to_owned(),
+            arguments: arguments.to_owned(),
+        }],
+        cut_off: false,
+        usage: Usage::new(Some(100), Some(10)),
+    }
+}
+
+/// The records that the application places for a drawing. No model may read one of these words.
+fn records() -> Value {
+    json!({
+        "owner": "Ann Secret",
+        "count": 3,
+        "plants": [
+            { "name": "Fern Secret", "tags": [{ "t": "Shade Secret" }] },
+            { "name": "Aloe Secret", "tags": [{ "t": "Sun Secret" }] },
+        ],
+    })
+}
+
+/// An application with a desk of its own, and a model that draws the surface `answer` beside it.
+struct Desk {
+    kit: ModelKit,
+    model: Model,
+    /// Whether the screen has the desk, or nothing.
+    has_desk: bool,
+    /// The desk has a record in the field for the question.
+    places: AtomicBool,
+    /// Another desk in place of that one: a field, and a button.
+    form: Mutex<Option<Form>>,
+    /// What `turn.asked()` gave in each request, each message with its role.
+    asked: Mutex<Vec<Vec<String>>>,
+    /// What `attempted` and `failed` heard.
+    attempts: Mutex<Vec<String>>,
+    log: Mutex<Vec<String>>,
+    /// What `reply` saw of the tools.
+    seen: Mutex<Vec<String>>,
+}
+
+impl Desk {
+    fn new<'a>(answers: impl IntoIterator<Item = &'a str>) -> Self {
+        let document = serde_json::from_str(CATALOG).unwrap();
+        Self {
+            kit: ModelKit::new(&document, INSTRUCTIONS).unwrap().streaming(),
+            model: Model {
+                recorded: Recorded::new(answers.into_iter().map(reply)).in_pieces_of(11),
+                stops: None,
+                order: Order::default(),
+            },
+            has_desk: false,
+            places: AtomicBool::new(false),
+            form: Mutex::default(),
+            asked: Mutex::default(),
+            attempts: Mutex::default(),
+            log: Mutex::default(),
+            seen: Mutex::default(),
+        }
+    }
+
+    fn with_desk(mut self) -> Self {
+        self.has_desk = true;
+        self
+    }
+
+    /// From now on the screen is this, or nothing.
+    fn make(&self, form: impl Into<Option<Form>>) {
+        *self.form.lock().unwrap() = form.into();
+    }
+
+    /// The last thing that a model would have been asked, and how many messages stood before it.
+    fn last_asked(&self) -> (usize, String) {
+        let asked = self.asked.lock().unwrap();
+        let last = asked.last().expect("a request");
+        (
+            last.len().saturating_sub(1),
+            last.last().cloned().unwrap_or_default(),
+        )
+    }
+
+    fn attempts(&self) -> Vec<String> {
+        std::mem::take(&mut *self.attempts.lock().unwrap())
+    }
+
+    fn log(&self) -> Vec<String> {
+        std::mem::take(&mut *self.log.lock().unwrap())
+    }
+}
+
+/// A desk with one field and the button `go`, which brings `lit`, written out, and `x`.
+struct Form {
+    /// The component of the field, and its settings.
+    field: (&'static str, Value),
+    x: Value,
+    /// Each member of the data that the screen writes.
+    data: Vec<(&'static str, Value)>,
+    returns_data: bool,
+}
+
+impl Form {
+    /// With a field for a text at this path.
+    fn typed_at(path: &str, x: &str, data: &[(&'static str, Value)]) -> Self {
+        let field = json!({ "label": "Field", "value": { "@path": path } });
+        Self {
+            field: ("TextField", field),
+            x: json!({ "@path": x }),
+            data: data.to_vec(),
+            returns_data: false,
+        }
+    }
+
+    fn surface(&self, catalogs: &[Arc<forma_a2ui::Catalog>]) -> Result<Surface, Failed> {
+        let mut surface = Surface::new("desk", catalogs)?;
+        let context = json!({ "lit": "yes", "x": self.x });
+        let go = json!({ "event": { "name": "go", "context": context } });
+        surface
+            .component("root", "Column", json!({ "children": ["field", "go"] }))?
+            .component("field", self.field.0, self.field.1.clone())?
+            .component("go", "Button", json!({ "child": "label", "action": go }))?
+            .component("label", "Text", json!({ "text": "Go" }))?;
+        for (path, value) in &self.data {
+            surface.data(path, value.clone())?;
+        }
+        if self.returns_data {
+            surface.send_data_model();
+        }
+        Ok(surface)
+    }
+}
+
+/// The desk: a field that starts empty, one that starts with a record, a record as a text, and two buttons.
+fn desk(app: &Desk, showing: &Showing<'_, Desk>) -> Result<Surface, Failed> {
+    let ask = json!({ "event": { "name": "ask", "context": {
+        "both": { "@call": "formatString", "args": { "value": "${/question}" } },
+        "customer": { "@path": "/customer" },
+        "name": { "@path": "/name" },
+        "question": { "@path": "/question" },
+        "topic": "billing",
+    } } });
+    let watered = json!({ "event": { "name": "watered", "context": { "name": "Desk literal" } } });
+    let question = match app.places.load(Ordering::Relaxed) {
+        true => "Record Secret",
+        false => showing.entered.text("desk", "question"),
+    };
+    let mut surface = Surface::new("desk", showing.catalogs)?;
+    surface
+        .component(
+            "root",
+            "Column",
+            json!({ "children": ["question", "name", "customer", "ask", "done"] }),
+        )?
+        .component(
+            "question",
+            "TextField",
+            json!({ "label": "Question", "value": { "@path": "/question" } }),
+        )?
+        .component(
+            "name",
+            "TextField",
+            json!({ "label": "Name", "value": { "@path": "/name" } }),
+        )?
+        .component(
+            "customer",
+            "Text",
+            json!({ "text": { "@path": "/customer" } }),
+        )?
+        .component("ask", "Button", json!({ "child": "label", "action": ask }))?
+        .component(
+            "done",
+            "Button",
+            json!({ "child": "label", "action": watered }),
+        )?
+        .component("label", "Text", json!({ "text": "Go" }))?
+        // What the person typed so far is written back, as a screen does that is drawn again.
+        .data("/question", json!(question))?
+        .data("/name", json!("Ann Secret"))?
+        .data("/customer", json!("Bob Secret"))?
+        .send_data_model();
+    Ok(surface)
+}
+
+impl Conversation for Desk {
+    type Owner = You;
+    type State = ();
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        self.model.order.lock().unwrap().push("screen");
+        if let Some(form) = &*self.form.lock().unwrap() {
+            return Ok(form.surface(showing.catalogs)?.into());
+        }
+        if self.has_desk {
+            return Ok(desk(self, showing)?.into());
+        }
+        Ok(Screen::empty())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        let asked = turn.asked();
+        let role = |message: &Message| match message {
+            Message::User(words) => format!("user: {words}"),
+            Message::Assistant(words) => format!("assistant: {words}"),
+            _ => "a tool".to_owned(),
+        };
+        let told = asked.iter().map(role).collect();
+        self.asked.lock().unwrap().push(told);
+        if let Some(seat) = turn.result("book") {
+            let seat = json!(seat.content);
+            let other = turn.result("pay").is_some();
+            self.seen.lock().unwrap().push(format!("{seat} {other}"));
+            return turn.say("Booked.").await;
+        }
+        let said = turn.said().map(str::to_owned);
+        let placed = |id: &str| Drawing::new(id, asked.clone()).with_data(records());
+        match said.as_deref() {
+            Some("draw") => turn.draw(&self.kit, &self.model, &placed("answer")).await,
+            Some("draw the desk") => turn.draw(&self.kit, &self.model, &placed("desk")).await,
+            Some("draw, or say so") => {
+                match turn.draw(&self.kit, &self.model, &placed("answer")).await {
+                    Err(Failed::Model(_)) => turn.say("I cannot draw that now.").await,
+                    ended => ended,
+                }
+            }
+            Some("draw two") => {
+                turn.draw(&self.kit, &self.model, &placed("answer")).await?;
+                turn.draw(&self.kit, &self.model, &placed("second")).await
+            }
+            Some("draw what cannot be placed") => {
+                let table =
+                    Dataset::from_records([Column::text("name", "Name")], Vec::<Value>::new())?;
+                let drawing = Drawing::new("answer", asked).with_dataset("no name", "Rows", &table);
+                turn.draw(&self.kit, &self.model, &drawing).await
+            }
+            Some("a table of nothing") => {
+                // A column twice: the error of the table ends the reply with `?`.
+                let columns = [Column::text("name", "Name"), Column::text("name", "Again")];
+                Dataset::from_records(columns, Vec::<Value>::new())?;
+                Ok(())
+            }
+            Some("a seat") => {
+                let first = turn.call("book", &json!({ "seats": 1 })).await?;
+                let missing = turn.call("fly", &json!({ "seats": 1 })).await?;
+                self.seen.lock().unwrap().push(format!("{first} {missing}"));
+                turn.say("I asked the page.").await
+            }
+            Some("two seats") => {
+                turn.call("book", &json!({ "seats": 1 })).await?;
+                turn.call("book", &json!({ "seats": 2 })).await?;
+                Ok(())
+            }
+            Some(words) => turn.say(format!("You said {words}.")).await,
+            None => Ok(()),
+        }
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        self.log.lock().unwrap().push(failure.to_string());
+    }
+
+    fn attempted(&self, attempt: &Attempt) {
+        self.attempts.lock().unwrap().push(attempt.to_string());
+    }
+}
+
+fn file(name: &str) -> Option<Vec<u8>> {
+    assets::asset_bytes::<Built>(name).map(|bytes| bytes.to_vec())
+}
+
+fn orders() -> PageHandle<Orders> {
+    let listed = assets::load_manifest::<Built>().expect("the manifest");
+    let pages = load_ir_modules::<Built>(&listed).expect("the page's module");
+    let orders = pages.bind::<Orders>("orders").expect("the page");
+    pages.finalize().expect("every page is bound");
+    orders
+}
+
+/// A store that takes so many saves more, and then fails.
+struct Filling {
+    threads: MemoryThreadStore,
+    room: AtomicUsize,
+}
+
+impl Filling {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            threads: MemoryThreadStore::new(),
+            room: AtomicUsize::new(usize::MAX),
+        })
+    }
+
+    fn takes(&self, saves: usize) {
+        self.room.store(saves, Ordering::Relaxed);
+    }
+}
+
+impl ThreadStore for Filling {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.threads.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let taken = |room: usize| room.checked_sub(1);
+        let room = self
+            .room
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, taken);
+        if room.is_err() {
+            return Box::pin(async { Err(StoreError::Failed("the disk is full".into())) });
+        }
+        self.threads.save(owner, id, over, thread)
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete_owner(owner)
+    }
+}
+
+/// The tools that a page of the desk may run.
+fn tool(name: &str) -> Tool {
+    Tool {
+        name: name.to_owned(),
+        description: "Runs in the page".to_owned(),
+        ..Tool::default()
+    }
+}
+
+/// A server with the desk on this store, as it stands when it listens.
+struct Server {
+    talk: Conversations<Desk>,
+    page: PageHandle<Orders>,
+}
+
+impl Server {
+    fn start(app: Desk) -> Self {
+        Self::start_on(app, Arc::new(MemoryThreadStore::new()))
+    }
+
+    fn start_on(app: Desk, store: Arc<dyn ThreadStore>) -> Self {
+        let page = orders();
+        let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+        let policy = DefaultTrustPolicy::new()
+            .allow_page_tool(tool("book"), |_| true)
+            .allow_page_tool(tool("pay"), |_| true)
+            .allow_page_tool(tool("fly"), |_| true);
+        let setup = Setup {
+            catalogs: &[CATALOG],
+            manifest: &manifest,
+            file: &file,
+            page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
+            places: &["orders"],
+            origin: "https://app.example",
+            path: "/orders",
+            label: "Assistant",
+            locale: "en",
+            // More requests in a minute than a person makes: a test makes them in a moment.
+            endpoint: RunEndpoint::new(store).limits(Limits {
+                requests_per_minute: 10_000,
+                ..Limits::default()
+            }),
+            options: Options {
+                policy,
+                ..Options::default()
+            },
+        };
+        let talk = Conversations::new(app, setup).expect("it starts");
+        Self {
+            talk,
+            page: page.clone(),
+        }
+    }
+
+    fn app(&self) -> &Desk {
+        self.talk.app()
+    }
+
+    /// A tab on the thread `desk`, which offers these tools: it asks for its thread, and then for the screen. Where a
+    /// page has just left, the run of that one is over first.
+    async fn tab(&self, tools: &[&str]) -> SurfacePage {
+        let router = Router::new().route("/agent", self.talk.agent());
+        let id = self.talk.open(&You, "desk").await;
+        let page = TestPage::new(router, "/agent").on_thread(id.as_str());
+        let page = tools.iter().fold(page, |page, name| page.tool(name));
+        let mut tab = SurfacePage::new(page.naming_runs(), self.talk.catalogs().to_vec());
+        for _ in 0..1_000 {
+            match tab.reload().await {
+                Err(refused) if refused.code == "THREAD_BUSY" => {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                thread => {
+                    thread.expect("the thread");
+                    let mut paint = tab.request();
+                    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
+                    tab.run(paint).await.expect("the screen");
+                    return tab;
+                }
+            }
+        }
+        panic!("a run of this thread does not end");
+    }
+}
+
+fn kinds(events: &[Event]) -> Vec<String> {
+    let kind = |event: &Event| json!(event)["type"].as_str().unwrap().to_owned();
+    events.iter().map(kind).collect()
+}
+
+/// The ids of the calls of tools that a run wrote, each with its tool and its arguments.
+fn calls(events: &[Event]) -> Vec<(String, String, String)> {
+    let mut calls: Vec<(String, String, String)> = Vec::new();
+    for event in events {
+        match event {
+            Event::ToolCallStart(start) => calls.push((
+                start.tool_call_id.clone(),
+                start.tool_call_name.clone(),
+                String::new(),
+            )),
+            Event::ToolCallArgs(arguments) => {
+                let call = calls
+                    .iter_mut()
+                    .find(|call| call.0 == arguments.tool_call_id);
+                call.expect("a call that began")
+                    .2
+                    .push_str(&arguments.delta);
+            }
+            _ => {}
+        }
+    }
+    calls
+}
+
+/// A screen of a model with a button for each way in which a context reads something. Each button raises its own name,
+/// with `lit` written out and `x` as the case has it.
+fn ways() -> Vec<(&'static str, Value, Option<Value>)> {
+    let call = |value: Value| json!({ "@call": "formatString", "args": { "value": value } });
+    vec![
+        // What the model wrote, and what the person typed: told, with the value that came.
+        ("literal", json!("as written"), Some(json!("as written"))),
+        ("field", json!({ "@path": "/how" }), Some(json!("by hand"))),
+        (
+            "own",
+            json!({ "@path": "/mine/note" }),
+            Some(json!("a note")),
+        ),
+        (
+            "own_from_the_top",
+            json!({ "@path": "mine/note" }),
+            Some(json!("a note")),
+        ),
+        (
+            "own_in_a_text",
+            call(json!("It is ${/mine/note}")),
+            Some(json!("It is a note")),
+        ),
+        (
+            "no_template",
+            json!("${/app/owner}"),
+            Some(json!("${/app/owner}")),
+        ),
+        // Each way into `/app`: named, and never told.
+        ("cell", json!({ "@path": "/app/plants/0/name" }), None),
+        ("from_the_top", json!({ "@path": "app/owner" }), None),
+        ("all_of_it", json!({ "@path": "/app" }), None),
+        ("everything", json!({ "@path": "/" }), None),
+        (
+            "in_a_call",
+            json!({ "@call": "required", "args": { "value": { "@path": "/app/owner" } } }),
+            None,
+        ),
+        (
+            "in_a_call_in_a_call",
+            call(call(json!({ "@path": "/app/owner" }))),
+            None,
+        ),
+        ("in_a_text", call(json!("Owner: ${/app/owner}")), None),
+        (
+            "in_a_call_in_a_text",
+            call(json!("${formatString(value: 'x ${/app/owner}')}")),
+            None,
+        ),
+        // A text that is only known in the page is read as a template there, whatever is in it.
+        (
+            "a_template_in_the_data",
+            call(json!({ "@path": "/mine/template" })),
+            None,
+        ),
+        (
+            "a_template_that_a_call_makes",
+            call(call(json!("\\${/app/owner}"))),
+            None,
+        ),
+        (
+            "a_template_in_the_data_in_a_text",
+            call(json!("${formatString(value: ${/mine/template})}")),
+            None,
+        ),
+        (
+            "a_template_that_a_call_in_a_text_makes",
+            call(json!(
+                "${formatString(value: formatString(value: ${/mine/template}))}"
+            )),
+            None,
+        ),
+    ]
+}
+
+/// The same for a button in a row: the list, and what `x` is bound to there.
+fn rows() -> Vec<(&'static str, &'static str, Value, Option<Value>)> {
+    let text = |value: &str| json!({ "@call": "formatString", "args": { "value": value } });
+    vec![
+        (
+            "row_of_mine",
+            "/mine/rows",
+            json!({ "@path": "label" }),
+            Some(json!("one")),
+        ),
+        (
+            "field_from_a_row",
+            "/app/plants",
+            json!({ "@path": "/how" }),
+            Some(json!("by hand")),
+        ),
+        ("row", "/app/plants", json!({ "@path": "name" }), None),
+        ("row_in_a_text", "/app/plants", text("Plant ${name}"), None),
+        (
+            "cell_from_a_row_of_mine",
+            "/mine/rows",
+            json!({ "@path": "/app/owner" }),
+            None,
+        ),
+    ]
+}
+
+/// What the model writes for the screen of `ways` and `rows`, with a list inside a list at the end.
+fn screen_of_ways() -> String {
+    let mut children = vec![json!("how")];
+    let mut components = vec![
+        json!({ "id": "how", "component": "TextField", "label": "How", "value": { "@path": "/how" } }),
+        json!({ "id": "label", "component": "Text", "text": "Go" }),
+    ];
+    let button = |name: &str, x: &Value| {
+        let context = json!({ "lit": "yes", "x": x });
+        json!({ "id": name, "component": "Button", "child": "label",
+            "action": { "event": { "name": name, "context": context } } })
+    };
+    for (name, x, _) in ways() {
+        children.push(json!(name));
+        components.push(button(name, &x));
+    }
+    for (name, list, x, _) in rows() {
+        let holder = format!("{name}_list");
+        children.push(json!(holder));
+        components.push(json!({ "id": holder, "component": "List",
+            "children": { "componentId": name, "path": list } }));
+        components.push(button(name, &x));
+    }
+    // A list in a row of a list: the inner one goes on from the row, and so does the button.
+    children.push(json!("outer"));
+    components.push(json!({ "id": "outer", "component": "List",
+        "children": { "componentId": "inner", "path": "/app/plants" } }));
+    components.push(json!({ "id": "inner", "component": "List",
+        "children": { "componentId": "nested", "path": "tags" } }));
+    components.push(button("nested", &json!({ "@path": "t" })));
+    components.push(json!({ "id": "root", "component": "Column", "children": children }));
+    let mine =
+        json!({ "note": "a note", "rows": [{ "label": "one" }], "template": "${/app/owner}" });
+    json!({ "components": components, "dataModel": { "how": "", "mine": mine } }).to_string()
+}
+
+/// Presses the button of one way, and gives the sentence that a model would be told.
+async fn pressed(server: &Server, tab: &mut SurfacePage, name: &str, row: &str) -> String {
+    let events = tab
+        .run(tab.raising("answer", name, "action", row))
+        .await
+        .unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED"),
+        "{name}"
+    );
+    let (_, last) = server.app().last_asked();
+    last
+}
+
+/// What every way gives, and what is wrong with it: `told` is the value of `x`, or nothing for a way into `/app`.
+fn judge(name: &str, says: &str, told: Option<&Value>, wrong: &mut Vec<String>) {
+    let expected = match told {
+        Some(x) => format!("user: The person pressed \"{name}\" with {{\"lit\":\"yes\",\"x\":{x}}}."),
+        None => format!("user: The person pressed \"{name}\" with {{\"lit\":\"yes\"}}. It also brought \"x\", from the application's data, which you are not shown."),
+    };
+    if says != expected {
+        wrong.push(format!("{name}: {says}"));
+    }
+    if told.is_none() && says.contains("Secret") {
+        wrong.push(format!("{name} tells a record"));
+    }
+}
+
+/// Presses every button of the screen of `ways` and `rows`, and gives what is wrong.
+async fn press_all(server: &Server, tab: &mut SurfacePage) -> Vec<String> {
+    let mut wrong = Vec::new();
+    tab.write("answer", "/how", "by hand");
+    for (name, _, told) in ways() {
+        let says = pressed(server, tab, name, "/").await;
+        judge(name, &says, told.as_ref(), &mut wrong);
+    }
+    for (name, list, _, told) in rows() {
+        let says = pressed(server, tab, name, &format!("{list}/0")).await;
+        judge(name, &says, told.as_ref(), &mut wrong);
+    }
+    let says = pressed(server, tab, "nested", "/app/plants/1/tags/0").await;
+    judge("nested", &says, None, &mut wrong);
+    wrong
+}
+
+#[tokio::test]
+async fn a_press_tells_a_model_what_the_model_wrote_and_what_was_typed_and_names_what_reads_the_applications_data(
+) {
+    let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+    let answer = screen_of_ways();
+    let server = Server::start_on(Desk::new([answer.as_str()]), Arc::clone(&store));
+    let mut tab = server.tab(&[]).await;
+    let events = tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED"),
+        "{:?}",
+        server.app().log()
+    );
+    // The page has the records, and each button brings what it is bound to.
+    assert_eq!(tab.surface("answer").data()["app"], records());
+    let brought = tab.raising("answer", "row", "action", "/app/plants/0");
+    let brought = json!(brought.forwarded_props);
+    assert!(
+        brought.to_string().contains("Fern Secret"),
+        "the press brings the cell: {brought}"
+    );
+    assert_eq!(press_all(&server, &mut tab).await, Vec::<String>::new());
+
+    // The server starts again, and the thread is read from the store: the same holds.
+    let again = Server::start_on(Desk::new([]), store);
+    let mut tab = again.tab(&[]).await;
+    assert_eq!(tab.surface("answer").data()["app"], records());
+    assert_eq!(press_all(&again, &mut tab).await, Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn on_the_applications_own_screen_a_model_is_told_what_was_typed_into_a_field_that_was_always_empty_and_nothing_else(
+) {
+    let server = Server::start(Desk::new([]).with_desk());
+    let mut tab = server.tab(&[]).await;
+    let named = |names: &str| {
+        format!("It also brought {names}, from the application's data, which you are not shown.")
+    };
+    // Nothing is typed: the field is empty, and that is told. What the screen wrote out or placed is not.
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    let rest = named(r#""both", "customer", "name", "topic""#);
+    assert_eq!(
+        server.app().last_asked().1,
+        format!(r#"user: The person pressed "ask" with {{"question":""}}. {rest}"#)
+    );
+    // A person types, and says something: the screen is drawn again with what was typed, and it is still theirs.
+    tab.write("desk", "/question", "How late\u{2028}is it?");
+    tab.write("desk", "/name", "Typed over a record");
+    tab.run(tab.saying("hello")).await.unwrap();
+    assert_eq!(
+        tab.surface("desk").data()["question"],
+        "How late\u{2028}is it?"
+    );
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    let (before, last) = server.app().last_asked();
+    // No text ends its line, and a field that began with a record cannot be told from one.
+    assert_eq!(
+        last,
+        format!(
+            r#"user: The person pressed "ask" with {{"question":"How late\u2028is it?"}}. {rest}"#
+        )
+    );
+    assert!(
+        !last.contains("Secret") && !last.contains("Typed over"),
+        "{last}"
+    );
+    assert_eq!(
+        before,
+        2,
+        "what was said before stands before it: {:?}",
+        server.app().asked.lock().unwrap()
+    );
+
+    // A tab that missed a run of another one has the field as the person left it there, and that is told too.
+    let mut other = server.tab(&[]).await;
+    other.run(other.saying("from another tab")).await.unwrap();
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    assert_eq!(server.app().last_asked().1, last);
+
+    // The screen places a record in the field once. From then on nobody can say whether what comes from there was
+    // typed: a page may still show the record. So the member is the application's for good.
+    server.app().places.store(true, Ordering::Relaxed);
+    tab.run(tab.saying("look it up")).await.unwrap();
+    assert_eq!(tab.surface("desk").data()["question"], "Record Secret");
+    // Also after the field was emptied, and the screen wrote it empty again.
+    server.app().places.store(false, Ordering::Relaxed);
+    tab.write("desk", "/question", "");
+    tab.run(tab.saying("thanks")).await.unwrap();
+    assert_eq!(tab.surface("desk").data()["question"], "");
+    tab.write("desk", "/question", "Typed after a record");
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    let all = named(r#""both", "customer", "name", "question", "topic""#);
+    assert_eq!(
+        server.app().last_asked().1,
+        format!(r#"user: The person pressed "ask". {all}"#)
+    );
+}
+
+#[tokio::test]
+async fn a_document_brings_empty_fields_and_what_is_typed_into_one_is_told() {
+    let server = Server::start(Desk::new([]).with_desk());
+    let ctx = server.talk.serve(&You, "desk", RenderCtx::new()).await;
+    let html = server.page.render(&Orders {}, &ctx).expect("a page");
+    assert!(
+        html.into_parts_unchecked().html.contains("Question"),
+        "the document has the desk"
+    );
+    // The thread has what the document placed before any run: the first press of that page may be its first request.
+    let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+    let stored = server
+        .talk
+        .endpoint()
+        .store()
+        .load("you", id.as_str())
+        .await;
+    let thread = stored.expect("the store works").expect("a thread").thread;
+    assert_eq!(
+        thread.kept("forma.conversation.placed"),
+        Some(&json!({ "desk": ["customer", "name"] }))
+    );
+    let mut tab = server.tab(&[]).await;
+    tab.write("desk", "/question", "From a document");
+    tab.run(tab.pressing("desk", "ask")).await.unwrap();
+    let last = server.app().last_asked().1;
+    assert!(
+        last.starts_with(
+            r#"user: The person pressed "ask" with {"question":"From a document"}. It also"#
+        ),
+        "{last}"
+    );
+}
+
+/// A button of a model with the id and the name of one on the desk.
+const SAME: &str = r#"{"components": [
+  {"id": "root", "component": "Column", "children": ["done"]},
+  {"id": "done", "component": "Button", "child": "label", "action": {"event": {"name": "watered", "context": {"name": "Model literal"}}}},
+  {"id": "label", "component": "Text", "text": "Watered"}
+]}"#;
+
+#[tokio::test]
+async fn two_surfaces_with_the_same_button_are_told_apart_by_who_wrote_them() {
+    let server = Server::start(Desk::new([SAME]).with_desk());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(tab.surface_ids().count(), 2);
+    // What a model wrote out is the model's, and it reads it again.
+    tab.run(tab.pressing("answer", "done")).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "watered" with {"name":"Model literal"}."#
+    );
+    // What the application wrote out on its own screen may be a record, and is named.
+    tab.run(tab.pressing("desk", "done")).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "watered". It also brought "name", from the application's data, which you are not shown."#
+    );
+}
+
+/// A screen of a model with the button `go`, as the one of a [`Form`]. It brings data only where no screen is up yet.
+fn go(x: &str, data: Option<Value>) -> String {
+    let context = json!({ "lit": "yes", "x": { "@path": x } });
+    let components = json!([
+        { "id": "root", "component": "Column", "children": ["go"] },
+        { "id": "go", "component": "Button", "child": "label", "action": { "event": { "name": "go", "context": context } } },
+        { "id": "label", "component": "Text", "text": "Go" },
+    ]);
+    let mut answer = json!({ "components": components });
+    if let Some(data) = data {
+        answer["dataModel"] = data;
+    }
+    answer.to_string()
+}
+
+/// Presses `go`, and gives the sentence that a model would be told.
+async fn went(server: &Server, tab: &mut SurfacePage, surface_id: &str) -> String {
+    tab.run(tab.pressing(surface_id, "go")).await.unwrap();
+    assert_eq!(server.app().log(), Vec::<String>::new());
+    server.app().last_asked().1
+}
+
+const BOTH_NAMED: &str = r#"user: The person pressed "go". It also brought "lit", "x", from the application's data, which you are not shown."#;
+const X_NAMED: &str = r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "x", from the application's data, which you are not shown."#;
+
+#[tokio::test]
+async fn a_page_with_an_older_screen_of_a_model_tells_what_the_model_wrote_out_and_names_the_rest()
+{
+    let data = json!({ "how": "by hand" });
+    let answers = [go("/app/owner", Some(data)), go("/how", None)];
+    let server = Server::start(Desk::new(answers.iter().map(String::as_str)));
+    let mut old = server.tab(&[]).await;
+    old.run(old.saying("draw")).await.unwrap();
+    // In another tab the model binds the same button to its own data. The first one still shows the record there.
+    let mut new = server.tab(&[]).await;
+    new.run(new.saying("draw")).await.unwrap();
+    assert_eq!(went(&server, &mut old, "answer").await, X_NAMED);
+    // The press brought the page the thread's last run, and from there on it is told.
+    let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by hand"}."#;
+    assert_eq!(went(&server, &mut old, "answer").await, told);
+}
+
+#[tokio::test]
+async fn a_page_that_shows_the_applications_screen_where_a_model_drew_since_tells_no_record() {
+    let answer = go("/name", Some(json!({ "name": "by the model" })));
+    let server = Server::start(Desk::new([answer.as_str()]));
+    let record = ("/name", json!("Ann Secret"));
+    server
+        .app()
+        .make(Form::typed_at("/name", "/name", &[record]));
+    let mut old = server.tab(&[]).await;
+    // The screen has no desk any more, and a model draws one with the same button.
+    server.app().make(None);
+    let mut new = server.tab(&[]).await;
+    new.run(new.saying("draw the desk")).await.unwrap();
+    assert_eq!(went(&server, &mut old, "desk").await, X_NAMED);
+    let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by the model"}."#;
+    assert_eq!(went(&server, &mut new, "desk").await, X_NAMED);
+    assert_eq!(went(&server, &mut new, "desk").await, told);
+}
+
+#[tokio::test]
+async fn nothing_is_told_of_a_surface_that_both_the_screen_and_a_model_wrote() {
+    let answers = [go("/app/owner", None), go("/draft", None)];
+    let server = Server::start(Desk::new(answers.iter().map(String::as_str)));
+    let form = || Form::typed_at("/draft", "/draft", &[("/draft", json!(""))]);
+    server.app().make(form());
+    let mut old = server.tab(&[]).await;
+    let told = r#"user: The person pressed "go" with {"x":""}. It also brought "lit", from the application's data, which you are not shown."#;
+    assert_eq!(went(&server, &mut old, "desk").await, told);
+    // The model binds the button of the screen to a record, which the page then has.
+    old.run(old.saying("draw the desk")).await.unwrap();
+    let brought = json!(old.pressing("desk", "go").forwarded_props).to_string();
+    assert!(brought.contains("Ann Secret"), "{brought}");
+    // It binds it back in another tab, and the screen makes its desk again: the first tab still shows the record.
+    let mut new = server.tab(&[]).await;
+    new.run(new.saying("draw the desk")).await.unwrap();
+    assert_eq!(went(&server, &mut old, "desk").await, BOTH_NAMED);
+    assert_eq!(went(&server, &mut new, "desk").await, BOTH_NAMED);
+
+    // The press itself, while the record is what the surface offers.
+    let server = Server::start(Desk::new([answers[0].as_str()]));
+    server.app().make(form());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw the desk")).await.unwrap();
+    assert_eq!(went(&server, &mut tab, "desk").await, BOTH_NAMED);
+}
+
+#[tokio::test]
+async fn wherever_the_store_fails_while_a_model_draws_a_press_tells_no_record_of_a_screens_surface()
+{
+    let form = || Form::typed_at("/draft", "/draft", &[("/draft", json!(""))]);
+    let alone = go("/app/owner", Some(json!({})));
+    let over = go("/app/owner", None);
+    // The model draws over the desk of the screen, or the screen makes its desk after the model did. Then the same tab
+    // presses, at once or after a run of another tab that came to its end.
+    for (is_up, answer) in [(true, &over), (false, &alone)] {
+        for has_other in [false, true] {
+            let (mut drawn_and_lost, mut is_whole) = (0, false);
+            for saves in 1..10 {
+                let case = format!("{is_up} {has_other}, {saves} saves");
+                let store = Filling::new();
+                let on = Arc::clone(&store) as Arc<dyn ThreadStore>;
+                let server = Server::start_on(Desk::new([answer.as_str()]), on);
+                if is_up {
+                    server.app().make(form());
+                }
+                let mut tab = server.tab(&[]).await;
+                store.takes(saves);
+                let events = tab.run(tab.saying("draw the desk")).await.unwrap();
+                store.takes(usize::MAX);
+                is_whole = kinds(&events).last().unwrap() == "RUN_FINISHED";
+                let failed = server.app().log();
+                assert_eq!(failed.len(), usize::from(!is_whole), "{case}: {failed:?}");
+                server.app().make(form());
+                if has_other {
+                    let mut other = server.tab(&[]).await;
+                    other.run(other.saying("hello")).await.unwrap();
+                }
+                let is_drawn = tab.surface_ids().any(|id| id == "desk");
+                let press = is_drawn.then(|| tab.pressing("desk", "go"));
+                let brought = press
+                    .as_ref()
+                    .map(|it| json!(it.forwarded_props).to_string());
+                let is_record = brought.is_some_and(|it| it.contains("Ann Secret"));
+                if let Some(press) = press {
+                    tab.run(press).await.unwrap();
+                    let says = server.app().last_asked().1;
+                    assert!(!says.contains("Secret"), "{case}: {says}");
+                    // Where nothing of the model's arrived, the field is the person's as before.
+                    assert!(is_record || says.contains(r#"{"x":""}"#), "{case}: {says}");
+                }
+                if is_whole {
+                    break;
+                }
+                drawn_and_lost += usize::from(is_record);
+            }
+            assert!(is_whole, "the store had room for all of a run");
+            assert_eq!(drawn_and_lost, 1, "only the end of the run was lost");
+        }
+    }
+}
+
+#[tokio::test]
+async fn on_the_applications_own_screen_an_option_that_was_picked_is_named_and_so_is_a_field_that_it_did_not_write(
+) {
+    let picker = |x: &str, data: &[(&'static str, Value)]| {
+        let options = json!([{ "label": "Ann", "value": "Ann Secret" }]);
+        let field = json!({ "label": "Who", "value": { "@path": "/choice" }, "options": options });
+        Form {
+            field: ("ChoicePicker", field),
+            ..Form::typed_at("/choice", x, data)
+        }
+    };
+    let choice = |value: Value| [("/choice", value)];
+    // As a value of the whole data: a member that is written as `null` is deleted.
+    let null = |member: &str| [("/", json!({ member: null }))];
+    for (form, path, entered) in [
+        (picker("/choice", &[]), "/choice", json!(["Ann Secret"])),
+        (
+            picker("/choice", &choice(json!([]))),
+            "/choice",
+            json!(["Ann Secret"]),
+        ),
+        (
+            picker("/choice", &null("choice")),
+            "/choice",
+            json!(["Ann Secret"]),
+        ),
+        (
+            picker("/choice/0", &null("choice")),
+            "/choice",
+            json!(["Ann Secret"]),
+        ),
+        // Nobody can say what stands in a member that the screen did not write.
+        (
+            Form::typed_at("/draft", "/draft", &[]),
+            "/draft",
+            json!("Tea"),
+        ),
+    ] {
+        let server = Server::start(Desk::new([]));
+        server.app().make(form);
+        let mut tab = server.tab(&[]).await;
+        tab.write("desk", path, entered);
+        assert_eq!(went(&server, &mut tab, "desk").await, BOTH_NAMED);
+    }
+    // A text in a member that the screen wrote empty was typed.
+    for empty in [[("/draft", json!(""))], null("draft")] {
+        let server = Server::start(Desk::new([]));
+        server
+            .app()
+            .make(Form::typed_at("/draft", "/draft", &empty));
+        let mut tab = server.tab(&[]).await;
+        tab.write("desk", "/draft", "Tea");
+        let says = went(&server, &mut tab, "desk").await;
+        assert!(
+            says.starts_with(r#"user: The person pressed "go" with {"x":"Tea"}."#),
+            "{says}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_button_that_the_screen_binds_anew_tells_what_stands_in_the_field_and_not_what_an_older_page_brings(
+) {
+    let server = Server::start(Desk::new([]));
+    let data = [("/name", json!("Ann Secret")), ("/draft", json!(""))];
+    let form = |x: &str| Form {
+        returns_data: true,
+        ..Form::typed_at("/draft", x, &data)
+    };
+    server.app().make(form("/name"));
+    let mut old = server.tab(&[]).await;
+    server.app().make(form("/draft"));
+    let mut new = server.tab(&[]).await;
+    assert_eq!(went(&server, &mut old, "desk").await, BOTH_NAMED);
+    new.write("desk", "/draft", "Tea");
+    let says = went(&server, &mut new, "desk").await;
+    assert!(
+        says.starts_with(r#"user: The person pressed "go" with {"x":"Tea"}."#),
+        "{says}"
+    );
+}
+
+/// A list of the application's plants, each with a button that brings something that the model wrote out and
+/// something from the row.
+const WATERED: &str = r#"{"components": [
+  {"id": "root", "component": "List", "children": {"componentId": "done", "path": "/app/plants"}},
+  {"id": "done", "component": "Button", "child": "label", "action": {"event": {"name": "watered", "context": {"how": "today", "name": {"@path": "name"}}}}},
+  {"id": "label", "component": "Text", "text": "Watered"}
+]}"#;
+
+#[tokio::test]
+async fn the_sentence_that_the_readme_gives_for_a_press_is_the_one_that_a_model_is_told() {
+    let server = Server::start(Desk::new([WATERED]));
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    let says = pressed(&server, &mut tab, "done", "/app/plants/0").await;
+    let sentence = r#"The person pressed "watered" with {"how":"today"}. It also brought "name", from the application's data, which you are not shown."#;
+    assert_eq!(says, format!("user: {sentence}"));
+    let readme = include_str!("../README.md");
+    assert!(
+        readme.contains(&format!("`{sentence}`")),
+        "the README quotes the sentence"
+    );
+}
+
+#[tokio::test]
+async fn asked_is_what_was_said_in_the_thread_in_order_and_nothing_when_nothing_is_asked() {
+    let server = Server::start(Desk::new([SAME]).with_desk());
+    let mut tab = server.tab(&["book"]).await;
+    // A page that opens asks for the screen: `reply` is not called. Words are the last of the history.
+    tab.run(tab.saying("good morning")).await.unwrap();
+    // Words with nothing in them are left out of what a model is asked: a provider refuses such a text.
+    tab.run(tab.saying("   ")).await.unwrap();
+    assert_eq!(
+        server.app().last_asked(),
+        (1, "assistant: You said good morning.".to_owned())
+    );
+    tab.run(tab.saying("a seat")).await.unwrap();
+    let asked = server.app().asked.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        asked,
+        [
+            "user: good morning",
+            "assistant: You said good morning.",
+            "assistant: You said    .",
+            "user: a seat"
+        ]
+    );
+    // The result of a tool is no sentence, and a request that brings only that asks nothing.
+    tab.run(tab.returning(|_| Ok(json!("12A")))).await.unwrap();
+    assert_eq!(server.app().last_asked(), (0, String::new()));
+    // A press that was refused asks nothing either.
+    let mut press = tab.pressing("desk", "done");
+    press.forwarded_props.as_mut().unwrap()["a2uiAction"]["userAction"]["name"] = json!("forged");
+    tab.run(press).await.unwrap();
+    assert_eq!(server.app().last_asked(), (0, String::new()));
+    assert_eq!(
+        server.app().log().len(),
+        1,
+        "the refused press is in the log"
+    );
+    // The next sentence has all that was said before it, without the call and its result.
+    tab.run(tab.saying("thanks")).await.unwrap();
+    let asked = server.app().asked.lock().unwrap().last().cloned().unwrap();
+    assert_eq!(
+        asked,
+        [
+            "user: good morning",
+            "assistant: You said good morning.",
+            "assistant: You said    .",
+            "user: a seat",
+            "assistant: I asked the page.",
+            "assistant: Booked.",
+            "user: thanks"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_page_runs_a_tool_in_one_call_and_a_tool_that_it_does_not_offer_sends_nothing() {
+    let server = Server::start(Desk::new([]));
+    let mut tab = server.tab(&["book", "pay"]).await;
+    let events = tab.run(tab.saying("a seat")).await.unwrap();
+    // One call went out, whole. The page does not offer `fly`: nothing was sent for it, and the run went on.
+    let sent = calls(&events);
+    let [(id, name, arguments)] = &sent[..] else {
+        panic!("one call: {sent:?}")
+    };
+    assert!(id.ends_with("/call-1"), "{id}");
+    assert_eq!(
+        (name.as_str(), arguments.as_str()),
+        ("book", r#"{"seats":1}"#)
+    );
+    assert_eq!(
+        kinds(&events)
+            .iter()
+            .filter(|kind| *kind == "TOOL_CALL_END")
+            .count(),
+        1
+    );
+    assert_eq!(*server.app().seen.lock().unwrap(), ["true false"]);
+    assert_eq!(tab.last_words(), "I asked the page.");
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    // The next request brings what the tool gave, under the name of the tool.
+    tab.run(tab.returning(|_| Ok(json!("12A")))).await.unwrap();
+    assert_eq!(server.app().seen.lock().unwrap()[1], "\"12A\" false");
+    assert_eq!(tab.last_words(), "Booked.");
+
+    // Two calls of one run have two ids, and of two results of one tool `result` is the last.
+    let events = tab.run(tab.saying("two seats")).await.unwrap();
+    let sent = calls(&events);
+    assert_eq!(sent.len(), 2);
+    assert_ne!(sent[0].0, sent[1].0);
+    let seats = |call: &forma_ag_ui::types::ToolCall| Ok(json!(call.function.arguments));
+    tab.run(tab.returning(seats)).await.unwrap();
+    assert_eq!(
+        server.app().seen.lock().unwrap()[2],
+        "\"{\\\"seats\\\":2}\" false"
+    );
+}
+
+/// Two screens of a model.
+const FIRST: &str =
+    r#"{"components": [{"id": "root", "component": "Text", "text": "The first screen"}]}"#;
+const SECOND: &str =
+    r#"{"components": [{"id": "root", "component": "Text", "text": "The second screen"}]}"#;
+/// A component that no catalog has.
+const WRONG: &str = r#"{"components": [{"id": "root", "component": "Carousel"}]}"#;
+
+fn text(tab: &SurfacePage, surface_id: &str) -> String {
+    let root = tab.surface(surface_id).component("root").expect("a root");
+    root["text"].as_str().unwrap_or_default().to_owned()
+}
+
+#[tokio::test]
+async fn a_model_draws_in_one_call_with_the_screen_first_and_each_request_is_told_to_the_log() {
+    let server = Server::start(Desk::new([WRONG, FIRST, SECOND, FIRST, SECOND]).with_desk());
+    let mut tab = server.tab(&[]).await;
+    server.app().model.order.lock().unwrap().clear();
+    let events = tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(text(&tab, "answer"), "The first screen");
+    // The application's own screen came first, once, because this turn had not shown it: the model draws on a page
+    // that has it.
+    assert_eq!(
+        *server.app().model.order.lock().unwrap(),
+        ["screen", "model"]
+    );
+    assert!(tab.surface("desk").component("ask").is_some());
+    // A request that was refused and its repair: each has its line, once, when the drawing is over.
+    let lines = server.app().attempts();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(
+        lines[0].starts_with("refused [\"") && lines[0].ends_with("100 tokens in, 10 out"),
+        "{lines:?}"
+    );
+    assert_eq!(lines[1], "valid, 100 tokens in, 10 out");
+
+    // The model writes over the surface that it wrote in an earlier run: it is told what is up, and changes it.
+    tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(text(&tab, "answer"), "The second screen");
+    let requests = server.app().model.recorded.asked();
+    let Some(Message::User(up)) = requests[2].messages.last() else {
+        panic!("what the kit says of the screen")
+    };
+    assert!(
+        up.starts_with("A screen is up. Change it.") && up.contains("The first screen"),
+        "{up}"
+    );
+    assert_eq!(server.app().attempts(), ["valid, 100 tokens in, 10 out"]);
+
+    // Two drawings in one turn, for two surfaces: both are whole, and both can be used.
+    let events = tab.run(tab.saying("draw two")).await.unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(
+        (text(&tab, "answer"), text(&tab, "second")),
+        (
+            "The first screen".to_owned(),
+            "The second screen".to_owned()
+        )
+    );
+    assert_eq!(server.app().attempts().len(), 2);
+    assert_eq!(server.app().log(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_drawing_on_an_id_of_its_own_tells_a_model_no_record_of_the_applications_screen() {
+    // What the docs of `draw` and AS-29 warn of: on a surface of the screen a model is told what stands outside `/app`.
+    for (says, is_told) in [("draw", false), ("draw the desk", true)] {
+        let server = Server::start(Desk::new([go("/how", None).as_str(); 3]).with_desk());
+        let mut tab = server.tab(&[]).await;
+        // Whatever becomes of the answer: this is about the question.
+        tab.run(tab.saying(says)).await.unwrap();
+        let requests = server.app().model.recorded.asked();
+        let words = |message: &Message| match message {
+            Message::User(words) | Message::Assistant(words) => words.clone(),
+            _ => String::new(),
+        };
+        let told: String = requests[0].messages.iter().map(words).collect();
+        assert!(told.contains("/app"), "{told}");
+        for record in ["Ann Secret", "Bob Secret"] {
+            // The owner under `/app` is an Ann too, and is told in neither case.
+            assert_eq!(told.contains(record), is_told, "{says}: {told}");
+        }
+        assert!(!told.contains("Fern Secret"), "{told}");
+    }
+}
+
+#[tokio::test]
+async fn a_model_that_fails_leaves_the_surface_as_it_was_and_the_reply_can_go_on_by_its_rules() {
+    let server = Server::start(Desk::new([SAME]));
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    server.app().attempts();
+    let before = json!(tab.surface("answer").component("done"));
+    // The provider is down. The reply tells the person in its own words, and the run ends in order.
+    let events = tab.run(tab.saying("draw, or say so")).await.unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(tab.last_words(), "I cannot draw that now.");
+    assert_eq!(
+        json!(tab.surface("answer").component("done")),
+        before,
+        "the surface is what it was"
+    );
+    assert_eq!(server.app().attempts(), ["no answer, ? tokens in, ? out"]);
+    // The surface can be used again: its button is taken, and nothing is in the log.
+    tab.run(tab.pressing("answer", "done")).await.unwrap();
+    let (_, last) = server.app().last_asked();
+    assert_eq!(
+        last,
+        r#"user: The person pressed "watered" with {"name":"Model literal"}."#
+    );
+    assert_eq!(server.app().log(), Vec::<String>::new());
+
+    // A reply that gives the error back ends the run with it. The log has the provider's words, and the page has none.
+    let events = tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_ERROR"));
+    assert_eq!(json!(tab.surface("answer").component("done")), before);
+    let log = server.app().log();
+    assert_eq!(
+        log,
+        ["REPLY_FAILED in the thread ".to_owned()
+            + &tab.request().thread_id
+            + ": the model did not answer: the provider is down, key sk-secret"]
+    );
+    let sent = json!(events).to_string();
+    assert!(
+        !sent.contains("provider") && !sent.contains("sk-secret"),
+        "{sent}"
+    );
+    assert_eq!(server.app().attempts(), ["no answer, ? tokens in, ? out"]);
+
+    // No answer is valid, repairs included: the same, with a line for each request.
+    let server = Server::start(Desk::new([WRONG, WRONG, WRONG]));
+    let mut tab = server.tab(&[]).await;
+    let events = tab.run(tab.saying("draw, or say so")).await.unwrap();
+    assert_eq!(
+        kinds(&events).last().map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(tab.last_words(), "I cannot draw that now.");
+    assert_eq!(
+        tab.surface_ids().count(),
+        0,
+        "a screen that was new is gone"
+    );
+    assert_eq!(server.app().attempts().len(), 3);
+}
+
+#[tokio::test]
+async fn what_the_application_cannot_place_is_its_own_mistake_and_no_model_is_asked() {
+    let server = Server::start(Desk::new([FIRST]));
+    let mut tab = server.tab(&[]).await;
+    let events = tab
+        .run(tab.saying("draw what cannot be placed"))
+        .await
+        .unwrap();
+    assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_ERROR"));
+    let log = server.app().log();
+    assert!(
+        log.len() == 1
+            && log[0].contains("a surface cannot be painted")
+            && log[0].contains("no name"),
+        "{log:?}"
+    );
+    assert!(server.app().model.recorded.asked().is_empty());
+    assert_eq!(server.app().attempts(), Vec::<String>::new());
+    // The error of a table is the application's own too, and `?` takes it.
+    tab.run(tab.saying("a table of nothing")).await.unwrap();
+    let log = server.app().log();
+    assert!(
+        log.len() == 1 && log[0].starts_with("REPLY_FAILED") && log[0].contains("name"),
+        "{log:?}"
+    );
+}
+
+#[tokio::test]
+async fn the_person_leaves_while_the_model_writes_and_the_log_has_the_attempt_with_what_is_known_of_it(
+) {
+    let stopped = Arc::new(Notify::new());
+    let mut app = Desk::new([FIRST]);
+    app.model.stops = Some(Arc::clone(&stopped));
+    let server = Server::start(app);
+    let mut tab = server.tab(&[]).await;
+    tokio::select! {
+        _ = tab.run(tab.saying("draw")) => panic!("the model never ends its answer"),
+        () = stopped.notified() => assert!(server.app().attempts().is_empty(), "the run is still open"),
+    }
+    // The page that is loaded next has the thread to itself, so the run of the first one is over.
+    server.tab(&[]).await;
+    assert_eq!(server.app().attempts(), ["unfinished, ? tokens in, ? out"]);
+}

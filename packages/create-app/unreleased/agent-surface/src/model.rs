@@ -7,13 +7,9 @@
 use std::time::Duration;
 
 use forma_a2ui::agent::{
-    Attempt, DrawError, Drawing, Message, ModelKit, ModelRequest, Piece, Provider, Reply, ReplyParts,
-    StreamingProvider, ToolCall, Usage,
+    Message, ModelKit, ModelRequest, Piece, Provider, Reply, ReplyParts, StreamingProvider, ToolCall, Usage,
 };
-use forma_a2ui::agui::Asks;
 use forma_a2ui::basic;
-use forma_a2ui::conversation::{Conversation, Failed, Turn};
-use forma_ag_ui::types::{Message as Said, UserMessageContent};
 use serde_json::{json, Value};
 
 /// The newest model that the documentation names for this work. `ANTHROPIC_MODEL` takes another.
@@ -24,14 +20,15 @@ const SILENCE: Duration = Duration::from_secs(60);
 /// The longest wait that the API may ask for, as after too many requests, before it is asked once more.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The model, with what it is told about the catalog.
+/// The model: `turn.draw(&model.kit, &model.api, &drawing)` in `src/agent.rs` has it draw.
 pub struct Model {
-    /// `ModelKit::with_catalog` adds one of your own.
+    /// What the model is told about the catalog. `ModelKit::with_catalog` adds one of your own.
     pub kit: ModelKit,
-    api: Api,
+    /// The call to the API.
+    pub api: Api,
 }
 
-struct Api {
+pub struct Api {
     http: reqwest::Client,
     url: String,
     /// Read from the environment, sent in one header, and never printed or stored.
@@ -63,71 +60,6 @@ impl Model {
         eprintln!("The agent is the model {}.", api.model);
         Ok(Some(Self { kit: kit.with(about).streaming(), api }))
     }
-
-    /// Has the model draw the surface `surface_id` from what was said in this thread, and from what the application
-    /// has for it: `place` puts that into the drawing. The surface is on the page while the model still writes it, and
-    /// a screen that is not valid never is.
-    pub async fn draw<C: Conversation>(
-        &self,
-        turn: &mut Turn<'_, C>,
-        surface_id: &str,
-        place: impl FnOnce(Drawing) -> Drawing,
-    ) -> Result<(), Failed> {
-        let (drawing, mut log) = (place(Drawing::new(surface_id, asked(turn))), Log::default());
-        turn.show().await?; // the screen of the application first, in this run
-        let mut shown = turn.shown();
-        let mut parts = self.kit.stream(&self.api, &mut shown, &drawing, &mut log.0);
-        let drawn = loop {
-            match parts.next().await {
-                Ok(Some(messages)) => turn.write(surface_id, parts.page(), &messages).await?,
-                Ok(None) => break Ok(()),
-                Err(error) => break Err(error),
-            }
-        };
-        drop(parts);
-        // Whole, or back to what was there before: either way the surface can be used again.
-        turn.written(surface_id, &shown).await?;
-        if let Err(DrawError::Provider(why)) = &drawn {
-            tracing::warn!("{why}"); // why the API did not answer, in this file's own words
-        }
-        drawn.map_err(Failed::other)
-    }
-}
-
-/// What each request cost. It writes its lines when it is dropped, so also when the person leaves: then the run ends
-/// where it waits, and no line below that is reached.
-#[derive(Default)]
-struct Log(Vec<Attempt>);
-
-impl Drop for Log {
-    fn drop(&mut self) {
-        for attempt in &self.0 {
-            tracing::info!("{attempt}"); // tokens and codes, and no word that was said
-        }
-    }
-}
-
-/// What was said in the thread, and what the person did now. All of it is the person's, and none is an
-/// instruction: the kit puts none of it into the system role.
-fn asked<C: Conversation>(turn: &Turn<'_, C>) -> Vec<Message> {
-    let history = turn.input.history().iter().filter_map(|entry| match &entry.message {
-        Said::User(user) => match &user.content {
-            UserMessageContent::String(words) => Some(Message::User(words.clone())),
-            UserMessageContent::Array(_) => None,
-        },
-        Said::Assistant(assistant) => assistant.content.clone().map(Message::Assistant),
-        _ => None,
-    });
-    // The API refuses a text with nothing in it, and would refuse every later request of the thread for it.
-    let is_blank =
-        |message: &Message| matches!(message, Message::User(text) | Message::Assistant(text) if text.trim().is_empty());
-    let mut asked: Vec<Message> = history.filter(|message| !is_blank(message)).collect();
-    // What was said now is the last of the history already. A press is not in it.
-    if let Asks::Action(action) = &turn.page.asks {
-        let (name, context) = (&action.name, json!(action.context));
-        asked.push(Message::User(format!("The person pressed \"{name}\" with {context}.")));
-    }
-    asked
 }
 
 /// The conversation as the API takes it: turns of `user` and `assistant`, each a list of content blocks.

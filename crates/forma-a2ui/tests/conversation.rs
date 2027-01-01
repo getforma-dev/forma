@@ -613,6 +613,16 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         store: Arc<dyn ThreadStore>,
         places: &[&'static str],
     ) -> Result<Self, StartError> {
+        Self::start_on(app, store, places, ORIGIN)
+    }
+
+    /// The same, for an application that names this as its public origin.
+    fn start_on(
+        app: C,
+        store: Arc<dyn ThreadStore>,
+        places: &[&'static str],
+        origin: &str,
+    ) -> Result<Self, StartError> {
         let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
         let setup = Setup {
@@ -621,7 +631,7 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             file: &file,
             page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
             places,
-            origin: ORIGIN,
+            origin,
             path: "/orders",
             label: "Assistant",
             locale: "en",
@@ -1482,6 +1492,146 @@ async fn a_place_that_the_page_does_not_have_stops_the_server_before_it_listens(
         Some(StartError::NoPlace)
     ));
     assert!(Server::start_at(Shop::default(), store(), &["orders"]).is_ok());
+}
+
+/// What the agent's route answers to a request that a proxy passed on: the `Host` is the proxy's, and the browser
+/// sent no `Sec-Fetch-Site`.
+async fn behind_a_proxy(server: &Server<Shop>, origin: &str) -> StatusCode {
+    let page = server.tab("ann", "shopping").await;
+    let body = serde_json::to_vec(&page.saying("Tea")).unwrap();
+    let request = Request::post("/agent")
+        .header("host", "10.0.0.7:8080")
+        .header("origin", origin)
+        .header("x-visitor", "ann")
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let router = Router::new().route("/agent", server.talk.agent());
+    let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8_lossy(&body);
+    match status {
+        StatusCode::OK => assert!(body.contains("RUN_FINISHED"), "{body}"),
+        _ => assert!(body.contains("CROSS_SITE"), "{status}: {body}"),
+    }
+    status
+}
+
+#[tokio::test]
+async fn the_origin_of_the_setup_is_let_in_behind_a_proxy_and_no_other_origin_is() {
+    let server = shop();
+    assert_eq!(behind_a_proxy(&server, ORIGIN).await, StatusCode::OK);
+    assert_eq!(
+        server.state("ann", "shopping").await["items"],
+        json!(["Tea"])
+    );
+    // Nothing else is let in by it: not another site, not another scheme or port of this one, and no `null`.
+    for other in [
+        "https://evil.example",
+        "null",
+        "http://app.example",
+        "https://app.example:8443",
+        "https://app.example.evil.example",
+        "https://sub.app.example",
+    ] {
+        let status = behind_a_proxy(&server, other).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{other}");
+    }
+    assert_eq!(
+        server.state("ann", "shopping").await["items"],
+        json!(["Tea"])
+    );
+}
+
+#[tokio::test]
+async fn an_origin_that_a_browser_writes_otherwise_stops_the_start_and_the_error_says_what_to_write(
+) {
+    let start = |origin: &str| {
+        let store = Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>;
+        let started = Server::start_on(Shop::default(), store, &["orders"], origin);
+        match started.err() {
+            None => None,
+            Some(StartError::Origin(says)) => Some(says),
+            Some(other) => panic!("{origin:?} stops the start with {other}"),
+        }
+    };
+    // As a browser writes `location.origin`.
+    for origin in [
+        "https://shop.example",
+        "https://shop.example:8443",
+        "http://shop.example:443",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://[::1]:3000",
+        "http://[::ffff:102:304]",
+        "http://[::102:304]",
+        "http://[1:0:0:2::3]",
+        "http://[1:0:2:3:4:5:6:7]",
+        // A last part that is no number in hexadecimal either.
+        "https://shop.0xyz",
+    ] {
+        assert_eq!(start(origin), None, "{origin}");
+    }
+    // The same origin, written differently: the error names the value and what to write.
+    for (origin, written) in [
+        ("https://shop.example/app", "https://shop.example"),
+        ("https://shop.example/", "https://shop.example"),
+        ("https://shop.example?a=1", "https://shop.example"),
+        ("https://Shop.Example", "https://shop.example"),
+        ("HTTPS://shop.example", "https://shop.example"),
+        ("https://shop.example:443", "https://shop.example"),
+        ("http://shop.example:80", "http://shop.example"),
+        ("http://shop.example:080", "http://shop.example"),
+        ("https://shop.example:", "https://shop.example"),
+        ("http://[0:0:0:0:0:0:0:1]:3000", "http://[::1]:3000"),
+        ("http://[::ffff:1.2.3.4]", "http://[::ffff:102:304]"),
+        ("http://[::1.2.3.4]", "http://[::102:304]"),
+        ("http://[1:0:2:3:4:5:6::]", "http://[1:0:2:3:4:5:6:0]"),
+    ] {
+        let says = start(origin).unwrap_or_else(|| panic!("{origin:?} was taken"));
+        let named = says.contains(&format!("Setup::origin is {origin:?}"));
+        let expected = says.contains(&format!("writes that origin as {written:?}"));
+        assert!(named && expected, "{origin}: {says}");
+        // Only a path is sent elsewhere.
+        let has_path = origin == "https://shop.example/app";
+        assert_eq!(says.contains("Setup::path"), has_path, "{says}");
+    }
+    // No origin at all.
+    for origin in [
+        "",
+        "*",
+        "null",
+        "shop.example",
+        "//shop.example",
+        "ftp://shop.example",
+        "https://",
+        "https:///app",
+        "https://*.shop.example",
+        "https://user@shop.example",
+        "https://shop.example:99999",
+        "https://shop.example:port",
+        "https://shop.example:+80",
+        "https://shop example",
+        "https://127.1",
+        "http://0x7f000001",
+        "http://127.0.0.0x1",
+        "http://127.0.0.0X1",
+        "http://127.0.0.0x",
+        "https://[::1",
+        "https://gr\u{f6}\u{df}e.example",
+        "https://shop.example\nhttps://evil.example",
+    ] {
+        let says = start(origin).unwrap_or_else(|| panic!("{origin:?} was taken"));
+        let named = says.contains(&format!("Setup::origin is {origin:?}, which is no origin"));
+        assert!(
+            named && says.contains("\"https://shop.example\""),
+            "{origin}: {says}"
+        );
+        // Who wrote a name as people read it is told how to find the spelling of a browser.
+        let is_international = origin.contains("gr\u{f6}\u{df}e");
+        assert_eq!(says.contains("xn--"), is_international, "{says}");
+    }
 }
 
 #[tokio::test]

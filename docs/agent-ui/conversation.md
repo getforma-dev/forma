@@ -256,7 +256,7 @@ the press, if the request brings one of that name, with its values. So `reply` b
 ```rust
 if let Some(press) = turn.pressed("take_off") {
     // The name is what the page sent. One that is not on the list, or not any more, takes nothing off it.
-    let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let name = press.text("name");
     if let Some(at) = turn.state.things.iter().position(|thing| *thing == name) {
         turn.state.things.remove(at);
     }
@@ -273,7 +273,7 @@ Then comes one more thing:
 ```rust
 // One more thing: typed into the field and sent with the button, or said in words.
 let said = turn.said().map(str::to_owned);
-let typed = turn.pressed("add").and_then(|add| add.context.get("name")?.as_str().map(str::to_owned));
+let typed = turn.pressed("add").map(|add| add.text("name").to_owned());
 // A person typed it, so it is held to what a thing can be.
 let thing: String = typed.or(said).unwrap_or_default().trim().chars().take(LONGEST).collect();
 if thing.is_empty() {
@@ -572,8 +572,8 @@ A press while there is no network at all does not leave the page. The outcome is
   visitor shares one thread.
 - **Keep the threads somewhere.** `MemoryThreadStore` loses them when the server stops. Write a `ThreadStore` over
   your database, and let old threads expire.
-- **Name your public origin**, in `Setup`, from your configuration and never from a request. A request from another
-  site is refused before its body is read.
+- **Name your public origin**, in `Setup`, from your configuration and never from a request, as a browser writes
+  it: `https://shop.example`, with no path. A request from another site is refused before its body is read.
 - **Decide who may do what, in `reply`.** A press says what a person wants, and not that they may.
 - **Bound what a person sends**: the length of a name, the range of a number.
 - **Ask before what cannot be undone.**

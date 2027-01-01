@@ -52,9 +52,13 @@ mod stream;
 mod tool;
 mod usage;
 
+#[cfg(feature = "conversation")]
+pub(crate) use answer::APP;
 pub use draw::{Attempt, DrawError, Drawing, ModelKit, Outcome, MAX_REPAIRS};
 pub use model::{Content, Message, ModelRequest, Provider, Reply, ToolCall};
 pub use recorded::{Asked, NothingRecorded, Recorded, RecordedParts};
+#[cfg(feature = "conversation")]
+pub(crate) use shape::{one_line, quoted, MAX_SHAPE};
 pub use stream::{Piece, ReplyParts, Stream, StreamingProvider};
 pub use tool::ToolDefinition;
 pub use usage::{Part, Usage};

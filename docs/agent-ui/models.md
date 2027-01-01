@@ -55,40 +55,34 @@ impl Provider for Hosted {
 | `cut_off` | Whether the answer ended at a length limit. Such an answer is not used, also when it can be read |
 | `usage` | The tokens of the request and of the answer, as your provider counted them. `None` for a count that it did not give |
 
-Each request costs money, so what it cost goes to your log, also when the person leaves in the middle:
-
-```rust
-/// What each request cost, for your log. It writes its lines when it is dropped, so also when the person leaves: then
-/// the run ends where it waits, and no line below that is reached.
-#[derive(Default)]
-struct Log(Vec<Attempt>);
-
-impl Drop for Log {
-    fn drop(&mut self) {
-        for attempt in &self.0 {
-            eprintln!("{attempt}"); // tokens and codes, and no word that was said
-        }
-    }
-}
-```
+The screen is sent while the answer still arrives. For that your provider implements `StreamingProvider` beside
+`Provider`: it says which tool is called, gives the next bytes of the arguments as they come, and the tokens at the
+end. How that is read from a stream differs from provider to provider. The starter's `src/model.rs` has a whole one,
+and the documentation of the trait has another.
 
 Then `reply` has the model draw. The agent keeps the kit and the provider, as `kit` and `model`:
 
 ```rust
 async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
-    let Some(words) = turn.said() else {
-        return Ok(());
-    };
-    let drawing = Drawing::new("answer", vec![Message::User(words.to_owned())]);
-    turn.show().await?; // the screen of the application first, in this run
-    let mut shown = turn.shown(); // the page as the thread was shown it: the model draws on that
-    let mut log = Log::default();
-    let drawn = self.kit.draw(&self.model, &mut shown, &drawing, &mut log.0).await;
-    if let Ok(messages) = &drawn {
-        turn.write("answer", &shown, messages).await?;
+    let asked = turn.asked(); // what was said in this thread
+    if asked.is_empty() {
+        return Ok(()); // nothing was said or pressed, or the press was refused
     }
-    turn.written("answer", &shown).await?; // whole, or not at all: now it can be used
-    drawn.map(drop).map_err(Failed::other)
+    turn.draw(&self.kit, &self.model, &Drawing::new("answer", asked)).await
+}
+```
+
+`turn.draw` shows your own screen first, sends each part of the model's screen as it comes, and leaves the surface
+whole at the end, or as it was before a model that failed.
+[The README of the crate](../../crates/forma-a2ui/README.md#in-a-conversation) has the same by hand, for an agent
+that does something between the parts.
+
+Each request costs money, so what it cost goes to your log, also when the person leaves in the middle. That is one
+more function of the `Conversation`:
+
+```rust
+fn attempted(&self, attempt: &Attempt) {
+    eprintln!("{attempt}"); // tokens and codes, and no word that was said
 }
 ```
 
@@ -105,7 +99,7 @@ its arguments:
 ```
 
 In the frame with your label the person sees the heading **Repot a fern** and a numbered list of three steps. The
-page got the screen in one event, whole. The whole agent is one file,
+whole agent is one file,
 [`models.rs`](../../crates/forma-a2ui/tests/guides/models.rs), where tests run every line of Rust on this page against
 recorded answers. There is such a model for your own tests, `forma_a2ui::agent::Recorded`, with no key and no network.
 
@@ -159,44 +153,15 @@ request costs: you pay for it, and the person waits for a whole second answer. N
 page meanwhile. In our recordings three of 200 drawings needed a repair, and one repair was enough each time
 ([below](#how-well-it-works)).
 
-After the third wrong answer `draw` gives an error, which prints as `the model gave no valid screen`. With
-`Failed::other` the run ends with it. The person reads
-`The assistant could not finish. Look at the page before you try again.`, and the reason is in your log.
+After the third wrong answer `turn.draw` gives `Failed::Model`, which prints as `the model gave no valid screen`, and
+the run ends with it. The person reads `The assistant could not finish. Look at the page before you try again.`, and
+the reason is in your log. A `reply` that goes on by its rules then matches on `Err(Failed::Model(_))`.
 
 ## While the model writes
 
-A model takes seconds to write a screen. `stream` in place of `draw` gives the messages for the page while the answer
-still arrives, so the heading is there long before the last step. The kit gets one more word, `.streaming()` after
-`.with(ABOUT)`, which tells the model to write in the order in which a person reads. And the agent gets a function
-that sends each part as it comes:
-
-```rust
-/// Has the model draw, and sends each part of the screen while the answer still arrives.
-async fn draw(&self, turn: &mut Turn<'_, Self>, drawing: &Drawing) -> Result<(), Failed> {
-    turn.show().await?; // the screen of the application first, in this run
-    let mut shown = turn.shown();
-    let mut log = Log::default();
-    let mut parts = self.kit.stream(&self.model, &mut shown, drawing, &mut log.0);
-    let drawn = loop {
-        match parts.next().await {
-            Ok(Some(messages)) => turn.write("answer", parts.page(), &messages).await?,
-            Ok(None) => break Ok(()),
-            Err(error) => break Err(error),
-        }
-    };
-    drop(parts);
-    // Whole, or back to what was there before: either way the surface can be used again.
-    turn.written("answer", &shown).await?;
-    if let Err(DrawError::Provider(why)) = &drawn {
-        eprintln!("{why}"); // why your provider did not answer, in the words of your own client
-    }
-    drawn.map_err(Failed::other)
-}
-```
-
-For this your provider implements `StreamingProvider` beside `Provider`: it says which tool is called, gives the next
-bytes of the arguments as they come, and the tokens at the end. How that is read from a stream differs from provider
-to provider. The starter's `src/model.rs` has a whole one, and the documentation of the trait has another.
+A model takes seconds to write a screen. `turn.draw` gives the page each part while the answer still arrives, so the
+heading is there long before the last step. The kit gets one more word, `.streaming()` after `.with(ABOUT)`, which
+tells the model to write in the order in which a person reads.
 
 | When | What the person sees |
 |---|---|
@@ -204,7 +169,7 @@ to provider. The starter's `src/model.rs` has a whole one, and the documentation
 | The answer is wrong | What the page shows stays while the model writes again. The repair is drawn whole, and the page gets the difference |
 | No answer is valid, or your provider fails | The page is taken back to where it was before the drawing. A screen that was new is gone, and one that was changed is as it was. Then the run ends with the error |
 | The person leaves, or loads the page again | The run ends with the page that asked, and the request to your provider with it. The next request takes the half screen away, and the person reads `The assistant did not finish its last answer. Ask again.` |
-| A button is on the screen | It cannot be used before `turn.written(..)`: its label may be the new one while its action is still the old one |
+| A button is on the screen | It cannot be used before the drawing is over: its label may be the new one while its action is still the old one |
 
 ## A change to a screen that is up
 
@@ -218,10 +183,17 @@ components that are there. The model sends only what changes:
 ]}
 ```
 
-The model has to know what was said before. `asked(turn)` makes the messages of a `Drawing` from the thread: each
-sentence of the person and of the agent, from `turn.input.history()`, and a press as one more sentence, such as
-`The person pressed "watered" with {"name":"Monstera"}.` It is twenty lines of
-[the file of this page](../../crates/forma-a2ui/tests/guides/models.rs), and the starter has the same.
+The model has to know what was said before. `turn.asked()` makes the messages of a `Drawing` from the thread: each
+sentence of the person and of the agent, and a press as one more sentence.
+
+**A press tells the model what the model wrote and what the person typed, and names the rest.** An entry of the
+context that the model wrote out, or bound to its own data or to a field, is told with its value. One that reads your
+records under `/app`, in any way, is named and not told: `The person pressed "watered". It also brought "name", from
+the application's data, which you are not shown.` So a record that you placed for the page does not reach your
+provider by a press. On a page that missed a run only what the model wrote out is told, because the page may show an
+older screen. On a surface of your own screen only a text is told that a person typed into a field which you always
+wrote as `""`. A choice is named, because its options are your words. What `reply` wants the model to know beyond that,
+it says in a `Message::User` of its own.
 
 **A button that a model wrote can raise any name, with any context, behind any label.** The checks hold the screen to
 the catalog, and not to the truth. So `reply` decides by the name and the context of a press, never by what the button
@@ -232,7 +204,7 @@ page `ABOUT` gets one more sentence:
 ```rust
 if let Some(press) = turn.pressed("watered").filter(|press| press.surface_id == "answer") {
     // A model wrote this button, so its name and its context are a wish. Look the plant up.
-    let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default();
+    let name = press.text("name");
     let plants = plants_of(turn.owner);
     if !plants.as_array().into_iter().flatten().any(|plant| plant["name"] == name) {
         turn.refuse("NO_SUCH_PLANT");
@@ -248,14 +220,14 @@ The plants of a person are in your database. `with_data` places them under `/app
 model is told their shape and no value, and binds to them. The rest of `reply`:
 
 ```rust
-let asked = asked(turn);
+let asked = turn.asked();
 if asked.is_empty() {
     return Ok(()); // nothing was said or pressed, or the press was refused
 }
 // What your query returned. The model is told its shape, and no value of it.
 let plants = plants_of(turn.owner);
 let drawing = Drawing::new("answer", asked).with_data(json!({ "plants": plants }));
-self.draw(turn, &drawing).await
+turn.draw(&self.kit, &self.model, &drawing).await
 ```
 
 The model reads `{plants: {every_days: number; last: string; name: string}[] /* 3 items */}`. Asked
@@ -283,7 +255,7 @@ The model reads `{plants: {every_days: number; last: string; name: string}[] /* 
 |---|---|
 | What the model is told | The names of the members, their types, and how long each list is. So do not use the data of a person as names. An object with more than 100 members is told without its names |
 | What the model cannot do | Write under `/app`, or bind to a path that is not there. Both are refused, and repaired |
-| What the model reads after a press | The context of the press, which `asked` tells it: here the name of that one plant. Leave the context out of the sentence if that is too much |
+| What the model reads after a press | That `watered` was pressed, and that it brought `name`. The name of the plant is your record, so `reply` has it and the model does not |
 | A field that is bound under `/app` | The page has what the person typed, and the server has your value. Each drawing with `with_data` sends the data again, and so takes back what was typed. What comes back from there is the person's: check it as any input |
 | A sentence about the data | The model has seen no value, so it cannot say which plant is next. Say that yourself, in a message of the `Drawing`, or sort the records before you place them |
 
@@ -355,9 +327,8 @@ every setting, with `.whole_schema()` on the kit. Neither schema is the judge, a
 
 ## The log of an attempt
 
-The kit writes each request to your provider into the list that you give it, and `Log` prints the list when it is
-dropped. So the lines come also when the person leaves and the run is dropped with them. A plain `Vec` with a loop
-below the drawing prints nothing then. One drawing with a repair:
+`attempted` gets each request of a drawing to your provider when the drawing is over, also when the person leaves and
+the run is dropped with them. One drawing with a repair:
 
 ```text
 refused ["VALIDATION_FAILED"] in a component that no catalog has, 9816 tokens in, 888 out
@@ -371,12 +342,13 @@ valid, 9816 tokens in, 888 out
 | `in Button.action` | The component and the setting of the first problem, in the words of the catalog. A name that the model made up is not written: `a component that no catalog has`, `a setting that Button does not take` |
 | `unreadable` | Text that is no JSON, an answer that was cut off or is too large, or no call of the tool |
 | `no answer, ? tokens in, ? out` | Your provider failed. A `?` is a count that was not reported |
-| `unfinished` | The person left while the answer still arrived. Only `stream` has this line, with the tokens that your provider had counted until then. `draw` hears of an answer when it is whole, and has no line for the one it waited for |
+| `unfinished` | The person left while the answer still arrived. The line has the tokens that your provider had counted until then |
 | `without data:` | A valid answer, after which a component points at data that this drawing did not place |
 
 No line has a word that a person said or that the model wrote, so the lines can go where your other logs go. The
-errors are as careful. `DrawError` prints one fixed sentence, such as `the model did not answer`, and the error of your
-provider is in its variant alone. Write that error so that it holds no key, and log it yourself, as `draw` above does.
+page gets one fixed sentence for every error. `Failed::Model` has the reason for your log, which `failed` hears: after
+`the model did not answer` it is the error of your provider in its own words, so write that error so that it holds
+no key.
 
 ## How well it works
 
@@ -399,7 +371,7 @@ The answers are recorded, so you can run it again with no key.
 ## What does not work yet
 
 - **The kit draws, and nothing else.** A model that also calls functions of your own needs a loop of yours around it.
-- **Pictures and files of a person are left out** by `asked` above: it takes what was said in words.
+- **Pictures and files of a person are left out** by `turn.asked()`: it takes what was said in words.
 - **Nothing bounds how long your provider takes.** Put a time limit into your client.
 - **No shorter notation than JSON**: the evaluation says why.
 
@@ -410,5 +382,5 @@ The answers are recorded, so you can run it again with no key.
 - [The quickstart](quickstart.md#a-model-in-place-of-the-rules) runs the starter with a model, and says what is sent
   with a key and what never is.
 - [The README of the crate](../../crates/forma-a2ui/README.md#let-a-model-draw) has the table of every case of the
-  kit, also for an agent without `Conversation`.
+  kit, the loop of `turn.draw` by hand, and `kit.draw` for an agent without `Conversation`.
 - [The index](README.md#the-guides) lists the other guides.

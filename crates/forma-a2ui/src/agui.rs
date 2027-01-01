@@ -19,9 +19,13 @@ use forma_ag_ui::{
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+#[cfg(not(all(feature = "conversation", feature = "agent")))]
+use crate::action::decode_action;
 #[cfg(feature = "conversation")]
 use crate::action::IssuedSurface;
-use crate::action::{decode_action, read_message, ActionError, DecodedAction, IssuedActions};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::action::{decode_offered, Offered};
+use crate::action::{read_message, ActionError, DecodedAction, IssuedActions};
 use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
 use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
@@ -102,6 +106,9 @@ pub struct PageRequest {
     /// The surface of a refused press, and whether this thread has a record of it.
     #[cfg(feature = "conversation")]
     refused_on: Option<(String, bool)>,
+    /// The offers that the press of [`Asks::Action`] fits.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    offered: Vec<Offered>,
 }
 
 /// What a request is for, in the order in which a server looks (4.2).
@@ -185,11 +192,19 @@ impl PageRequest {
         let errors = messages.map_or_else(Vec::new, |messages| errors_in(messages, &mut ignored));
 
         let action = props.get(ACTION).and_then(|it| it.get("userAction"));
-        let asks = match action.filter(|action| !action.is_null()) {
-            Some(action) => match decode_action(action, &surfaces.issued, &catalogs) {
-                Ok(action) => Asks::Action(action),
-                Err(error) => Asks::Refused(error),
-            },
+        let action = action.filter(|action| !action.is_null());
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        let (decoded, offered) =
+            match action.map(|action| decode_offered(action, &surfaces.issued, &catalogs)) {
+                Some(Ok((action, offered))) => (Some(Ok(action)), offered),
+                Some(Err(error)) => (Some(Err(error)), Vec::new()),
+                None => (None, Vec::new()),
+            };
+        #[cfg(not(all(feature = "conversation", feature = "agent")))]
+        let decoded = action.map(|action| decode_action(action, &surfaces.issued, &catalogs));
+        let asks = match decoded {
+            Some(Ok(action)) => Asks::Action(action),
+            Some(Err(error)) => Asks::Refused(error),
             None if paint.is_some() || input.question().is_none() => Asks::Paint,
             None => Asks::Question,
         };
@@ -240,6 +255,8 @@ impl PageRequest {
             is_whole,
             #[cfg(feature = "conversation")]
             refused_on,
+            #[cfg(all(feature = "conversation", feature = "agent"))]
+            offered,
         })
     }
 
@@ -249,6 +266,12 @@ impl PageRequest {
     pub(crate) fn unknown(&self) -> Option<&str> {
         let (id, is_known) = self.refused_on.as_ref()?;
         (!is_known).then_some(id)
+    }
+
+    /// The offers that the press of this request fits, as the thread kept them. None without a press that was taken.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn offered(&self) -> &[Offered] {
+        &self.offered
     }
 
     /// The surface of a refused press.
@@ -465,6 +488,12 @@ impl PageSurfaces {
     /// response leaves**: a press on a served button is taken only from a thread that has recorded it.
     pub fn keep_in(&self, thread: &mut Thread) {
         thread.keep(KEPT, json!(self));
+    }
+
+    /// Whether a page returns the data of this surface with each request.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn returns_data(&self, surface_id: &str) -> bool {
+        self.issued.sends_data_model(surface_id) == Some(true)
     }
 
     /// What the surfaces offer: for [`IssuedActions::take_once`], and for a surface that something else sends.

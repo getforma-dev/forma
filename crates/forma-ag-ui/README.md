@@ -604,7 +604,8 @@ Behind several servers, limit at the proxy, ask your ledger in a `RunBudget`, an
 write a `ThreadStore` over your database, which logs its own failures. If you give
 each visitor a key, limit how many you give: `MemoryThreadStore` has room for 256 MiB
 and lets the threads of the largest owner go first. Behind a proxy that changes the `Host`
-header, name your public origin with `RunEndpoint::allow_origin`.
+header, name your public origin with `RunEndpoint::allow_origin`. A conversation of `forma-a2ui` does that with the
+origin of its `Setup`.
 
 ## A client outside a browser
 

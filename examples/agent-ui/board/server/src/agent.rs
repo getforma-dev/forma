@@ -16,6 +16,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+#[cfg(feature = "model")]
+use forma_a2ui::agent::Drawing;
 use forma_a2ui::basic::{Column, Row};
 use forma_a2ui::conversation::{Failed, Turn};
 use forma_a2ui::dataset::{self, Dataset, DatasetError, Figure, Good, Order};
@@ -123,8 +125,8 @@ impl Store {
 /// components of Forma Data name their own, which `add` writes. Each is bound to what the application placed under `/app`.
 pub(crate) fn screen(store: &Store, owner: &str, catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
     let view = store.view(owner);
-    let [rides, bikes] = store.figures().map_err(Failed::other)?;
-    let table = store.table(&view, &COLUMNS).map_err(Failed::other)?;
+    let [rides, bikes] = store.figures()?;
+    let table = store.table(&view, &COLUMNS)?;
     // The two events are the catalog's own. A press on a heading writes `/view`, and `sort_rows` carries what is there.
     let stations = data::Table::new()
         .title("Stations")
@@ -156,14 +158,14 @@ fn column(named: &Value) -> Option<&'static str> {
 /// one line of each: the sentence, the headings with their order, and how many rows there are.
 #[cfg(feature = "model")]
 async fn answer(turn: &mut Turn<'_, Board>, store: &Store, model: &crate::model::Model) -> Result<(), Failed> {
-    let [rides, bikes] = store.figures().map_err(Failed::other)?;
+    let [rides, bikes] = store.figures()?;
     let mut tables = Vec::new();
     for (name, by, descending, has) in ASKED {
         let columns: Vec<_> = COLUMNS.into_iter().filter(|(key, _)| ["station", by].contains(key)).collect();
-        let table = store.table(&View { by, descending, rows: 5 }, &columns).map_err(Failed::other)?;
+        let table = store.table(&View { by, descending, rows: 5 }, &columns)?;
         tables.push((name, format!("Stations in order: the first one {has}"), table));
     }
-    let place = |drawing: forma_a2ui::agent::Drawing| {
+    let place = |drawing: Drawing| {
         let drawing = drawing.with_figure("rides", "Rides today at all stations", &rides);
         let drawing = drawing.with_figure("bikes", "Bicycles at all stations now", &bikes);
         tables.iter().fold(drawing, |drawing, (name, sentence, table)| drawing.with_dataset(*name, sentence, table))
@@ -174,7 +176,8 @@ async fn answer(turn: &mut Turn<'_, Board>, store: &Store, model: &crate::model:
     if turn.shown().surface("answer").is_some() {
         turn.remove("answer").await?;
     }
-    model.draw(turn, "answer", place).await
+    let drawing = place(Drawing::new("answer", turn.asked()));
+    turn.draw(&model.kit, &model.api, &drawing).await
 }
 
 /// What the agent does with one request. It changes how the operator looks at the table, and then the screen is
@@ -196,7 +199,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Board>, board: &Board) -> Result<(
         store.look(owner, |view| view.rows = (view.rows + 10).min(store.stations.len()));
     } else if let Some((_, by, descending, has)) = ASKED.into_iter().find(|(word, ..)| said.contains(word)) {
         store.look(owner, |view| (view.by, view.descending) = (by, descending));
-        let first = store.table(&store.view(owner), &COLUMNS).map_err(Failed::other)?.placed();
+        let first = store.table(&store.view(owner), &COLUMNS)?.placed();
         let first = first["rows"][0]["name"].as_str().unwrap_or_default().to_owned();
         answer =
             Some(format!("{first} {has} of the {} stations. The table is in that order now.", store.stations.len()));

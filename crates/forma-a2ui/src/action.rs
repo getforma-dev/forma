@@ -10,6 +10,7 @@ use serde_json::{json, Map, Value};
 use crate::catalog::Catalog;
 use crate::check::{actions, holds_binding, judge_answer, Problem, Scope};
 use crate::surface::{message, typed, Surface};
+use crate::topology::Ways;
 use crate::types::{ActionMessage, RendererToAgentMessage};
 use crate::validate::SurfaceState;
 
@@ -61,6 +62,22 @@ struct IssuedAction {
     user_message: Option<Value>,
     /// As it was sent, with its bindings and calls.
     context: Map<String, Value>,
+    /// The lists in whose rows the component stands, each as a JSON Pointer, and `""` where it stands in none: a path
+    /// of the context without a first slash goes on from a row of one of them. `None` where nobody can say, and in
+    /// what an older release kept.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rows: Option<Vec<String>>,
+}
+
+/// An offer that a press fits, as the server wrote it: for whoever has to know where an entry of the context came from,
+/// and not only what it is.
+#[cfg(all(feature = "conversation", feature = "agent"))]
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Offered {
+    /// The context with its bindings and calls.
+    pub(crate) context: Map<String, Value>,
+    /// See `IssuedAction::rows`.
+    pub(crate) rows: Option<Vec<String>>,
 }
 
 /// One press of one button. A retry of it has the same time, and a new press another.
@@ -92,6 +109,7 @@ impl IssuedActions {
 
     fn offer(&mut self, surface_id: &str, state: &SurfaceState, send_data_model: bool) {
         let mut offered = Vec::new();
+        let mut ways = Ways::new();
         for (component_id, component, catalog) in state.drawn() {
             let scope = Scope::new(std::slice::from_ref(catalog), Some(catalog.id()));
             for path in actions(component, &scope) {
@@ -112,6 +130,7 @@ impl IssuedActions {
                     name: name.clone(),
                     user_message: event.and_then(|event| event.get("userMessage").cloned()),
                     context: context.cloned().unwrap_or_default(),
+                    rows: state.rows_of(&component_id, &mut ways),
                 });
             }
         }
@@ -159,6 +178,13 @@ impl IssuedActions {
     #[cfg(feature = "conversation")]
     pub(crate) fn put_back(&mut self, surface_id: &str, offers: IssuedSurface) {
         self.surfaces.insert(surface_id.to_owned(), offers);
+    }
+
+    /// The entries of every context that is offered, with their bindings and calls.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &Value> {
+        let actions = self.surfaces.values().flat_map(|surface| &surface.actions);
+        actions.flat_map(|action| action.context.values())
     }
 
     /// Forgets a surface that was deleted: nothing on it can be used any more.
@@ -219,6 +245,16 @@ pub struct DecodedAction {
     ///
     /// `serde_json::from_value(Value::Object(action.context))` reads it into a type of the application.
     pub context: Map<String, Value>,
+}
+
+impl DecodedAction {
+    /// An entry of the context as text, and an empty one where the entry is missing or is no text. It is what the
+    /// page sent: look up what it names.
+    #[must_use]
+    pub fn text(&self, entry: &str) -> &str {
+        let value = self.context.get(entry);
+        value.and_then(Value::as_str).unwrap_or_default()
+    }
 }
 
 /// Why an action was not taken. Nothing of it may run.
@@ -312,6 +348,29 @@ pub fn decode_action(
     issued: &IssuedActions,
     catalogs: &[Arc<Catalog>],
 ) -> Result<DecodedAction, ActionError> {
+    decode(action, issued, catalogs).map(|(action, _)| action)
+}
+
+/// The same, with every offer that the press fits: at least one. Nothing in a press says which of them was used.
+#[cfg(all(feature = "conversation", feature = "agent"))]
+pub(crate) fn decode_offered(
+    action: &Value,
+    issued: &IssuedActions,
+    catalogs: &[Arc<Catalog>],
+) -> Result<(DecodedAction, Vec<Offered>), ActionError> {
+    let (action, offers) = decode(action, issued, catalogs)?;
+    let offered = offers.into_iter().map(|offer| Offered {
+        context: offer.context.clone(),
+        rows: offer.rows.clone(),
+    });
+    Ok((action, offered.collect()))
+}
+
+fn decode<'a>(
+    action: &Value,
+    issued: &'a IssuedActions,
+    catalogs: &[Arc<Catalog>],
+) -> Result<(DecodedAction, Vec<&'a IssuedAction>), ActionError> {
     let message = message("action", action.clone());
     let problems = judge_answer(&message);
     if !problems.is_empty() {
@@ -329,8 +388,11 @@ pub fn decode_action(
                 .as_ref()
                 .is_none_or(|id| *id == offer.catalog_id)
     });
-    // One component may offer the same name twice, each time with another context.
+    // One component may offer the same name twice, each time with another context. The press is read as the first that
+    // it fits.
     let mut refused = ActionError::NotIssued;
+    let mut taken = None;
+    let mut fitting = Vec::new();
     for offer in offers {
         match offer.context(&action.context, catalogs) {
             Ok(context) => {
@@ -345,19 +407,21 @@ pub fn decode_action(
                         continue;
                     }
                 }
-                return Ok(DecodedAction {
-                    name: action.name,
-                    surface_id: action.surface_id,
-                    component_id: action.source_component_id,
-                    timestamp: action.timestamp,
-                    user_message: action.user_message,
-                    context,
-                });
+                taken.get_or_insert(context);
+                fitting.push(offer);
             }
             Err(error) => refused = error,
         }
     }
-    Err(refused)
+    let decoded = DecodedAction {
+        name: action.name,
+        surface_id: action.surface_id,
+        component_id: action.source_component_id,
+        timestamp: action.timestamp,
+        user_message: action.user_message,
+        context: taken.ok_or(refused)?,
+    };
+    Ok((decoded, fitting))
 }
 
 impl IssuedAction {

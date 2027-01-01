@@ -110,7 +110,7 @@ fn classes(school: &[Class], desk: &Desk, catalogs: &[Arc<Catalog>]) -> Result<S
     surface
         .add("root", Column::new().children(["title", "rows"]))?
         .add("title", Text::new().text(format!("## {} classes this term", rows.len())))?
-        .add("rows", List::new().children(path("/classes").each("class")))?
+        .add("rows", List::new().children(path("/classes").each("class").key("id")))?
         .add("class", Row::new().children(["name", "starts", "price", "places", "take"]).align(RowAlign::Center))?
         .add("name", Text::new().text(path("title")).weight(1))?
         .add("starts", Text::new().text(starts))?

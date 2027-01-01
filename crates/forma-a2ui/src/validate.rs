@@ -12,8 +12,8 @@ use crate::catalog::Catalog;
 use crate::check::{judge, nested_calls, operation, Newer, Problem, Scope};
 use crate::data_model::{Data, Refused};
 use crate::evaluator::Reference;
-use crate::pointer;
-use crate::topology::{Fault, Placed, Tree};
+use crate::pointer::{self, join};
+use crate::topology::{Fault, Placed, Tree, Ways};
 use crate::types::ErrorCode;
 use crate::PROTOCOL_VERSION;
 
@@ -122,6 +122,16 @@ impl SurfaceState {
     /// What a page draws of it: each component with its id and its catalog.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
         self.tree.drawn()
+    }
+
+    /// The lists in whose rows a component stands, each as a JSON Pointer: see [`Tree::rows_of`].
+    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<Vec<String>> {
+        let ways = self.tree.rows_of(id, known)?.into_iter();
+        let pointer = |way: Vec<String>| {
+            way.iter()
+                .fold(String::new(), |path, name| join(&path, name))
+        };
+        Some(ways.map(pointer).collect())
     }
 
     /// Whether it has a component that its root does not reach. A page does not draw it.

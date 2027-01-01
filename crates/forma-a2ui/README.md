@@ -103,7 +103,8 @@ person typed only if it is built with `send_data_model()`:
 | `reply` | What the agent does with one request. It gets a `Turn`. **The run ends when it returns**: with the questions of `turn.ask`, or else as a success, and with an error for an `Err` |
 | `failed` | Your log. Whatever the conversation cannot do or refuses, it says here, once, with a code: `STORE_FAILED`, `STATE_UNREADABLE`, `SCREEN_FAILED`, `NOT_DRAWN`, `TOO_LARGE`, `STATE_NOT_KEPT`, `PRESS_REFUSED`, `STATE_NOT_SHOWN`, `NOT_ENTERED`, `REPLY_FAILED`. What the conversation writes there holds no state and no word of a person. An error of yours that you hand on with `Failed::other` stands there in its own words. A panic is in the output of your process, and a store that never answers needs a timeout of its own |
 
-None of the five has a default: an implementation without one does not compile.
+None of the five has a default: an implementation without one does not compile. With the feature `agent` there is a
+sixth, `attempted`, which has one that does nothing: your log of what each request of `turn.draw` to a model cost.
 
 What the agent does, with the `Turn`:
 
@@ -117,7 +118,7 @@ What the agent does, with the `Turn`:
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();
-    let typed = pressed.and_then(|add| add.context.get("name")?.as_str());
+    let typed = pressed.as_ref().map(|add| add.text("name"));
     let said = turn.said().filter(|words| *words != CLEAR);
     let name = typed
         .or(said)
@@ -153,15 +154,17 @@ What the agent does, with the `Turn`:
 | `turn.state` | The state of the thread. Change it, and show it. No page gets it |
 | `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, as a write to your store in the middle of the run, and then sends its screen. So a person never sees what is not kept, also when the process ends while your model still works. If the store fails, nothing is sent and the run ends with `THREAD_NOT_SAVED`. A page that has what the thread sent last gets what changed, and any other page gets all of it. A surface that the screen does not make any more leaves the page. A state or a surface that is larger than one event of 1 MiB is refused (`TOO_LARGE`), and so is a state that does not read back (`STATE_NOT_KEPT`): a number that is not finite, or a field with `skip_serializing_if` and no `default`. Then nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears it and the person is told. So a thread never holds what cannot be shown or read |
 | `turn.said()` | What the person said in words, if the request is for that. The sentence from before a question is not said again when the answer comes |
-| `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`. What the context holds from a field is what the page sent. **A surface that a model wrote may raise any name with any context**, behind any label. So an agent that lets a model write looks where the press was: `turn.pressed("add").filter(\|add\| add.surface_id == "shopping")` |
+| `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`: `press.text("name")` is an entry as text, and an empty one where there is none. It is a copy, so the state can be changed while you hold it. What the context holds from a field is what the page sent. **A surface that a model wrote may raise any name with any context**, behind any label. So an agent that lets a model write looks where the press was: `turn.pressed("add").filter(\|add\| add.surface_id == "shopping")` |
 | `turn.refused()` | A press that was not taken: on something that this thread does not offer now, as from a page that was open while the server started again. Do nothing of it. The conversation sends the screen as it is, tells the person and says it in the log |
 | `turn.entered` | What the person typed into the surfaces, each by its own id: `entered.text("shopping", "draft")`. Only for a surface that is built with `.send_data_model()`: of any other there is nothing. `set` changes what stands in a field with the next `show`, as to empty one. The log hears `NOT_ENTERED` when it names a surface that the screen does not make, or one that does not return its data |
 | `turn.say("Milk is on the list.").await?` | Words of the assistant. The page reads them with `selectMessages(talk.client.store)` |
 | `turn.ask([Interrupt { .. }])` | Asks the person. The run ends with the question, and the next request has the answer in `turn.input.answers()`, each with a `status` of `Resolved` or `Cancelled`. Act on those alone. The same answer again, as from an older tab, is in `turn.input.repeated_answers()`. The page draws each question as a form with `askPerson`, or with `askYesOrNo` where the agent only ever asks for a yes or a no |
 | `turn.refuse("LIST_FULL")` | Tells the person that what they asked was not done, with a code that the page has words for. The run still ends in order, and the page keeps what the person typed |
+| `turn.call("copy", &json!({ .. })).await?` | Has the page run one of its tools: one call with an id of its own. `false`, and nothing is sent, when this page does not offer the tool. The next request brings what it gave: `turn.result("copy")`, the last one if the request brings two of that tool |
 | `turn.thread()` | The name that your page's handler gave the thread, such as `"list-42"`: with `turn.owner` it says which list in your database is meant. `showing.thread` is the same in `screen` |
-| `turn.owner`, `turn.input`, `turn.page`, `turn.run`, `turn.surfaces` | Who asks, and the parts below, for what has no method here: a tool call or a step on `turn.run`, the history in `turn.input` |
-| `turn.shown()`, `turn.write(..)`, `turn.written(..)` | For [a surface that a model writes](#in-a-conversation) while the run is open. It is the thread's and not the screen's: a page that is loaded later asks for it |
+| `turn.owner`, `turn.input`, `turn.page`, `turn.run`, `turn.surfaces` | Who asks, and the parts below, for what has no method here: a step on `turn.run`, the history in `turn.input` |
+| `turn.draw(&kit, &model, &drawing).await?` | With the feature `agent`: [a model draws a surface](#in-a-conversation) while the run is open. It is the thread's and not the screen's: a page that is loaded later asks for it. `turn.asked()` is what the model is asked: what was said in the thread, and a press as one sentence, which tells what the model wrote and what the person typed and only names what the press brought of your records |
+| `turn.shown()`, `turn.write(..)`, `turn.written(..)` | The same by hand, for an agent that does something between the parts |
 
 A request that asks for the screen alone, as a page does when it was just opened, is answered with `screen`, and `reply`
 is not called. A state that was changed and never shown is not saved in silence: the run ends with an error, and the log
@@ -217,7 +220,7 @@ Everything is made once, before the server listens:
 |---|---|
 | `catalogs`, `manifest`, `file` | The catalog documents, the one of the surfaces first, and the build's manifest and files, in which the compiled views are found and held to their digests. [The build](#in-a-page-of-forma-server) writes them with `ssr: true` and `catalogs: ['@getforma/a2ui/basic']` |
 | `page`, `places` | The page is rendered once with every place filled, so a place that its markup does not have stops the server before it listens. The first place is the conversation's own |
-| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
+| `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request. The origin is written as a browser writes `location.origin`, as `https://shop.example` or `http://localhost:3000`: the page compares it with its own, so another spelling stops the start and the error says what to write. The agent's route takes the requests of this origin, also behind a proxy that changes `Host`, and of no other |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
 | `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the five below. **The page says the same of the first four** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`, and by its Text. By default neither says anything of them, which is the same |
@@ -322,8 +325,8 @@ match diff(&shown, &surface)? {                            // the page has `show
 | A full paint | When the changes would be more bytes, more than 200 messages, or refused by the page that shows the old surface |
 
 **Rows that move.** Say which field is the key of a row, on the component that holds the template. Then the page keeps what a
-person is doing in a row when the list changes its order. Without it rows are matched by their place. The builders below have
-no method for it, so write that one component as JSON:
+person is doing in a row when the list changes its order. Without it rows are matched by their place. With the builders below
+it is `List::new().children(path("/orders").each("order").key("id"))`, which writes the same as this:
 
 ```rust
 surface.component("orders", "List", json!({
@@ -869,8 +872,23 @@ with a whole example. A model that has only whole answers needs none of this, an
 
 #### In a conversation
 
-[A `Turn`](#a-conversation-in-one-trait) has the three calls. `written` comes also after a model that failed: the kit has
-taken the page back to what was there before, and without `written` nothing on that could be pressed again.
+[A `Turn`](#a-conversation-in-one-trait) does all of it in one call. It shows your own screen first, if this turn has
+not, sends each part while the model writes, and leaves the surface whole or as it was before a model that failed:
+
+```rust
+let asked = turn.asked(); // what was said in the thread, and a press as one sentence
+turn.draw(&kit, &my_model, &Drawing::new("plan", asked)).await?;
+```
+
+| | |
+|---|---|
+| What each request cost | Is told to `attempted` of your `Conversation`, when the drawing is over and also when the person leaves in the middle: then the open request is `unfinished`, with what was known of its cost |
+| The model or its provider fails, or no answer is valid | `Failed::Model`, with the words of your provider's error for your log and none for the page. A reply that goes on by its rules matches on it: `Err(Failed::Model(_)) => turn.say("I cannot draw that now.").await` |
+| A press | `turn.asked()` tells the model what the model wrote and what the person typed. An entry of the context that reads your records under `/app` in any way is named and not told: `The person pressed "watered" with {"how":"today"}. It also brought "name", from the application's data, which you are not shown.` So is every binding on a page that does not have the thread's last run, because it may show an older screen. On a surface of your own screen only a text is told that a person typed into a field which the screen always wrote as `""`. What they picked from your options is named: look it up in the press. Push a `Message::User` of your own for what the model should know beyond that |
+| A surface that you write with `turn.write` yourself | Is taken for a model's: place your records under `/app` there, or a press tells them |
+
+The same by hand, for an agent that does something between the parts. `written` comes also after a model that failed: the
+kit has taken the page back to what was there before, and without `written` nothing on that could be pressed again.
 
 ```rust
 turn.show().await?; // the screen first, in this run

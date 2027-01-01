@@ -42,9 +42,10 @@ async fn silence<T>(began: &Notify) -> T {
 }
 
 impl Client {
-    /// The answers of a recording, each the arguments of one call of the tool.
-    fn recorded<'a>(answers: impl IntoIterator<Item = &'a str>) -> Self {
-        Self(Recorded::new(answers.into_iter().map(reply)), Then::Fails)
+    /// The answer in parts, as the client of a provider reads it from a stream.
+    async fn pieces(&self, request: &ModelRequest<'_>) -> Result<Pieces, String> {
+        let parts = self.0.stream(request).await.map_err(|error| error.to_string())?;
+        Ok(Pieces { parts, then: self.1.clone() })
     }
 
     async fn ask(&self, request: &ModelRequest<'_>) -> Result<Answered, String> {
@@ -69,12 +70,14 @@ fn reply(arguments: &str) -> Reply {
 
 /// The first block of the guide: the kit, the one call, and a `reply` that has the model draw.
 mod smallest {
-    use super::Client;
+    use super::{Client, Pieces};
     use crate::kit::{eprintln, You};
 
     use std::error::Error;
 
-    use forma_a2ui::agent::{Attempt, Drawing, Message, ModelKit, ModelRequest, Provider, Reply, ToolCall, Usage};
+    use forma_a2ui::agent::{
+        Attempt, Drawing, ModelKit, ModelRequest, Provider, Reply, StreamingProvider, ToolCall, Usage,
+    };
     use forma_a2ui::basic;
     use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
 
@@ -108,16 +111,12 @@ mod smallest {
         }
     }
 
-    /// What each request cost, for your log. It writes its lines when it is dropped, so also when the person leaves: then
-    /// the run ends where it waits, and no line below that is reached.
-    #[derive(Default)]
-    struct Log(Vec<Attempt>);
+    /// The answer while it arrives, which only an application can read from its provider. Here the recording gives it.
+    impl StreamingProvider for Hosted {
+        type Parts = Pieces;
 
-    impl Drop for Log {
-        fn drop(&mut self) {
-            for attempt in &self.0 {
-                eprintln!("{attempt}"); // tokens and codes, and no word that was said
-            }
+        async fn stream(&self, request: &ModelRequest<'_>) -> Result<Pieces, String> {
+            self.client.pieces(request).await
         }
     }
 
@@ -135,23 +134,19 @@ mod smallest {
         }
 
         async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
-            let Some(words) = turn.said() else {
-                return Ok(());
-            };
-            let drawing = Drawing::new("answer", vec![Message::User(words.to_owned())]);
-            turn.show().await?; // the screen of the application first, in this run
-            let mut shown = turn.shown(); // the page as the thread was shown it: the model draws on that
-            let mut log = Log::default();
-            let drawn = self.kit.draw(&self.model, &mut shown, &drawing, &mut log.0).await;
-            if let Ok(messages) = &drawn {
-                turn.write("answer", &shown, messages).await?;
+            let asked = turn.asked(); // what was said in this thread
+            if asked.is_empty() {
+                return Ok(()); // nothing was said or pressed, or the press was refused
             }
-            turn.written("answer", &shown).await?; // whole, or not at all: now it can be used
-            drawn.map(drop).map_err(Failed::other)
+            turn.draw(&self.kit, &self.model, &Drawing::new("answer", asked)).await
         }
 
         fn failed(&self, failure: &Failure<'_>) {
             eprintln!("{failure}");
+        }
+
+        fn attempted(&self, attempt: &Attempt) {
+            eprintln!("{attempt}"); // tokens and codes, and no word that was said
         }
     }
 
@@ -166,11 +161,9 @@ use std::error::Error;
 use forma_a2ui::agent::{
     Attempt, DrawError, Drawing, Message, ModelKit, ModelRequest, Provider, Reply, StreamingProvider, ToolCall, Usage,
 };
-use forma_a2ui::agui::Asks;
 use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
 use forma_a2ui::dataset::{Column, Dataset, DatasetError, Order};
 use forma_a2ui::{basic, data};
-use forma_ag_ui::types::{Message as Said, UserMessageContent};
 use serde_json::{json, Value};
 
 use crate::kit::You;
@@ -214,8 +207,7 @@ impl StreamingProvider for Hosted {
     type Parts = Pieces;
 
     async fn stream(&self, request: &ModelRequest<'_>) -> Result<Pieces, String> {
-        let parts = self.client.0.stream(request).await.map_err(|error| error.to_string())?;
-        Ok(Pieces { parts, then: self.client.1.clone() })
+        self.client.pieces(request).await
     }
 }
 
@@ -232,19 +224,6 @@ impl forma_a2ui::agent::ReplyParts for Pieces {
         match (&piece, &self.then) {
             (Piece::End { .. }, Then::StopsInTheMiddle(began)) => silence(began).await,
             _ => Ok(piece),
-        }
-    }
-}
-
-/// What each request cost, for your log. It writes its lines when it is dropped, so also when the person leaves: then
-/// the run ends where it waits, and no line below that is reached.
-#[derive(Default)]
-struct Log(Vec<Attempt>);
-
-impl Drop for Log {
-    fn drop(&mut self) {
-        for attempt in &self.0 {
-            eprintln!("{attempt}"); // tokens and codes, and no word that was said
         }
     }
 }
@@ -281,53 +260,6 @@ fn drawing_with_a_table(asked: Vec<Message>, plants: &Value) -> Result<Drawing, 
     Ok(Drawing::new("answer", asked).with_dataset("plants", sentence, &table))
 }
 
-/// What was said in this thread, and what the person did now. All of it is the person's, and none of it is an
-/// instruction: the kit puts no message into the system text.
-fn asked<C: Conversation>(turn: &Turn<'_, C>) -> Vec<Message> {
-    let mut asked = Vec::new();
-    for entry in turn.input.history() {
-        match &entry.message {
-            Said::User(user) => {
-                if let UserMessageContent::String(words) = &user.content {
-                    asked.push(Message::User(words.clone()));
-                }
-            }
-            Said::Assistant(assistant) => asked.extend(assistant.content.clone().map(Message::Assistant)),
-            _ => {}
-        }
-    }
-    // What was said now is the last of the history already. A press is not in it.
-    if let Asks::Action(press) = &turn.page.asks {
-        let (name, context) = (&press.name, json!(press.context));
-        asked.push(Message::User(format!("The person pressed \"{name}\" with {context}.")));
-    }
-    asked
-}
-
-impl Gardener {
-    /// Has the model draw, and sends each part of the screen while the answer still arrives.
-    async fn draw(&self, turn: &mut Turn<'_, Self>, drawing: &Drawing) -> Result<(), Failed> {
-        turn.show().await?; // the screen of the application first, in this run
-        let mut shown = turn.shown();
-        let mut log = Log::default();
-        let mut parts = self.kit.stream(&self.model, &mut shown, drawing, &mut log.0);
-        let drawn = loop {
-            match parts.next().await {
-                Ok(Some(messages)) => turn.write("answer", parts.page(), &messages).await?,
-                Ok(None) => break Ok(()),
-                Err(error) => break Err(error),
-            }
-        };
-        drop(parts);
-        // Whole, or back to what was there before: either way the surface can be used again.
-        turn.written("answer", &shown).await?;
-        if let Err(DrawError::Provider(why)) = &drawn {
-            eprintln!("{why}"); // why your provider did not answer, in the words of your own client
-        }
-        drawn.map_err(Failed::other)
-    }
-}
-
 impl Conversation for Gardener {
     type Owner = You;
     type State = ();
@@ -339,7 +271,7 @@ impl Conversation for Gardener {
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         if let Some(press) = turn.pressed("watered").filter(|press| press.surface_id == "answer") {
             // A model wrote this button, so its name and its context are a wish. Look the plant up.
-            let name = press.context.get("name").and_then(Value::as_str).unwrap_or_default();
+            let name = press.text("name");
             let plants = plants_of(turn.owner);
             if !plants.as_array().into_iter().flatten().any(|plant| plant["name"] == name) {
                 turn.refuse("NO_SUCH_PLANT");
@@ -347,18 +279,22 @@ impl Conversation for Gardener {
             }
             // Here your database is told that the plant was watered today.
         }
-        let asked = asked(turn);
+        let asked = turn.asked();
         if asked.is_empty() {
             return Ok(()); // nothing was said or pressed, or the press was refused
         }
         // What your query returned. The model is told its shape, and no value of it.
         let plants = plants_of(turn.owner);
         let drawing = Drawing::new("answer", asked).with_data(json!({ "plants": plants }));
-        self.draw(turn, &drawing).await
+        turn.draw(&self.kit, &self.model, &drawing).await
     }
 
     fn failed(&self, failure: &Failure<'_>) {
         eprintln!("{failure}");
+    }
+
+    fn attempted(&self, attempt: &Attempt) {
+        eprintln!("{attempt}");
     }
 }
 
@@ -432,17 +368,20 @@ fn flat() -> String {
 }
 
 #[tokio::test]
-async fn the_smallest_kit_has_a_model_draw_and_the_page_gets_the_screen_whole() {
-    let server = Server::start(smallest::gardener(Client::recorded([shown_in_the_guide(REPOT)])));
+async fn the_smallest_reply_has_a_model_draw_in_one_call_and_the_log_has_what_it_cost() {
+    let client = Client(Recorded::new([reply(shown_in_the_guide(REPOT))]).in_pieces_of(7), Then::Fails);
+    let server = Server::start(smallest::gardener(client));
     let mut tab = server.tab("plants").await;
     assert_eq!(tab.surface_ids().count(), 0, "the page starts without a screen");
+    logged();
     let events = tab.run(tab.saying("How do I repot a fern?")).await.unwrap();
     assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_FINISHED"));
     let steps = "1. Water it the day before.\n2. Loosen the roots.\n3. Set it as deep as it stood.";
     assert_eq!(reads(&tab, "answer"), ["## Repot a fern", steps]);
-    // One event brought it: the page never had a part of it.
+    // The screen came while the model wrote it, and the request is in the log with what it cost.
     let pieces = kinds(&events).iter().filter(|kind| kind.starts_with("ACTIVITY_")).count();
-    assert_eq!(pieces, 1, "{:?}", kinds(&events));
+    assert!(pieces >= 3, "{:?}", kinds(&events));
+    assert_eq!(logged(), ["valid, 9816 tokens in, 888 out"]);
 }
 
 #[tokio::test]
@@ -648,9 +587,9 @@ async fn left_in(app: impl Conversation<Owner = You>, silent: &Notify) -> Vec<St
 async fn what_a_drawing_cost_is_in_the_log_also_when_the_person_leaves_in_the_middle() {
     let refused = r#"refused ["VALIDATION_FAILED"] in a component that no catalog has, 9816 tokens in, 888 out"#;
     let silent = Arc::new(Notify::new());
-    // The first answer was wrong and is paid for, and the person leaves during the repair.
+    // The first answer was wrong and is paid for, and the person leaves during the repair: both are in the log.
     let client = Client(Recorded::new([reply(CAROUSEL)]), Then::TakesARequest(Arc::clone(&silent)));
-    assert_eq!(left_in(smallest::gardener(client), &silent).await, [refused]);
+    assert_eq!(left_in(smallest::gardener(client), &silent).await, [refused, "unfinished, ? tokens in, ? out"]);
     let app = gardener_then([CAROUSEL], Then::TakesARequest(Arc::clone(&silent)));
     assert_eq!(left_in(app, &silent).await, [refused, "unfinished, ? tokens in, ? out"]);
     // The person leaves in the middle of the first answer.
@@ -689,15 +628,17 @@ async fn the_application_places_the_plants_and_the_model_is_told_their_shape_and
     }
 
     // A press on a button that the model drew: the context is what the page sent, and `reply` looks the plant up.
-    let events = tab.run(tab.raising("answer", "done", "action", "/app/plants/1")).await.unwrap();
+    let press = tab.raising("answer", "done", "action", "/app/plants/1");
+    assert!(json!(press.forwarded_props).to_string().contains("Monstera"), "the press brings the name");
+    let events = tab.run(press).await.unwrap();
     assert!(crate::kit::refused(&events).is_empty());
+    // The model reads that the button was pressed, and the name of what it brought. The plant is a record of the
+    // application, which the model was never told, and a press does not tell it either.
     let asked = server.talk.app().model.client.0.asked();
-    let press = r#"The person pressed "watered" with {"name":"Monstera"}."#;
-    assert!(
-        asked[1].messages.iter().any(|message| text_of(message) == press),
-        "{:?}",
-        asked[1].messages.iter().map(text_of).collect::<Vec<_>>()
-    );
+    let press = r#"The person pressed "watered". It also brought "name", from the application's data, which you are not shown."#;
+    let told: Vec<&str> = asked[1].messages.iter().map(text_of).collect();
+    assert!(told.contains(&press), "{told:?}");
+    assert!(!told.join("\n").contains("Monstera"), "{told:?}");
     assert!(flat().contains(&format!("`{press}`")));
 }
 

@@ -25,6 +25,12 @@ pub(crate) const MAX_COMPONENTS: usize = 10_000;
 /// The nodes a surface draws, with every row of every list counted.
 pub(crate) const MAX_NODES: i64 = 10_000;
 
+/// How many lists one component may stand in the rows of, by different ways from the root, and still have them named.
+const MAX_WAYS: usize = 8;
+
+/// What [`Tree::rows_of`] found of the components above, so that a surface is walked once.
+pub(crate) type Ways = HashMap<String, Option<BTreeSet<Vec<String>>>>;
+
 /// Why the tree refuses a message, or what a run left open. The words are the browser engine's.
 #[derive(Debug)]
 pub(crate) struct Fault {
@@ -205,6 +211,42 @@ impl Tree {
             let placed = self.placed.get(&id)?;
             Some((id, &placed.component, &placed.catalog))
         })
+    }
+
+    /// The lists in whose rows a component stands, one for each way from the root: the pointer to the list, without
+    /// the places of the rows above it, and `""` for a way through no list. A path without a first slash in the
+    /// component goes on from a row of that list. `None` when there are more than [`MAX_WAYS`], or the tree is not whole.
+    pub(crate) fn rows_of(&self, id: &str, known: &mut Ways) -> Option<BTreeSet<Vec<String>>> {
+        self.ways(id, known, 0)
+    }
+
+    fn ways(&self, id: &str, known: &mut Ways, depth: usize) -> Option<BTreeSet<Vec<String>>> {
+        if let Some(ways) = known.get(id) {
+            return ways.clone();
+        }
+        if id == ROOT {
+            return Some(BTreeSet::from([Vec::new()]));
+        }
+        let mut ways = BTreeSet::new();
+        // A tree that was judged is no deeper than the cap. One that is has no answer.
+        let holders = self.parents.get(id).filter(|_| depth <= MAX_DEPTH)?;
+        for holder in holders.keys() {
+            let around = self.ways(holder, known, depth + 1)?;
+            let children = self.placed.get(holder).map(|placed| &placed.children);
+            for child in children
+                .into_iter()
+                .flatten()
+                .filter(|child| child.id == id)
+            {
+                ways.extend(around.iter().map(|item| match &child.list {
+                    Some(list) => list.inside(item),
+                    None => item.clone(),
+                }));
+            }
+        }
+        let ways = Some(ways).filter(|ways| ways.len() <= MAX_WAYS);
+        known.insert(id.to_owned(), ways.clone());
+        ways
     }
 
     /// Takes the components of one message in, or says why not and is as it was. No id comes twice.

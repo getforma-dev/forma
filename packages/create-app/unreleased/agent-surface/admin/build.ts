@@ -15,8 +15,7 @@ await build({
   routes: { '/': { js: ['app', 'assistant'], css: ['app'] } },
   // The agent draws with the standard's Basic Catalog. Its name brings the catalog's compiled views to the server.
   catalogs: ['@getforma/a2ui/basic'],
-  // What few pages need is a file of its own, which a page asks for when it needs it. Without this line all of it
-  // is in the script of the page, and that is larger than a route may load.
+  // What few pages need is a file of its own, which a page asks for when it needs it.
   codeSplitting: true,
   // Unsupported native source is a mandatory coded refusal. Strict mode also
   // rejects advisory diagnostics; FORMA_STRICT=1 enables it without the flag.

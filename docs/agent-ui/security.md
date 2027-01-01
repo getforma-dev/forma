@@ -134,7 +134,7 @@ if let Some(press) = turn.pressed("refund") {
         return Ok(());
     }
     // The page sent the id. The order, its amount and whether it is still open are in your records.
-    let id = press.context.get("order").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let id = press.text("order").to_owned();
     // On a task of its own. When the page leaves, this run stops at its next `await`, and the payment does not.
     let shop = Arc::clone(&self.shop);
     let paying = tokio::spawn(async move {
@@ -237,9 +237,10 @@ ask a counter that they share. Nothing bounds how long a run takes: put a time l
 `origin` is your public origin, from your configuration. The addresses of pictures are read against it, and it is
 the one origin that they come from until you name more. So never take it from a request.
 
-Whether a request comes from your own site is judged apart from that, by what the browser says of it: its
-`Sec-Fetch-Site`, or its `Origin` against its `Host`. Behind a proxy that changes the `Host` header, name your
-public origin once more, with `RunEndpoint::allow_origin`.
+Whether a request comes from your own site is judged by what the browser says of it: its `Sec-Fetch-Site`, or its
+`Origin` against its `Host` and against this origin. So a proxy that changes the `Host` header needs nothing more.
+Write the origin as a browser writes `location.origin`, with no path and no slash at the end. Anything else stops the
+server before it listens, with an error that says what to write.
 
 A page of `forma-server` is sent with a content security policy: scripts by a nonce, connections to your own origin
 alone, no inline script, and Trusted Types. The packages run under it unchanged, and it is the second line behind
@@ -303,8 +304,7 @@ Before somebody from outside signs in:
 - `type Owner` is your real sign-in, and the page and the agent's route are served over TLS.
 - The handler of the page decides whether this person may see the thread that it names.
 - The threads are in a store that outlives the server, expire, and can be deleted for one person.
-- `origin` is your public origin, from your configuration. Behind a proxy that changes `Host`, the endpoint names it
-  too.
+- `origin` is your public origin, from your configuration, as a browser writes it.
 - Every press in `reply` is checked twice: may this person do it, and is the thing still there. Ids come from
   the context, and amounts from your records.
 - Your records say whether something is done, and not the state of a thread. They are marked in one step, before the

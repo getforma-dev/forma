@@ -14,7 +14,7 @@ import { NEVER_COPY, applicationName, replacePlaceholders, restoreGitignores } f
 
 export const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 export const STARTER = join(ROOT, 'packages/create-app/unreleased/agent-surface');
-const PACKAGES = ['core', 'compiler', 'build', 'ag-ui', 'a2ui'];
+const PACKAGES = ['core', 'compiler', 'build', 'ag-ui', 'a2ui', 'a2ui-data'];
 const CRATES = ['forma-ir-derive', 'forma-ir', 'forma-server', 'forma-ag-ui', 'forma-a2ui'];
 /** The lock of a template that `create-app` offers: every tool that builds the starter's page builds that one too. */
 const NPM_LOCK = join(ROOT, 'packages/create-app/templates/minimal/admin/package-lock.json');
