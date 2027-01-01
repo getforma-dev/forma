@@ -36,6 +36,8 @@ describe('the packed tarball', () => {
     expect(docs.length).toBe(28);
     for (const name of docs) expect(shipped.has(`package/knowledge/3.2.0/docs/${name}`), name).toBe(true);
     expect(shipped.has('package/dist/cli.js')).toBe(true);
+    // Left to GitHub, where the README links it: it grows with each release (FORMA-398).
+    expect(shipped.has('package/CHANGELOG.md')).toBe(false);
     console.log(`as published: ${tarball.length} bytes packed, ${shipped.size} files`);
     expect(tarball.length).toBeLessThanOrEqual(PACKED_BUDGET);
   });
