@@ -30,7 +30,7 @@ export function createRouter(input: RouterOptions): Router {
   const options = Object.freeze({ ...input });
   const root = options.root, doc = root.ownerDocument, win = doc.defaultView!;
   if (!win || !root.isConnected || documents.has(doc)) throw new NavigationError('ROUTER_ROOT');
-  const history = win.history;
+  const history = win.history, started = win.performance.now();
   const routes = defineRoutes(options.routes);
   const base = options.base ?? '/';
   if (!base.startsWith('/') || !base.endsWith('/') || base.includes('//') || /[?#%\\]/.test(base)) throw new NavigationError('ROUTER_BASE');
@@ -146,7 +146,7 @@ export function createRouter(input: RouterOptions): Router {
     // A recovery loads a document by GET. The document's own address with a fragment would be a
     // move inside it, and reload() repeats a POST: the address steps aside first (the same
     // path, one more "?"), and the GET takes its place in the same history entry.
-    const here = win.location.href.split('#')[0];
+    const [here] = win.location.href.split('#');
     if (url.href.startsWith(here + '#')) try { history.replaceState(history.state, '', here + '?'); replace = true; } catch { /* The GET is still asked for. */ }
     replace ? win.location.replace(url.href) : win.location.assign(url.href);
     return { kind: 'document-navigation', reason };
@@ -426,15 +426,22 @@ export function createRouter(input: RouterOptions): Router {
     if (repair) { const pending = repair; repair = undefined; entryOf(history.state)?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
     // Back or Forward lands on an entry that a router wrote. A move inside the page by a
     // script (location.hash) fires popstate too, on a new entry without state: that is counted.
-    acted ||= !!entryOf(history.state);
+    if (entryOf(history.state)) acted = true;
     void run(win.location.href, { pop: true });
   }
   function foreground() {
-    if (!open() || doc.visibilityState === 'hidden') return;
-    // A return to the tab is the reader's, but not in a Document's first second:
-    // some embedded browsers report visible at each load.
-    acted ||= win.performance.now() >= 1000;
-    if (!options.checkContext) { if (activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK'); return; }
+    if (closed || doc.visibilityState === 'hidden') return;
+    // In the router's first second the document has just come from the server, and some embedded
+    // browsers report visible at each load: a return then is not the reader's, and without
+    // checkContext it does nothing. After that second a return is the reader's. It takes a fresh
+    // document, also for a page that was emptied and whose counted reload was refused.
+    const settled = win.performance.now() - started >= 1000;
+    if (settled) acted = true;
+    if (invalid || !options.checkContext) {
+      if (!settled) return;
+      invalid ? recover(value().url, 'ROUTER_CONTEXT_CHECK', true) : activeAdapter.kind === 'native' && contextChanged('ROUTER_CONTEXT_CHECK');
+      return;
+    }
     const controller = new AbortController(), previous = contextCheck; contextCheck = controller;
     const epoch = cancel(); previous?.abort();
     if (!open() || contextCheck !== controller) return;
@@ -448,11 +455,11 @@ export function createRouter(input: RouterOptions): Router {
     contextBarrier = check;
   }
   function pageShow(event: PageTransitionEvent) { if (event.persisted) { acted = true; contextChanged('ROUTER_BFCACHE'); } }
-  function act(event: Event) { acted ||= event.isTrusted; }
+  function act(event: Event) { if (event.isTrusted) acted = true; }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
-  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow],
-    [doc, 'click', act, true], [doc, 'pointerdown', act, true], [doc, 'keydown', act, true]];
+  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', act, true], [doc, 'pointerdown', act, true], [doc, 'keydown', act, true],
+    [doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
   for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
   scroll.set(current.key, [win.scrollX, win.scrollY]);
   return {

@@ -255,7 +255,9 @@ private owners. It revokes immediately and starts one bounded document GET.
 `contextChannel` optionally broadcasts that invalidation across same-origin tabs.
 `checkContext(signal)` performs a fresh no-store foreground check. While held,
 enhanced requests/transmission wait; false/timeout revokes. Without it, native
-foregrounding takes a fresh document boundary. Persisted pageshow always revokes.
+foregrounding takes a fresh document boundary, except in the router's first
+second: then the document has just come from the server, and a return to the tab
+does nothing. Persisted pageshow always revokes.
 No router can instantly observe an arbitrary server-side revocation.
 
 `prefetch(url)` is off unless `canPrefetch(url)` explicitly attests a safe GET.
@@ -272,8 +274,9 @@ failure or an exhausted recovery journal stops automatic recovery visibly.
 The journal allows one automatic document GET for each address and reason, and
 it counts only what a page does by itself. What the reader did in a document
 starts the count anew and needs no storage: a trusted click, pointerdown or
-keydown, a return to the tab after the document's first second, and Back or
-Forward to an entry that a router wrote.
+keydown, a return to the tab after the router's first second, and Back or
+Forward to an entry that a router wrote. A page that was emptied and whose
+reload was refused takes its fresh document at such a return.
 
 Document GET boundaries include unsupported routes/profile/adapter switches,
 unknown history positions, build/policy/assets/context mismatch, 401/403, invalid
