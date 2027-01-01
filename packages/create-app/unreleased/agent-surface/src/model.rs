@@ -20,7 +20,7 @@ const SILENCE: Duration = Duration::from_secs(60);
 /// The longest wait that the API may ask for, as after too many requests, before it is asked once more.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The model: `turn.draw(&model.kit, &model.api, &drawing)` in `main.rs` has it draw.
+/// The model: `turn.draw(&model.kit, &model.api, &drawing)` in `src/agent.rs` has it draw.
 pub struct Model {
     /// What the model is told about the catalog. `ModelKit::with_catalog` adds one of your own.
     pub kit: ModelKit,
