@@ -74,7 +74,8 @@ describe('BB-257: the file is judged where the build opens it', () => {
   ])('control: %s', async (_what, home) => {
     const root = lintApp(home, GIVEN);
     expect(await build(root)).toEqual({ files: expect.any(Array) });
-    expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect((await check(root)).data).toMatchObject({ ok: true, total: home.includes('.css') ? 1 : 0 });
   });
 
   // FORMA-586: forma reads no package.json outside the root, so it said nothing of this name. The build's own esbuild says that it leads nowhere.

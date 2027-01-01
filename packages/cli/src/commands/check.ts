@@ -57,6 +57,7 @@ import {
   containmentReason,
   ContainmentRefusal,
   deniedToRead,
+  esbuildFolder,
   existsNotRegular,
   findProject,
   leaveLaunchFolder,
@@ -317,7 +318,7 @@ export async function pagesBundle(
   const given = { ...bundleEntries(project, config, ctx, compiler), named: compiler.named };
   const { entries } = given;
   if (entries.length === 0) return { ...given, bundled: { kind: 'bundle', errors: [], inputs: [], own: [], outside: [], unread: [], replaced: [], passes: 0 } };
-  if (!existsSync(path.join(project.npmDir, 'node_modules', 'esbuild', 'package.json'))) return { ...given, bundled: { kind: 'none', why: 'not-installed' } };
+  if (!existsSync(path.join(esbuildFolder(project.npmDir), 'package.json'))) return { ...given, bundled: { kind: 'none', why: 'not-installed' } };
   const request: BundleRequest = {
     npmDir: project.npmDir,
     root: project.root,
@@ -450,6 +451,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       }
       const config = readBuildConfig(project);
       const lint = lintLayer(project, config, pathCtx, {
+        cwd: ctx.cwd,
         compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
         ...(config ? { bundle: await pagesBundle(project, config, pathCtx, toolchain, compiler, { project, cwd: ctx.cwd }) } : {}),
       });

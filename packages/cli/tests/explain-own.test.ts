@@ -1,5 +1,5 @@
 // forma explain for the CLI's own codes (D50): CLI-001 to CLI-019 and CLI-021 from
-// codes.ts, CHECK-101 to CHECK-103 from the lint catalogue, VERIFY-001 to
+// codes.ts, CHECK-101 to CHECK-104 from the lint catalogue, VERIFY-001 to
 // VERIFY-005 from verify's constants, each in forma-explain/1's shape within
 // 1,500 characters, its doc pointer the explain entry itself. A TypeScript
 // code stays a usage refusal whose next line says TypeScript owns it.
@@ -23,6 +23,7 @@ const EXPECTED = [
   'CHECK-101',
   'CHECK-102',
   'CHECK-103',
+  'CHECK-104',
   'VERIFY-001',
   'VERIFY-002',
   'VERIFY-003',
@@ -162,7 +163,7 @@ describe('explain: the CLI\'s own codes (D50)', () => {
   });
 
   it('still refuses codes nobody defines, such as CLI-020 and CHECK-201', () => {
-    for (const code of ['CLI-020', 'CHECK-104', 'CHECK-201', 'VERIFY-006']) {
+    for (const code of ['CLI-020', 'CHECK-105', 'CHECK-201', 'VERIFY-006']) {
       expect(explainOwnCode(bundle, code), code).toBeNull();
       expect(() => explainCode(bundle, code), code).toThrow(UsageError);
     }

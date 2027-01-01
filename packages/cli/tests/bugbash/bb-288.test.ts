@@ -134,14 +134,18 @@ describe.each(DOORS)('FORMA-586, %s: what the build refuses is a finding', (_doo
     const root = lintApp(home, { files });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     const r = await check(root, door);
-    expect(r.data).toMatchObject({ ok: true, total: 0 });
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect(r.data).toMatchObject({ ok: true, total: home.includes('.css') ? 1 : 0 });
     expect(r.data.info.filter((line) => /not checked|did not check|outside the app root/.test(line))).toEqual([]);
   });
 });
 
+/** An admin/package.json that names these packages: since BB-301 check is silent about a package that is not installed only there. */
+const naming = (...names: string[]) => ({ 'package.json': JSON.stringify({ name: 'admin', dependencies: Object.fromEntries(names.map((name) => [name, '^1.0.0'])) }) });
+
 describe('FORMA-586: a package that is not installed is not the page\'s fault (D36)', () => {
   it('stays silent, with no line, and hides no other error', async () => {
-    const root = lintApp("import x from 'not-installed';\nimport '@none/such/deep';\nimport './gone';\nconsole.log(x);\n");
+    const root = lintApp("import x from 'not-installed';\nimport '@none/such/deep';\nimport './gone';\nconsole.log(x);\n", { files: naming('not-installed', '@none/such') });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "./gone"', 'Could not resolve "@none/such/deep"', 'Could not resolve "not-installed"'] });
     const r = await check(root);
     expect(r.found).toEqual([['CHECK-001', 'admin/src/home/app.tsx', 3, 8, 'Could not resolve "./gone"']]);
@@ -178,7 +182,7 @@ describe('FORMA-642: what a file writes is the value of its strings, not their t
   ];
 
   it.each(ways('left-pad', 'left\\u002dpad'))('a package that is not installed is no finding: %s', async (_what, home) => {
-    const root = lintApp(home);
+    const root = lintApp(home, { files: naming('left-pad') });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "left-pad"'] });
     expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
   });
@@ -340,7 +344,7 @@ describe("FORMA-586, the review (B1): an error that check's own stand-in makes i
       const root = lintApp(`import styles, { button } from '${OUT}/ui.module.css';\nconsole.log(styles, button);\n`, { files: { [`${THERE}/ui.module.css`]: `.button { color: red }\n.${SECRET} { color: blue }\n` }, ssr });
       expect(await build(root)).toEqual({ files: expect.any(Array) });
       const r = await check(root, door);
-      expect(r.data).toMatchObject({ ok: true, total: 0 });
+      expect(r.data).toMatchObject({ ok: true, total: 1, diagnostics: [{ code: 'CHECK-104' }] });
       expect(r.unread).toEqual([expect.stringMatching(/^lint layer skipped "<outside-root>\/ui\.module\.css".*outside the app root/)]);
       expect(r.data.info.filter((line) => LEFT.test(line))).toEqual([]);
       expect(JSON.stringify(r.data)).not.toContain(SECRET);
@@ -351,7 +355,7 @@ describe("FORMA-586, the review (B1): an error that check's own stand-in makes i
     const root = lintApp("import { button } from './x.module.css';\nconsole.log(button);\n", { files: { 'src/home/x.module.css': `.button { composes: base from '${OUT}/base.module.css'; }\n`, [`${THERE}/base.module.css`]: '.base { color: red }\n' } });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     const r = await check(root);
-    expect(r.data).toMatchObject({ ok: true, total: 0 });
+    expect(r.data).toMatchObject({ ok: true, total: 1, diagnostics: [{ code: 'CHECK-104' }] });
     expect(r.data.info.filter((line) => LEFT.test(line))).toEqual([]);
   });
 
@@ -362,7 +366,7 @@ describe("FORMA-586, the review (B1): an error that check's own stand-in makes i
     });
     expect(await build(root)).toEqual({ files: expect.any(Array) });
     const r = await check(root);
-    expect(r).toMatchObject({ found: [], unread: [expect.stringMatching(/^package @acme\/ui was not checked/)] });
+    expect(r).toMatchObject({ found: [['CHECK-104', 'admin/src/home/app.tsx', 2, 19, expect.any(String)]], unread: [expect.stringMatching(/^package @acme\/ui was not checked/)] });
     expect(r.data.info.filter((line) => LEFT.test(line))).toEqual([]);
   });
 
@@ -401,7 +405,7 @@ describe('FORMA-586, the review (M2, m2): what is outside the app root is named 
       files: { 'src/home/page.css': `@import '${OUT}/theme.css';\n`, '../../shared/theme.css': `@import "./more.css";\n.t { background: url(./${SECRET}.png) }\n`, '../../shared/data.json': '{ "a": 1, }\n', '../../shared/note.txt': `${SECRET}\n` },
     });
     const r = await check(root);
-    expect(r.found).toEqual([]);
+    expect(r.found.map(([code, file, line]) => [code, file, line])).toEqual([['CHECK-104', 'admin/src/home/app.tsx', 1]]);
     expect(r.unread.map((line) => /"<outside-root>\/([^"]+)"/.exec(line)?.[1]).sort()).toEqual(['data.json', 'note.txt', 'theme.css']);
     expect(JSON.stringify(r.data)).not.toContain(SECRET);
   });
@@ -435,7 +439,7 @@ describe('FORMA-586, the review (m3, m4, H9): the words and the place', () => {
   });
 
   it('in a style sheet a bare name in url() is a path, so a missing one is a finding; a bare @import keeps the rule of a package that is not installed', async () => {
-    const root = lintApp("import './page.css';\n", { files: { 'src/home/page.css': "@import 'not-installed/sheet.css';\n.a { background: url(gone.png) }\n.b { background: url( 'lost.png' ) }\n" } });
+    const root = lintApp("import './page.css';\n", { files: { ...naming('not-installed'), 'src/home/page.css': "@import 'not-installed/sheet.css';\n.a { background: url(gone.png) }\n.b { background: url( 'lost.png' ) }\n" } });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "gone.png"', 'Could not resolve "lost.png"', 'Could not resolve "not-installed/sheet.css"'] });
     expect((await check(root)).found).toEqual([
       ['CHECK-001', 'admin/src/home/page.css', 2, 18, 'Could not resolve "gone.png"'],
@@ -510,7 +514,8 @@ describe('FORMA-642: one mistake is one finding, whatever the file with the mist
     }
     const repaired = lintApp(home, { files: { ...files, ...repair } });
     expect(await build(repaired)).toEqual({ files: expect.any(Array) });
-    expect((await check(repaired)).data).toMatchObject({ ok: true, total: 0 });
+    // A style sheet that a page imports has its note (CHECK-104, BB-297).
+    expect((await check(repaired)).data).toMatchObject({ ok: true, total: file.endsWith('.css') ? 1 : 0 });
   });
 });
 

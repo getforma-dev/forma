@@ -41,12 +41,14 @@
 // there is the finding, for a browser page and a server-rendered one: a file
 // or an import that is not there, a file type with no loader, a name that the
 // other file does not export, syntax that the build does not take, JSON that
-// is not strict, a package that cannot be bundled for a browser. The layer
-// guesses nothing of this. It reads the files that the bundle took, and where
-// there is no bundle (esbuild is not installed, or did not answer) one line
-// says so and CHECK-101 is looked for in the files of the layer's own walk,
-// which judges nothing. Also CHECK-001: an entry that is not there (BB-126),
-// and on build.ts a navigation group's client file that is not there (BB-169).
+// is not strict, a package that cannot be bundled for a browser, or that is not
+// installed while package.json does not name it (D36, BB-301: one that it names
+// is an install away, and no finding). The layer guesses nothing of this. It
+// reads the files that the bundle took, and where there is no bundle (esbuild
+// is not installed, or did not answer) one line says so and CHECK-101 is looked
+// for in the files of the layer's own walk, which judges nothing. Also
+// CHECK-001: an entry that is not there (BB-126), and on build.ts a navigation
+// group's client file that is not there (BB-169).
 //
 // BUILD-808: a 'use server' directive in a file of the app's own that the
 // bundle took. The build's first pass refuses it with this code.
@@ -56,6 +58,11 @@
 // never runs build.ts). A note, located where build.ts names its entries: an
 // answer with no other finding says nothing about pages nobody read, and
 // forma verify build runs the real build.
+//
+// CHECK-104 (BB-297): a style sheet that a page imports, from what the bundle
+// writes beside each entry. @getforma/build 3.2 links only those of cssEntries:
+// an error where the imported one replaces one of them, or stops the build, and
+// else a note. forma verify gives the error too, after a build that passed.
 
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -63,12 +70,12 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
-import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
+import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT, SHEET_FIX } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
-import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
+import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, installerLine, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { ODD_REASON, oddSourceFrom } from './source-guard.js';
-import { versionInText } from './versions.js';
+import { addCommand, versionInText } from './versions.js';
 import {
   guardBoundInfo,
   isInsideRel,
@@ -91,6 +98,8 @@ export const SERVER_FUNCTION = 'BUILD-808';
 const SERVER_FUNCTION_MESSAGE = 'Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
 export const PAGES_NOT_FOUND = 'CHECK-103';
+/** A style sheet that a page imports (BB-297). */
+export const IMPORTED_SHEET = 'CHECK-104';
 
 export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [REACTIVE_READ]: {
@@ -107,6 +116,11 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
     title: 'Pages not found without running build.ts',
     why: 'forma check reads build.ts without running it, to find the pages it checks. If parsing fails, the build configuration has a syntax error. When it parses but uses dynamic entries or its build() call has no entryPoints, the check could not find those pages statically.',
     fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to check every page, or write entryPoints as a literal array of { entry, outfile } objects with string values.',
+  },
+  [IMPORTED_SHEET]: {
+    title: 'A page imports a style sheet',
+    why: '@getforma/build 3.2 links only the style sheets of cssEntries. Those that a page imports go into <page>.css: no route links it, and it replaces the one that cssEntries makes with that name, as in the dashboard template. In a navigation group the build stops.',
+    fix: `${SHEET_FIX} Write a CSS module's classes as plain ones. Where a package's script imports the sheet, give the app's own another outfile.`,
   },
 });
 
@@ -929,11 +943,12 @@ export interface UnparsedFile {
   column: number;
 }
 
-/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered. */
+/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered; `server`: the file is that of ssrEntryPoints alone. */
 export interface PageFile {
   page: string;
   file: string;
   browser: boolean;
+  server?: boolean;
 }
 
 /** The bundle of the pages (bundle.ts), as check hands it to the layer. */
@@ -948,7 +963,7 @@ export interface PagesBundle {
   named?: ReadonlySet<string>;
 }
 
-/** What another layer may report too: a syntax error, an error of linking, a 'use server' directive; or neither. */
+/** What another layer may report too: a syntax error, an error of linking or a package that is missing, a 'use server' directive; or neither. */
 type RefusedKind = 'syntax' | 'link' | 'server' | 'other';
 
 /** A finding of the bundle, before check has seen what the other layers report (onceOnly). */
@@ -990,6 +1005,8 @@ export interface LintOptions {
   compilerReportsReactiveReads?: string | null;
   /** The bundle of the pages. Absent: the files are those of the layer's own walk, which judges nothing. */
   bundle?: PagesBundle;
+  /** The folder that the command runs in, for an install line; else the app root. */
+  cwd?: string;
 }
 
 /** A name of build.ts, or of an import, in a message: in quotes, projectText's own when it has them. */
@@ -1180,7 +1197,7 @@ function declaredFiles(project: Project, config: BuildConfig, ctx: PathContext, 
       const browser = !(ssrBuild && e.ssr);
       if (browser && !existsSync(file)) found.diagnostics.push(missingEntry('lint', e.page, file));
       else if (browser && !listed(file)) found.diagnostics.push({ ...missingEntry('lint', e.page, file), message: `build.ts names this entry, but ${OTHER_FORM}` });
-      else found.files.push({ page: e.page, file, browser });
+      else found.files.push({ page: e.page, file, browser, server: file !== own[0] });
     }
   }
   return found;
@@ -1390,6 +1407,13 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       const analysis = isSource(file) && own.has(file) ? analyzeCached(file) : null;
       return analysis !== null && !analysis.parseError;
     };
+    /** Whether the app's package.json, or the nearest one above a file's folder inside the app, names a package; or may, since it was not read. */
+    const namedFrom = (dir: string, pkg: string): boolean => {
+      const at = (folder: string) => path.join(folder, 'package.json');
+      let near = dir;
+      while (near !== project.root && !existsSync(at(near))) near = path.dirname(near);
+      return [project.npmDir, near].some((folder) => existsSync(at(folder)) && declaresPackage(at(folder), (name) => name === pkg) !== false);
+    };
     const refuse = (d: RawDiagnostic, e: BundleError, kind: RefusedKind = 'other') => layer.refused.push({ d, kind, raw: e.text, parsed: parsed(e.file) });
     const inWords = (e: BundleError): string => esbuildWords(e.text, e.file, project, ctx);
     /** esbuild's error as a finding at its own place, which the engine gives as the compiler layer has it: the authored line, the column in characters. */
@@ -1430,11 +1454,23 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         const dir = path.dirname(e.file);
         const lead = leads(dir, name);
         outsideBy(lead, name);
-        // D36: a package that is not installed is not the page's fault. A bare name, with no folder in any node_modules from the file up, that no alias leads.
+        // D36: a package that package.json names and that is not installed is not the page's fault. A bare name, with no folder in any node_modules from the file up, that no alias leads.
         // In a style sheet a name in url() is a path, whatever it starts with: a missing one is the sheet's own mistake.
         const pkg = isSheet(e.file) && inUrl(e.file, e.line, e.column) ? null : packageName(name);
         if (pkg !== null && !isBuiltin(name) && packages.folder(dir, pkg) === null) {
-          if (lead === null) continue;
+          if (lead === null) {
+            const words = (why: string) => placed(e, `${inWords(e)}: ${why}`);
+            const shown = (name: string) => projectPath(path.join(project.npmDir, name), ctx);
+            if (packages.folder(project.npmDir, pkg) !== null) {
+              // BB-295: the app has it, in a folder that an import from there does not reach.
+              refuse({ ...words(`it is installed in ${shown('node_modules')}, which an import from ${projectPath(dir, ctx)}/ does not reach`), fix: 'Move the file into admin/, or map the package under "paths" in a tsconfig.json beside the file' }, e);
+            } else if (!namedFrom(dir, pkg)) {
+              // BB-301: no install brings it. Forma's old name is not one to install.
+              const fix = `Correct the name, or install it: ${installerLine(project, options.cwd ?? project.root, addCommand(project.npmDir, '', pkg))}`;
+              refuse(CORE_SOURCES.has(pkg) ? placed(e) : { ...words(`${pkg} is not installed, and ${shown('package.json')} does not name it`), fix }, e, 'link');
+            }
+            continue;
+          }
           if ('nowhere' in lead && lead.nowhere === 'config') {
             if (!nowhere.config.has(name)) nowhere.config.set(name, e.file);
             continue;
@@ -1473,6 +1509,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     for (const file of left) outside(file, false);
     // One line for one file: not one that the compiler layer has named.
     for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
+
+    for (const d of importedSheets(config, bundle)) add(d);
 
     // The files of the app's own that the bundle took.
     for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
@@ -1564,6 +1602,42 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   return layer;
 }
 
+/**
+ * CHECK-104: the imports by which the app's scripts lead to a style sheet, one
+ * finding for each, by what @getforma/build 3.2.0 was seen to do in each mode.
+ * It writes the sheets of a page to <page>.css, which no route links: an error
+ * where that is an outfile of cssEntries, whose sheet is then lost, or where the
+ * page is in a navigation group, at which the build stops; else a note. Not for
+ * a sheet that cssEntries makes too, and not while one of them has a CHECK-001.
+ */
+export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle): RawDiagnostic[] {
+  const found = new Map<string, RawDiagnostic>();
+  const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
+  if (!made || bundled.kind !== 'bundle' || !bundled.inputs) return [];
+  const own = new Set(bundled.own);
+  for (const [i, { page, file: entry, server }] of entries.entries()) {
+    const written: Array<string | null> = bundled.sheets?.[i] ?? [];
+    // The client of a navigation group is of no page.
+    const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
+    const lost = made.find(([outfile]) => outfile === `${page}.css`);
+    // Where the page imports all that the lost one is made of, its rules are there.
+    if (server || (!stops && lost?.slice(1).every((file) => written.includes(file))) || bundled.errors.some((e) => written.includes(e.file))) continue;
+    const error = stops ? 'into a navigation group: the build stops (BUILD-827)' : lost && `that replaces ${projectText(`${page}.css`)} of cssEntries`;
+    const reach = reaches(bundled.inputs, [realOrNull(entry) ?? entry], own);
+    for (const { file, imports } of bundled.inputs) {
+      if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
+      for (const { file: to, original } of imports) {
+        // The sheet itself, or that of a package whose script imports one: each import of that package.
+        const sheet = written.find((name) => name === to || (!own.has(to) && reach.get(name!)?.from?.original === original));
+        const key = `${file}\0${original}`;
+        if (!sheet || (!error && (found.has(key) || made.flat().includes(sheet)))) continue;
+        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings a style sheet ${error ?? 'that no route links'}` });
+      }
+    }
+  }
+  return [...found.values()];
+}
+
 /** Why esbuild gave no answer, for the line below. */
 function lostWords(lost: Lost): string {
   if (lost.why === 'stalled') return `esbuild did not bundle the pages in ${Math.max(1, Math.round((lost.ms ?? 0) / 1000))} s`;
@@ -1584,7 +1658,8 @@ function notBundledInfo(why: string, how = ''): string {
  * - a syntax error in a file that forma's parser could not read either, where
  *   another layer reports the file (BB-073), or on a line that one reports;
  * - an error of linking (a wrong name, an assignment to an import or a
- *   constant) on a line where the types layer reports one;
+ *   constant), or a package that is not installed, on a line where the types
+ *   layer reports one;
  * - a 'use server' directive that the compiler layer reports.
  * A file that forma's parser could not read and of which the build says
  * nothing gets its line, unless another layer reports the file.

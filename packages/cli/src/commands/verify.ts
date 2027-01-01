@@ -90,6 +90,7 @@ import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
 import { ADMIN_LINKED_NEXT } from '../core/install-links.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
+import { importedSheets, LINT_CATALOGUE } from '../core/lint.js';
 import { CONFIG_FILE_CAP, findProject, linkNote, notReadReason, npxLine, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
   cap,
@@ -117,7 +118,8 @@ import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type Se
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
 import { assertVersionsMatch, babelMisread, fileAbove, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
-import { rootAliases } from './check.js';
+import { runToolchain } from '../core/toolchain.js';
+import { pagesBundle, rootAliases } from './check.js';
 import { findingExplainDoc } from './explain.js';
 
 const input = z
@@ -201,7 +203,7 @@ function catalogueFor(coreVersion: string): CatalogueLookup {
   } catch {
     // No bundle for this version: codes keep their message, without why and fix.
   }
-  return (code, message) => VERIFY_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? withMessageFix(rows.get(code) ?? null, code, message);
+  return (code, message) => VERIFY_CATALOGUE[code] ?? LINT_CATALOGUE[code] ?? (code === 'CLI-001' ? VERSIONS_FINDING : CLI_CATALOGUE[code]) ?? withMessageFix(rows.get(code) ?? null, code, message);
 }
 
 /**
@@ -564,6 +566,25 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     }
   }
   return !failed;
+}
+
+/**
+ * After a build that passed: whether the app's own style sheets are still there
+ * (CHECK-104, BB-297). The build writes the one that a page imports over the one
+ * of cssEntries without a word, so check's own bundle of the pages is asked; only
+ * where a page and a sheet of cssEntries share a name, which takes esbuild's start
+ * and some milliseconds. Where check would refuse (esbuild is a link to another
+ * folder), nothing is said of a build that passed.
+ */
+async function sheetsLevel(project: Project, config: BuildConfig | null, st: RunState): Promise<boolean> {
+  if (!config?.cssEntries?.some(([outfile]) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
+  const toolchain = runToolchain();
+  const lost = await pagesBundle(project, config, { root: project.root }, toolchain)
+    .then((bundle) => importedSheets(config, bundle).filter((d) => d.strict), () => [])
+    .finally(() => toolchain.close());
+  st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
+  if (lost.length > 0) st.steps.dist = 'failed';
+  return lost.length === 0;
 }
 
 function distLevel(project: Project, manifest: Manifest | null, config: BuildConfig | null, st: RunState): boolean {
@@ -1331,7 +1352,7 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
       if (reaped.reaped.length) st.info.push(`stopped ${reaped.reaped.length} process group(s) an earlier verify left running`);
       complete = await runLevels(level, project.mode === 'ts-only', live, stoppable(st, live, {
         build: async () => {
-          const built = await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd);
+          const built = (await buildLevel(level, project, config, manifestPath, session, env, st, ctx.cwd)) && (!live() || (await sheetsLevel(project, config, st)));
           // Not of a stopped run, which has little time left for its answer (BB-122).
           if (!session.abortedBy) atBuildEnd = snapshotInputs(project.root, skip, sources, () => session.checkAnswerTime());
           manifest = manifestOfRun();

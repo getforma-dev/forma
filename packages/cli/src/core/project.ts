@@ -462,6 +462,25 @@ export interface RunsIn {
 }
 
 /**
+ * The folder of the esbuild that the app's build loads (BB-294), installed or
+ * not: Node's own lookup from the real folder of the installed
+ * @getforma/build, so the copy that npm or pnpm keeps for it. Only inside the
+ * app's node_modules: else, and where @getforma/build is not there, the one on
+ * top.
+ */
+export function esbuildFolder(npmDir: string): string {
+  const modules = path.join(npmDir, 'node_modules');
+  try {
+    const top = realpathSync.native(modules);
+    for (let dir = realpathSync.native(path.join(modules, '@getforma', 'build')); isInsideRel(path.relative(top, dir)); dir = path.dirname(dir)) {
+      const copy = path.join(dir, 'node_modules', 'esbuild');
+      if (existsSync(path.join(copy, 'package.json'))) return path.join(modules, path.relative(top, copy));
+    }
+  } catch { /* No @getforma/build. */ }
+  return path.join(modules, 'esbuild');
+}
+
+/**
  * The lockfile that npm reads, where it was made on another platform (BB-271):
  * esbuild's entry lists the package with its program for this machine, the
  * lockfile holds no such package, and it is not installed. npm 10 writes such
@@ -470,9 +489,10 @@ export interface RunsIn {
 function foreignLock(npmDir: string): string | null {
   const program = `node_modules/@esbuild/${process.platform}-${process.arch}`;
   const { packages } = (npmLock(npmDir) ?? { packages: {} }) as { packages: Record<string, { optionalDependencies?: Record<string, unknown> } | null> };
-  if (packages['node_modules/esbuild']?.optionalDependencies?.[program.slice('node_modules/'.length)] === undefined) return null;
+  const esbuild = esbuildFolder(npmDir);
+  if (packages[path.relative(npmDir, esbuild).split(path.sep).join('/')]?.optionalDependencies?.[program.slice('node_modules/'.length)] === undefined) return null;
   if (Object.keys(packages).some((key) => key.endsWith(program))) return null;
-  if (['', 'node_modules/esbuild'].some((folder) => existsSync(path.join(npmDir, folder, program)))) return null;
+  if ([path.join(esbuild, '..', '..'), esbuild].some((folder) => existsSync(path.join(folder, program)))) return null;
   return isFile(path.join(npmDir, 'npm-shrinkwrap.json')) ? 'npm-shrinkwrap.json' : 'package-lock.json';
 }
 

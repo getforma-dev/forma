@@ -50,7 +50,7 @@
 
 import { compilerInstalled, compilerReportsReactiveReads, loadCompiler, loadEsbuild, type CompilerFacts, type LoadedEsbuild } from './compiler.js';
 import { compilerWorker, type CompilerWorker } from './compiler-host.js';
-import type { RunsIn } from './project.js';
+import { esbuildFolder, type RunsIn } from './project.js';
 import { typesWorker, type TypesWorker } from './types-host.js';
 import { loadTypeScript, type LoadedTypeScript } from './types.js';
 
@@ -185,7 +185,8 @@ export function sessionToolchain(opts: { worker?: boolean } = {}): Toolchain {
         (loaded) => loaded.compiler !== null && !loaded.lost,
       ),
     async esbuild(npmDir, at) {
-      const service = await once(esbuilds, npmDir, () => loadEsbuild(npmDir, at), () => true);
+      // By its folder: an install may move the copy that the build loads (BB-294).
+      const service = await once(esbuilds, esbuildFolder(npmDir), () => loadEsbuild(npmDir, at), () => true);
       services.add(service);
       const { stop: _serviceStop, ...loaded } = service;
       held++;

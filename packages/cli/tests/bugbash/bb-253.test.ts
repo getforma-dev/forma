@@ -80,6 +80,6 @@ describe('BB-253: what is said of an import from outside is true', () => {
       files: { ...MAIN, ...ALIAS, [`${CLOCK}/sheet.css`]: 'p { color: red }', [`${CLOCK}/words.md`]: 'hi' },
     });
     expect(await build(root)).toEqual({ files: [`${CLOCK}/sheet.css`, expect.stringContaining(`${CLOCK}/words.md`)] });
-    expect(await check(root)).toMatchObject({ found: [], unread: [expect.stringMatching(/^lint layer skipped "<outside-root>\/sheet\.css".*outside the app root/)] });
+    expect(await check(root)).toMatchObject({ found: [['CHECK-104', 'admin/src/home/app.tsx', 2, 8, expect.any(String)]], unread: [expect.stringMatching(/^lint layer skipped "<outside-root>\/sheet\.css".*outside the app root/)] });
   });
 });
