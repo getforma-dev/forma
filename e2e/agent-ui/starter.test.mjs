@@ -161,7 +161,8 @@ test('a person changes a field and presses the button, then says a sentence, all
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '37.60 each');
   await page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
   assert.deepEqual(await person.said(), ['dinner was 94 for 3 with 20% tip', '112.80 with the tip, between 3: 37.60 each.']);
-  assert.equal(await page.locator('#words').inputValue(), '', 'the field is empty once the agent has the words');
+  // The field is empty when the answer has ended, and that is after its words.
+  await page.waitForFunction(() => document.querySelector('#words').value === '');
   assert.equal(await page.getByLabel('The bill').inputValue(), '94.00');
   assert.equal(await page.getByLabel('People').inputValue(), '3');
 
@@ -183,6 +184,7 @@ test('a person changes a field and presses the button, then says a sentence, all
   // A slider shows no more than its own end, so the sums say what the agent kept.
   assert.equal(await page.locator('[data-a2ui-id="sum"]').textContent(), '5.00 and 30 % tip is 6.50, between 12');
   assert.equal(await person.each().textContent(), '0.55 each');
+  await person.over();
   await page.getByLabel('The bill').fill('99999999999999999999');
   await page.getByRole('button', { name: 'Split it' }).click();
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="sum"]').textContent.startsWith('1000000.00 and 30 %'));
@@ -248,6 +250,7 @@ test('one edit each changes the name of the agent, a word, a component, a colour
     await person.page.waitForSelector('.talk button:enabled');
     await person.say('60 by 4');
     await person.page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '17.25 each');
+    await person.over();
     await person.page.getByRole('button', { name: 'Start again' }).click();
     await person.page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '24.15 each');
     assert.deepEqual(person.problems, []);
