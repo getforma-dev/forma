@@ -272,6 +272,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/controls.spec.ts` | yes | Controls of an own catalog, and an agent that sends meanwhile | 5 |
 | `packages/a2ui/e2e/conversation-pattern.spec.ts` | yes | A page that arrives drawn and holds its conversation with one call |  |
 | `packages/a2ui/e2e/date-time-input.spec.ts` | yes | DateTimeInput, in the browser's own control |  |
+| `packages/a2ui/e2e/drawn-again.spec.ts` | yes | Why a page did not keep what a server drew, as a build for development says it, and the time zone that a page takes from the server |  |
 | `packages/a2ui/e2e/fallbacks.spec.ts` | no | What stands in for a component, and the words of the package |  |
 | `packages/a2ui/e2e/first-paint.spec.ts` | no | The first paint |  |
 | `packages/a2ui/e2e/focus.spec.ts` | yes | What a person was doing when something else changes |  |
@@ -287,12 +288,14 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/listen.spec.ts` | no | The page of [A11Y-CHECK.md](A11Y-CHECK.md) | 1 |
 | `packages/a2ui/e2e/media.spec.ts` | yes | Image, Video and AudioPlayer: what is asked for, seen and heard | 3 |
 | `packages/a2ui/e2e/modal.spec.ts` | yes | The dialog of a surface | 4 |
+| `packages/a2ui/e2e/page-tools.spec.ts` | yes | What runs the tools of a page, a file that comes fast, slow and not at all. An engine may keep an import that failed, and the test takes either |  |
 | `packages/a2ui/e2e/pattern-file.spec.ts` | yes | What reads a pattern, a file that comes fast, slow and not at all |  |
 | `packages/a2ui/e2e/policy.spec.ts` | yes | AS-9: nothing that the policy of forma-server refuses |  |
 | `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |
 | `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
 | `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
 | `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
+| `packages/a2ui/e2e/signed-out.spec.ts` | yes | What a person reads when the sign-in has ended: a 401, and a redirect that the browser follows to a page |  |
 | `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
 | `packages/a2ui/e2e/streaming.spec.ts` | yes | What a person sees while a surface arrives |  |
 | `packages/a2ui/e2e/style.spec.ts` | yes | The stylesheet: what it promises a page, also from right to left |  |

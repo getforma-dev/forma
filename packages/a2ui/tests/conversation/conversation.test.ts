@@ -443,10 +443,30 @@ describe('what must not happen to a person', () => {
     const loop = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place="list"]'), tools: pageTools(registry2), tell: outcome => told.push(outcome) });
     const before = agent.requests.length;
     const outcome = await loop.say('Go on');
-    expect([outcome.kind, outcome.code]).toEqual(['failed', 'TOOL_ROUNDS']);
+    expect([outcome.kind, outcome.code, 'result' in outcome]).toEqual(['failed', 'TOOL_ROUNDS', false]);
     expect(agent.requests.length - before).toBe(9);
     talk.dispose();
     loop.dispose();
+  });
+
+  it('once a tool of the page has run, the outcome is that of the request with its results, and the agent had the words of the person before it', async () => {
+    const call = [...message('m1', 'Your table is booked.'), ...steps({ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'seats' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c1' })];
+    const ends: [Answer | 'lost', string, string][] = [[() => refuse(500, 'STORE_FAILED'), 'failed', 'http'], ['lost', 'failed', 'network'], [() => refuse(409, 'THREAD_BUSY'), 'busy', 'http']];
+    for (const [end, kind, failure] of ends) {
+      const { agent, asked, place } = page(marked(), call, ...(end === 'lost' ? [] : [end]));
+      const sent: typeof fetch = (url, init) => (end === 'lost' && agent.requests.length > 0 ? Promise.reject(new TypeError('Failed to fetch')) : agent.fetch(url, init));
+      const registry = createToolRegistry();
+      registry.register({ name: 'seats', description: 'Counts.', parameters: { type: 'object', properties: {} } }, () => '4', 'read-only');
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, fetch: sent, tools: pageTools(registry), tell: () => undefined });
+      const outcome = await talk.say('Book a table');
+      // By its kind nothing tells it from a request that never came to the agent.
+      expect([outcome.kind, outcome.result?.failure?.kind], String(end)).toEqual([kind, failure]);
+      // And the agent had the words, and had answered them.
+      expect(asked()).toEqual(end === 'lost' ? ['words'] : ['words', 'results']);
+      expect(agent.requests[0]?.messages.at(-1)?.content).toBe('Book a table');
+      expect(selectMessages(talk.client.store).map(({ content }) => content)).toContain('Your table is booked.');
+      talk.dispose();
+    }
   });
 
   it('dispose ends a wait for a run of another page, and nothing is sent after it', async () => {
@@ -672,8 +692,35 @@ describe('what the person is told', () => {
     // it twice. Whatever its code is, unless that has a sentence of its own.
     const result = { status: 'failed', failure: { kind: 'run-error', message: '' } } as const;
     for (const code of ['REPLY_FAILED', 'STATE_NOT_SHOWN', 'THREAD_NOT_SAVED', 'RUN_ABANDONED', 'A_CODE_OF_SOME_AGENT']) expect(said({ kind: 'failed', code, result }), code).toBe('The assistant could not finish. Look at the page before you try again.');
+    // So may one whose answer the page could not read to the end, whatever the page found. Where nothing came of the agent, it did not get it.
+    const ended = (kind: 'internal' | 'malformed' | 'protocol' | 'limit' | 'network' | 'http'): Outcome => ({ kind: 'failed', result: { status: 'rejected', failure: { kind, message: '' } } });
+    for (const kind of ['internal', 'malformed', 'protocol', 'limit'] as const) expect(said(ended(kind)), kind).toBe('The assistant could not finish. Look at the page before you try again.');
+    for (const kind of ['network', 'http'] as const) expect(said(ended(kind)), kind).toBe('The assistant did not get that. Try again.');
     expect(said({ kind: 'failed', code: 'TOO_LARGE', result })).toBe('That is more than fits here. Nothing was changed.');
     expect(said({ kind: 'failed', code: 'STATE_NOT_KEPT', result })).toBe('That cannot be done from this page right now.');
+  });
+
+  it('tells whoever is signed out so, whatever way the application signs people in, and a sentence of the application for the code goes first', () => {
+    document.body.innerHTML = '<p role="status"></p>';
+    const status = document.querySelector('p')!;
+    const tell = tellPerson(status, { codes: { SESSION_OVER: 'Your session is over. Sign in on the start page.' } });
+    const said = (outcome: Outcome): string => { tell(outcome); return status.textContent ?? ''; };
+    const SIGNED_OUT = 'You are signed out. Sign in to go on.';
+    // The sign-in of the application answers 401 itself: without a body, with a code of its own, with a code of the crates.
+    expect(said({ kind: 'failed', status: 401 })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'UNAUTHENTICATED' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'NO_OWNER' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 401, code: 'THREAD_NOT_YOURS' })).toBe(SIGNED_OUT);
+    // Or it sent the request to its page, which the reader says by a code of its own, whatever the status of that page.
+    expect(said({ kind: 'failed', status: 200, code: 'REDIRECTED' })).toBe(SIGNED_OUT);
+    expect(said({ kind: 'failed', status: 403, code: 'REDIRECTED' })).toBe(SIGNED_OUT);
+    // To load the page again would lose what was typed, so nothing offers it.
+    expect(status.childNodes).toHaveLength(1);
+    // What the application says of its own code stands.
+    expect(said({ kind: 'failed', status: 401, code: 'SESSION_OVER' })).toBe('Your session is over. Sign in on the start page.');
+    // Nothing else reads as signed out: another refusal, and an answer that is no stream and was not redirected.
+    expect(said({ kind: 'failed', status: 403 })).toBe('That cannot be done from this page right now.Load the page again');
+    expect(said({ kind: 'failed', status: 200 })).toBe('The assistant did not get that. Try again.Load the page again');
   });
 
   it('brings what became of a press into view, also the same sentence again, and leaves a page that opens and waits where it is', () => {

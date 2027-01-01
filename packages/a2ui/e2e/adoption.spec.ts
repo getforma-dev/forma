@@ -589,11 +589,16 @@ test.describe('the page draws with other settings than the server', () => {
     expect(over).toMatchObject({ first: dom(), served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
   });
 
+  // A page that names no time zone takes the server's, and one that only the page names is no difference (FORMA-639).
+  for (const [name, drawing, more] of [['a time zone where the page has none', { timeZone: 'UTC' }, {}], ['no time zone where the page has one', {}, { timeZone: 'UTC' }]] as const) test(`${name} is no refusal: every node is kept`, async ({ page }) => {
+    await arrive(page, await write(page, [[ORDERS]], drawing));
+    const over = await takeOver(page, {}, more);
+    expect(over).toMatchObject({ first: dom(), served: [{ surfaceId: 's' }], kept: over.nodes, errors: [] });
+  });
+
   const others: [name: string, drawing: object, more: object, options: object][] = [
     ['another language', { locale: 'de' }, {}, {}],
     ['another time zone', { timeZone: 'Europe/Vienna' }, { timeZone: 'UTC' }, {}],
-    ['a time zone where the page has none', { timeZone: 'UTC' }, {}, {}],
-    ['no time zone where the page has one', {}, { timeZone: 'UTC' }, {}],
     ['another list of media origins', { mediaOrigins: [HERE, CDN] }, {}, { mediaOrigins: [HERE] }],
     ['a media origin where the page has only its own', { mediaOrigins: [CDN] }, {}, {}],
     ['settings that are no texts', { block: { locale: 7, mediaOrigins: 'https://page.test' } }, {}, {}],

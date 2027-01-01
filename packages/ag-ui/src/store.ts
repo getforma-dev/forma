@@ -14,7 +14,11 @@ export interface RunFailure {
   message: string;
   /** The HTTP status, for `http`. */
   status?: number;
-  /** The code the server gave, for `http` and `run-error`. */
+  /**
+   * The code the server gave, for `http` and `run-error`. Where it gave none, `REDIRECTED` for an answer that is no
+   * run, has a status below 429 and came from another address than the one that was asked: the page of a sign-in that
+   * has ended, usually.
+   */
   code?: string;
   /**
    * Whole seconds until the server wants to be asked again, for `http`: its `Retry-After`. A date is read by the page's clock, and
@@ -51,6 +55,12 @@ export interface EventFamily<S = unknown> {
   /** The events it checks and reduces. `'all'` is for a family that looks at every event, whoever reduces it. */
   readonly types: readonly EventType[] | 'all';
   init(): S;
+  /**
+   * For a family whose code comes to the page later: what it still has to fetch before this event is read, if anything.
+   * It is asked with every event of a response, whatever its type. The stream waits for what it gives, and goes on with
+   * the event. If that rejects, the run settles as `rejected`.
+   */
+  load?(event: AgUiEvent): Promise<unknown> | undefined;
   /** Throws `ProtocolViolation` when the event breaks the family's order. Changes nothing. */
   check?(event: AgUiEvent, state: S): void;
   reduce(event: AgUiEvent, draft: Draft<S>): void;

@@ -246,16 +246,31 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const rowOf = isRefusal => rows.find(([, kind, code, isOffline, from]) => kind === 'failed' && !code && !isOffline && !!from === isRefusal);
     const [, , , , from, to, refusal] = rowOf(true);
     const [, ...others] = /Not (\d+), (\d+) and (\d+): those read as `failed` alone/.exec(table).map(Number);
+    // And 401 is a sign-in that has ended, whatever the code: the sentence of the row of `NO_OWNER`, without the button.
+    assert(table.includes('And not 401, which reads as signed out'));
+    const signedOut = rows.find(([, , code]) => code === 'NO_OWNER')[6];
     for (let status = 400; status < 600; status++) {
       const isRefusal = status >= Number(from) && status <= Number(to) && !others.includes(status);
-      assert.deepEqual(reads({ kind: 'failed', status, code: 'SOME_CODE' }), [isRefusal ? refusal : rowOf(false)[6], true], `failed with ${status}`);
+      const row = status === 401 ? [signedOut, false] : [isRefusal ? refusal : rowOf(false)[6], true];
+      assert.deepEqual(reads({ kind: 'failed', status, code: 'SOME_CODE' }), row, `failed with ${status}`);
     }
+    assert.deepEqual(reads({ kind: 'failed', status: 200, code: 'REDIRECTED' }), [signedOut, false], 'an answer that was redirected to a page');
+    assert(table.includes('`REDIRECTED`'));
     const [, spent, noMore] = /After `(\w+)`\s+the person reads `([^`]+)`, without the button/.exec(table);
     assert.deepEqual(reads({ kind: 'failed', code: spent, status: statuses.get(spent) }), [noMore, false]);
     assert.deepEqual(reads({ kind: 'failed', status: 503, result: { status: 'failed', failure: { retryAfter: 30 } } }), ['Not right now. Try again in 30 seconds.', false], 'a server that is down and says how long');
     // What stands below the table: an agent that stopped with an error, and a code of your own without its sentence.
     const [, stopped] = /then stopped with an error is `failed` too, and the person reads\s+`([^`]+)`, with the button/.exec(table);
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
+    assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
+    assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
+    // The exception to both: with tools of the page a failure speaks of the request with the results. The README has it too.
+    const [, most] = /\bMAX_ROUNDS = (\d+);/.exec(read('packages/a2ui/src/conversation/index.ts'));
+    for (const [name, where] of [['conversation.md', table], ['the README', read('packages/a2ui/README.md')]]) {
+      const exception = where.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
+      for (const words of ['the outcome is that of the request which carried its results', 'also after `busy` and where `failure.kind` is `http` or `network`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'look at the page first']) assert(exception.includes(words), `${name}: ${words}`);
+      assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(exception)[1], name);
+    }
     assert.deepEqual(reads({ kind: 'refused', code: 'LIST_FULL' }), reads({ kind: 'refused' }), 'until a code has its sentence it reads as any other');
     // So the guide gives a sentence to every code with which its agent refuses.
     const scripts = [...scriptsOf(text).values()].join('');
@@ -381,11 +396,18 @@ test('the sentences that the guides on models, on questions and on security quot
       ['questions.md', { kind: 'asked' }],
       ['questions.md', { kind: 'failed', status: 409, code: 'INTERRUPT_ANSWERED' }],
       ['security.md', { kind: 'failed', status: 429, code: 'BUDGET_SPENT' }],
+      // A sign-in that has ended: its 401, its page after a redirect, and a redirect to another origin, which the browser refuses.
+      ['security.md', { kind: 'failed', status: 401 }],
+      ['security.md', { kind: 'failed', status: 200, code: 'REDIRECTED' }],
+      ['security.md', { kind: 'failed' }],
     ];
     for (const [name, outcome] of told) {
       const sentence = reads(outcome);
       assert(sentence.length > 10 && flat(name).includes(`\`${sentence}\``), `${name} quotes what a person reads after ${JSON.stringify(outcome)}: ${sentence}`);
     }
+    // The line of Axum that the guide on security gives for a route that answers 401 is the one that its module runs.
+    const [, line] = /Answer 401 on that route, as `Staff` does: `([^`]+)`/.exec(flat('security.md'));
+    assert(read('crates/forma-a2ui/tests/guides/security.rs').includes(line) && line.includes('StatusCode::UNAUTHORIZED'), line);
     // A code of an application has the sentence that the page gives it, and until then the one for every refusal.
     assert.equal(reads({ kind: 'refused', code: 'BOOKING_NOT_VALID' }), reads({ kind: 'refused' }));
   } finally {
@@ -409,40 +431,32 @@ test('the sentences that the guides on models, on questions and on security quot
     quoted(template.replaceAll(/\{(\w+)\}/g, (_, name) => values[name]));
   }
   assert(agUi.includes(`"${quoted('the person did not allow it')}"`));
-  // The rounds of a page's tools, and the limit of the build that a page with a form and a tool passes.
+  // The rounds of a page's tools.
   const [, rounds] = /\bMAX_ROUNDS = (\d+);/.exec(a2ui);
   assert(a2ui.includes('code: "TOOL_ROUNDS"') && questions.includes('`TOOL_ROUNDS`'));
   assert.equal({ 8: 'eight' }[rounds], /stopped after (\w+) rounds/.exec(questions)[1]);
-  const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
-  assert(questions.includes(`${Number(ceiling.replaceAll('_', '')).toLocaleString('en-US')} bytes`), ceiling);
 });
 
-test('the page of the guide on questions is over the limit of the build, by as much as the guide says, and builds with the line that it gives', { timeout: 120_000 }, () => {
+test('the page of the guide on questions, with askPerson and a tool of its own, builds within the limit of the build', { timeout: 120_000 }, () => {
   const text = guide('questions.md');
-  const [, line] = /^`(sizeBudgets: .+,)`$/m.exec(text);
-  const [, says] = /The page of this guide has about ([\d,]+)\./.exec(text.replaceAll(/\s+/g, ' '));
+  // The guide names no limit and no way around one: what runs a tool comes to the page with the first call (FORMA-637).
+  assert(!/sizeBudgets|BUILD-819|higher limit/.test(text));
   const app = realpathSync(mkdtempSync(join(tmpdir(), 'forma-guide-')));
   try {
-    // The starter, with the script of the guide in place of its own.
+    // The starter, with the script of the guide in place of its own, and its build as it is.
     cpSync(join(ROOT, STARTER, 'admin'), app, { recursive: true });
-    for (const [file, code] of scriptsOf(text)) writeFileSync(join(app, 'src', file), code);
+    const scripts = [...scriptsOf(text)];
+    assert(scripts.some(([, code]) => code.includes('askPerson(')) && scripts.some(([, code]) => code.includes('pageTools(')), 'the page of the guide asks with forms and has a tool');
+    for (const [file, code] of scripts) writeFileSync(join(app, 'src', file), code);
     mkdirSync(join(app, 'node_modules/@getforma'), { recursive: true });
     for (const name of ['a2ui', 'ag-ui', 'build', 'core']) symlinkSync(join(ROOT, 'packages', name), join(app, 'node_modules/@getforma', name), 'junction');
-    const script = readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms');
-    const end = '\n});';
-    assert.equal(script.split(end).length, 2, 'one call of build, which ends the file');
-    const build = more => {
-      writeFileSync(join(app, 'build.ts'), script.replace(end, `\n  ${more}${end}`));
-      const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
-      return { status, said: stdout + stderr };
-    };
-    const over = build('');
-    assert.notEqual(over.status, 0);
-    const [, size] = /BUILD-819 [^\n]*agent UI code ([\d,]+) B against/.exec(over.said) ?? assert.fail(over.said);
-    const [measured, written] = [size, says].map(number => Number(number.replaceAll(',', '')));
-    assert(Math.abs(measured - written) <= 300, `the guide says about ${written} bytes, and it is ${measured}`);
-    const raised = build(line);
-    assert.equal(raised.status, 0, raised.said);
+    writeFileSync(join(app, 'build.ts'), readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms'));
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
+    assert.equal(status, 0, stdout + stderr);
+    const [{ agentUi }] = JSON.parse(readFileSync(join(app, 'dist/size-report.json'), 'utf8')).routes.filter(route => route.agentUi.gzip > 0);
+    const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
+    // With room: below 60,000 the page would not have its parts.
+    assert(agentUi.gzip > 60_000 && agentUi.gzip < Number(ceiling.replaceAll('_', '')) - 500, `${agentUi.gzip} bytes of agent UI code`);
   } finally {
     rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }

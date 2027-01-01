@@ -329,12 +329,6 @@ if let Some(result) = turn.input.results().first() {
 The room is booked before the tool is called, and `turn.show()` has saved it. So it stays booked whatever becomes of
 the tool: a no, a page that was closed, a clipboard that the browser did not give.
 
-**A page with both needs a higher limit today.** `askPerson` and a registry with one tool are more script than the
-68,500 bytes that a route may have of agent UI code, and the build stops with `BUILD-819`. The page of this guide has
-about 69,900. Until the registry comes as a file of its own (FORMA-637), put this line into the call of `build` in
-`build.ts`, which [the README of the build](../../packages/build/README.md#application-size-policy-forma-232) explains:
-`sizeBudgets: { version: 1, defaults: { agentUi: { error: 75_000 } } },`
-
 ## The record: who approved what
 
 Somebody asks that next month, when the conversation is gone. Give the endpoint a record:
@@ -413,7 +407,6 @@ event, how to keep the words where you must, and a record in a database.
 
 ## What does not work yet
 
-- **A page with `askPerson` and a tool is over the default limit of the build**, as said above (FORMA-637).
 - **A tool call is three lines on `turn.run`**, and not one on the turn.
 - **The forms take a part of JSON Schema.** No `pattern`, no object in an object, no list of free text.
 - **The consent of a tool is yours to draw.** The package has a registry and no dialog.

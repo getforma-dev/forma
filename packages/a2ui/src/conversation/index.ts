@@ -17,19 +17,21 @@ import type { ComponentImplementation } from '../renderer/types.js';
 import type { PageTools } from './tools.js';
 
 /**
- * What became of something that was to go to the agent.
+ * What became of something that was to go to the agent. Once a tool of the page has run, this speaks of the request that
+ * carried its results, and no longer of the first one: the agent got what the person asked for with that one, and may
+ * have done a part, also after `busy` and after a failure of the kind `http` or `network`. Nothing in here says that a tool ran.
  * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
  * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
  * - `busy`, `asked`: the agent has nothing of it. Another request is under way, or the server has one. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
- * - `failed`: the agent did not get it, or stopped with an error: then `result.status` is `failed`, and it may have done a part. `code` and `status` say why, where the server did.
+ * - `failed`: the agent did not get it, or it stopped with an error, or the page could not read its answer to the end: then `result.failure.kind` is neither `http` nor `network`, and it may have done a part or all of it. `code` and `status` say why, where the server did. `TOOL_ROUNDS`, for an agent that called the page's tools again and again, has no `result`.
  * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything.
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
 export interface Outcome {
   readonly kind: 'done' | 'sent' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
-  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. */
+  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. `REDIRECTED` where the answer came from another address and is no run: a sign-in that sent the request to its page. */
   readonly code?: string;
   /** The HTTP status of a refusal: 401 from a sign-in that has ended. */
   readonly status?: number;
@@ -68,7 +70,7 @@ export interface ConversationOptions {
   onOpenUrl?(url: string): boolean;
   /** Where pictures, sound and films may come from, in place of the page's own origin alone. As `Options::media_origins` of the server that drew the page: it refuses what was drawn with another list, and draws it again. */
   mediaOrigins?: readonly string[];
-  /** The time zone of dates, such as `Europe/Berlin`. As `Options::time_zone` of the server that drew the page. */
+  /** The time zone of dates, such as `Europe/Berlin`. A page that a server drew takes the server's `Options::time_zone` where this is left out, and is drawn again where this names another. */
   timeZone?: string;
   /** For a surface that stands elsewhere than in `place`: its element. */
   placeOf?(surfaceId: string): Element | undefined;

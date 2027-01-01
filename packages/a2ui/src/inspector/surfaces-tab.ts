@@ -40,7 +40,9 @@ export function surfacesTab(desk: Desk): Tab {
     const surface = surfaces.now();
     shown = surface ? shownIn(surface, desk.view(surface.id)?.instances) : [];
     const absent = shown.filter(({ state }) => state !== 'resolved').length;
-    note.textContent = surface ? `${counted(shown.length, 'component')}, ${absent} not on the page. Catalog: ${cut(surface.catalogId ?? 'none', 120)}` : '';
+    // What a server drew and the page did not keep, at once or later, was built anew, all of it: the page says why, in a build for development.
+    const notKept = surface && desk.notKept(surface.id);
+    note.textContent = surface ? `${counted(shown.length, 'component')}, ${absent} not on the page. Catalog: ${cut(surface.catalogId ?? 'none', 120)}${notKept === undefined ? '' : `. Not kept from the server: ${shown.length - absent} built anew. ${cut(notKept, 2_000)}`}` : '';
     list.show(rowsOf(shown.map((each, index) => ({ ...each, key: String(index) })), ({ key }) => key, ({ id, type = '?', state, index, level, scope }) => {
       // Asked for the rows in sight only: a value that never arrives is no error, and is what most often goes wrong.
       const nothing = surface && state === 'resolved' ? readingsOf(surface, id, scope).filter(({ hint }) => hint !== undefined).map(({ path }) => path) : [];

@@ -1,5 +1,9 @@
+// This file comes to a page with `tool-calls.ts`, later than the page itself, and imports nothing that runs: whatever
+// the two shared with the page would be one more file that every page loads at once.
 import type { Schema, SchemaNode } from '../../shared/check.js';
-import { isContainer } from './json.js';
+
+/** Whether `value` is an object or a list. */
+const isContainer = (value: unknown): value is object => typeof value === 'object' && value !== null;
 
 /** These allow anything. The standard counts `format` among them. */
 const NOTES = ['$schema', '$id', '$comment', 'title', 'description', 'default', 'examples', 'format'];

@@ -76,14 +76,14 @@ A `button` or a `span` moves nothing by itself: HTML's rules for authors allow n
 | Value | Rule | Whose |
 |---|---|---|
 | The language | The page's `locale` option, else the document's `lang`. The server draws with one language and writes it in the block. FORMA-512 writes the same in `<html lang>`, which `forma-server` fixes to `en` today | F |
-| The time zone | The page's `timeZone` option. Without one, a date is shown as it is written (S). The server draws with the same choice and writes it in the block | S, F |
+| The time zone | The server's `Options::time_zone`, which it writes in the block. A page that names no `timeZone` takes it, for that surface and for those that come later (FORMA-639). Without one on either side, a date is shown as it is written (S) | S, F |
 | The direction of the text | The application's. No language sets it: without a word of the application an Arabic surface has `lang="ar"` and stands at the left. `RenderCtx::with_dir("rtl")` of `forma-server` writes `<html dir>` (FORMA-596). For a part of a page write `dir` on an element around the place. The surface follows either, on the server and in the page | F |
 | The clock | Nothing that is drawn reads it. Only the `timestamp` of an action does | F |
 | Where media may come from | `mediaOrigins`. A browser loads an image while it reads the HTML, before any code of the page runs. So the server's list is the only check at that time, and it has no default (AS-11). The page's list starts as its own origin, so a server whose page sets none names the application's public origin. A complete address is written only in a form that every browser reads as it stands: printable ASCII, a host of letters, digits, hyphens and dots that is no number, a path without `.` and `..` parts. A relative address continues the address of the page, which the application gives as `Page::address`. Without it a relative address is left out. What the server leaves out for the form of the address, such as `/shop/../a.png`, the page leaves out too while it takes over. If its own list allows the address, it writes it afterwards (D50 in [ARCHITECTURE.md](ARCHITECTURE.md)) | F |
 | The browser's own language data | Cannot be known. Section 3 | F |
 | The size of the window | Nothing in the tree reads it. Layout is CSS | F |
 
-The page compares the language, the time zone and the media list with its own: the first two as text, the lists as sets of texts, so order and repeats do not matter. If one differs it does not adopt, and mounts its own drawing.
+The page compares the language, the time zone and the media list with its own: the first two as text, the lists as sets of texts, so order and repeats do not matter. If one differs it does not adopt, and mounts its own drawing. A time zone that only one side names is no difference: a page that names none takes the server's (FORMA-639).
 
 ## 3. Where the values come from (FORMA-508)
 
@@ -173,7 +173,7 @@ One `<script type="application/json">`, a direct child of the frame, after the c
 | `v` | `1` | With any other number the page reads nothing else |
 | `messages` | What draws the surface in a fresh renderer (S, [BRIDGE.md](BRIDGE.md) 2.3): one `createSurface` with its components and data, from `Surface::paint`. A component that an update left behind is among them, although nobody sees it: no message can delete one, so a page that was not loaded again still has it, and a later update may name it by its id alone. Without it that update would name a child that this page never got (FORMA-603) | The page's engine |
 | `computed` | Names of functions of the Basic Catalog | Section 3 |
-| `locale`, `timeZone`, `mediaOrigins` | What the server drew with. `timeZone` may be absent | Compared with the page's own |
+| `locale`, `timeZone`, `mediaOrigins` | What the server drew with. `timeZone` may be absent | Compared with the page's own. A time zone that only one side names is no difference: a page that names none takes the block's |
 | `messageId`, `shows` | Only from `PageSurfaces::serve`: the activity the paint belongs to, and the run state it was drawn from. No `shows` when the server keeps the state to itself | `SurfaceBridge.served`; the state of the first request (4.4) |
 
 | Question | Answer |
@@ -195,6 +195,7 @@ export function hydrateSurfaces(
 export interface Served {
   readonly surfaceId: string;
   readonly refusal?: 'repeated' | 'block' | 'version' | 'messages' | 'settings' | 'html';   // absent: every served node was kept
+  readonly why?: string;                       // in a build for development, after a refusal or a tree that failed later: what happened and what to do, as the console was told (FORMA-639)
   readonly shows?: unknown;                    // the run state it was drawn from: there whenever the block could be read and names one, also after a refusal (4.4)
   readonly paint?: Paint;                      // there when the page now shows exactly what the server painted, and the block named an activity
 }
@@ -209,10 +210,12 @@ An application calls it once for a processor, in place of `renderSurfaces`. For 
 
 1. An earlier frame of this call has the same surface id, whatever became of it: `repeated`. Else read the block. It cannot be read, or `v` is not 1: `block` or `version`.
 2. Give `messages` to the processor in one call. It reports an error, as it does for a surface it already has (S): `messages`. A server judged the paint, so what its root does not reach is not reported at the end of the next run, as it is not on a page that was there when the update left it behind.
-3. Compare the three settings with the surface's `environment` and the options: `settings`.
+3. Where the page names no time zone, take the block's, for every surface of the processor. Compare the three settings with the surface's `environment` and the options: `settings`. A time zone that only the page names is no difference.
 4. Take out what a person typed (4.4). Put a text node into the place of each empty text (section 2). Hand the kernel's tree to core's `hydrateIsland`, in a root of its own, with `adopting()` true. Core refuses: `html`.
 5. Set `adopting()` false. Now late bindings are computed, and `inPage` values, components without a view, replaced `impl`s and fallbacks are drawn. Then the edits are typed again, and `renderer/focus.ts` is told where the person is: it goes by events, and those were before the page ran.
 6. From here on it is `renderSurfaces`: a later surface is mounted, and a full paint puts a surface back where it stood.
+
+**A page that draws again says why, in a build for development** (FORMA-639). After each refusal the console gets one warning for the frame, and `Served.why` has the same sentences: what happened, then what to do. For `settings` it names each setting that differs, with both values and where each side sets it. For `html` it has what core found where it expected something else, as far as core says it, and the two usual reasons: a script of another build than the server's views, and a script that changed the HTML before. The inspector shows the sentences at the surface, whose components it counts as built anew. A surface that was taken over and has to be drawn again later (4.3) has such a warning too, and `Served.why` without a `refusal`: something in it failed, the error that core wrote before says what, and the two usual reasons are a script that changed the HTML after the takeover and a component of the application's own. The sentences are `adopt/why.ts`, which `surfaces.ts` names only where `process.env.NODE_ENV` is not `production`, as the other words for a developer in this package are: a production bundle has none of them, and `packages/a2ui/e2e/drawn-again.spec.ts` reads one.
 
 **A surface with a pattern needs one file first, and `hydrateWhenReady` waits for it.** (F) The server works out `regex`, so what it wrote hangs on the answer: a Button that the rule holds back is written held back, with the reason. A page reads a pattern with a file of its own, which it loads with its first pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). Until that is there the call is late, the page describes something else, and core refuses the HTML. So `./adopt` has a second function, and it is the one that an application calls:
 
@@ -242,9 +245,9 @@ Steps 1 to 3 run for every frame before any is taken over, so the engine holds a
 | `repeated` | Two frames with one surface id. The first one wins, because `view(id)` and the DOM ids can stand for one only. `PageSurfaces` and `renderSurfaces` never make two | The later frame is removed. The first is handled as if it were alone |
 | `block`, `version` | No block, no JSON, too large, another `v` | The served surface stays and gets the attribute `inert`: it can be read and not used. When the surface arrives by the stream, it takes that frame's place |
 | `messages` | The engine refused the paint: a catalog the page was not built with, or a surface that is already live | What the engine holds, mounted in the frame's place. If it holds nothing, as above. The bridge is not told, so the next request asks for a full paint |
-| `settings` | Another language, time zone or media list | The page's own drawing in the frame's place, in the same task: nothing is painted in between |
+| `settings` | Another language or media list, or a time zone where both sides name one and they differ | The page's own drawing in the frame's place, in the same task: nothing is painted in between |
 | `html` | Core refused: a value, a key or a structure differs (`FORMA_E_HYDRATE_*`) | The same. Measured with a page one change behind its block: refused with no write, mounted, and the next message wrote one text |
-| Later, while live | Something in the tree failed: a hand-written component described what core cannot adopt, or a script of the page took a marker away. Core then lets go of the whole tree | That surface is mounted again in its place, in the next microtask. Core tells the page's `onError` and not which tree it was, but an effect that `adopt/surfaces.ts` made inside the tree ends with it (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)) |
+| Later, while live | Something in the tree failed: a hand-written component described what core cannot adopt, or a script of the page took a marker away. Core then lets go of the whole tree | That surface is mounted again in its place, in the next microtask. Core tells the page's `onError` and not which tree it was, but an effect that `adopt/surfaces.ts` made inside the tree ends with it (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)). A build for development names the surface in a warning (4.2) |
 
 - A mount in place of adoption loses focus, caret, scroll and what was typed before it, in that surface. Nothing else.
 - **An inert surface must be asked for.** Nothing else brings it: a person cannot press in it, and a page that arrived drawn has no reason to start a run. So when `served` has a refusal and `view(surfaceId)` gives nothing, the application asks for a paint, once for all of them: `input({ paint: true })` of the bridge, which is `forma.paint` ([BRIDGE.md](BRIDGE.md) 4.2). Every surface that the request does not name then comes whole.

@@ -10,17 +10,17 @@ import all from './playwright.config.js';
 // which takes as long as the rest.
 export const DIFFER = [
   // The takeover of what a server drew.
-  'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern',
+  'adoption', 'adoption-gallery', 'pattern-file', 'conversation-pattern', 'drawn-again',
   // The focus and the keyboard.
   'focus', 'repaint-focus', 'button', 'check-box', 'choice-picker', 'tabs', 'list-keys',
-  // Dialogs, and the forms for an agent's questions as a file that comes later.
-  'modal', 'approval', 'ask-person',
+  // Dialogs, and the forms for an agent's questions and what runs a page's tools as files that come later.
+  'modal', 'approval', 'ask-person', 'page-tools',
   // Dates and numbers.
   'date-time-input', 'slider',
   // Text in fields.
   'text-field', 'controls',
-  // Media, streams and the policy.
-  'media', 'streaming', 'policy',
+  // Media, streams, the policy, and a redirect that the browser follows.
+  'media', 'streaming', 'policy', 'signed-out',
   // The look, also from right to left, and the sign that a request is on its way.
   'style', 'layout', 'working',
 ];

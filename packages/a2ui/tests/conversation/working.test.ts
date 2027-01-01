@@ -164,6 +164,17 @@ describe('a person without a network', () => {
     own.dispose();
   });
 
+  it('is not told that nothing was sent when the agent had begun and the page could not read the rest', async () => {
+    // The agent has done something, and then sends what no page can read.
+    const { place, notice } = page(marked(), [{ type: 'RUN_STARTED', threadId: 'list.1f', runId: 'r' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'nobody', delta: 'x' }]);
+    online(false);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+    const { kind, result } = await talk.say('Book a table');
+    expect([kind, result?.status, result?.failure?.kind]).toEqual(['failed', 'rejected', 'protocol']);
+    expect([notice.textContent, notice.querySelector('button')]).toEqual(['The assistant could not finish. Look at the page before you try again.', null]);
+    talk.dispose();
+  });
+
   it('with a browser that says it has a network, reads what they read before, with the button', async () => {
     const { place, notice } = page(marked());
     vi.stubGlobal('fetch', lost);

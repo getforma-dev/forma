@@ -10,6 +10,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "development": "./dist/dev/index.js",
       "default": "./dist/index.js"
     },
     "./forma": {

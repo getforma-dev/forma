@@ -24,7 +24,7 @@ export const ROWS = [
   ['ag-ui: chunks.ts', /^ag-ui:src\/chunks\.ts$/],
   ['ag-ui: json-patch.ts', /^ag-ui:src\/json-patch\.ts$/],
   ['ag-ui: state(), snapshots(), metadata(), usage(), interrupts(), ./forma', /^ag-ui:src\/(families\/(state|snapshots|metadata|usage|interrupts)|forma)\.ts$/],
-  ['ag-ui: tools(), the registry, consent, parameters', /^ag-ui:src\/(tools|parameters|families\/tools)\.ts$/],
+  ['ag-ui: tools(), the registry, consent, parameters', /^ag-ui:src\/(tools|tool-calls|tool-events|parameters|families\/tools)\.ts$/],
   ['a2ui engine: JSON, pointer, data model', /^a2ui:src\/engine\/(json|pointer|data-model)\.ts$/],
   ['a2ui engine: surface, component model, processor', /^a2ui:src\/engine\/(surface|processor|catalog|older-keys|listeners|judged)\.ts$/],
   ['a2ui engine: check.ts, topology.ts, validation.ts, limits.ts, the message table and the checker', /^a2ui:(src\/engine\/(check|topology|validation|limits)\.ts|src\/generated\/schema\.ts|\.\.\/shared\/check\.ts)$/],
