@@ -114,11 +114,11 @@ pub struct Component<'a> {
     pub holds_empty_texts: bool,
     /// Slots whose text the caller has read into elements, each with what
     /// stands there. Where the module writes one of them as text, the walk
-    /// writes these [`Piece`]s and no marker: the page takes them over as
+    /// writes these [`MarkupPiece`]s and no marker: the page takes them over as
     /// elements and texts that it describes one by one. Whatever the slot
     /// holds is not written. An attribute that the module binds to the same
     /// slot still gets the value.
-    pub written: &'a [(u16, &'a [Piece<'a>])],
+    pub written: &'a [(u16, &'a [MarkupPiece<'a>])],
 }
 
 /// One step of what a caller writes in the place of a text
@@ -126,15 +126,15 @@ pub struct Component<'a> {
 ///
 /// The caller decides what nests in what, and HTML has rules for that: a
 /// list in a paragraph ends the paragraph. The walker holds the rest. Every
-/// element is one of [`Piece::ELEMENTS`] and is closed again, every
+/// element is one of [`MarkupPiece::ELEMENTS`] and is closed again, every
 /// attribute goes through the attribute writer, and every text is escaped as
 /// every other text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
-pub enum Piece<'a> {
+pub enum MarkupPiece<'a> {
     /// An element begins.
     Open {
-        /// One of [`Piece::ELEMENTS`].
+        /// One of [`MarkupPiece::ELEMENTS`].
         tag: &'a str,
         /// Written as [`Component::attributes`] are.
         attributes: &'a [(&'a str, &'a str)],
@@ -145,12 +145,12 @@ pub enum Piece<'a> {
     Close,
 }
 
-impl Piece<'_> {
+impl MarkupPiece<'_> {
     /// The elements that may stand in the place of a text: what a text is
     /// made of when it is read as Markdown. The parser reads the content of
     /// each as markup, none of them is void, and none runs a script or loads
     /// anything.
-    pub const ELEMENTS: [&'static str; 14] = [
+    pub const ELEMENTS: &'static [&'static str] = &[
         "p", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "pre", "code", "em", "strong",
     ];
 }
@@ -191,7 +191,7 @@ struct Placed<'a> {
     /// Taken when the marked element has been written.
     marked: Option<(&'a str, &'a [(&'a str, &'a str)])>,
     holds_empty_texts: bool,
-    written: &'a [(u16, &'a [Piece<'a>])],
+    written: &'a [(u16, &'a [MarkupPiece<'a>])],
     fill: &'a mut dyn FnMut(ChildPosition<'_>, &mut Children<'_>) -> Result<(), IrError>,
 }
 
@@ -246,8 +246,8 @@ impl Seat for Placed<'_> {
         let mut after_pre = false;
         for piece in *pieces {
             match *piece {
-                Piece::Open { tag, attributes } => {
-                    if !Piece::ELEMENTS.contains(&tag) {
+                MarkupPiece::Open { tag, attributes } => {
+                    if !MarkupPiece::ELEMENTS.contains(&tag) {
                         return Err(IrError::InvalidName(tag.to_string()));
                     }
                     Self::count_node(state)?;
@@ -258,7 +258,7 @@ impl Seat for Placed<'_> {
                     open.push(tag);
                     after_pre = tag == "pre";
                 }
-                Piece::Text(text) => {
+                MarkupPiece::Text(text) => {
                     if text.is_empty() {
                         continue;
                     }
@@ -269,7 +269,7 @@ impl Seat for Placed<'_> {
                     push_escaped_html(out, text, limit)?;
                     after_pre = false;
                 }
-                Piece::Close => {
+                MarkupPiece::Close => {
                     let Some(tag) = open.pop() else {
                         return Err(IrError::InvalidChildPosition { slot_id });
                     };

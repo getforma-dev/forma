@@ -14,7 +14,7 @@ use forma_ir::props::BoundProps;
 use forma_ir::{
     elements, escape_attribute, escape_text, text_slots, walk_children, walk_to_html,
     walk_to_html_counted, ArrangementLimits, ChildPosition, Children, Component, IrError, IrModule,
-    ListKeyReason, Piece, SlotData, SlotSource, SlotType, SlotValue, WalkFailure, WalkLimits,
+    ListKeyReason, MarkupPiece, SlotData, SlotSource, SlotType, SlotValue, WalkFailure, WalkLimits,
     WalkOutput,
 };
 use std::fmt::Write as _;
@@ -603,7 +603,10 @@ fn a_child_slot_is_no_text_and_an_attribute_bound_to_it_still_has_its_value() {
 }
 
 /// A label whose text the caller has read into these pieces.
-fn read_label(pieces: &[Piece<'_>], limits: ArrangementLimits) -> Result<WalkOutput, WalkFailure> {
+fn read_label(
+    pieces: &[MarkupPiece<'_>],
+    limits: ArrangementLimits,
+) -> Result<WalkOutput, WalkFailure> {
     let view = view("label");
     let written = [(slot(&view, "text"), pieces)];
     walk_children(limits, |children| {
@@ -613,8 +616,8 @@ fn read_label(pieces: &[Piece<'_>], limits: ArrangementLimits) -> Result<WalkOut
     })
 }
 
-fn open(tag: &str) -> Piece<'_> {
-    Piece::Open {
+fn open(tag: &str) -> MarkupPiece<'_> {
+    MarkupPiece::Open {
         tag,
         attributes: &[],
     }
@@ -624,21 +627,21 @@ fn open(tag: &str) -> Piece<'_> {
 fn a_slot_that_the_caller_read_into_elements_writes_those_and_no_marker() {
     let pieces = [
         open("h2"),
-        Piece::Text("A <b> & \"c\"\r\n\u{0}"),
-        Piece::Close,
-        Piece::Open {
+        MarkupPiece::Text("A <b> & \"c\"\r\n\u{0}"),
+        MarkupPiece::Close,
+        MarkupPiece::Open {
             tag: "ol",
             attributes: &[("start", "3"), ("onclick", "x()"), ("data-a", "\"<&")],
         },
         open("li"),
-        Piece::Text("one "),
+        MarkupPiece::Text("one "),
         open("em"),
-        Piece::Text(""),
-        Piece::Text("two"),
-        Piece::Close,
-        Piece::Close,
-        Piece::Close,
-        Piece::Text("tail"),
+        MarkupPiece::Text(""),
+        MarkupPiece::Text("two"),
+        MarkupPiece::Close,
+        MarkupPiece::Close,
+        MarkupPiece::Close,
+        MarkupPiece::Text("tail"),
     ];
     let output = read_label(&pieces, ArrangementLimits::default()).expect("it renders");
     assert_eq!(
@@ -676,13 +679,13 @@ fn a_slot_that_the_caller_read_into_elements_writes_those_and_no_marker() {
 fn a_line_feed_that_begins_a_pre_is_written_twice_for_the_parser() {
     let pieces = [
         open("pre"),
-        Piece::Text("\nx"),
-        Piece::Close,
+        MarkupPiece::Text("\nx"),
+        MarkupPiece::Close,
         open("pre"),
         open("code"),
-        Piece::Text("\ny"),
-        Piece::Close,
-        Piece::Close,
+        MarkupPiece::Text("\ny"),
+        MarkupPiece::Close,
+        MarkupPiece::Close,
     ];
     let output = read_label(&pieces, ArrangementLimits::default()).expect("it renders");
     assert!(
@@ -693,7 +696,7 @@ fn a_line_feed_that_begins_a_pre_is_written_twice_for_the_parser() {
         output.html
     );
     // A carriage return is a line feed there too.
-    let pieces = [open("pre"), Piece::Text("\r\nx"), Piece::Close];
+    let pieces = [open("pre"), MarkupPiece::Text("\r\nx"), MarkupPiece::Close];
     let output = read_label(&pieces, ArrangementLimits::default()).expect("it renders");
     assert!(output.html.contains("<pre>\n\nx</pre>"), "{}", output.html);
 }
@@ -719,22 +722,22 @@ fn pieces_that_are_no_text_of_markdown_or_do_not_close_are_refused() {
         "p onclick=x",
         "",
     ] {
-        let pieces = [open(tag), Piece::Close];
+        let pieces = [open(tag), MarkupPiece::Close];
         assert_eq!(
             refused(read_label(&pieces, ArrangementLimits::default())),
             IrError::InvalidName(tag.to_string()),
             "{tag}"
         );
     }
-    for tag in Piece::ELEMENTS {
-        let pieces = [open(tag), Piece::Text("x"), Piece::Close];
+    for tag in MarkupPiece::ELEMENTS {
+        let pieces = [open(tag), MarkupPiece::Text("x"), MarkupPiece::Close];
         let output = read_label(&pieces, ArrangementLimits::default()).expect("it renders");
         assert!(output.html.contains(&format!("<{tag}>x</{tag}>")), "{tag}");
     }
-    let unbalanced: [&[Piece<'_>]; 3] = [
-        &[Piece::Close],
+    let unbalanced: [&[MarkupPiece<'_>]; 3] = [
+        &[MarkupPiece::Close],
         &[open("p")],
-        &[open("ul"), open("li"), Piece::Close],
+        &[open("ul"), open("li"), MarkupPiece::Close],
     ];
     for pieces in unbalanced {
         assert_eq!(
@@ -746,7 +749,7 @@ fn pieces_that_are_no_text_of_markdown_or_do_not_close_are_refused() {
     // Where the parser reads text and not markup: `<label class="note"><textarea>{c}</textarea></label>`.
     let note = view("note");
     let child = slot(&note, "child");
-    let pieces = [open("p"), Piece::Close];
+    let pieces = [open("p"), MarkupPiece::Close];
     let written = [(child, &pieces[..])];
     let result = walk_children(ArrangementLimits::default(), |root| {
         let mut outer = Component::new(&note, SlotData::new_from_defaults(&note.slots), "note");
@@ -761,8 +764,8 @@ fn pieces_that_are_no_text_of_markdown_or_do_not_close_are_refused() {
 
 #[test]
 fn the_pieces_of_a_slot_count_as_nodes_and_as_bytes_of_the_arrangement() {
-    let many: Vec<Piece<'_>> = (0..100)
-        .flat_map(|_| [open("p"), Piece::Text("x"), Piece::Close])
+    let many: Vec<MarkupPiece<'_>> = (0..100)
+        .flat_map(|_| [open("p"), MarkupPiece::Text("x"), MarkupPiece::Close])
         .collect();
     let mut limits = ArrangementLimits::default();
     // The span, and two for each paragraph.

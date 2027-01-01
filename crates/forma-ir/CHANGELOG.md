@@ -7,8 +7,8 @@
   sent. A page warns as before, because there its handler may have a bug.
 - FORMA-622: `Component::written`, for a slot whose text the caller has read
   into elements. Where the module writes the slot as text, the walk writes the
-  caller's `Piece`s and no marker: an element that opens, a text, the end of
-  the last element. Only the 14 elements of `Piece::ELEMENTS` are taken, what
+  caller's `MarkupPiece`s and no marker: an element that opens, a text, the end of
+  the last element. Only the elements of `MarkupPiece::ELEMENTS` are taken, what
   was opened has to be closed, each attribute goes through the attribute
   writer, each text is escaped, and each counts as a node. Empty unless set:
   a page, and an arrangement without it, is written as before.

@@ -1,7 +1,7 @@
 //! A text setting that is read as Markdown: what stands in its place in the view. It follows
 //! `packages/a2ui/src/basic/rich-text.ts`, which draws the same on the page.
 
-use forma_ir::Piece;
+use forma_ir::MarkupPiece;
 
 use crate::eval::{is_longer, Budget};
 use crate::markdown::{self, append, Element, Node};
@@ -20,7 +20,7 @@ pub(super) enum Drawn {
     Elements(Vec<Step>),
 }
 
-/// One step of the elements: [`Piece`], with what it borrows.
+/// One step of the elements: [`MarkupPiece`], with what it borrows.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Step {
     Open(&'static str, Option<String>),
@@ -127,14 +127,14 @@ pub fn markdown_drawn(text: &str, phrasing: bool) -> (serde_json::Value, usize) 
 pub(super) fn pieces<'s>(
     steps: &'s [Step],
     starts: &'s mut Vec<[(&'static str, &'s str); 1]>,
-) -> Vec<Piece<'s>> {
+) -> Vec<MarkupPiece<'s>> {
     starts.extend(steps.iter().filter_map(|step| match step {
         Step::Open(_, Some(start)) => Some([("start", start.as_str())]),
         _ => None,
     }));
     let mut next = starts.iter();
     let all = steps.iter().map(|step| match step {
-        Step::Open(tag, start) => Piece::Open {
+        Step::Open(tag, start) => MarkupPiece::Open {
             tag,
             // Only an ordered list that begins elsewhere than at 1 has one.
             attributes: match start.as_ref().and_then(|_| next.next()) {
@@ -142,8 +142,8 @@ pub(super) fn pieces<'s>(
                 None => &[],
             },
         },
-        Step::Text(text) => Piece::Text(text),
-        Step::Close => Piece::Close,
+        Step::Text(text) => MarkupPiece::Text(text),
+        Step::Close => MarkupPiece::Close,
     });
     all.collect()
 }

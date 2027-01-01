@@ -19,7 +19,7 @@ use std::rc::Rc;
 mod arrangement;
 pub use arrangement::{
     elements, text_slots, walk_children, ArrangementLimits, ChildPosition, Children, Component,
-    MarkupElement, Piece, TextSlot,
+    MarkupElement, MarkupPiece, TextSlot,
 };
 
 // ---------------------------------------------------------------------------

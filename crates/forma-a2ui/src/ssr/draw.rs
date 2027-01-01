@@ -390,7 +390,7 @@ impl<'a> Drawing<'a> {
             }
         }
         let mut starts: Vec<Vec<[(&str, &str); 1]>> = read.iter().map(|_| Vec::new()).collect();
-        let read: Vec<(u16, Vec<forma_ir::Piece<'_>>)> = read
+        let read: Vec<(u16, Vec<forma_ir::MarkupPiece<'_>>)> = read
             .iter()
             .zip(&mut starts)
             .flat_map(|((slots, steps), starts)| {
@@ -398,7 +398,7 @@ impl<'a> Drawing<'a> {
                 slots.iter().map(move |slot| (*slot, all.clone()))
             })
             .collect();
-        let written: Vec<(u16, &[forma_ir::Piece<'_>])> = read
+        let written: Vec<(u16, &[forma_ir::MarkupPiece<'_>])> = read
             .iter()
             .map(|(slot, all)| (*slot, all.as_slice()))
             .collect();
