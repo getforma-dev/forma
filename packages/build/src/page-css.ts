@@ -5,7 +5,8 @@
  * what an entry reaches into one sheet: its own imports, those of the modules and shared chunks it imports, and
  * those of chunks that come later through `import()`, since a browser loads no sheet when a chunk arrives. The build
  * writes that sheet under a name of its own, `<entry>.page.css`, and the manifest links it to each route of the
- * entry, before the sheets of `cssEntries`, so the application's own sheet has the last word over a library's.
+ * entry, before the sheets of `cssEntries`, so the application's own sheet has the last word over a library's. That is
+ * of rules in no cascade layer: the README says what layers change.
  *
  * The bundler names the sheet after the entry, `dashboard.css`, which is the name an application gives its own
  * sheet in `cssEntries`. Written under that name it replaced the application's sheet, or was linked by no route.
@@ -19,6 +20,13 @@ import type { BuildConfig } from './types.js';
 
 /** The sheet of the entry `outfile`, as `aliases` and `serverInlined` name it: `dashboard.js` has `dashboard.page.css`. */
 export const pageSheet = (outfile: string): string => `${basename(outfile, '.js')}.page.css`;
+
+/**
+ * Whether the `cssEntries` outfile `css` is the file, or the name in a route, of the sheet of the entry `outfile`.
+ * `./a.page.css` is `a.page.css`, and the file systems of macOS and Windows compare names without case.
+ */
+export const isPageSheet = (css: unknown, outfile: string): boolean =>
+  basename(String(css)).toLowerCase() === pageSheet(outfile).toLowerCase();
 
 /** The file the sheet is written as: `bundled` is the bundler's name, `dashboard.css` or `dashboard.<hash>.css`. */
 export function pageSheetFile(outfile: string, bundled: string): string {

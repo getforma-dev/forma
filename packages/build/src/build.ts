@@ -38,7 +38,7 @@ import { createRequire } from 'node:module';
 import { BASIC_CATALOG, catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
 import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
-import { cssModulesBundledApart, holdsCssModule, pageSheet, pageSheetFile, sheetsOfServerEntryAlone } from './page-css.js';
+import { cssModulesBundledApart, holdsCssModule, isPageSheet, pageSheet, pageSheetFile, sheetsOfServerEntryAlone } from './page-css.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
 import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutputFiles, symlinkedOutputProblem } from './output.js';
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
@@ -415,8 +415,7 @@ function validateConfig(config: BuildConfig): void {
   // Verified by: packages/build/tests/page-css.test.ts > "refuses tailwind with more than one input before anything is written, and says to @import the others"
   for (const css of config.cssEntries ?? []) {
     // The page's sheet would take the place of the application's without a word, which is how FORMA-650 was found.
-    // Compared without case, as the file systems of macOS and Windows compare names.
-    const page = config.entryPoints.find(entry => pageSheet(entry.outfile).toLowerCase() === String(css.outfile).toLowerCase());
+    const page = config.entryPoints.find(entry => isPageSheet(css.outfile, entry.outfile));
     if (page) {
       problems.push(
         `cssEntries: outfile '${css.outfile}' is the name of the style sheet that the entry '${page.outfile}' brings with what it imports: name the cssEntry something else`,
@@ -1250,7 +1249,11 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           recordCssModules(classified.cssModules, entries);
           built.push(classified.nextGraph); products = new Map([...products, ...classified.candidates]);
           for (const entry of entries) {
-            if (config.serverInlined?.includes(entry.outfile)) cpSync(join(distDir, classified.nextGraph.assets[entry.outfile]), join(distDir, entry.outfile));
+            // The unhashed copies: of the script, and of the page's own sheet where it has one.
+            for (const name of [entry.outfile, pageSheet(entry.outfile)]) {
+              const file = classified.nextGraph.assets[name];
+              if (file && config.serverInlined?.includes(name)) cpSync(join(distDir, file), join(distDir, name));
+            }
           }
         } catch (error) { buildFailures.push(error); }
       }

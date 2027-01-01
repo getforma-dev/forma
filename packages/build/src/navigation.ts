@@ -4,7 +4,7 @@ import { parse } from '@babel/parser';
 import type { BuildOptions, BuildResult, Plugin } from 'esbuild';
 import type { BuildConfig, NavigationGroup } from './types.js';
 import type { EntryProducts } from './entry-products.js';
-import { pageSheet } from './page-css.js';
+import { isPageSheet, pageSheet } from './page-css.js';
 
 const IDENTIFIER = /^[A-Za-z][A-Za-z0-9_-]{0,127}$/;
 export const navigationFilename = (group: NavigationGroup): string => `forma-navigation-${group.id}.js`;
@@ -24,8 +24,7 @@ export function validateNavigation(config: BuildConfig): void {
     ids.add(group.id);
     if (filenames.has(navigationFilename(group))) fail(`reserved bootstrap filename ${navigationFilename(group)}`);
     // The sheet of what the owners import (page-css.ts), which a cssEntry of its name would be replaced by.
-    const sheet = pageSheet(navigationFilename(group));
-    if (config.cssEntries?.some(css => String(css.outfile).toLowerCase() === sheet.toLowerCase())) fail(`reserved style sheet filename ${sheet}`);
+    if (config.cssEntries?.some(css => isPageSheet(css.outfile, navigationFilename(group)))) fail(`reserved style sheet filename ${pageSheet(navigationFilename(group))}`);
     if (typeof group.client !== 'string' || !group.client) fail(`group ${group.id} needs its initialization module`);
     if (!Array.isArray(group.owners) || !group.owners.length || group.owners.length > 32) fail(`group ${group.id} needs 1–32 native owners`);
     let assets: string | undefined;

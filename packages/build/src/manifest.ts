@@ -74,7 +74,7 @@ export function generateManifest(
       (name) => assets[`${name}.js`] ?? `${name}.js`,
     );
     // First the sheets of what the page's entries import, in the order of `js`, then those the route names: the
-    // application's own sheet has the last word over a library's. An entry without a browser output has its sheet
+    // application's own sheet has the last word over a library's, layers aside. An entry without a browser output has its sheet
     // too (FORMA-650, page-css.ts).
     // Verified by: packages/build/tests/page-css.test.ts > "links the sheet a page imports to the routes of the page, before the application's own"
     const cssFiles = [

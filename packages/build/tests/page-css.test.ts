@@ -173,8 +173,8 @@ mount(() => Orders(), '#app');
 });
 
 it("refuses a cssEntry that has the name of a page's own sheet, with the two names, before anything is written", async () => {
-  // Compared without case, as the file systems of macOS and Windows compare names.
-  for (const outfile of ['dashboard.page.css', 'Dashboard.Page.CSS']) {
+  // Compared without case, as the file systems of macOS and Windows compare names, and as the file it is: `./` is the same one.
+  for (const outfile of ['dashboard.page.css', 'Dashboard.Page.CSS', './dashboard.page.css']) {
     const app = application();
     const config: BuildConfig = {
       entryPoints: [{ entry: app.write('src/app.ts', "import './widget.css';\n"), outfile: 'dashboard.js' }],
@@ -218,7 +218,8 @@ it('a CSS module has the same class names in the script and in the sheet of a pa
   app.write('src/app.ts', "import styles from './card.module.css';\ndocument.body.className = styles.title;\n");
   const { manifest } = await build({ entryPoints: [{ entry: app.at('src/app.ts'), outfile: 'app.js', ssr: false }], routes: { '/': { js: ['app'], css: [] } }, outputDir: app.dist });
   const [, name] = /^\.([\w-]+)\{color:#dc143c\}\n$/.exec(app.text(manifest.routes['/'].css[0])) ?? [];
-  expect(name).toBeTruthy();
+  // As short as the README says, which is why no other sheet of the page should have a class that short.
+  expect(name).toMatch(/^[\w-]{1,2}$/);
   const document = { body: { className: '' } };
   runInNewContext(app.text(manifest.routes['/'].js[0]), { document });
   expect(document.body.className).toBe(name);
@@ -401,7 +402,7 @@ activateIslands({ Counter }); mount(() => Page({ count: 0 }), '#app');
   expect(manifest.aliases).toMatchObject({ 'shell.page.css': sheet, 'a.page.css': sheet, 'b.page.css': sheet });
   expect(app.sheets()).toEqual([manifest.aliases['app.css'], sheet].sort());
   // Its name is the group's own, as the script's is.
-  await expect(build({ ...config, cssEntries: [...config.cssEntries!, { ...config.cssEntries![0], outfile: 'Forma-Navigation-app.page.css' }] }))
+  for (const outfile of ['Forma-Navigation-app.page.css', './forma-navigation-app.page.css']) await expect(build({ ...config, cssEntries: [...config.cssEntries!, { ...config.cssEntries![0], outfile }] }))
     .rejects.toThrow('BUILD-827 navigationGroups: reserved style sheet filename forma-navigation-app.page.css');
   // The entry of an owner is only read for what it registers, and the compiler refuses an import there that is
   // for its effect alone. The sheet goes into a component.
@@ -423,6 +424,42 @@ it("a sheet whose url() names a file fails the build with the bundler's message,
   app.write('src/map.css', '.pin { background: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=); }\n.far { background: url(https://example.com/pin.png); }\n');
   const { manifest } = await build(config);
   expect(app.text(manifest.routes['/'].css[0])).toBe('.pin{background:url(data:image/gif;base64,R0lGODlhAQABAAAAACw=)}.far{background:url(https://example.com/pin.png)}\n');
+});
+
+it('a cssEntry takes a url() as it is written, so one that the application serves works there, and no picture is copied', async () => {
+  const app = application();
+  app.write('src/pin.png', 'not a picture');
+  const rules = '.served { background: url(/static/pin.png); }\n.lost { background: url(./pin.png); }\n';
+  const { manifest } = await build({
+    entryPoints: [{ entry: app.write('src/app.ts', 'document.title = "map";\n'), outfile: 'app.js' }], routes: { '/': { js: ['app'], css: ['map'] } },
+    cssEntries: [{ input: app.write('src/map.css', rules), outfile: 'map.css' }], outputDir: app.dist,
+  });
+  expect(app.text(manifest.routes['/'].css[0])).toBe(rules);
+  expect(readdirSync(app.dist).filter(file => file.endsWith('.png'))).toEqual([]);
+});
+
+it("serverInlined keeps an unhashed copy of a page's own sheet, in one graph and in separate bundles", async () => {
+  for (const [codeSplitting, isolated] of [[false, false], [true, false], [true, true]]) {
+    const app = application();
+    for (const name of ['a', 'b']) app.write(`src/${name}.css`, `.${name} { color: red; }\n`);
+    const { manifest } = await build({
+      entryPoints: [
+        { entry: app.write('src/a.ts', "import './a.css';\ndocument.title = 'a';\n"), outfile: 'a.js', isolated },
+        { entry: app.write('src/b.ts', "import './b.css';\ndocument.title = 'b';\n"), outfile: 'b.js' },
+        { entry: app.write('src/c.ts', "document.title = 'c';\n"), outfile: 'c.js' },
+      ],
+      cssEntries: [{ input: app.write('src/app.css', '.app { color: red; }\n'), outfile: 'app.css' }],
+      routes: { '/a': { js: ['a'], css: ['app'] }, '/b': { js: ['b'], css: [] }, '/c': { js: ['c'], css: [] } },
+      outputDir: app.dist, codeSplitting,
+      // Of the two others, b has a sheet that is not named here, and c has none.
+      serverInlined: ['a.js', 'a.page.css', 'app.css', 'c.page.css'],
+    });
+    const unhashed = readdirSync(app.dist).filter(file => /^[abc](pp)?(\.page)?\.(js|css)$/.test(file)).sort();
+    expect(unhashed, `${codeSplitting} ${isolated}`).toEqual(['a.js', 'a.page.css', 'app.css']);
+    expect(app.text('a.page.css')).toBe('.a{color:red}\n');
+    expect(app.text(manifest.aliases['a.page.css'])).toBe('.a{color:red}\n');
+    expect(manifest.routes['/a'].css).toEqual([manifest.aliases['a.page.css'], manifest.aliases['app.css']]);
+  }
 });
 
 // The other side of all the above: without such an import nothing of an output changes. The templates of create-app
