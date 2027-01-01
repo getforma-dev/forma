@@ -85,9 +85,12 @@ pub(super) fn note_screen(
 
 /// Notes that `Turn::write` wrote on a surface. Should it be the screen's, now or later, nobody can say of a member who
 /// wrote it, and a page may show the button of the one with the data of the other.
-pub(super) fn note_model(placed: &mut Placed, surface_id: &str, screen: &[String]) {
-    placed.insert(surface_id.to_owned(), None);
+///
+/// Says whether the record is new: then it has to be saved before a page gets what was written.
+pub(super) fn note_model(placed: &mut Placed, surface_id: &str, screen: &[String]) -> bool {
+    let before = placed.insert(surface_id.to_owned(), None);
     bound(placed, &[screen, &[surface_id.to_owned()]].concat());
+    before != Some(None)
 }
 
 /// Notes what the screen wrote into the data of a surface: `model`, on a page that `returned` this for it.
@@ -420,7 +423,8 @@ mod tests {
         assert_eq!(placed.len(), MAX_SURFACES);
         assert!(members(&placed, "s000").is_some() && members(&placed, "s068").is_some());
         // So they do when a model writes on one more, which is then nobody's for good.
-        note_model(&mut placed, "a", &made);
+        assert!(note_model(&mut placed, "a", &made));
+        assert!(!note_model(&mut placed, "a", &made));
         assert_eq!(placed.len(), MAX_SURFACES);
         assert!(members(&placed, "s000").is_some() && members(&placed, "s068").is_some());
         note(&mut placed, "a", &json!({ "draft": "" }), None);

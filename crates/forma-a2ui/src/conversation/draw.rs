@@ -90,6 +90,9 @@ impl<C: Conversation> Turn<'_, C> {
     /// end the surface is whole and can be used, or is what it was before a model that failed. Each request to the
     /// model is told to [`Conversation::attempted`], also when the person leaves in the middle.
     ///
+    /// **Draw on a surface id of its own, and not on one of your screen.** A model changes the surface that is there, so
+    /// of one that your screen makes it is told the components and all of the data outside `/app`, your records too.
+    ///
     /// ```no_run
     /// use forma_a2ui::agent::{Drawing, ModelKit, StreamingProvider};
     /// use forma_a2ui::conversation::{Conversation, Failed, Turn};

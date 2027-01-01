@@ -809,8 +809,13 @@ impl<C: Conversation> Turn<'_, C> {
     /// Sends the next messages of a surface that is written while the run is open, such as those of
     /// `agent::Stream::next`. `page` is the validator that took them. Nothing on the surface can be used until
     /// [`written`](Self::written), which is called also after a model that failed: the kit has taken the page back to
-    /// what was there before, and that can be used again. The thread is saved with the end of the run. If that fails,
-    /// the first press on the surface takes it off the page.
+    /// what was there before, and that can be used again.
+    ///
+    /// The thread is saved with the end of the run. If that fails, it still has the surface as it was before. The first
+    /// press on one that it does not know takes that off the page. A press on one that it knows is held to what that
+    /// offered before. With the feature `agent` one thing is saved earlier, the first time that a surface of the thread
+    /// is written: that it was. This is a write to your store before the first part goes out. `Turn::asked` goes by it,
+    /// so a press on the surface tells a model no record, whatever becomes of the run.
     ///
     /// A model writes a plan beside the surfaces of the screen (with the feature `agent`). `Turn::draw` does all of
     /// this in one call, and this is the same by hand, for an agent that does something between the parts:
@@ -846,7 +851,8 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// # Errors
     ///
-    /// When the surface does not fit into one event, or the run cannot be written.
+    /// When the surface does not fit into one event, or the run cannot be written. A store that failed is one of the
+    /// latter: nothing of these messages was sent then, and the run ends with `THREAD_NOT_SAVED`.
     pub async fn write(
         &mut self,
         surface_id: &str,
@@ -856,13 +862,27 @@ impl<C: Conversation> Turn<'_, C> {
         self.has_room()?;
         let update = self.surfaces.add(&self.page, page, surface_id, messages)?;
         self.unwritten.retain(|id| id != surface_id);
-        self.surfaces.keep(&mut self.run);
+        // Before the thread is given the surface, so that what is saved here has the surfaces as they were.
         #[cfg(feature = "agent")]
-        {
-            press::note_model(&mut self.placed, surface_id, &self.screen);
-            self.run.keep(press::PLACED, json!(self.placed));
-        }
+        self.note_written(surface_id).await?;
+        self.surfaces.keep(&mut self.run);
         Ok(update.send(&mut self.run).await?)
+    }
+
+    /// Has the thread know that `write` wrote on this surface, and saves that the first time. The page may show what
+    /// was written for as long as it is open, also when the end of the run is never saved, and a press on it is told
+    /// by this record (AS-29).
+    #[cfg(feature = "agent")]
+    async fn note_written(&mut self, surface_id: &str) -> Result<(), Failed> {
+        let is_new = press::note_model(&mut self.placed, surface_id, &self.screen);
+        self.run.keep(press::PLACED, json!(self.placed));
+        if !is_new {
+            return Ok(());
+        }
+        // The state that the thread has. What `reply` changed since is saved with its screen, by `show`.
+        let state = self.saved.as_ref().unwrap_or(self.input.state());
+        let saved = self.run.save_state(state.clone()).await;
+        Ok(saved.inspect_err(|error| unsaved(self.app, self.input.thread_id(), error))?)
     }
 
     /// The surface is written to its end, or taken back to what it was after a model that failed. It offers something

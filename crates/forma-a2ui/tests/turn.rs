@@ -7,7 +7,7 @@
 
 use std::convert::Infallible;
 use std::future::pending;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,7 +26,10 @@ use forma_a2ui::testing::SurfacePage;
 use forma_a2ui::Surface;
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, Tool};
-use forma_ag_ui::{DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, RunEndpoint, ThreadStore};
+use forma_ag_ui::{
+    BoxFuture, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, RunEndpoint, StoreError,
+    Stored, Thread, ThreadStore,
+};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle, RenderCtx};
 use rust_embed::Embed;
@@ -386,6 +389,57 @@ fn orders() -> PageHandle<Orders> {
     let orders = pages.bind::<Orders>("orders").expect("the page");
     pages.finalize().expect("every page is bound");
     orders
+}
+
+/// A store that takes so many saves more, and then fails.
+struct Filling {
+    threads: MemoryThreadStore,
+    room: AtomicUsize,
+}
+
+impl Filling {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            threads: MemoryThreadStore::new(),
+            room: AtomicUsize::new(usize::MAX),
+        })
+    }
+
+    fn takes(&self, saves: usize) {
+        self.room.store(saves, Ordering::Relaxed);
+    }
+}
+
+impl ThreadStore for Filling {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.threads.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let taken = |room: usize| room.checked_sub(1);
+        let room = self
+            .room
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, taken);
+        if room.is_err() {
+            return Box::pin(async { Err(StoreError::Failed("the disk is full".into())) });
+        }
+        self.threads.save(owner, id, over, thread)
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete_owner(owner)
+    }
 }
 
 /// The tools that a page of the desk may run.
@@ -934,6 +988,61 @@ async fn nothing_is_told_of_a_surface_that_both_the_screen_and_a_model_wrote() {
 }
 
 #[tokio::test]
+async fn wherever_the_store_fails_while_a_model_draws_a_press_tells_no_record_of_a_screens_surface()
+{
+    let form = || Form::typed_at("/draft", "/draft", &[("/draft", json!(""))]);
+    let alone = go("/app/owner", Some(json!({})));
+    let over = go("/app/owner", None);
+    // The model draws over the desk of the screen, or the screen makes its desk after the model did. Then the same tab
+    // presses, at once or after a run of another tab that came to its end.
+    for (is_up, answer) in [(true, &over), (false, &alone)] {
+        for has_other in [false, true] {
+            let (mut drawn_and_lost, mut is_whole) = (0, false);
+            for saves in 1..10 {
+                let case = format!("{is_up} {has_other}, {saves} saves");
+                let store = Filling::new();
+                let on = Arc::clone(&store) as Arc<dyn ThreadStore>;
+                let server = Server::start_on(Desk::new([answer.as_str()]), on);
+                if is_up {
+                    server.app().make(form());
+                }
+                let mut tab = server.tab(&[]).await;
+                store.takes(saves);
+                let events = tab.run(tab.saying("draw the desk")).await.unwrap();
+                store.takes(usize::MAX);
+                is_whole = kinds(&events).last().unwrap() == "RUN_FINISHED";
+                let failed = server.app().log();
+                assert_eq!(failed.len(), usize::from(!is_whole), "{case}: {failed:?}");
+                server.app().make(form());
+                if has_other {
+                    let mut other = server.tab(&[]).await;
+                    other.run(other.saying("hello")).await.unwrap();
+                }
+                let is_drawn = tab.surface_ids().any(|id| id == "desk");
+                let press = is_drawn.then(|| tab.pressing("desk", "go"));
+                let brought = press
+                    .as_ref()
+                    .map(|it| json!(it.forwarded_props).to_string());
+                let is_record = brought.is_some_and(|it| it.contains("Ann Secret"));
+                if let Some(press) = press {
+                    tab.run(press).await.unwrap();
+                    let says = server.app().last_asked().1;
+                    assert!(!says.contains("Secret"), "{case}: {says}");
+                    // Where nothing of the model's arrived, the field is the person's as before.
+                    assert!(is_record || says.contains(r#"{"x":""}"#), "{case}: {says}");
+                }
+                if is_whole {
+                    break;
+                }
+                drawn_and_lost += usize::from(is_record);
+            }
+            assert!(is_whole, "the store had room for all of a run");
+            assert_eq!(drawn_and_lost, 1, "only the end of the run was lost");
+        }
+    }
+}
+
+#[tokio::test]
 async fn on_the_applications_own_screen_an_option_that_was_picked_is_named_and_so_is_a_field_that_it_did_not_write(
 ) {
     let picker = |x: &str, data: &[(&'static str, Value)]| {
@@ -1205,6 +1314,29 @@ async fn a_model_draws_in_one_call_with_the_screen_first_and_each_request_is_tol
     );
     assert_eq!(server.app().attempts().len(), 2);
     assert_eq!(server.app().log(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_drawing_on_an_id_of_its_own_tells_a_model_no_record_of_the_applications_screen() {
+    // What the docs of `draw` and AS-29 warn of: on a surface of the screen a model is told what stands outside `/app`.
+    for (says, is_told) in [("draw", false), ("draw the desk", true)] {
+        let server = Server::start(Desk::new([go("/how", None).as_str(); 3]).with_desk());
+        let mut tab = server.tab(&[]).await;
+        // Whatever becomes of the answer: this is about the question.
+        tab.run(tab.saying(says)).await.unwrap();
+        let requests = server.app().model.recorded.asked();
+        let words = |message: &Message| match message {
+            Message::User(words) | Message::Assistant(words) => words.clone(),
+            _ => String::new(),
+        };
+        let told: String = requests[0].messages.iter().map(words).collect();
+        assert!(told.contains("/app"), "{told}");
+        for record in ["Ann Secret", "Bob Secret"] {
+            // The owner under `/app` is an Ann too, and is told in neither case.
+            assert_eq!(told.contains(record), is_told, "{says}: {told}");
+        }
+        assert!(!told.contains("Fern Secret"), "{told}");
+    }
 }
 
 #[tokio::test]
