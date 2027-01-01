@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { checkQualification, checkTag, digest, artifact } from './router-patch.mjs';
 
 const sha = 'a'.repeat(40);
@@ -40,4 +41,9 @@ test('a full successful maintenance push is mandatory', () => {
 test('only the reviewed archive can be used', () => {
   assert.equal(artifact, 'getforma-router-3.2.1.tgz');
   assert.equal(digest, '0000000000000000000000000000000000000000000000000000000000000000');
+});
+test('the publish job checks the same archive as the script', () => {
+  // The tag is used once. Two different digests would show only after it is pushed.
+  const release = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+  assert(release.includes(`echo '${digest}  ${artifact}' | sha256sum --check --strict`));
 });

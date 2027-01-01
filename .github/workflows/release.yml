@@ -3,7 +3,7 @@ name: Release
 # SR13/SR43: branches, pull requests and dispatch cannot reach the publish jobs.
 on:
   push:
-    tags: ['v*']
+    tags: ['v*', 'router-v3.2.1']
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -15,6 +15,7 @@ env:
 
 jobs:
   check:
+    if: startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
       actions: read
@@ -319,3 +320,66 @@ jobs:
           PROVIDER_PLACEHOLDER_DIRECTORY: ${{ needs.check.outputs.placeholder-sha256 != '' && format('{0}/provider-placeholder', runner.temp) || '' }}
           PROVIDER_PLACEHOLDER_SHA256: ${{ needs.check.outputs.placeholder-sha256 }}
         run: node scripts/release-record.mjs "$RUNNER_TEMP/release" "$RUNNER_TEMP/p17/p17.json"
+
+  # FORMA-671 applies only to this maintenance tag. The seven coordinated
+  # jobs require the runtime check above. Never run them on this router tag.
+  router-qualify:
+    if: github.ref == 'refs/tags/router-v3.2.1'
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Require all seven maintenance checks at the tagged revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/router-patch.mjs require-push
+      - name: Rebuild, test and match the reviewed archive
+        run: |
+          ruby scripts/check-release-workflow.rb
+          npm ci --ignore-scripts
+          npm run build -w packages/core -w packages/router
+          npm test -w packages/router -- --maxWorkers=3
+          mkdir "$RUNNER_TEMP/router"
+          npm pack -w packages/router --ignore-scripts --pack-destination "$RUNNER_TEMP/router"
+          node scripts/router-patch.mjs verify "$RUNNER_TEMP/router"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: router-release
+          path: ${{ runner.temp }}/router/getforma-router-3.2.1.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  router-publish:
+    needs: router-qualify
+    if: github.ref == 'refs/tags/router-v3.2.1'
+    permissions:
+      contents: read
+      id-token: write
+    environment: npm-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: router-release
+          path: ${{ runner.temp }}/router
+          digest-mismatch: error
+      - name: Publish only the reviewed router archive
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/router"
+          echo '0000000000000000000000000000000000000000000000000000000000000000  getforma-router-3.2.1.tgz' | sha256sum --check --strict
+          npm publish ./getforma-router-3.2.1.tgz --ignore-scripts --provenance --access public --tag latest
