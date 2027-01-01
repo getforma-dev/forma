@@ -40,7 +40,8 @@ export interface Served {
   readonly refusal?: 'repeated' | 'block' | 'version' | 'messages' | 'settings' | 'html';
   /**
    * In a build for development, after a refusal: what happened and what to do about it, in sentences. The console was
-   * told the same, in one warning for the frame, and the inspector shows it at the surface.
+   * told the same, in one warning for the frame, and the inspector shows it at the surface. It comes without a
+   * `refusal` when the page had kept the nodes and had to draw the surface anew later.
    */
   readonly why?: string;
   /** The run state that the surface was drawn from, if the block names one. Send it as `state` until a run has started. */
@@ -315,7 +316,11 @@ export function hydrateSurfaces(
                   isLive = true;
                   return () => {
                     isLive = false;
-                    queueMicrotask(() => { if (frame.isConnected) mountOver(); });
+                    queueMicrotask(() => {
+                      if (!frame.isConnected) return;
+                      if (process.env.NODE_ENV !== 'production') console.warn(`[forma] ${entry.why = why(surfaceId, 'later')}`);
+                      mountOver();
+                    });
                   };
                 });
                 const { node, instances } = drawRoot(kernel);

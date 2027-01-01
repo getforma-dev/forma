@@ -19,7 +19,7 @@ interface Says {
   readonly changes?: boolean;
   readonly inspects?: boolean;
 }
-interface App { served(): { refusal: string | null; why: string | null }[]; send(messages: Body[]): void; kept(): boolean }
+interface App { served(): { refusal: string | null; why: string | null }[]; send(messages: Body[]): void; kept(): boolean; leave(): void }
 declare const app: App;
 
 const SCRIPT = `
@@ -37,6 +37,7 @@ const SCRIPT = `
   globalThis.app = {
     served: () => taken.served.map(({ refusal = null, why = null }) => ({ refusal, why })),
     send: messages => processor.processMessages(messages),
+    leave: () => taken.dispose(),
     kept: () => arrived.length > 3 && arrived.every(node => node.isConnected),
   };`;
 
@@ -65,7 +66,7 @@ function built(mode: Mode): Promise<Map<string, string>> {
 }
 
 /** What only the reasons say. */
-const WORDS = ['before the script ran is lost', 'Setup::origin', 'Options::media_origins', 'Options::time_zone', 'Setup::locale', 'usual reasons', 'as a server writes one', 'Say the same on both sides', 'an id of its own', 'from the same release'];
+const WORDS = ['before the script ran is lost', 'Setup::origin', 'Options::media_origins', 'Options::time_zone', 'Setup::locale', 'usual reasons', 'as a server writes one', 'Say the same on both sides', 'an id of its own', 'from the same release', 'Let nothing but the page write'];
 
 test.describe('a page that arrives drawn', () => {
   test.beforeAll(assertBuilt);
@@ -126,6 +127,34 @@ test.describe('a page that arrives drawn', () => {
     await expect(page.locator('[data-a2ui-id=title]')).toHaveText('The dinner');
   });
 
+  test('says so when it has to draw a surface again that it had taken over, once, with the same words in the inspector, and not for a surface that an agent or the page takes away', async ({ page, problems }) => {
+    expect(await open(page, problems, 'development', { inspects: true }, [[surface('dinner')], [surface('other')]])).toEqual([]);
+    expect([await served(page), await page.evaluate(() => app.kept())]).toEqual([[{ refusal: null, why: null }, { refusal: null, why: null }], true]);
+    const update = (surfaceId: string, text: string): Body => ({ version: '1.0', updateComponents: { surfaceId, components: [{ id: 'title', component: 'Text', text }] } });
+    const warnings = (): string[] => problems.filter(problem => problem.startsWith('console: [forma] The page'));
+
+    // A script of the page takes away a mark that core writes through, and the next message of the agent meets that.
+    await page.evaluate(() => document.querySelector('[data-a2ui-surface=dinner] [data-a2ui-id=title]')!.firstChild!.remove());
+    await page.evaluate(messages => app.send(messages), [update('dinner', 'The supper')]);
+    await expect(page.locator('[data-a2ui-surface=dinner] [data-a2ui-id=title]')).toHaveText('The supper');
+    const line = 'The page had taken over the surface "dinner" from the server, and had to draw it again later with new elements, because something in it failed. The error on the console just before this says what. The two usual reasons are a script that changed the HTML of the surface after the page took it over, and a component of your own that failed. Let nothing but the page write into the surface.';
+    expect(warnings()).toEqual([`console: [forma] ${line}`]);
+    // What core found stands before it, as the sentence says.
+    expect(problems.findIndex(problem => problem.includes('FORMA_E_HYDRATE_STRUCTURE'))).toBe(0);
+    expect(await served(page)).toEqual([{ refusal: null, why: line }, { refusal: null, why: null }]);
+    await page.getByRole('button', { name: /^Inspector/ }).click();
+    await page.getByRole('tab', { name: 'Surfaces' }).click();
+    await expect(page.getByRole('tabpanel')).toContainText(`Not kept from the server: 4 built anew. ${line}`);
+
+    // The page's own drawing goes on, and nothing else that takes a surface away is a failure.
+    await page.evaluate(messages => app.send(messages), [update('dinner', 'The feast'), { version: '1.0', deleteSurface: { surfaceId: 'other' } }]);
+    await expect(page.locator('[data-a2ui-surface=dinner] [data-a2ui-id=title]')).toHaveText('The feast');
+    await page.evaluate(() => app.leave());
+    await expect(page.locator('section[data-a2ui-surface]')).toHaveCount(0);
+    expect(warnings()).toHaveLength(1);
+    problems.length = 0;
+  });
+
   test('has one sentence for each other reason: an id twice, a block that cannot be read or is of another version, and messages that the page refuses', async ({ page, problems }) => {
     const unknown = { ...surface('refused'), createSurface: { ...(surface('refused').createSurface as Body), catalogId: 'https://catalogs.example/none.json' } };
     const warned = await open(page, problems, 'development', {}, [
@@ -173,7 +202,7 @@ test.describe('a page that arrives drawn', () => {
     await page.getByRole('tab', { name: 'Surfaces' }).click();
     const panel = page.getByRole('tabpanel');
     await expect(panel).toContainText('4 components, 0 not on the page.');
-    await expect(panel).toContainText(`Not taken over from the server: 4 built anew. ${warned!.replaceAll('\n', ' ').slice(0, 120)}`);
+    await expect(panel).toContainText(`Not kept from the server: 4 built anew. ${warned!.replaceAll('\n', ' ').slice(0, 120)}`);
     await expect(panel).toContainText('Say the same on both sides.');
     problems.length = 0;
   });

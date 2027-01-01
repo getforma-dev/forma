@@ -43,8 +43,8 @@ const same = (one: unknown, other: unknown): boolean => (Array.isArray(one) && A
 
 const LOST = 'so what a person typed there before the script ran is lost';
 
-/** The sentences for one frame: what happened, then what to do. */
-export function why(surfaceId: string, refusal: NonNullable<Served['refusal']>, { server, page, found }: Detail = {}): string {
+/** The sentences for one frame: what happened, then what to do. `later` is no refusal: the page had kept the nodes, and core let go of them. */
+export function why(surfaceId: string, refusal: NonNullable<Served['refusal']> | 'later', { server, page, found }: Detail = {}): string {
   const name = `the surface ${JSON.stringify(surfaceId)}`;
   switch (refusal) {
     case 'repeated':
@@ -55,6 +55,8 @@ export function why(surfaceId: string, refusal: NonNullable<Served['refusal']>, 
       return `The server wrote ${name} in a form that this page does not read, so the page left it as it is, and nothing in it can be used. Build the page and the server from the same release.`;
     case 'messages':
       return `The page refused the messages that the server drew ${name} from, as it refuses them from an agent, and drew what it could use of them. The reports of the page say what is wrong with them. Most often the page was built with other catalogs than the server.`;
+    case 'later':
+      return `The page had taken over ${name} from the server, and had to draw it again later with new elements, because something in it failed. The error on the console just before this says what. The two usual reasons are a script that changed the HTML of the surface after the page took it over, and a component of your own that failed. Let nothing but the page write into the surface.`;
     case 'settings': {
       const differing = SETTINGS.filter(([key]) => !same(server?.[key], page?.[key]))
         .map(([key, what, where]) => `\n- ${what}: the server drew with ${shown(server?.[key])}, and the page has ${shown(page?.[key])}. ${where}`);
