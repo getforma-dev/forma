@@ -130,7 +130,11 @@ if let Some(press) = turn.pressed("refund") {
     // The page sent the id. The order, its amount and whether it is still open are in your records.
     let id = press.context.get("order").and_then(Value::as_str).unwrap_or_default().to_owned();
     // On a task of its own. When the page leaves, this run stops at its next `await`, and the payment does not.
-    let paying = tokio::spawn(refund(Arc::clone(&self.shop), id));
+    let shop = Arc::clone(&self.shop);
+    let paying = tokio::spawn(async move {
+        // `failed` hears of an error only from a run that still waits. So the task writes it to your log itself.
+        refund(&shop, &id).await.inspect_err(|error| eprintln!("the refund of {id}: {error}"))
+    });
     if !paying.await.map_err(Failed::other)?? {
         turn.refuse("NO_SUCH_ORDER");
     }
@@ -142,15 +146,15 @@ if let Some(press) = turn.pressed("refund") {
 
 ```rust
 /// Pays an order back, once. It knows nothing of the run, so it ends what it began also when the page has left.
-async fn refund(shop: Arc<Shop>, id: String) -> Result<bool, Failed> {
+async fn refund(shop: &Shop, id: &str) -> Result<bool, Failed> {
     // One step in your records: it marks the order as begun only if it is open. Of two people who press at once, one
     // gets the amount.
-    let Some(cents) = shop.begin_refund(&id).await? else {
+    let Some(cents) = shop.begin_refund(id).await? else {
         return Ok(false);
     };
     // The id of the order is the key of the payment: to ask your provider for it again pays nothing more.
-    shop.pay_back(&id, cents).await?;
-    shop.end_refund(&id).await?;
+    shop.pay_back(id, cents).await?;
+    shop.end_refund(id).await?;
     Ok(true)
 }
 ```
@@ -168,7 +172,10 @@ Two things about `reply` decide where the rest stands:
   own, and the run only waits for it.
 
 An order whose payment failed, or whose server stopped in the middle of it, stays marked as begun. Nobody can press
-it again. Have a job look for such orders, and ask your provider again with the same key.
+it again. When the page has left, `failed` does not hear why a payment failed, because the run that would tell it is
+gone. That is why the task writes its error to your log itself, with the id of the order. While the page is there, you
+read it twice. `eprintln!` stands for your logger. Have a job look for such orders, and ask your provider again with
+the same key.
 
 The whole desk is one file, [`security.rs`](../../crates/forma-a2ui/tests/guides/security.rs), where tests run every
 line of Rust on this page and send these requests.
@@ -235,8 +242,9 @@ Trusted Types policy for a surface has a mistake elsewhere.
 
 ### The logs
 
-`failed` is where the conversation says what went wrong, with a code. It is the one place that has the words of an
-error, so read it, and keep it where keys and paths may stand. The lines of
+`failed` is where the conversation says what went wrong, with a code and the words of the error. So read it, and keep
+it where keys and paths may stand. It hears of what fails in a run, and not of a task that outlives one: such a task
+logs its own errors, as [the payment](#what-a-press-may-do) does, and those lines belong in the same place. The lines of
 [the model kit](models.md#the-log-of-an-attempt) and of [the record](questions.md#the-record-who-approved-what) have
 no word that a person said. What you log yourself is yours to keep clean: no prompt, no answer of a model, no state.
 
@@ -295,7 +303,7 @@ Before somebody from outside signs in:
   the context, and amounts from your records.
 - Your records say whether something is done, and not the state of a thread. They are marked in one step, before the
   work begins.
-- Work that costs or changes something runs on a task of its own, and a payment has a key.
+- Work that costs or changes something runs on a task of its own and logs its own errors, and a payment has a key.
 - What cannot be undone is asked first.
 - The endpoint has limits that fit your people, and a budget if a request costs money.
 - A call that can hang has a time limit.

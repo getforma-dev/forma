@@ -19,7 +19,7 @@ use forma_server::RenderCtx;
 use tokio::sync::{Notify, Semaphore};
 use tower::ServiceExt;
 
-use crate::kit::{kinds, refused, Home};
+use crate::kit::{eprintln, kinds, logged, refused, Home};
 
 const GUIDE: &str = include_str!("../../../../docs/agent-ui/security.md");
 
@@ -159,15 +159,15 @@ impl Shop {
 }
 
 /// Pays an order back, once. It knows nothing of the run, so it ends what it began also when the page has left.
-async fn refund(shop: Arc<Shop>, id: String) -> Result<bool, Failed> {
+async fn refund(shop: &Shop, id: &str) -> Result<bool, Failed> {
     // One step in your records: it marks the order as begun only if it is open. Of two people who press at once, one
     // gets the amount.
-    let Some(cents) = shop.begin_refund(&id).await? else {
+    let Some(cents) = shop.begin_refund(id).await? else {
         return Ok(false);
     };
     // The id of the order is the key of the payment: to ask your provider for it again pays nothing more.
-    shop.pay_back(&id, cents).await?;
-    shop.end_refund(&id).await?;
+    shop.pay_back(id, cents).await?;
+    shop.end_refund(id).await?;
     Ok(true)
 }
 
@@ -230,7 +230,11 @@ impl Conversation for Desk {
             // The page sent the id. The order, its amount and whether it is still open are in your records.
             let id = press.context.get("order").and_then(Value::as_str).unwrap_or_default().to_owned();
             // On a task of its own. When the page leaves, this run stops at its next `await`, and the payment does not.
-            let paying = tokio::spawn(refund(Arc::clone(&self.shop), id));
+            let shop = Arc::clone(&self.shop);
+            let paying = tokio::spawn(async move {
+                // `failed` hears of an error only from a run that still waits. So the task writes it to your log itself.
+                refund(&shop, &id).await.inspect_err(|error| eprintln!("the refund of {id}: {error}"))
+            });
             if !paying.await.map_err(Failed::other)?? {
                 turn.refuse("NO_SUCH_ORDER");
             }
@@ -482,9 +486,44 @@ async fn an_order_whose_payment_failed_stays_begun_and_nobody_can_press_it_again
     let events = sam.run(sam.raising("returns", "refund", "action", "/orders/0")).await.unwrap();
     assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_ERROR"));
     assert_eq!(server.shop().refund_of("A-17"), Refund::Begun);
+    // The run was there to hear of it, so `failed` has the words too.
+    let [line] = &logged()[..] else { panic!("one line") };
+    let why = line.strip_prefix("the refund of A-17: ").expect("the order and the error");
+    assert!(server.talk.app().log.lock().unwrap().join("\n").contains(why), "{why}");
     let mut kim = server.tab("kim").await;
     let events = kim.run(kim.raising("returns", "refund", "action", "/orders/0")).await.unwrap();
     assert_eq!(refused(&events), ["NO_SUCH_ORDER"]);
+    assert!(server.paid().is_empty());
+}
+
+#[tokio::test]
+async fn a_payment_that_fails_when_the_page_has_left_is_in_the_log_and_not_in_failed() {
+    let server = Served::start(100);
+    let shop = server.shop();
+    shop.answers.forget_permits(Semaphore::MAX_PERMITS);
+    let mut sam = server.tab("sam").await;
+    let press = sam.raising("returns", "refund", "action", "/orders/0");
+    tokio::select! {
+        _ = sam.run(press) => panic!("the payment is not over"),
+        () = shop.asked.notified() => {}
+    }
+    // The page that is loaded next has the thread to itself, so the run of the first one is over.
+    let _again = server.tab("sam").await;
+    assert!(logged().is_empty(), "nothing has failed yet");
+    shop.answers.close();
+    let lines = soon("the log has the error", async {
+        loop {
+            let lines = logged();
+            if !lines.is_empty() {
+                return lines;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    assert_eq!(lines, [format!("the refund of A-17: {}", Failed::other("semaphore closed"))]);
+    assert_eq!(*server.talk.app().log.lock().unwrap(), [""; 0], "no run was left to tell `failed`");
+    assert_eq!(shop.refund_of("A-17"), Refund::Begun);
     assert!(server.paid().is_empty());
 }
 

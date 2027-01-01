@@ -1,6 +1,7 @@
 //! What the modules of the guides share: a page as `@getforma/build` writes it, a person, and a server that is
 //! started as an application starts it. The page is `fixtures/served-page`, whose markup has the place `orders`.
 
+use std::cell::RefCell;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -19,6 +20,27 @@ use forma_server::{assets, load_ir_modules, PageHandle};
 use rust_embed::Embed;
 use serde_json::{json, Value};
 use tower::ServiceExt;
+
+thread_local! {
+    /// What the code of a guide has written to its log. A test and its server run on one thread.
+    static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps a line of the log for the test.
+pub(crate) fn log(line: String) {
+    LOGGED.with_borrow_mut(|lines| lines.push(line));
+}
+
+/// The lines of the log since the last call.
+pub(crate) fn logged() -> Vec<String> {
+    LOGGED.take()
+}
+
+/// Stands for the logger of an application. A module takes it in under the name that its guide calls.
+macro_rules! log_line {
+    ($($words:tt)*) => { $crate::kit::log(format!($($words)*)) };
+}
+pub(crate) use log_line as eprintln;
 
 #[derive(Embed)]
 #[folder = "tests/fixtures/served-page/"]

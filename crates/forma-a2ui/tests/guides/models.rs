@@ -1,7 +1,6 @@
 //! The Rust of `docs/agent-ui/models.md`, word for word, and tests that hold what the guide says of it. No test here
 //! calls a model: `Client` answers from a list, as `forma_a2ui::agent::Recorded` does for an application's own tests.
 
-use std::cell::RefCell;
 use std::future::pending;
 use std::sync::Arc;
 
@@ -11,7 +10,7 @@ use forma_a2ui::{ValidationConfig, Validator};
 
 use tokio::sync::Notify;
 
-use crate::kit::{kinds, Server};
+use crate::kit::{eprintln, kinds, logged, Server};
 
 const GUIDE: &str = include_str!("../../../../docs/agent-ui/models.md");
 
@@ -68,25 +67,10 @@ fn reply(arguments: &str) -> Reply {
     Reply { calls, cut_off: false, usage: Usage::new(Some(9_816), Some(888)) }
 }
 
-thread_local! {
-    /// What the code of the guide has written to its log. A test and its server run on one thread.
-    static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Stands for the logger of an application, under the name that the guide calls: it keeps each line for the test.
-macro_rules! eprintln {
-    ($($words:tt)*) => { LOGGED.with_borrow_mut(|lines| lines.push(format!($($words)*))) };
-}
-
-/// The lines of the log since the last call.
-fn logged() -> Vec<String> {
-    LOGGED.take()
-}
-
 /// The first block of the guide: the kit, the one call, and a `reply` that has the model draw.
 mod smallest {
-    use super::{Client, LOGGED};
-    use crate::kit::You;
+    use super::Client;
+    use crate::kit::{eprintln, You};
 
     use std::error::Error;
 
