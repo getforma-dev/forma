@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { NUMBERS, PAGE, RUNS, budgetOf, numberIn, spreadOf, tableIn, tables, withTables } from './agent-ui-budgets.mjs';
+import { NUMBERS, PAGE, RUNS, budgetOf, numberIn, routeTable, spreadOf, tableIn, tables, withTables } from './agent-ui-budgets.mjs';
 import { ROOT } from './agent-ui-size.mjs';
 
 const read = path => readFileSync(resolve(ROOT, path), 'utf8').replaceAll('\r\n', '\n');
@@ -39,11 +39,20 @@ test('the tables of the page are what the script prints', async () => {
   const [, today] = /\| 68,500 B \| ([\d,]+) B \|/.exec(all.bytes), size = Number(today.replaceAll(',', ''));
   const sized = bytes => other('bytes', `| ${today} B |`, `| ${bytes.toLocaleString('en-US')} B |`);
   assert.deepEqual([sized(size - 1_000), sized(size - 3_000)], [0, 1]);
+  // What all script of a route may take is given in its parts, so our own code can change by some bytes there too.
+  const route = (agentUi, page = 76_800) => {
+    const javascript = page + Math.min(agentUi, 68_500);
+    return routeTable({ agentUi: { gzip: agentUi }, forma: { gzip: 24_352 }, javascript: { gzip: 26_651 + agentUi }, ceilings: { agentUi: 68_500, forma: 31_000, javascript },
+      budget: { metrics: { agentUi: { default: { warning: 67_130 } }, javascript: { default: { warning: Math.floor(javascript * 0.9) } } } } });
+  };
+  assert.ok(route(65_827).includes('| 90 % of what stops it | 76,800 B and the agent UI code that the route has | 92,478 B |'), route(65_827));
+  assert.deepEqual([differences('route', route(65_827), route(65_837)), differences('route', route(68_490), route(68_510))], [[], []]);
+  assert.equal(differences('route', route(65_827), route(65_827, 76_801)).length, 1);
   assert.equal(differences('writes', `${all.writes}\n| one more |`, all.writes).length, 1);
   assert.equal(withTables(withTables(page, { writes: 'x' }), { writes: tableIn(page, 'writes') }), page);
 });
 
-test('every test that the page names is in the file that it names', () => {
+test('every test that the page names is in the file that it names, and the one of a conversation speaks as the page does', () => {
   const named = [...page.matchAll(/`([\w./-]+\.(?:test\.ts|spec\.ts|rs))` > "([^"]+)"/g)];
   assert.ok(named.length > 30, `${named.length} tests`);
   const isThere = (file, title) => {
@@ -54,9 +63,14 @@ test('every test that the page names is in the file that it names', () => {
   };
   assert.deepEqual(named.filter(([, file, title]) => !isThere(file, title)).map(([all]) => all), []);
   assert.equal(isThere('packages/a2ui/e2e/budgets.spec.ts', 'writes no more than it has to: a text that is not bound'), false);
+
+  const spec = read('packages/a2ui/e2e/budgets.spec.ts');
+  const counted = tableIn(page, 'conversation').split('\n').slice(2).map(line => line.split(' | ')[0].slice(2));
+  assert.equal(counted.length, 3);
+  assert.deepEqual(counted.filter(what => !spec.includes(`'${what}'`)), []);
 });
 
-test('a budget of memory is what ten runs measured, their spread, and a quarter on top', () => {
+test('a budget of memory is what ten runs measured, their spread, and a quarter on top, and never less than 1,000 B', () => {
   const { memory, counts } = JSON.parse(read(NUMBERS));
   assert.deepEqual(Object.keys(memory), ['changes', 'surfaces', 'turns']);
   for (const [name, { runs, budget }] of Object.entries(memory)) assert.deepEqual([name, runs.length, budget], [name, RUNS, budgetOf(runs)]);
@@ -64,6 +78,7 @@ test('a budget of memory is what ten runs measured, their spread, and a quarter 
   assert.deepEqual(spreadOf([4, 1, 3, 2]), { median: 3, least: 1, most: 4 });
   assert.deepEqual(spreadOf([300, 100, 200]), { median: 200, least: 100, most: 300 });
   assert.equal(budgetOf([1_000, 1_100, 1_200]), 1_700);
+  assert.deepEqual([budgetOf([0, 0, 0]), budgetOf([-12, 0, 40])], [1_000, 1_000]);
 });
 
 test('a number is read from the code, and a name that is gone or has two numbers is an error', () => {

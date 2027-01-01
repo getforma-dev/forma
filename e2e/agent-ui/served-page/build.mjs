@@ -1,4 +1,5 @@
-// Builds the page for the server to embed: `node e2e/agent-ui/served-page/build.mjs`.
+// Builds the page for the server to embed: `node e2e/agent-ui/served-page/build.mjs`. Another folder than out/dist can be
+// named after it, as scripts/agent-ui-budgets.mjs does, which measures this build.
 // In an application this is its build.ts, and `@getforma/build` is imported by its name.
 import { createRequire } from 'node:module';
 import { dirname } from 'node:path';
@@ -12,7 +13,7 @@ const stylesheet = createRequire(import.meta.url).resolve('@getforma/a2ui/basic.
 
 export const result = await build({
   app: 'served-page',
-  outputDir: 'out/dist',
+  outputDir: process.argv[2] ?? 'out/dist',
   ssr: true,
   // The page, which the server draws, and its script, which only a browser runs. The page has no island, so nothing of
   // list.tsx is sent. The route names the script after the page. Without it nothing would take the surface over.

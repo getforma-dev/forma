@@ -28,10 +28,12 @@ const bytes = value => `${count(value)} B`;
 const test = (file, title) => `\`${file}\` > "${title}"`;
 const table = (head, rows) => [head, head.map(() => '---'), ...rows].map(cells => `| ${cells.join(' | ')} |`).join('\n');
 
+/** The least budget of memory: where nothing is kept, a quarter of it would leave no room for another build of the browser. */
+const LEAST = 1_000;
 /** What memory may grow by: what it grows by today and the spread of the runs, a quarter on top, in full hundreds of bytes. */
 export function budgetOf(runs) {
   const { median, least, most } = spreadOf(runs);
-  return Math.ceil((median + most - least) * 1.25 / 100) * 100;
+  return Math.max(LEAST, Math.ceil((median + most - least) * 1.25 / 100) * 100);
 }
 export function spreadOf(runs) {
   const sorted = runs.toSorted((a, b) => a - b), half = sorted.length / 2;
@@ -58,7 +60,7 @@ const WRITES = {
 const CONVERSATION = 'keeps of a conversation of 200 turns what was said, and of its screen no more than the last paint and 200 changes';
 const MEMORY = {
   changes: { what: 'From 1,000 to 10,000 changes of one surface', each: 9_000, title: 'holds no more after 10,000 changes of one surface than after 1,000' },
-  surfaces: { what: 'From 50 to 500 surfaces that came and went', each: 450, title: 'holds no more after 500 surfaces that came and went than after 50' },
+  surfaces: { what: 'From 250 to 1,000 surfaces that came and went', each: 750, title: 'holds no more after 1,000 surfaces that came and went than after 250' },
   turns: { what: 'From 1 to 200 turns of a conversation', each: 199, title: CONVERSATION },
 };
 const KEPT = { messages: 'Messages in the store', log: 'The longest log of the screen, in messages', characters: 'Characters of all messages, as JSON' };
@@ -73,7 +75,7 @@ const INPUTS = [
   ['The same log, in JSON values', 'packages/a2ui/src/bridge/index.ts', 'MAX_VALUES', '', 'packages/a2ui/tests/bridge/activities.test.ts', 'names a surface with up to 50,000 values in its activity, so that a change of as many still fits'],
   ['The log of a surface on the server, in messages with changes', 'crates/forma-a2ui/src/agui.rs', 'MAX_CHANGES', '', 'crates/forma-a2ui/tests/agui.rs', 'the_log_of_a_surface_stays_under_its_bound_after_10_000_changes'],
   ['A thread: messages that the server keeps', 'crates/forma-ag-ui/src/store.rs', 'KEPT_MESSAGES', '', 'crates/forma-ag-ui/tests/thread_store.rs', 'a_thread_keeps_a_bounded_history'],
-  ['A thread: what these messages take', 'crates/forma-ag-ui/src/store.rs', 'KEPT_BYTES', 'B', 'crates/forma-ag-ui/tests/thread_store.rs', 'the_log_stays_under_its_bound_after_10_000_updates'],
+  ['A thread: what these messages take', 'crates/forma-ag-ui/src/store.rs', 'KEPT_BYTES', 'B', 'crates/forma-ag-ui/tests/thread_store.rs', 'a_thread_keeps_a_bounded_history'],
   ['A request', 'crates/forma-ag-ui/src/limits.rs', 'body_bytes', 'B', 'crates/forma-ag-ui/tests/limits.rs', 'a_body_one_byte_over_the_cap_gets_413_and_no_stream'],
   ['The data of all surfaces that a request brings back', 'crates/forma-a2ui/src/returned_data.rs', 'MAX_RETURNED', 'B', 'crates/forma-a2ui/tests/returned_data_model.rs', 'a_returned_data_model_over_the_cap_or_for_an_unknown_surface_is_refused'],
   ['A dataset: the rows that are placed, unless the application names another number', 'crates/forma-a2ui/src/dataset.rs', 'ROWS', '', 'crates/forma-a2ui/tests/dataset.rs', 'a_table_is_cut_when_it_is_placed_and_says_how_many_rows_there_are'],
@@ -85,45 +87,47 @@ const INPUTS = [
   ['Events that the inspector keeps, in development only', 'packages/a2ui/src/inspector/log.ts', 'MAX_EVENTS', '', 'packages/a2ui/tests/inspector/recording.test.ts', 'keeps the last ten thousand of each, and still begins where the first kept one found the page'],
 ];
 
-/** The size report of the route of `e2e/agent-ui/served-page`, a list with an assistant, as its own build.mjs has it. */
+/** The size report of the route of `e2e/agent-ui/served-page`, a list with an assistant, from its own build. */
 function routeToday() {
   const folder = resolve(ROOT, 'e2e/agent-ui/served-page'), out = `out/budgets-${process.pid}`;
   try {
-    execFileSync(process.execPath, ['--input-type=module', '-e', `
-      import { createRequire } from 'node:module';
-      const { build } = await import('../../../packages/build/dist/index.js');
-      await build({ app: 'budgets', outputDir: ${JSON.stringify(`${out}/dist`)}, ssr: true, codeSplitting: true, catalogs: ['@getforma/a2ui/basic'],
-        entryPoints: [{ entry: 'src/list.tsx', outfile: 'list.js' }, { entry: 'src/assistant.ts', outfile: 'assistant.js', ssr: false }],
-        cssEntries: [{ input: [createRequire(process.cwd() + '/').resolve('@getforma/a2ui/basic.css'), 'src/app.css'], outfile: 'app.css' }],
-        routes: { '/list': { js: ['list', 'assistant'], css: ['app'] } } });`], { cwd: folder, stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync(process.execPath, [resolve(folder, 'build.mjs'), `${out}/dist`], { stdio: ['ignore', 'ignore', 'pipe'] });
     return JSON.parse(readFileSync(resolve(folder, out, 'dist/size-report.json'), 'utf8')).routes[0];
   } finally {
     rmSync(resolve(folder, out), { recursive: true, force: true });
   }
 }
 
+/**
+ * The table of a route. What all script may take follows the agent UI code that the route has, and so changes with every
+ * change of ours. The page has the two parts of it, which do not.
+ */
+export function routeTable({ agentUi, forma, javascript, ceilings, budget: { metrics } }) {
+  const title = title => test('packages/build/tests/route-size.test.ts', title);
+  const fixed = ceilings.javascript - Math.min(agentUi.gzip, ceilings.agentUi);
+  return table(['A route with an assistant, gzip', 'Warning above', 'The build stops above', 'Today', 'Held by'], [
+    ['Code of the agent UI', bytes(metrics.agentUi.default.warning), bytes(ceilings.agentUi), bytes(agentUi.gzip), title('fails a build whose agent UI code is over the allowance')],
+    ["Forma's own code", 'No warning', bytes(ceilings.forma), bytes(forma.gzip), title('passes at both ceilings and fails one byte over either, naming the figure')],
+    ['All script of the route', `${Math.round(metrics.javascript.default.warning / ceilings.javascript * 100)} % of what stops it`, `${bytes(fixed)} and the agent UI code that the route has`, bytes(javascript.gzip), title('adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any')],
+  ]);
+}
+
 /** The tables of the page by their names. */
 export async function tables() {
   const { entries, total, added } = await measureEntries();
   const { measured, counts, memory } = JSON.parse(read(NUMBERS));
-  const { agentUi, forma, javascript, ceilings, budget: { metrics } } = routeToday();
   const sizes = '`node scripts/agent-ui-size.mjs`, in `npm run check`';
-  const route = title => test('packages/build/tests/route-size.test.ts', title);
   return {
     bytes: table(['What a page loads, gzip', 'Budget', 'Today', 'Held by'], [
       ['Both packages with every component', bytes(CEILING_GZIP), bytes(total.gzip), sizes],
       ...Object.entries(added).map(([entry, { gzip, allowance }]) => [`What \`${entry}\` adds to that`, bytes(allowance), bytes(gzip), sizes]),
       [`Each of the ${Object.keys(entries).length} entries by itself, raw, gzip and brotli`, `Its line in \`${RATCHETS}\``, 'The same line', sizes],
     ]),
-    route: table(['A route with an assistant, gzip', 'Warning above', 'The build stops above', 'Today', 'Held by'], [
-      ['Code of the agent UI', bytes(metrics.agentUi.default.warning), bytes(ceilings.agentUi), bytes(agentUi.gzip), route('fails a build whose agent UI code is over the allowance')],
-      ["Forma's own code", 'No warning', bytes(ceilings.forma), bytes(forma.gzip), route("fails the build with BUILD-819 when a route's Forma code is over the ceiling, leaving no output")],
-      ['All script of the route', bytes(metrics.javascript.default.warning), bytes(ceilings.javascript), bytes(javascript.gzip), route('adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any')],
-    ]),
+    route: routeTable(routeToday()),
     writes: table(['One change of', 'Budget and today, in records', 'Held by'], Object.entries(WRITES).map(([name, what]) => [what, count(counts[name]), test(SPEC, `writes no more than it has to: ${what}`)])),
-    memory: table(['What the heap grows by', 'Budget', 'Today, the median', 'Least and most', 'Today, for each one', 'Held by'], Object.entries(MEMORY).map(([name, { what, each, title }]) => {
+    memory: table(['What the heap grows by', 'Budget', 'Today, the median', 'Least and most', 'Today, for each one', 'Room, for each one', 'Held by'], Object.entries(MEMORY).map(([name, { what, each, title }]) => {
       const { runs, budget } = memory[name], { median, least, most } = spreadOf(runs);
-      return [what, bytes(budget), bytes(median), `${count(least)} and ${bytes(most)}`, `${(median / each).toFixed(1)} B`, test(SPEC, title)];
+      return [what, bytes(budget), bytes(median), `${count(least)} and ${bytes(most)}`, `${(median / each).toFixed(1)} B`, `${((budget - median) / each).toFixed(1)} B`, test(SPEC, title)];
     })) + `\n\nMeasured on ${measured.on} with ${measured.with}.`,
     conversation: table(['What the store of the page has after 200 turns', 'Budget and today', 'Held by'], Object.entries(KEPT).map(([name, what]) => [what, count(counts[name]), test(SPEC, CONVERSATION)])),
     inputs: table(['What may come in', 'Limit', 'Where the number is', 'Held by'], INPUTS.map(([what, file, name, unit, held, title]) => [what, `${count(numberIn(read(file), name))}${unit && ` ${unit}`}`, `\`${file}\`, \`${name}\``, test(held, title)])),

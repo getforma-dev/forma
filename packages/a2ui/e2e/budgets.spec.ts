@@ -33,12 +33,13 @@ test.afterEach(async ({ page }) => {
   expect([...problems, ...await page.evaluate(() => budgets.reports)], 'what the page reported').toEqual([]);
 });
 
+const WHAT_TO_DO = '\ndocs/design/agent-ui/BUDGETS.md says what to do';
 /** Tells `--measure` what this run saw, before it is held to anything. */
 const measured = (name: string, value: number): void => void test.info().annotations.push({ type: 'measured', description: JSON.stringify([name, value]) });
 /** A count is the same on every machine, so it is held exactly: one that got smaller is a smaller budget from then on. */
-function holdCount(name: string, value: number, seen = ''): void {
+function holdCount(name: string, what: string, value: number, seen = ''): void {
   measured(name, value);
-  expect(value, `budget "${name}": ${counts[name]}, and this is ${value}. ${seen}\ndocs/design/agent-ui/BUDGETS.md says what to do`).toBe(counts[name]);
+  expect(value, `${what}: the budget is ${counts[name]}, and this is ${value}.${seen}${WHAT_TO_DO}`).toBe(counts[name]);
 }
 
 const WRITES: [name: ChangeName, what: string, before: string, after: string][] = [
@@ -54,7 +55,7 @@ for (const [name, what, before, after] of WRITES) test(`writes no more than it h
   const { records, shown } = await page.evaluate(name => budgets.written(name), name);
   expect(shown).toEqual([before, after]);
   const lines = [...new Set(records)].map(record => `${records.filter(each => each === record).length} x ${record}`);
-  holdCount(name, records.length, `It wrote:\n  ${lines.join('\n  ')}`);
+  holdCount(name, `Records that are written for ${what}`, records.length, ` It wrote:\n  ${lines.join('\n  ')}`);
 });
 
 /** What the page holds once all that can go has gone: bytes of the heap, nodes, and listeners. */
@@ -89,7 +90,9 @@ async function offPage(session: CDPSession): Promise<string[]> {
 }
 
 /** Holds what grows between two points of the same work, and that nothing of the DOM does. */
-async function holdMemory(page: Page, name: string, from: number, to: number): Promise<void> {
+async function holdMemory(page: Page, name: string, what: string, from: number, to: number): Promise<void> {
+  // Most of it is waiting, but a machine of CI may need three times as long as a laptop.
+  test.slow();
   const session = await chromeSession(page);
   await page.evaluate(count => globalThis.work.until(count), from);
   const first = await held(page, session);
@@ -98,34 +101,36 @@ async function holdMemory(page: Page, name: string, from: number, to: number): P
   const grown = last.bytes - first.bytes;
   measured(name, grown);
   const off = await offPage(session);
-  expect(off.slice(0, 5), `${off.length} trees are held that are not on the page`).toEqual([]);
-  expect({ nodes: last.nodes, listeners: last.listeners }, `nodes and listeners after ${to}, as after ${from}`).toEqual({ nodes: first.nodes, listeners: first.listeners });
+  expect(off.slice(0, 5), `${off.length} trees are held that are not on the page, after ${to} ${what}.${WHAT_TO_DO}`).toEqual([]);
+  expect({ nodes: last.nodes, listeners: last.listeners }, `nodes and listeners of the page after ${to} ${what}, which are to be as many as after ${from}.${WHAT_TO_DO}`).toEqual({ nodes: first.nodes, listeners: first.listeners });
   const { budget } = memory[name]!;
-  expect(grown, `budget "${name}": from ${from} to ${to} the heap may grow by ${budget} bytes, and it grew by ${grown}, ${Math.round(grown / (to - from))} for each.\ndocs/design/agent-ui/BUDGETS.md says what to do`).toBeLessThanOrEqual(budget);
+  expect(grown, `From ${from} to ${to} ${what} the heap may grow by ${budget} bytes, and it grew by ${grown}, ${(grown / (to - from)).toFixed(1)} for each one.${WHAT_TO_DO}`).toBeLessThanOrEqual(budget);
 }
 
 test('holds no more after 10,000 changes of one surface than after 1,000', async ({ page }) => {
   await page.evaluate(() => { globalThis.work = budgets.work.changes(); });
-  await holdMemory(page, 'changes', 1_000, 10_000);
+  await holdMemory(page, 'changes', 'changes of one surface', 1_000, 10_000);
   // The last of each change is there, so all of them were drawn.
   await expect(page.locator('main')).toContainText('Said 009990');
   await expect(page.locator('main')).toContainText('Depots 009998');
 });
 
-test('holds no more after 500 surfaces that came and went than after 50', async ({ page }) => {
+// The engine has a table that gets larger once, between the 100th and the 150th surface. This begins after that, so that
+// the 64 KB of it do not hide what a surface leaves.
+test('holds no more after 1,000 surfaces that came and went than after 250', async ({ page }) => {
   await page.evaluate(() => { globalThis.work = budgets.work.surfaces(); });
-  await holdMemory(page, 'surfaces', 50, 500);
+  await holdMemory(page, 'surfaces', 'surfaces that came and went', 250, 1_000);
   await expect(page.locator('.a2ui-surface')).toHaveCount(0);
 });
 
 test('keeps of a conversation of 200 turns what was said, and of its screen no more than the last paint and 200 changes', async ({ page }) => {
   await page.evaluate(() => { globalThis.work = budgets.work.talk(); });
-  await holdMemory(page, 'turns', 1, 200);
+  await holdMemory(page, 'turns', 'turns of a conversation', 1, 200);
   const { messages, log, characters, paints, warnings } = await page.evaluate(() => globalThis.work.kept!());
   await expect(page.locator('main')).toContainText('Said 000200');
   expect(warnings).toEqual([]);
   expect(paints, 'the page asked for a whole screen when its log was full').toBeGreaterThan(1);
-  holdCount('messages', messages);
-  holdCount('log', log);
-  holdCount('characters', characters);
+  holdCount('messages', 'Messages in the store', messages);
+  holdCount('log', 'The longest log of the screen, in messages', log);
+  holdCount('characters', 'Characters of all messages, as JSON', characters);
 });

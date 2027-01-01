@@ -2,7 +2,7 @@
 
 What a page with an agent costs is lost in small steps, none of which anybody would stop. So what it costs is held by tests, and a change that costs more fails until somebody decides that it may. FORMA-533.
 
-This page has every budget once. `node scripts/agent-ui-budgets.mjs` prints the tables, and `--write` puts them here. Each number is read from where it is held: a constant of the code, a ratchet, or what was measured. `scripts/agent-ui-budgets.test.mjs` fails when this page says something else.
+This page has every budget once, and the main limits on what may come in. `node scripts/agent-ui-budgets.mjs` prints the tables, and `--write` puts them here. Each number is read from where it is held: a constant of the code, a ratchet, or what was measured. `scripts/agent-ui-budgets.test.mjs` fails when this page says something else.
 
 | Kind | Held as | Who moves it |
 |---|---|---|
@@ -27,7 +27,7 @@ This page has every budget once. `node scripts/agent-ui-budgets.mjs` prints the 
 | Each of the 17 entries by itself, raw, gzip and brotli | Its line in `scripts/agent-ui-size.json` | The same line | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 <!-- end -->
 
-Minified, for production, without `@getforma/core` and `alien-signals`. The bytes of today may be off by a fortieth here, so that not every change has to touch this page. The ratchets are exact.
+Minified, for production, without `@getforma/core` and `alien-signals`. The bytes of today may be off by a fortieth here and in section 2, so that not every change has to touch this page. The ratchets are exact.
 
 - **Chosen:** the ceiling and the allowances are decisions, with their reasons in [ARCHITECTURE.md](ARCHITECTURE.md), section 9. A ratchet is the size that the entry had when it was last accepted. Raw bytes are exact. A compressor differs a little between processors, so its figures get 0.2 % on top.
 - **Over a ratchet:** `node scripts/agent-ui-size-where.mjs` says which part grew. Make it smaller, or accept it with `node scripts/agent-ui-size.mjs --write`, and the pull request shows by how much.
@@ -39,13 +39,13 @@ Minified, for production, without `@getforma/core` and `alien-signals`. The byte
 | A route with an assistant, gzip | Warning above | The build stops above | Today | Held by |
 | --- | --- | --- | --- | --- |
 | Code of the agent UI | 67,130 B | 68,500 B | 65,827 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
-| Forma's own code | No warning | 31,000 B | 24,352 B | `packages/build/tests/route-size.test.ts` > "fails the build with BUILD-819 when a route's Forma code is over the ceiling, leaving no output" |
-| All script of the route | 128,364 B | 142,627 B | 92,478 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
+| Forma's own code | No warning | 31,000 B | 24,352 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
+| All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 92,479 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
 <!-- end -->
 
 "Today" is the route of the example in `e2e/agent-ui/served-page`: a list that a server draws, with an assistant. A route without agent UI code has other limits, which did not change for this.
 
-- **Chosen:** the limit for the agent UI is the ceiling above. Forma's own code has more room on such a route than on others, because an island and the renderer use different parts of it (FORMA-599). The limit for all script is that of any page and the agent UI code that the route has.
+- **Chosen:** the limit for the agent UI is the ceiling above. Forma's own code has more room on such a route than on others, because an island and the renderer use different parts of it (FORMA-599). The limit for all script is that of any page and the agent UI code that the route has, of which no more counts than its own limit. So it is another number for each route, and the table has its two parts.
 - **Over it, in an application:** the build says `BUILD-819` with the route and the bytes. `codeSplitting: true` is the first thing to look at. An application can set a limit of its own with `sizeBudgets`.
 - **Over it, here:** as for the ceiling.
 
@@ -77,11 +77,11 @@ A `MutationObserver` counts what one message writes into the frame of a surface,
 The heap after all garbage was collected, by Chrome's own protocol, at two points of the same work. What it grows by between them is what is kept.
 
 <!-- memory: node scripts/agent-ui-budgets.mjs --write -->
-| What the heap grows by | Budget | Today, the median | Least and most | Today, for each one | Held by |
-| --- | --- | --- | --- | --- | --- |
-| From 1,000 to 10,000 changes of one surface | 5,400 B | 4,244 B | 4,232 and 4,296 B | 0.5 B | `packages/a2ui/e2e/budgets.spec.ts` > "holds no more after 10,000 changes of one surface than after 1,000" |
-| From 50 to 500 surfaces that came and went | 81,700 B | 65,272 B | 65,272 and 65,284 B | 145.0 B | `packages/a2ui/e2e/budgets.spec.ts` > "holds no more after 500 surfaces that came and went than after 50" |
-| From 1 to 200 turns of a conversation | 226,700 B | 181,244 B | 181,224 and 181,304 B | 910.8 B | `packages/a2ui/e2e/budgets.spec.ts` > "keeps of a conversation of 200 turns what was said, and of its screen no more than the last paint and 200 changes" |
+| What the heap grows by | Budget | Today, the median | Least and most | Today, for each one | Room, for each one | Held by |
+| --- | --- | --- | --- | --- | --- | --- |
+| From 1,000 to 10,000 changes of one surface | 5,500 B | 4,272 B | 4,232 and 4,296 B | 0.5 B | 0.1 B | `packages/a2ui/e2e/budgets.spec.ts` > "holds no more after 10,000 changes of one surface than after 1,000" |
+| From 250 to 1,000 surfaces that came and went | 1,000 B | 0 B | 0 and 12 B | 0.0 B | 1.3 B | `packages/a2ui/e2e/budgets.spec.ts` > "holds no more after 1,000 surfaces that came and went than after 250" |
+| From 1 to 200 turns of a conversation | 226,800 B | 181,280 B | 181,208 and 181,320 B | 911.0 B | 228.7 B | `packages/a2ui/e2e/budgets.spec.ts` > "keeps of a conversation of 200 turns what was said, and of its screen no more than the last paint and 200 changes" |
 
 Measured on 2027-01-01 with Chromium 156.0.8078.4, darwin 25.1.0 arm64.
 <!-- end -->
@@ -94,10 +94,11 @@ Three more things are held at the same two points, all exactly:
 
 What is drawn is a screen of the Basic Catalog with a list, a field and a button with a check, and a table of Forma Data. Each change has a value that never came before, and none is longer than the one before it, so whatever keeps the values shows. The ten changes take turns: a text, a text in a row, a cell, a row that comes, a row that goes, a check that fails, one that holds, a field, and two components that are sent again. Each surface has an id of its own.
 
-- **Chosen:** the median of ten runs, and the distance between the least and the most, and a quarter on top of both, in full hundreds. `--measure` works it out. The ten runs differ by less than 100 bytes, so the quarter is for another build of the browser: an installed Chrome was within 1,100 bytes of Playwright's Chromium.
+- **Chosen:** the median of ten runs, and the distance between the least and the most, and a quarter on top of both, in full hundreds. It is never less than 1,000 B, because a quarter of nothing is no room. `--measure` works it out. The ten runs differ by less than 100 bytes, so the quarter is for another build of the browser: an installed Chrome was within 1,100 bytes of Playwright's Chromium.
 - **Without compiled code.** The browser runs with `--jitless`. With its compiler the heap also has the code that it made of ours and its notes for it. They come in steps for as long as a page runs, some 500 KB over these 9,000 changes, and a small leak would be lost in them. What our code keeps does not depend on it.
-- **The surfaces** are one step of 64 KB, which comes once between the 100th and the 200th: one table of the engine that got larger. From 500 to 2,000 surfaces the heap grew by 300 bytes.
-- **What it finds:** one number that is kept for every change, which is 4 bytes, or 40 bytes for every surface.
+- **The surfaces** are counted from the 250th. There is one step of 64 KB between the 100th and the 150th, where a table of the engine gets larger, and it would hide what a surface leaves. After that the heap does not grow: it was the same after 2,000, within 100 bytes.
+- **What it finds:** whatever is kept for each one and takes more than the last number of its row, the room. For a change and for a surface that is less than one number in a list, which takes 4 bytes.
+- **What a turn may leak unseen:** more than 200 bytes, because a turn keeps what was said, and the quarter on top is of all that. An object with the words, the time and the id of each turn passes. What the store itself keeps is held exactly, in section 5.
 - **What it does not see:** what the browser itself keeps for styles, pictures and layout. That is not in the heap of a script.
 - **Over it:** if nodes or listeners grew too, something was not let go of when its component left. The failure prints the trees that are still held. If only bytes grew, look for a `Map` or a list that is written for each change and never read again. Compare two heap snapshots of `packages/a2ui/e2e/pages/budgets.ts` in the browser's own tools. Accept more only if a page needs what is kept, and say in the pull request what it is.
 
@@ -121,7 +122,7 @@ The store keeps what was said, because the page shows it: two messages for each 
 
 ## 6. What may come in
 
-These do not say what our code costs. They bound what an agent, a person or an application can make it cost, so there is no number of today. The list has those that bound a log, a message or a drawing. All of them, each with its reason, are in [SECURITY.md](SECURITY.md), section 6.
+These do not say what our code costs. They bound what an agent, a person or an application can make it cost, so there is no number of today. The list has the main ones on a log, a message and a drawing. All of them, each with its reason, are in [SECURITY.md](SECURITY.md), section 6: also how much text one surface draws, what all surfaces and all threads take together, and how often the results of a page's tools go back.
 
 <!-- inputs: node scripts/agent-ui-budgets.mjs --write -->
 | What may come in | Limit | Where the number is | Held by |
@@ -134,7 +135,7 @@ These do not say what our code costs. They bound what an agent, a person or an a
 | The same log, in JSON values | 50,000 | `packages/a2ui/src/bridge/index.ts`, `MAX_VALUES` | `packages/a2ui/tests/bridge/activities.test.ts` > "names a surface with up to 50,000 values in its activity, so that a change of as many still fits" |
 | The log of a surface on the server, in messages with changes | 256 | `crates/forma-a2ui/src/agui.rs`, `MAX_CHANGES` | `crates/forma-a2ui/tests/agui.rs` > "the_log_of_a_surface_stays_under_its_bound_after_10_000_changes" |
 | A thread: messages that the server keeps | 200 | `crates/forma-ag-ui/src/store.rs`, `KEPT_MESSAGES` | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_keeps_a_bounded_history" |
-| A thread: what these messages take | 4,194,304 B | `crates/forma-ag-ui/src/store.rs`, `KEPT_BYTES` | `crates/forma-ag-ui/tests/thread_store.rs` > "the_log_stays_under_its_bound_after_10_000_updates" |
+| A thread: what these messages take | 4,194,304 B | `crates/forma-ag-ui/src/store.rs`, `KEPT_BYTES` | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_keeps_a_bounded_history" |
 | A request | 2,097,152 B | `crates/forma-ag-ui/src/limits.rs`, `body_bytes` | `crates/forma-ag-ui/tests/limits.rs` > "a_body_one_byte_over_the_cap_gets_413_and_no_stream" |
 | The data of all surfaces that a request brings back | 1,048,576 B | `crates/forma-a2ui/src/returned_data.rs`, `MAX_RETURNED` | `crates/forma-a2ui/tests/returned_data_model.rs` > "a_returned_data_model_over_the_cap_or_for_an_unknown_surface_is_refused" |
 | A dataset: the rows that are placed, unless the application names another number | 200 | `crates/forma-a2ui/src/dataset.rs`, `ROWS` | `crates/forma-a2ui/tests/dataset.rs` > "a_table_is_cut_when_it_is_placed_and_says_how_many_rows_there_are" |
