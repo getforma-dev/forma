@@ -37,6 +37,9 @@
  *   at most 28,420 B; all of its JavaScript at most 75 KiB, the "other
  *   server-rendered pages" ceiling of N2, or 365 KiB if the route is declared a
  *   canvas (`canvas: true` on the route).
+ * - `page-script`: a server-rendered page without an island, with scripts of its
+ *   own that the application names after the page's entry (FORMA-617): the same
+ *   ceilings as islands, and all of their bytes count.
  * - `whole-page-mount`: a route whose page the browser mounts whole (a declared
  *   `ssr: false` entry, or any route of an application built without `ssr`),
  *   one island spanning the page: the same ceilings as islands.
@@ -48,11 +51,12 @@
  * no JavaScript (a static SSR route) is 0 bytes.
  *
  * The agent UI packages, `@getforma/ag-ui` and `@getforma/a2ui`, are Forma's code
- * too, held to an allowance of their own (FORMA-459): 48,000 B on a route that
- * bundles either, reported as `agentUi` beside `forma`. Such a route still has
- * 28,420 B for core and the router, and its JavaScript ceiling grows by the agent
- * UI bytes it measures, up to that allowance, so the rest of the route has no more
- * room than on any other page. The fields are present only on a route that bundles
+ * too, held to an allowance of their own (FORMA-459): 68,500 B on a route that
+ * bundles either, reported as `agentUi` beside `forma`. Such a route has 31,000 B
+ * for core and the router (FORMA-599): its island and the renderer of the agent's
+ * surfaces each use parts of core that the other does not. Its JavaScript ceiling
+ * grows by the agent UI bytes it measures, up to that allowance, and by nothing for
+ * core, so the route as a whole has no more room than on any other page. The fields are present only on a route that bundles
  * one of the two, so every other route is measured and reported as if they did not
  * exist.
  *
@@ -82,7 +86,7 @@
  */
 import type { Metafile } from 'esbuild';
 import { closeSync, existsSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
 import { IDENTITY_BANNER_HEAD } from './identity.js';
 import type { RouteManifest } from './types.js';
@@ -104,7 +108,10 @@ export const NAVIGATION_FORMA_CEILING_GZIP = FORMA_CODE_CEILING_GZIP + NAVIGATIO
 export const CANVAS_JAVASCRIPT_CEILING_GZIP = 365 * 1024;
 
 /** The agent UI packages' allowance on a route that bundles either, gzip -9; the route's JavaScript ceiling grows by what is used of it. */
-export const AGENT_UI_CEILING_GZIP = 48_000;
+export const AGENT_UI_CEILING_GZIP = 68_500;
+
+/** Forma code on such a route, gzip -9, where its class has less: an island and the renderer use different parts of core (FORMA-599). */
+export const AGENT_UI_FORMA_CEILING_GZIP = 31_000;
 
 /** The packages counted against `AGENT_UI_CEILING_GZIP` instead of N2's figure. */
 export const AGENT_UI_PACKAGES: ReadonlySet<string> = new Set(['@getforma/ag-ui', '@getforma/a2ui']);
@@ -116,11 +123,12 @@ export const FORMA_PACKAGES: ReadonlySet<string> = new Set(['@getforma/core', '@
 export const WORKER_FILE = 'sw.js';
 
 /** How a route is classified (DR-35). */
-export type RouteClass = 'no-interactive-region' | 'islands' | 'whole-page-mount' | 'navigation-group';
+export type RouteClass = 'no-interactive-region' | 'islands' | 'page-script' | 'whole-page-mount' | 'navigation-group';
 
 const CLASS_LABEL: Readonly<Record<RouteClass, string>> = {
   'no-interactive-region': 'no interactive region',
   islands: 'islands',
+  'page-script': 'page script',
   'whole-page-mount': 'whole-page mount',
   'navigation-group': 'navigation group',
 };
@@ -140,12 +148,15 @@ export interface RouteCeilings {
 /**
  * The ceilings of a class; a canvas declaration raises only the JavaScript of a route that has JavaScript.
  * `agentUiGzip` is the agent UI code a route bundles, absent when it bundles none: the JavaScript ceiling grows
- * by those bytes up to their allowance, never by the unused part of it.
+ * by those bytes up to their allowance, never by the unused part of it, and Forma's code has the room that an island
+ * and the renderer need together.
  */
 export function routeCeilings(routeClass: RouteClass, canvas = false, agentUiGzip?: number): RouteCeilings {
   if (agentUiGzip !== undefined && routeClass !== 'no-interactive-region') {
     const { forma, javascript } = routeCeilings(routeClass, canvas);
-    return { forma, javascript: javascript + Math.min(agentUiGzip, AGENT_UI_CEILING_GZIP), agentUi: AGENT_UI_CEILING_GZIP };
+    return {
+      forma: Math.max(forma, AGENT_UI_FORMA_CEILING_GZIP), javascript: javascript + Math.min(agentUiGzip, AGENT_UI_CEILING_GZIP), agentUi: AGENT_UI_CEILING_GZIP,
+    };
   }
   if (routeClass === 'no-interactive-region') return { forma: 0, javascript: 0 };
   if (routeClass === 'navigation-group') return { forma: NAVIGATION_FORMA_CEILING_GZIP, javascript: NAVIGATION_JAVASCRIPT_CEILING_GZIP };
@@ -560,11 +571,71 @@ export function formatSizeReport(report: SizeReport): string[] {
   return lines;
 }
 
+/** One bundled source file's bytes in what a route loads. */
+export interface RoutePart {
+  /** The file, after the name of its package: `@getforma/a2ui/dist/basic.js`. */
+  name: string;
+  metric: (typeof SIZE_METRICS)[number];
+  /** Its share of the gzip bytes of the files it is in, estimated as Forma's share is. */
+  gzip: number;
+}
+
+/** The source files in a route's scripts, the largest first. For a route that is over: what to look at. */
+export function routeParts(size: Pick<RouteSize, 'files'>, metafiles: readonly Metafile[], assets: Record<string, string>): RoutePart[] {
+  const packages = new Map<string, string | undefined>();
+  const parts = new Map<string, RoutePart>();
+  for (const [path, output] of metafiles.flatMap((metafile) => Object.entries(metafile.outputs))) {
+    const name = basename(path);
+    const file = size.files.find((each) => each.file === (assets[name] ?? name));
+    if (!file) continue;
+    for (const [input, { bytesInOutput }] of Object.entries(output.inputs)) {
+      const part = parts.get(input) ?? { name: partName(input, packages), metric: isAgentUiInput(input, packages) ? 'agentUi' : isFormaInput(input, packages) ? 'forma' : 'javascript', gzip: 0 };
+      part.gzip += (file.gzip * bytesInOutput) / Math.max(1, file.raw);
+      parts.set(input, part);
+    }
+  }
+  return [...parts.values()].sort((a, b) => b.gzip - a.gzip);
+}
+
+/** A dependency's file by its package, wherever it is installed; the application's own by its path. */
+function partName(input: string, packages: Map<string, string | undefined>): string {
+  const installed = input.lastIndexOf('node_modules/');
+  if (installed !== -1) return input.slice(installed + 'node_modules/'.length);
+  const name = packageNameOf(resolve(input), packages);
+  if (name === undefined || !(FORMA_PACKAGES.has(name) || AGENT_UI_PACKAGES.has(name))) return input;
+  let root = dirname(resolve(input));
+  while (!existsSync(join(root, 'package.json'))) root = dirname(root);
+  return `${name}/${relative(root, resolve(input)).split(sep).join('/')}`;
+}
+
 /**
- * The failure for the routes over a ceiling, naming each with its class and
- * bytes, or undefined when every route is within its own.
+ * What the build says when a page still names an entry of the agent UI packages that is for development. A production
+ * build resolves the inspector to one that does nothing, so nobody downloads a panel, and whoever wonders where it is
+ * reads why. The testing entries have no such file: a page that names one has all of it.
+ *
+ * Verified by: packages/build/tests/route-size.test.ts > "says that the inspector of @getforma/a2ui is not in a production build of a page that names it"
+ * and > "says that a page has a testing entry in it"
  */
-export function routeSizeFailure(sizes: readonly RouteSize[]): Error | undefined {
+export function developmentNotices(metafiles: readonly Metafile[]): string[] {
+  const packages = new Map<string, string | undefined>();
+  const inputs = metafiles.flatMap(({ outputs }) => Object.values(outputs)).flatMap((output) => Object.entries(output.inputs));
+  const named = new Set(inputs.filter(([, { bytesInOutput }]) => bytesInOutput > 0).map(([input]) => partName(input, packages)));
+  return [
+    ...(named.has('@getforma/a2ui/dist/inspector.js') ? ['The inspector of @getforma/a2ui is not in this build: inspect() does nothing in production. It is there in watch mode.'] : []),
+    ...['@getforma/a2ui', '@getforma/ag-ui'].filter((name) => named.has(`${name}/dist/testing.js`))
+      .map((name) => `${name}/testing is in this build, and every visitor downloads it. It is for tests: import it only from files that no page imports.`),
+  ];
+}
+
+/** How many parts a failure names. */
+const PARTS_SHOWN = 3;
+
+/**
+ * The failure for the routes over a ceiling, naming each with its class, its
+ * bytes and, where `partsOf` knows them, the largest parts of what is over, or
+ * undefined when every route is within its own.
+ */
+export function routeSizeFailure(sizes: readonly RouteSize[], partsOf: (size: RouteSize) => readonly RoutePart[] = () => []): Error | undefined {
   const over = sizes.filter((size) => size.budget ? size.budget.severity === 'error' : size.over);
   if (over.length === 0) return undefined;
   const listed = over
@@ -576,7 +647,10 @@ export function routeSizeFailure(sizes: readonly RouteSize[]): Error | undefined
       });
       // The worker is named where it is part of the figure: not Forma's code, but JavaScript the route ships.
       const files = [...size.files.map((file) => file.file), ...(exceeded.includes('javascript') && size.worker.gzip > 0 ? [WORKER_FILE] : [])];
-      return `${size.route} (${classOf(size)}) ${measures.join(' and ')} (${files.length > 0 ? files.join(', ') : 'no files'})`;
+      const parts = partsOf(size).filter((part) => exceeded.includes('javascript') || exceeded.includes(part.metric)).slice(0, PARTS_SHOWN)
+        .map((part) => `${part.name} ${bytes(Math.round(part.gzip))} B`);
+      return `${size.route} (${classOf(size)}) ${measures.join(' and ')} (${files.length > 0 ? files.join(', ') : 'no files'})`
+        + (parts.length > 0 ? `, the largest parts (estimated) ${parts.join(', ')}` : '');
     })
     .join('; ');
   return new Error(

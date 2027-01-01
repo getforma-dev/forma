@@ -1,0 +1,160 @@
+{
+  "catalogs": {
+    "one": {"catalogId":"urn:forma:corpus:one","protocolVersion":"1.0","components":{"Text":{"type":"object","properties":{"component":{"const":"Text"},"text":{"$ref":"common_types.json#/$defs/DynamicValue"}}},"Field":{"type":"object","allOf":[{"$ref":"common_types.json#/$defs/Checkable"}],"properties":{"component":{"const":"Field"},"label":{"$ref":"common_types.json#/$defs/DynamicString"}}},"Pager":{"type":"object","properties":{"component":{"const":"Pager"},"metadata":{"type":"string"},"catalogId":{"type":"integer"},"checks":{"type":"integer"},"accessibility":{"type":"boolean"}}},"Early":{"type":"object","properties":{"component":{"const":"Early"},"id":{"type":"string"},"catalogId":{"type":"string"},"metadata":{"type":"object","properties":{"extensions":{"type":"object"}}}}}},"functions":{}},
+    "two": {"catalogId":"urn:forma:corpus:two","protocolVersion":"1.0","components":{"Text":{"type":"object","properties":{"component":{"const":"Text"},"text":{"type":"string"},"metadata":{"type":"string"}}},"Chart":{"type":"object","properties":{"component":{"const":"Chart"},"catalogId":{"type":"integer"}}}},"functions":{}}
+  },
+  "cases": [
+    {
+      "name": "extensions that nobody knows, with anything in them",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{"dev_getforma_key":{"version":1,"path":"id"},"com_unknown":{"@path":"/a/~2","@if":1,"a/b~c":[null,{"@call":"nope"}]},"constructor":1,"größe":null}}}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"extensions":{"dev_getforma_key":{"version":1,"path":"id"},"com_unknown":{"@path":"/a/~2","@if":1,"a/b~c":[null,{"@call":"nope"}]},"constructor":1,"größe":null}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"extensions":{}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{}}]}}
+      ],
+      "forma": [null,null,null,null],
+      "permissive": [null,null,null,null],
+      "strict": [null,null,null,null]
+    },
+    {
+      "name": "a name of an extension that is no identifier",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{"com-example":1}}}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{"a/b~c":1}}}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"extensions":{"1st":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"extensions":{"":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"extensions":{"com.example":1,"com-example":2}}}]}}
+      ],
+      "forma": [{"code":"VALIDATION_FAILED","path":"/metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/metadata/extensions/a~1b~0c"},null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/1st"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions"}],
+      "permissive": [{"code":"VALIDATION_FAILED","path":"/metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/metadata/extensions/a~1b~0c"},null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/1st"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions"}],
+      "strict": [{"code":"VALIDATION_FAILED","path":"/metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/metadata/extensions/a~1b~0c"},null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/1st"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions"}]
+    },
+    {
+      "name": "metadata that is something else",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"owner":"me"}}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{},"trace":1}}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":null}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"extensions":[]}}},
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"owner":"me"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":"x"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","@metadata":{"extensions":null}}]}}
+      ],
+      "forma": [{"code":"VALIDATION_FAILED","path":"/metadata/owner"},{"code":"VALIDATION_FAILED","path":"/metadata/trace"},{"code":"VALIDATION_FAILED","path":"/metadata"},{"code":"VALIDATION_FAILED","path":"/metadata/extensions"},null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/owner"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions"}],
+      "permissive": [{"code":"VALIDATION_FAILED","path":"/metadata/owner"},{"code":"VALIDATION_FAILED","path":"/metadata/trace"},{"code":"VALIDATION_FAILED","path":"/metadata"},{"code":"VALIDATION_FAILED","path":"/metadata/extensions"},null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/owner"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions"}],
+      "strict": [{"code":"VALIDATION_FAILED","path":"/metadata/owner"},{"code":"VALIDATION_FAILED","path":"/metadata/trace"},{"code":"VALIDATION_FAILED","path":"/metadata"},{"code":"VALIDATION_FAILED","path":"/metadata/extensions"},null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/owner"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions"}]
+    },
+    {
+      "name": "a property of a message that is not known, beside metadata that is right",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{"com_a":1}},"trace":1}}
+      ],
+      "forma": [null],
+      "permissive": [null],
+      "strict": [{"code":"VALIDATION_FAILED","path":"/trace"}]
+    },
+    {
+      "name": "the older names of the envelope",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","components":[{"id":"root","component":"Field","metadata":{"extensions":{"dev_getforma_key":{"version":1,"path":"id"},"com_unknown":{"@path":"/a/~2","@if":1,"a/b~c":[null,{"@call":"nope"}]},"constructor":1,"größe":null}},"checks":[{"condition":{"@path":"/ok"},"message":"m"}],"accessibility":{"label":"l"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Field","metadata":{"extensions":{"com-example":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Field","checks":[{"message":"m"}]}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Field","accessibility":{"role":"x"}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","checks":[{"condition":{"@path":"/ok"},"message":"m"}]}]}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/components/0/@checks/0/condition"},{"code":"VALIDATION_FAILED","path":"/components/0/@accessibility/role"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/@checks"}],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/components/0/@checks/0/condition"},{"code":"VALIDATION_FAILED","path":"/components/0/@accessibility/role"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/@checks"}],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/components/0/@checks/0/condition"},{"code":"VALIDATION_FAILED","path":"/components/0/@accessibility/role"},{"code":"INVALID_RESERVED_KEY","path":"/components/0/@checks"}]
+    },
+    {
+      "name": "an older name and the present one together",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","metadata":{},"@metadata":{}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":"urn:forma:corpus:one","@catalogId":"urn:forma:corpus:one"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Field","checks":[{"condition":{"@path":"/ok"},"message":"m"}],"@checks":[{"condition":{"@path":"/ok"},"message":"m"}]}]}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/catalogId"},{"code":"VALIDATION_FAILED","path":"/components/0/checks"}],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/catalogId"},{"code":"VALIDATION_FAILED","path":"/components/0/checks"}],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/catalogId"},{"code":"VALIDATION_FAILED","path":"/components/0/checks"}]
+    },
+    {
+      "name": "an older name that is a setting of the component",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","components":[{"id":"root","component":"Pager","metadata":"p","catalogId":7,"checks":1,"accessibility":true,"@metadata":{"extensions":{"com_a":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Pager","metadata":{"extensions":{}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Pager","catalogId":"urn:forma:corpus:two"}]}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/catalogId"}],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/catalogId"}],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},{"code":"VALIDATION_FAILED","path":"/components/0/catalogId"}]
+    },
+    {
+      "name": "an older name that the catalog wrote out for the standard",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","components":[{"id":"root","component":"Early","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{"com_a":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Early","metadata":{"extensions":{"com-example":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Early","catalogId":"nowhere"}]}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"CATALOG_NOT_FOUND","path":"/components/0"}],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"CATALOG_NOT_FOUND","path":"/components/0"}],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"CATALOG_NOT_FOUND","path":"/components/0"}]
+    },
+    {
+      "name": "the older name of a catalog",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":"urn:forma:corpus:two","metadata":"a setting there"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":"urn:forma:corpus:two","metadata":{"extensions":{}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart","catalogId":"urn:forma:corpus:two"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Chart"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":"nowhere"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":null}]}}
+      ],
+      "forma": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},null,{"code":"VALIDATION_FAILED","path":"/components/0/component"},{"code":"CATALOG_NOT_FOUND","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0/@catalogId"}],
+      "permissive": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},null,null,{"code":"CATALOG_NOT_FOUND","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0/@catalogId"}],
+      "strict": [null,null,{"code":"VALIDATION_FAILED","path":"/components/0/metadata"},null,{"code":"VALIDATION_FAILED","path":"/components/0/component"},{"code":"CATALOG_NOT_FOUND","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0/@catalogId"}]
+    },
+    {
+      "name": "the older name of a catalog, on a surface without a default",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":"urn:forma:corpus:one"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x"}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","text":"x","catalogId":"urn:forma:corpus:one","metadata":{"extensions":{"com_a":1}}}]}}
+      ],
+      "forma": [null,{"code":"CATALOG_NOT_FOUND","path":"/components/0"},null],
+      "permissive": [null,{"code":"CATALOG_NOT_FOUND","path":"/components/0"},null],
+      "strict": [null,{"code":"CATALOG_NOT_FOUND","path":"/components/0"},null]
+    },
+    {
+      "name": "an older name on a type that is not known",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Nope","metadata":{"extensions":{"com-example":1}}}]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"s","components":[{"id":"root","component":"Text","catalogId":"urn:forma:corpus:two","text":1}]}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0/text"}],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/components/0/@metadata/extensions/com-example"},{"code":"VALIDATION_FAILED","path":"/components/0/text"}],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components/0"},{"code":"VALIDATION_FAILED","path":"/components/0/text"}]
+    },
+    {
+      "name": "an older name inside a setting is data",
+      "olderKeys": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:one","components":[{"id":"root","component":"Text","text":{"metadata":1,"catalogId":"x","checks":{}}}]}}
+      ],
+      "forma": [null],
+      "permissive": [null],
+      "strict": [null]
+    }
+  ]
+}

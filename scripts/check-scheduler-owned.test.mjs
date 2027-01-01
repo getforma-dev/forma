@@ -131,7 +131,7 @@ node scripts/check-compile-phase.mjs "$scheduler_evidence/compile" "$started"
 if [ "$COMPILE_CONTROL_MODE" = corrupt-output ]; then printf 'changed' > packages/core/dist/extra-chunk.js; fi
 source scripts/check-builds.sh
 forma_check_import_compile "$scheduler_evidence/compile"
-for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done
+for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/a2ui-data packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done
 if node scripts/check-compile-phase.mjs --verify-import "$scheduler_evidence/compile"; then exit 97; fi
 echo COMPILE-AND-PRIVATE-REUSE-PASSED
 `;
@@ -139,7 +139,7 @@ echo COMPILE-AND-PRIVATE-REUSE-PASSED
     // Instrument only the synthetic s07 boundary; check.sh itself is exact.
     // Reuse is checked before the fake Cargo test exits53, preventing later work.
     const stages = readFileSync(resolve(root, 'scripts/check-stages.sh'), 'utf8');
-    write('scripts/check-stages.sh', stages.replace('    s07)\n', '    s07)\n      for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done\n'));
+    write('scripts/check-stages.sh', stages.replace('    s07)\n', '    s07)\n      for package_dir in packages/compiler packages/build packages/core packages/router packages/ag-ui packages/a2ui packages/a2ui-data packages/create-app; do forma_check_build_package "$package_dir" dist/index.js; done\n'));
   }
   write('driver.sh', actualCheck ? 'set -euo pipefail\nexec bash scripts/check.sh\n' : script);
   const git = args => { const result = spawnSync('git', args, { cwd: root, encoding: 'utf8' }); assert.equal(result.status, 0, result.stderr); };

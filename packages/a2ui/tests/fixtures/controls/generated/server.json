@@ -1,0 +1,91 @@
+{
+  "Entry": {
+    "derive": {
+      "type": {
+        "when": "secret",
+        "cases": {
+          "true": "password",
+          "false": "text"
+        }
+      },
+      "length": {
+        "inPage": 0
+      }
+    }
+  },
+  "Amount": {
+    "derive": {
+      "given": {
+        "inPage": false
+      }
+    }
+  },
+  "Level": {
+    "derive": {
+      "step": {
+        "inPage": "any"
+      }
+    }
+  },
+  "Player": {
+    "derive": {
+      "stop": {
+        "when": "skipped",
+        "cases": {
+          "true": -1,
+          "false": 0
+        }
+      }
+    }
+  },
+  "Sections": {
+    "keys": {
+      "sections": "@index"
+    },
+    "state": {
+      "open": "0"
+    },
+    "derive": {
+      "sections.selected": {
+        "keyIn": "open"
+      }
+    }
+  },
+  "Panels": {
+    "keys": {
+      "panels": "id"
+    }
+  },
+  "Popup": {
+    "state": {
+      "open": false
+    }
+  },
+  "Photo": {
+    "keys": {
+      "others": "id"
+    }
+  },
+  "Sheet": {
+    "keys": {
+      "lines": "id",
+      "lines.steps": "@index"
+    },
+    "derive": {
+      "lines.tagged": {
+        "keyIn": "tags"
+      },
+      "lines.shade": {
+        "when": "lines.tone",
+        "cases": {
+          "good": 1,
+          "bad": 2,
+          "plain": 0
+        }
+      },
+      "lines.long": {
+        "inPage": false
+      }
+    }
+  }
+}

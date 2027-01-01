@@ -252,6 +252,14 @@
       "source": "crates/forma-server/src/render.rs"
     },
     {
+      "code": "RENDER-106",
+      "family": "RENDER",
+      "title": "A filled place is not one empty element of the page",
+      "why": "The handler gave markup for a place with RenderCtx::with_place, and the page's markup does not have that place exactly once as an empty div with the one attribute data-forma-place, outside every island. No response is produced, so no page leaves with what was given left out.",
+      "fix": "Write <div data-forma-place=\"NAME\"></div> once in the page, outside every island, with the name the handler uses (a letter, then letters, digits, - and _). A route that the browser renders has no place.",
+      "source": "crates/forma-server/src/render.rs"
+    },
+    {
       "code": "RENDER-201",
       "family": "RENDER",
       "title": "Policy extension refused",

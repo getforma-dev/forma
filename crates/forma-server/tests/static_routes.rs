@@ -148,6 +148,51 @@ fn javascript_routes_without_islands_keep_the_existing_adoption_output() {
     assert!(html.contains("data-forma-build=\"fixture\" data-forma-ssr"));
 }
 
+/// `@getforma/build` publishes such a route for a page without an island whose application names a script (FORMA-617).
+#[test]
+fn a_page_without_an_island_gets_its_script_with_the_nonce_preloads_worker_and_policy_of_every_page(
+) {
+    let headers = |page: &forma_server::PageParts| {
+        let nonce = page.nonce.to_string();
+        page.headers
+            .iter()
+            .map(|(name, value)| {
+                let value = value.to_str().unwrap().replace(&nonce, "NONCE");
+                (name.to_string(), value)
+            })
+            .collect::<Vec<_>>()
+    };
+    let manifest = install(true, true, false);
+    let preloads = assets::try_load_module_preloads::<Files>().unwrap();
+    let ctx = RenderCtx::new().with_module_preloads(&preloads);
+    let scripted = render(&page(&manifest), &ctx);
+    let (html, nonce) = (&scripted.html, &scripted.nonce);
+    assert!(html.contains("native"), "{html}");
+    assert!(!html.contains("data-forma-island"), "{html}");
+    let tag = |address: &str| {
+        let from = html[..html.find(address).expect(address)].rfind('<');
+        html[from.unwrap()..].split_inclusive('>').next().unwrap()
+    };
+    let script = tag("src=\"/_assets/app.js\"");
+    assert!(script.starts_with("<script"), "{script}");
+    assert!(script.contains("type=\"module\""), "{script}");
+    assert!(script.contains(&format!("nonce=\"{nonce}\"")), "{script}");
+    assert!(script.contains("integrity=\"sha384-"), "{script}");
+    let preload = tag("href=\"/_assets/chunk.js\"");
+    assert!(preload.contains("rel=\"modulepreload\""), "{preload}");
+    assert!(html.contains(&format!(
+        "<script nonce=\"{nonce}\">if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js');</script>"
+    )));
+    // The policy of a page with an island, and of one without any script.
+    let island = render(&page(&install(true, true, true)), &ctx);
+    let plain = render(&page(&install(false, false, false)), &RenderCtx::new());
+    assert!(headers(&scripted)
+        .iter()
+        .any(|(name, value)| name == "content-security-policy" && value.contains("NONCE")));
+    assert_eq!(headers(&scripted), headers(&island));
+    assert_eq!(headers(&scripted), headers(&plain));
+}
+
 #[test]
 fn static_ssr_omits_adoption_state_and_keeps_css_fonts_headers_and_exact_response_budget() {
     let manifest = install(false, false, false);

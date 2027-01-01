@@ -1,0 +1,95 @@
+[package]
+name = "forma-agent-ui-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Apart from ../Cargo.toml: a release rehearsal builds that one from packed crates, and these two are not packed yet.
+[workspace]
+members = ["."]
+
+[features]
+# The tests of `forma-ag-ui` ask for this one.
+default = ["axum"]
+axum = []
+
+[dependencies]
+axum = { version = "0.8", default-features = false }
+forma-a2ui = { path = "../../crates/forma-a2ui" }
+forma-ag-ui = { path = "../../crates/forma-ag-ui", features = ["axum"] }
+futures-core = { version = "0.3", default-features = false }
+libfuzzer-sys = "=0.4.13"
+serde_json = "1"
+tokio = { version = "1.37", features = ["rt", "test-util"] }
+tower = { version = "0.5", features = ["util"] }
+
+[[example]]
+name = "seed"
+path = "seed.rs"
+
+[[bin]]
+name = "pointer"
+path = "fuzz_targets/pointer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pattern"
+path = "fuzz_targets/pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "catalog"
+path = "fuzz_targets/catalog.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "messages"
+path = "fuzz_targets/messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "page"
+path = "fuzz_targets/page.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "differ"
+path = "fuzz_targets/differ.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "request"
+path = "fuzz_targets/request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "patch"
+path = "fuzz_targets/patch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "thread"
+path = "fuzz_targets/thread.rs"
+test = false
+doc = false
+bench = false
+

@@ -1,0 +1,42 @@
+{
+  "views": {
+    "card": { "module": "card.ir", "positions": ["child"] },
+    "column": { "module": "column.ir", "positions": ["children"] },
+    "list": { "module": "list.ir", "positions": ["children"] },
+    "row": { "module": "row.ir", "positions": ["children"] },
+    "label": { "module": "label.ir", "positions": [] }
+  },
+  "children": [
+    {
+      "view": "card", "key": "Card:root", "attributes": [["data-id", "root"]], "slots": {},
+      "children": { "child": [
+        {
+          "view": "column", "key": "Column:main", "attributes": [["data-id", "main"]], "slots": { "align": "start" },
+          "children": { "children": [
+            { "view": "label", "key": "Label:title", "attributes": [["data-id", "title"]], "slots": { "text": "Orders <today> & \"open\"" } },
+            {
+              "view": "list", "key": "List:orders", "attributes": [["data-id", "orders"]], "slots": {},
+              "children": { "children": [
+                {
+                  "view": "row", "key": "Row:order:/orders/0", "attributes": [["data-id", "order"]], "slots": {},
+                  "children": { "children": [
+                    { "view": "label", "key": "Label:name:/orders/0", "attributes": [["data-id", "name"]], "slots": { "text": "Milk" } },
+                    { "view": "label", "key": "Label:count:/orders/0", "attributes": [["data-id", "count"]], "slots": { "text": 2 } }
+                  ] }
+                },
+                {
+                  "view": "row", "key": "Row:order:/orders/=a\"b", "attributes": [["data-id", "order"]], "slots": {},
+                  "children": { "children": [
+                    { "view": "label", "key": "Label:name:/orders/=a\"b", "attributes": [["data-id", "name"]], "slots": { "text": "" } },
+                    { "view": "label", "key": "Label:count:/orders/=a\"b", "attributes": [["data-id", "count"]], "slots": { "text": 1.5 } }
+                  ] }
+                }
+              ] }
+            },
+            { "view": "list", "key": "List:none", "attributes": [], "slots": {}, "children": { "children": [] } }
+          ] }
+        }
+      ] }
+    }
+  ]
+}

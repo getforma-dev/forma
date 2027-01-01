@@ -1021,7 +1021,6 @@
        "test_v10_create_surface_inline_initialization",
        "test_v10_create_surface_optional_catalog_id",
        "test_v10_create_surface_with_metadata_extensions",
-       "test_v10_component_catalog_override",
        "test_v10_update_data_model_deletion",
        "test_multiple_update_types_error",
        "test_v10_rejects_v08_begin_rendering_action",
@@ -1038,7 +1037,6 @@
        "test_v10_call_to_undeclared_function_without_strict_mode_accepted",
        "test_v10_permissive_incremental_streaming_out_of_order_before_root",
        "test_v10_at_prefixed_envelope_coexists_with_custom_component_properties",
-       "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
        "test_v10_update_components_rejects_null_at_catalog_id"
       ]
      },
@@ -1062,23 +1060,25 @@
      {
       "answer": "run",
       "rules": "permissive",
+      "feature": "a2ui-transition-forms",
+      "ticket": "FORMA-480",
+      "cases": [
+       "test_v10_component_catalog_override",
+       "test_batch_message_array_and_wrapper",
+       "test_v10_update_components_mismatched_catalog_protocol_version_error",
+       "test_v10_legacy_catalog_id_routes_by_default_catalog_schema",
+       "test_v10_update_components_rejects_null_legacy_catalog_id"
+      ]
+     },
+     {
+      "answer": "run",
+      "rules": "permissive",
       "feature": "a2ui-catalog-agreement",
       "ticket": "FORMA-479",
       "cases": [
        "test_v10_get_renderer_capabilities",
        "test_v10_get_renderer_capabilities_inline_catalogs",
        "test_v10_get_renderer_data_model_includes_surface_without_default"
-      ]
-     },
-     {
-      "answer": "run",
-      "rules": "permissive",
-      "feature": "a2ui-transition-forms",
-      "ticket": "FORMA-480",
-      "cases": [
-       "test_batch_message_array_and_wrapper",
-       "test_v10_update_components_mismatched_catalog_protocol_version_error",
-       "test_v10_update_components_rejects_null_legacy_catalog_id"
       ]
      },
      {
@@ -1100,6 +1100,9 @@
       "cases": [
        "test_batch_duplicate_component_ids_in_same_message_error",
        "test_batch_atomic_rollback_on_candidate_topology_cycle",
+       "test_expanded_node_limit_dag_bomb_error",
+       "test_expanded_node_limit_at_limit",
+       "test_expanded_node_limit_one_past_limit_error",
        "test_v10_call_validation_config_relaxes_strict_processor",
        "test_global_recursion_depth_limit_exceeded_error",
        "test_v10_component_update_without_catalog_id_uses_surface_default",
@@ -1126,12 +1129,9 @@
        "test_v10_component_without_catalog_id_on_surface_without_default_errors",
        "test_v10_function_call_naming_catalog_with_valid_args",
        "test_v10_strict_function_call_to_schema_only_function_of_surface_catalog",
-       "test_v10_function_call_without_catalog_id_uses_surface_default",
        "test_v10_index_function_on_surface_with_default",
        "test_v10_nested_call_in_args_naming_its_catalog",
-       "test_v10_calls_in_lists_naming_their_catalog",
        "test_v10_component_without_catalog_id_errors_with_a_single_catalog",
-       "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id",
        "test_v10_at_catalog_id_routes_when_target_declares_optional_custom_catalog_id",
        "test_v10_at_metadata_with_omitted_optional_custom_metadata_property",
        "test_v10_custom_envelope_properties_on_flat_component_schema"
@@ -1146,9 +1146,12 @@
        "test_v10_components_naming_catalogs_on_surface_without_default",
        "test_v10_component_from_named_catalog_with_closed_schema_accepted",
        "test_v10_component_with_non_string_catalog_id_errors",
+       "test_v10_function_call_without_catalog_id_uses_surface_default",
        "test_v10_index_function_on_surface_without_default",
        "test_v10_component_update_without_catalog_id_on_surface_without_default_errors",
-       "test_v10_call_naming_catalog_of_other_protocol_version_errors"
+       "test_v10_calls_in_lists_naming_their_catalog",
+       "test_v10_call_naming_catalog_of_other_protocol_version_errors",
+       "test_v10_legacy_catalog_id_routes_when_target_declares_non_string_catalog_id"
       ]
      },
      {
@@ -2580,6 +2583,9 @@
       "cases": [
        "test_batch_duplicate_component_ids_in_same_message_error",
        "test_batch_atomic_rollback_on_candidate_topology_cycle",
+       "test_expanded_node_limit_dag_bomb_error",
+       "test_expanded_node_limit_at_limit",
+       "test_expanded_node_limit_one_past_limit_error",
        "test_global_recursion_depth_limit_exceeded_error",
        "test_v10_component_without_catalog_id_on_surface_without_default_errors",
        "test_v10_components_naming_catalogs_on_surface_without_default",
@@ -2833,8 +2839,8 @@
       "answer": "later",
       "feature": "a2ui-express",
       "ticket": "FORMA-515",
-      "reason": "It saves tokens only if a model writes it as reliably as JSON. That is decided with our own numbers.",
-      "reopens": "The comparison in FORMA-515 favours it.",
+      "reason": "Decided with our own numbers in `evals/agent-ui`: not built. On our screens it would save about 49 % of the output tokens against the answers as models write them now, and 39 % against the same JSON without a blank, by an estimate from 30 answers, 28 of them of the smallest model. The input is saved already, because our instructions are signatures. It is a second language to compile, to stream and to repair, and how reliably a model writes it is not measured.",
+      "reopens": "An application waits on output: its screens take more than about 3,000 output tokens at the median with its data placed. Or a model that an application must use gives fewer than 95 % valid first answers in JSON.",
       "cases": [
        "test_renderer_state_express_retains_state_across_turns",
        "test_renderer_state_express_unknown_surface_rejected",

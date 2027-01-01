@@ -60,3 +60,74 @@ jobs:
           name: fmir-findings-${{ matrix.target }}
           path: fuzz/artifacts/${{ matrix.target }}
           if-no-files-found: ignore
+
+  # The parsers of the agent UI crates: fuzz/agent-ui/README.md. Ten minutes each, and about five to get there.
+  agent-ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [pointer, pattern, catalog, messages, page, differ, request, patch, thread]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the pinned nightly and cargo-fuzz
+        working-directory: fuzz
+        run: |
+          rustup show active-toolchain
+          cargo install cargo-fuzz --version 0.13.2 --locked
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: fuzz/agent-ui
+          key: agent-ui-nightly-2026-10-01
+      - name: Fetch only the committed fuzz dependency graph
+        id: dependencies
+        working-directory: fuzz/agent-ui
+        run: |
+          sha256sum Cargo.lock > "$RUNNER_TEMP/agent-ui-cargo-lock.sha256"
+          cargo fetch --locked
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: fuzz/agent-ui/corpus/${{ matrix.target }}
+          key: agent-ui-corpus-${{ matrix.target }}-${{ github.run_id }}
+          restore-keys: agent-ui-corpus-${{ matrix.target }}-
+      - name: Seed from the conformance fixtures
+        working-directory: fuzz/agent-ui
+        run: cargo run --locked --example seed
+      - name: Fuzz under AddressSanitizer for ten minutes
+        working-directory: fuzz
+        env:
+          CARGO_NET_OFFLINE: 'true'
+        run: cargo fuzz run --fuzz-dir agent-ui ${{ matrix.target }} --sanitizer address -- -max_total_time=600 -timeout=10 -rss_limit_mb=2048 -max_len=65536
+      - name: Verify the committed fuzz lockfile did not change
+        if: always() && steps.dependencies.outcome == 'success'
+        working-directory: fuzz/agent-ui
+        run: sha256sum --check "$RUNNER_TEMP/agent-ui-cargo-lock.sha256"
+      - name: Preserve any finding
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: agent-ui-findings-${{ matrix.target }}
+          path: fuzz/agent-ui/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+
+  # The same for the page, and for the page and the server side by side. A failure says its input and its seed.
+  agent-ui-page:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      FUZZ_SECONDS: '120'
+      FUZZ_SEED: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npm test -w packages/ag-ui -- tests/fuzz
+      - run: npm test -w packages/a2ui -- tests/fuzz
+        if: always()
+      - run: node --test e2e/agent-ui/fuzz.test.mjs
+        if: always()

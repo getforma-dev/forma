@@ -65,6 +65,8 @@ pub mod ir;
 pub mod navigation;
 /// Bound page contracts and checked handler rendering.
 pub mod pages;
+/// A place of a page that a handler fills with reviewed markup.
+mod place;
 /// Raw HTML: the one named type for markup written unescaped.
 pub mod raw;
 /// Request context, errors and the explicit browser shell.

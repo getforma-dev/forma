@@ -252,8 +252,13 @@ function helpText(spec?: AnyCommandSpec): string {
   }
   const flags = flagsFor(spec);
   const shape = spec.input.shape as Record<string, ZodLike>;
-  const operand = positionalKeys(spec).map((k) => ` <${spec.positionals ? Object.values(unwrap(shape[k]).def.entries ?? { k }).join('|') : k}>`).join('');
+  const operand = positionalKeys(spec).map((k) => {
+    const name = `<${spec.positionals ? Object.values(unwrap(shape[k]).def.entries ?? { k }).join('|') : k}>`;
+    return spec.positionals && shape[k].def.type === 'optional' ? ` [${name}]` : ` ${name}`;
+  }).join('');
   const lines = [`Usage: forma ${spec.name}${operand}${flags.length ? ' [flags]' : ''} [--json]`, '', spec.summary];
+  const described = (spec.positionals ?? []).filter((k) => shape[k].description);
+  if (described.length) lines.push('', 'Arguments:', ...described.map((k) => `  <${k}>  ${shape[k].description}`));
   if (flags.length) {
     lines.push('', 'Flags:');
     for (const f of flags) {

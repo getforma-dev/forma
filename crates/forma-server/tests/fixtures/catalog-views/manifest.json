@@ -1,0 +1,383 @@
+{
+  "version": 2,
+  "writer": "3.2.0",
+  "app": "reports",
+  "build": "d8719ce3559b2b50",
+  "aliases": {},
+  "assets": {
+    "AudioPlayer.13451efa.ir": {
+      "immutable": true,
+      "integrity": "sha384-yQxoFtHVxWRAGwi0iPXmV/sGQ9IBoroVuM3ASKXY9kx6jXFW61OjhfjfqHrj5sez"
+    },
+    "Button.feba001b.ir": {
+      "immutable": true,
+      "integrity": "sha384-U9XMP+Ap/9dFuG1Ngl6/eyHolP9UQ6V2LHmq7BIV7LctMQzhK59djTstgme9ja0/"
+    },
+    "Card.56e8ce6a.ir": {
+      "immutable": true,
+      "integrity": "sha384-BEE9Ax7ZIWwC2IiqzCRR+pokF7aLO7+wXv+Vcd/ulDMtUsytwiy7uxEb/8CwEs62"
+    },
+    "CheckBox.a790ef74.ir": {
+      "immutable": true,
+      "integrity": "sha384-oGxIFJy0st+HqdwdZwm4kBZVC2xo6JSZzzsBVNSL4LT6po6z3rK4XzDtx2js9Ss6"
+    },
+    "ChoicePicker.e51f7194.ir": {
+      "immutable": true,
+      "integrity": "sha384-MCsp2p+aYeiA2BnFR1Gvldx97eAbLPLFvKUdfN+pUVJcYn4Sw57C8PFBefPNhUqu"
+    },
+    "Column.d13ddc5a.ir": {
+      "immutable": true,
+      "integrity": "sha384-VLWurbHvT7FbUmPm9dAGhqeQJ0P0h8cKkVttLn5uKvq2hYMaGptHw3ojA9NuIw8K"
+    },
+    "DateTimeInput.0ba99f0a.ir": {
+      "immutable": true,
+      "integrity": "sha384-yIpgw+dKWe9bzLeqYdDcHMj8sMNWiPuOEPTCkYAeBqiGm+kLrlNs/KnPmKCJ8UFQ"
+    },
+    "Divider.7e5ba55f.ir": {
+      "immutable": true,
+      "integrity": "sha384-JErIMmyi2yRkaXnJs3tDrX3VUIOsv2SCQ4QdVB8CEehXAcVe4KF2tssopXEjX7jU"
+    },
+    "Icon.68c6b253.ir": {
+      "immutable": true,
+      "integrity": "sha384-A/7ndqx53ovM3Z8qbqrbdXD03wQXN7IgXU7UxIE4T6mxXv0nJ1FY9KRMxgFAINLS"
+    },
+    "Image.fd728083.ir": {
+      "immutable": true,
+      "integrity": "sha384-O0AGFybn8DdWwrrKN3lpPjI48eROYBSR/8x4m74+0+pduRQuERPj55tyG+ECPSzn"
+    },
+    "List.46996d04.ir": {
+      "immutable": true,
+      "integrity": "sha384-I+9XuJFToKO9W0an/WZ2WdofADyl2RWXIgYsT9hqYdCUBq9MB46WhFIS+CDIFC6T"
+    },
+    "Modal.12bcb60a.ir": {
+      "immutable": true,
+      "integrity": "sha384-Zy48CFnVya2sbYZTmT563Nds/1BO9y+ZQBNmv0i5SyRLozGDDXzhxdKhfa+NuGZv"
+    },
+    "PeriodPicker.a90f934c.ir": {
+      "immutable": true,
+      "integrity": "sha384-qOWec49eHsSx8/UwPiZZiEcH0YYQQ4eMQznMZ5sJzQK914i9aV76VreoHs994r16"
+    },
+    "Row.63e01ddb.ir": {
+      "immutable": true,
+      "integrity": "sha384-x5LVqZzlIoC1fUAO0F91O2tT2YoD8q+NlPdzw1Q8XpavtHezPg2A8B0j+ImZ1cD3"
+    },
+    "Slider.dbdf4fb0.ir": {
+      "immutable": true,
+      "integrity": "sha384-DbR7btf8nm80/MMuH+6sUAZETD7bYsUCnuA9kXxaAxQZ8qdQ3mFh2uETIH+1ZjHM"
+    },
+    "SummaryTable.aa0aef99.ir": {
+      "immutable": true,
+      "integrity": "sha384-2/7CawlMnqGquoLUsSMg2F+iE/j3+36iv8KxN1mEUrZowM4ExqsXOvrhWVVJxC/T"
+    },
+    "Tabs.ef4cabf9.ir": {
+      "immutable": true,
+      "integrity": "sha384-Xrj1ofV1NsTLGZbIAhOvCmvOBlI2SF4CA4ecy5hfdHR2SfcACCaLWnK41RyM9Dus"
+    },
+    "Text.09980f79.ir": {
+      "immutable": true,
+      "integrity": "sha384-obAO0PKmG4mXixXK8FYNf8+6SFQvO82mB1Gm9SWuwXsGMsKhVEwSVnWQXZtGBKF1"
+    },
+    "TextField.ce022321.ir": {
+      "immutable": true,
+      "integrity": "sha384-u4N9GugekfUsOnlWFLwO1pme7EWmINaZWkyf0pjCbi12/zEBYci6gO18QJuPC+jU"
+    },
+    "Video.c64acbc2.ir": {
+      "immutable": true,
+      "integrity": "sha384-InGsOIBCHbB9WCjW4bQALYVo67aPywONpTzkZ65Y6pAU9ux9Gzlxyhe14w8n01Q7"
+    },
+    "catalogs/reports/v1/catalog.json": {
+      "immutable": false,
+      "integrity": "sha384-lt1mG07CCkNF3YxkGREPq/+Wa0gIvBP8uu3OtZjk5qzgDHfF3LDqwrrGQqekzAun"
+    }
+  },
+  "routes": {},
+  "catalogs": {
+    "https://example.com/catalogs/reports/v1/catalog.json": {
+      "views": {
+        "SummaryTable": "SummaryTable.aa0aef99.ir",
+        "PeriodPicker": "PeriodPicker.a90f934c.ir"
+      },
+      "server": {
+        "SummaryTable": {
+          "keys": {
+            "rows": "id"
+          },
+          "derive": {
+            "rows.current": {
+              "keyIn": "selected"
+            }
+          }
+        },
+        "PeriodPicker": {
+          "keys": {
+            "periods": "name"
+          },
+          "state": {
+            "search": ""
+          },
+          "derive": {
+            "kind": {
+              "when": "mode",
+              "cases": {
+                "one": "radio",
+                "several": "checkbox"
+              }
+            },
+            "periods.picked": {
+              "keyIn": "chosen"
+            },
+            "periods.mark": {
+              "when": "periods.picked",
+              "cases": {
+                "true": "on",
+                "false": "off"
+              }
+            },
+            "periods.hidden": {
+              "inPage": false
+            }
+          }
+        },
+        "Trend": {
+          "browserOnly": true
+        }
+      }
+    },
+    "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json": {
+      "views": {
+        "AudioPlayer": "AudioPlayer.13451efa.ir",
+        "Button": "Button.feba001b.ir",
+        "Card": "Card.56e8ce6a.ir",
+        "CheckBox": "CheckBox.a790ef74.ir",
+        "ChoicePicker": "ChoicePicker.e51f7194.ir",
+        "Column": "Column.d13ddc5a.ir",
+        "DateTimeInput": "DateTimeInput.0ba99f0a.ir",
+        "Divider": "Divider.7e5ba55f.ir",
+        "Icon": "Icon.68c6b253.ir",
+        "Image": "Image.fd728083.ir",
+        "List": "List.46996d04.ir",
+        "Modal": "Modal.12bcb60a.ir",
+        "Row": "Row.63e01ddb.ir",
+        "Slider": "Slider.dbdf4fb0.ir",
+        "Tabs": "Tabs.ef4cabf9.ir",
+        "Text": "Text.09980f79.ir",
+        "TextField": "TextField.ce022321.ir",
+        "Video": "Video.c64acbc2.ir"
+      },
+      "server": {
+        "Image": {
+          "derive": {
+            "alt": {
+              "inPage": ""
+            }
+          }
+        },
+        "Icon": {
+          "derive": {
+            "path": {
+              "inPage": ""
+            }
+          }
+        },
+        "Tabs": {
+          "keys": {
+            "tabs": "@index"
+          },
+          "state": {
+            "open": "0"
+          },
+          "derive": {
+            "tabs.selected": {
+              "keyIn": "open"
+            },
+            "tabs.state": {
+              "when": "tabs.selected",
+              "cases": {
+                "true": "true",
+                "false": "false"
+              }
+            },
+            "tabs.tabindex": {
+              "when": "tabs.selected",
+              "cases": {
+                "true": 0,
+                "false": -1
+              }
+            },
+            "tabs.tab": {
+              "inPage": ""
+            },
+            "tabs.panel": {
+              "inPage": ""
+            }
+          }
+        },
+        "Modal": {
+          "state": {
+            "open": false,
+            "title": ""
+          }
+        },
+        "TextField": {
+          "state": {
+            "stage": ""
+          },
+          "derive": {
+            "multiline": {
+              "when": "variant",
+              "cases": {
+                "shortText": false,
+                "longText": true,
+                "number": false,
+                "obscured": false
+              }
+            },
+            "secret": {
+              "when": "variant",
+              "cases": {
+                "shortText": false,
+                "longText": false,
+                "number": false,
+                "obscured": true
+              }
+            },
+            "keyboard": {
+              "when": "variant",
+              "cases": {
+                "shortText": "text",
+                "longText": "text",
+                "number": "decimal",
+                "obscured": "text"
+              }
+            },
+            "wrong": {
+              "inPage": false
+            },
+            "problem": {
+              "inPage": ""
+            },
+            "advice": {
+              "inPage": ""
+            },
+            "quiet": {
+              "inPage": ""
+            }
+          }
+        },
+        "ChoicePicker": {
+          "keys": {
+            "options": "value"
+          },
+          "state": {
+            "filter": ""
+          },
+          "derive": {
+            "group": {
+              "inPage": ""
+            },
+            "picked": {
+              "inPage": ""
+            },
+            "options.named": {
+              "keyIn": "value"
+            },
+            "options.spare": {
+              "inPage": false
+            },
+            "options.chosen": {
+              "when": "options.named",
+              "cases": {
+                "true": {
+                  "when": "options.spare",
+                  "cases": {
+                    "true": false,
+                    "false": true
+                  }
+                },
+                "false": false
+              }
+            },
+            "options.hidden": {
+              "inPage": false
+            },
+            "type": {
+              "when": "variant",
+              "cases": {
+                "multipleSelection": "checkbox",
+                "mutuallyExclusive": "radio"
+              }
+            },
+            "role": {
+              "when": "variant",
+              "cases": {
+                "multipleSelection": "group",
+                "mutuallyExclusive": "radiogroup"
+              }
+            }
+          }
+        },
+        "Slider": {
+          "derive": {
+            "step": {
+              "inPage": "any"
+            },
+            "empty": {
+              "inPage": false
+            },
+            "said": {
+              "inPage": ""
+            }
+          }
+        },
+        "DateTimeInput": {
+          "state": {
+            "stage": "",
+            "form": ""
+          },
+          "derive": {
+            "type": {
+              "when": "enableDate",
+              "cases": {
+                "true": {
+                  "when": "enableTime",
+                  "cases": {
+                    "true": "datetime-local",
+                    "false": "date"
+                  }
+                },
+                "false": {
+                  "when": "enableTime",
+                  "cases": {
+                    "true": "time",
+                    "false": "date"
+                  }
+                }
+              }
+            },
+            "shown": {
+              "inPage": ""
+            },
+            "earliest": {
+              "inPage": ""
+            },
+            "latest": {
+              "inPage": ""
+            },
+            "wrong": {
+              "inPage": false
+            },
+            "problem": {
+              "inPage": ""
+            },
+            "advice": {
+              "inPage": ""
+            },
+            "quiet": {
+              "inPage": ""
+            }
+          }
+        }
+      }
+    }
+  }
+}

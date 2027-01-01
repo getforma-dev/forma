@@ -22,6 +22,24 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   and the line that said they were not is gone. A package that is not installed
   is still no finding. Where esbuild is not installed, or does not answer, one
   info line says that the imports were not checked.
+- `forma check` and `forma catalog` pass over the name of a package that brings
+  an A2UI catalog in the `catalogs` list of build.ts (experimental), such as
+  `@getforma/a2ui-data`, where the app's `@getforma/build` knows such a name.
+  With an older build it is a finding that says what it needs.
+- `forma catalog build`, `check` and `diff`, for an app that declares A2UI
+  catalogs (experimental). `check` writes nothing. It finds files that are out
+  of date and a published catalog that changed without a new id, and it
+  compares the released documents with the last commit, or with the one that
+  `--since` names. `diff` says what changed for a page and for a model, and
+  whether an older page can draw what a newer server may send. Agents have it
+  as the sixth read-only MCP tool, `catalog_diff`. `forma check` knows the
+  `catalogs` list of build.ts. There are five new `FORMA_E_CATALOG_*` codes.
+  The list may name the standard catalog, `'@getforma/a2ui/basic'`, where the
+  app has `@getforma/build` 3.3. With an older one that name is a finding.
+
+- `forma check` reads `isolated: true` on an entry of build.ts. Such an entry
+  names its own source, so check passes on a clean clone with no build. On an
+  owner of a navigation group it is `BUILD-827`, as the build refuses it.
 
 ## [3.2.6]
 

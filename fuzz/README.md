@@ -1,5 +1,7 @@
 # FMIR decoder and walker fuzzing
 
+The agent UI crates and packages have targets of their own in [`agent-ui/`](agent-ui/README.md).
+
 The four libFuzzer targets share `forma_ir::fuzz_support` with ordinary stable tests.
 `__fuzzing` is an internal opt-in feature; the shipped reader always checks CRC.
 Input is capped at 65,536 bytes, render output at 65,536 bytes plus the escaper's final

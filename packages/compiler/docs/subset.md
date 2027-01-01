@@ -573,9 +573,9 @@ name: browser property order and parsed duplicate HTML attributes can disagree.
 
 A compiled entry may use standalone top-level `await activateIslands(...)` when later module initialization needs load readiness. When every registration is pruned, the compiler retains `await (void 0)` and its async module checkpoint. The ordinary standalone call remains supported; consumed, nested or chained completion expressions and effectful arguments in a pruned call remain outside this entry rewrite.
 
-**Why.** The selected native entry cannot be rewritten without discarding used results or effects, or its static route mapping requests executable assets; the build fails even without strict mode.
+**Why.** The selected native entry cannot be rewritten without discarding used results or effects, or its route asks for something that a page without an island does not have: its own entry inlined (`serverInlined`), or a second server-rendered entry; the build fails even without strict mode.
 
-**Fix.** Use one standalone imported core mount selecting the native page, keep activation outside it, and use an activation-only browser entry when the browser root differs. Static routes must have no extra script entry or module preload.
+**Fix.** Use one standalone imported core mount selecting the native page, keep activation outside it, and use an activation-only browser entry when the browser root differs. Give the script of a page without an island an entry of its own with `ssr: false`, named after the page's entry in `routes[route].js`.
 
 **Build result.** Error: publication is refused.
 
@@ -1188,7 +1188,7 @@ BUILD-818 worker asset app.3f2a91c4.js needs its full canonical SHA-384 integrit
 
 ### BUILD-819 — A route is over its size policy
 
-**Why.** A cold-route gzip -9 metric exceeds its effective error threshold. Ordinary defaults are 28,420 B estimated Forma code and 75 KiB total JavaScript (365 KiB for a declared canvas); verified native navigation groups have their separate class, and a route that bundles an agent UI package has up to 48,000 B more, for that code only. A route without an interactive region must ship zero JavaScript. Missing bundling attribution is also refused. Previous assets remain intact and measured size failures retain an external JSON report.
+**Why.** A cold-route gzip -9 metric exceeds its effective error threshold. Ordinary defaults are 28,420 B estimated Forma code and 75 KiB total JavaScript (365 KiB for a declared canvas); verified native navigation groups have their separate class, and a route that bundles an agent UI package has up to 68,500 B more, for that code only. A route without an interactive region must ship zero JavaScript. Missing bundling attribution is also refused. Previous assets remain intact and measured size failures retain an external JSON report.
 
 **Fix.** Inspect the metric and import graph, then try a bounded safe optimization. An explicit application sizeBudgets policy can express a reviewed tradeoff; framework qualification and no-JavaScript/security contracts remain unchanged. See the build package README.
 
@@ -1365,9 +1365,9 @@ BUILD-826 invalid size budget: sizeBudgets.routes["/typo"] is not a configured r
 
 ### BUILD-827 — Navigation group is not a closed native product
 
-**Why.** The navigation group has ambiguous owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
+**Why.** The navigation group has ambiguous or isolated owners, incompatible assets, unsupported output mode, conflicting island declarations, or executable imports outside its verified bootstrap.
 
-**Fix.** Use distinct native owner entries, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.
+**Fix.** Use distinct native owner entries that are not isolated, one initialization module, identical route CSS/fonts, literal bundled imports and a production build without watch or code splitting.
 
 **Build result.** Error: publication is refused.
 

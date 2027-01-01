@@ -1,0 +1,163 @@
+{
+  "catalogs": {
+    "tree": {"catalogId":"urn:forma:corpus:tree","protocolVersion":"1.0","components":{"Box":{"type":"object","properties":{"component":{"const":"Box"},"children":{"$ref":"common_types.json#/$defs/ChildList"},"child":{"$ref":"common_types.json#/$defs/ComponentId"}}},"Text":{"type":"object","properties":{"component":{"const":"Text"},"text":{"$ref":"common_types.json#/$defs/DynamicValue"}},"required":["component","text"]},"Grid":{"type":"object","allowedChildren":["Cell"],"properties":{"component":{"const":"Grid"},"children":{"$ref":"common_types.json#/$defs/ChildList"}}},"Cell":{"type":"object","allowedParents":["Grid"],"properties":{"component":{"const":"Cell"},"child":{"$ref":"common_types.json#/$defs/ComponentId"}}},"Data":{"type":"object","properties":{"component":{"const":"Data"},"items":{"type":"array"}}}},"functions":{}}
+  },
+  "cases": [
+    {
+      "name": "a write that says no value",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"n":1}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n"}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n/x","value":1}}
+      ],
+      "forma": [null,{"code":"VALIDATION_FAILED","path":"/value"},null,null],
+      "permissive": [null,{"code":"VALIDATION_FAILED","path":"/value"},null,null],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/value"},null,null]
+    },
+    {
+      "name": "a null written to where nothing is",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"n":1,"rows":[1]}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a/b/c","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n/x","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/5","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/x","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/01/x","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n/x","value":1}}
+      ],
+      "forma": [null,null,null,null,null,null,null,{"code":"DATA_ERROR","path":"/n/x"}],
+      "permissive": [null,null,null,null,null,null,null,{"code":"DATA_ERROR","path":"/n/x"}],
+      "strict": [null,null,null,null,null,null,null,{"code":"DATA_ERROR","path":"/n/x"}]
+    },
+    {
+      "name": "a write without a path is one to all of the data",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"n":1}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","value":{"m":{}}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/m/x","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"","value":{"k":"text"}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/k/x","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/k/x","value":1}}
+      ],
+      "forma": [null,null,null,null,{"code":"DATA_ERROR","path":"/k/x"},null,null],
+      "permissive": [null,null,null,null,{"code":"DATA_ERROR","path":"/k/x"},null,null],
+      "strict": [null,null,null,null,{"code":"DATA_ERROR","path":"/k/x"},null,null]
+    },
+    {
+      "name": "data that is one value",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/","value":5}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/","value":{}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a","value":1}}
+      ],
+      "forma": [null,null,{"code":"DATA_ERROR","path":"/a"},null,null,null],
+      "permissive": [null,null,{"code":"DATA_ERROR","path":"/a"},null,null,null],
+      "strict": [null,null,{"code":"DATA_ERROR","path":"/a"},null,null,null]
+    },
+    {
+      "name": "containers made on the way",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/list/0/name","value":"a"}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/list/name","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/map/a/0","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/map/0","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/map/a/b","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/map/a/00","value":1}}
+      ],
+      "forma": [null,null,{"code":"DATA_ERROR","path":"/list/name"},null,null,{"code":"DATA_ERROR","path":"/map/a/b"},{"code":"DATA_ERROR","path":"/map/a/00"}],
+      "permissive": [null,null,{"code":"DATA_ERROR","path":"/list/name"},null,null,{"code":"DATA_ERROR","path":"/map/a/b"},{"code":"DATA_ERROR","path":"/map/a/00"}],
+      "strict": [null,null,{"code":"DATA_ERROR","path":"/list/name"},null,null,{"code":"DATA_ERROR","path":"/map/a/b"},{"code":"DATA_ERROR","path":"/map/a/00"}]
+    },
+    {
+      "name": "a null on the way counts as missing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"a":null,"rows":[null]}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a/b","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a/b/c","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/0/x","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/0/x/y","value":1}}
+      ],
+      "forma": [null,null,{"code":"DATA_ERROR","path":"/a/b/c"},null,{"code":"DATA_ERROR","path":"/rows/0/x/y"}],
+      "permissive": [null,null,{"code":"DATA_ERROR","path":"/a/b/c"},null,{"code":"DATA_ERROR","path":"/rows/0/x/y"}],
+      "strict": [null,null,{"code":"DATA_ERROR","path":"/a/b/c"},null,{"code":"DATA_ERROR","path":"/rows/0/x/y"}]
+    },
+    {
+      "name": "the index of a list",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"rows":["a","b"]}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/2","value":"c"}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/9","value":"j"}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/-","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/01","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/+1","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/1.0","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/10000","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/10001","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/rows/99999999999999999999999","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/other/10001","value":1}}
+      ],
+      "forma": [null,null,null,{"code":"DATA_ERROR","path":"/rows/-"},{"code":"DATA_ERROR","path":"/rows/01"},{"code":"DATA_ERROR","path":"/rows/+1"},{"code":"DATA_ERROR","path":"/rows/1.0"},null,{"code":"DATA_ERROR","path":"/rows/10001"},{"code":"DATA_ERROR","path":"/rows/99999999999999999999999"},{"code":"DATA_ERROR","path":"/other/10001"}],
+      "permissive": [null,null,null,{"code":"DATA_ERROR","path":"/rows/-"},{"code":"DATA_ERROR","path":"/rows/01"},{"code":"DATA_ERROR","path":"/rows/+1"},{"code":"DATA_ERROR","path":"/rows/1.0"},null,{"code":"DATA_ERROR","path":"/rows/10001"},{"code":"DATA_ERROR","path":"/rows/99999999999999999999999"},{"code":"DATA_ERROR","path":"/other/10001"}],
+      "strict": [null,null,null,{"code":"DATA_ERROR","path":"/rows/-"},{"code":"DATA_ERROR","path":"/rows/01"},{"code":"DATA_ERROR","path":"/rows/+1"},{"code":"DATA_ERROR","path":"/rows/1.0"},null,{"code":"DATA_ERROR","path":"/rows/10001"},{"code":"DATA_ERROR","path":"/rows/99999999999999999999999"},{"code":"DATA_ERROR","path":"/other/10001"}]
+    },
+    {
+      "name": "an index past the largest where there is no list",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"map":{}}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/map/10001","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/new/10001","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/map/10001/20000","value":1}}
+      ],
+      "forma": [null,null,{"code":"DATA_ERROR","path":"/new/10001"},{"code":"DATA_ERROR","path":"/map/10001/20000"}],
+      "permissive": [null,null,{"code":"DATA_ERROR","path":"/new/10001"},{"code":"DATA_ERROR","path":"/map/10001/20000"}],
+      "strict": [null,null,{"code":"DATA_ERROR","path":"/new/10001"},{"code":"DATA_ERROR","path":"/map/10001/20000"}]
+    },
+    {
+      "name": "data that nests 50 levels, and 51",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b/b","value":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c","value":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":1}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c/c","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d/d","value":1}}
+      ],
+      "forma": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED"},null,{"code":"RECURSION_LIMIT_EXCEEDED"}],
+      "permissive": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED"},null,{"code":"RECURSION_LIMIT_EXCEEDED"}],
+      "strict": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED"},null,{"code":"RECURSION_LIMIT_EXCEEDED"}]
+    },
+    {
+      "name": "segments that are empty or escaped",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"dataModel":{"a/b":{"c~d":1}}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"//a~1b//c~0d/","value":2}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a~1b/c~0d/x","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a~1b/c~d","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/a~1b/~","value":1}}
+      ],
+      "forma": [null,null,{"code":"DATA_ERROR","path":"/a~1b/c~0d/x"},{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}],
+      "permissive": [null,null,{"code":"DATA_ERROR","path":"/a~1b/c~0d/x"},{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}],
+      "strict": [null,null,{"code":"DATA_ERROR","path":"/a~1b/c~0d/x"},{"code":"VALIDATION_FAILED","path":"/path"},{"code":"VALIDATION_FAILED","path":"/path"}]
+    },
+    {
+      "name": "a null written far out in a list that a template draws",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Box","children":{"componentId":"a","path":"/gone"}},{"id":"a","component":"Box","children":["b"]},{"id":"b","component":"Text","text":"b"}],"dataModel":{}}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/4998","value":1}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/9999","value":null}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/gone/4999","value":1}}
+      ],
+      "forma": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "permissive": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}],
+      "strict": [null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"},null,null,{"code":"RECURSION_LIMIT_EXCEEDED","path":"/value"}]
+    }
+  ]
+}

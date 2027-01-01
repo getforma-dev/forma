@@ -1,0 +1,2805 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "id": "text-default",
+      "group": "components",
+      "page": "Text",
+      "state": "default",
+      "name": "Body text",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-default","components":[
+          {"id":"root","component":"Text","text":"The quarterly report is ready. Three teams finished ahead of plan."}
+        ]}}
+      ]
+    },
+    {
+      "id": "text-caption",
+      "group": "components",
+      "page": "Text",
+      "state": "caption",
+      "name": "Body with a caption",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-caption","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-caption","components":[
+          {"id":"root","component":"Column","children":["body","note"]},
+          {"id":"body","component":"Text","text":"Invoice 2041 was paid in full."},
+          {"id":"note","component":"Text","text":"Updated two minutes ago","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "text-markdown",
+      "group": "components",
+      "page": "Text",
+      "state": "markdown",
+      "name": "Markdown, for a page that names richText",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-markdown","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-markdown","components":[
+          {"id":"root","component":"Text","text":"# Release notes\n\nVersion **2.4** is out. It is *faster* and adds `export`.\n\n## What changed\n\n- Reports open in under a second\n- Export to CSV\n  - with or without headers\n- Twelve fixes\n\n### To upgrade\n\n1. Stop the service\n2. Run the installer\n\n```\nservice stop\ninstall --version 2.4\n```\n\n#### Known limits\n\nExports stop at one million rows.\n\n##### Support\n\n###### Until March 2027"}
+        ]}}
+      ]
+    },
+    {
+      "id": "text-lines",
+      "group": "components",
+      "page": "Text",
+      "state": "lines",
+      "name": "Line breaks are kept",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-lines","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-lines","components":[
+          {"id":"root","component":"Text","text":"Harbour Office\n12 Quay Street\nBristol BS1 4DH"}
+        ]}}
+      ]
+    },
+    {
+      "id": "text-long",
+      "group": "components",
+      "page": "Text",
+      "state": "long",
+      "name": "A long text and a word without a break",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-long","components":[
+          {"id":"root","component":"Column","children":["body","word"]},
+          {"id":"body","component":"Text","text":"When a surface is narrow the text wraps, and it keeps wrapping for as long as there are words. Nothing is cut off and nothing runs out of the frame, however long the sentence gets, because a person cannot read what is not on the screen and should never have to scroll sideways for a paragraph."},
+          {"id":"word","component":"Text","text":"https://example.com/a/very/long/address/that/has/no/spaces/anywhere/in/it/and/goes/on/for/quite/a/while/report-2026-12-24.pdf"}
+        ]}}
+      ]
+    },
+    {
+      "id": "text-empty",
+      "group": "components",
+      "page": "Text",
+      "state": "empty",
+      "name": "No text",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-empty","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-empty","components":[
+          {"id":"root","component":"Text","text":{"@path":"/nothing"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-empty","value":{}}}
+      ]
+    },
+    {
+      "id": "text-rtl",
+      "group": "components",
+      "page": "Text",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-rtl","components":[
+          {"id":"root","component":"Column","children":["body","note"]},
+          {"id":"body","component":"Text","text":"التقرير الفصلي جاهز. ثلاثة فرق أنهت العمل قبل الموعد."},
+          {"id":"note","component":"Text","text":"آخر تحديث قبل دقيقتين","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "image-default",
+      "group": "components",
+      "page": "Image",
+      "state": "default",
+      "name": "Medium feature, the default",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-default","components":[
+          {"id":"root","component":"Image","url":"/media/picture-600x400-210.svg","description":"Hills at dusk"}
+        ]}}
+      ]
+    },
+    {
+      "id": "image-variants",
+      "group": "components",
+      "page": "Image",
+      "state": "variants",
+      "name": "Every variant",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-variants","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-variants","components":[
+          {"id":"root","component":"Column","children":["small","header","large"]},
+          {"id":"small","component":"Row","children":["icon","avatar","feature"],"align":"center"},
+          {"id":"icon","component":"Image","url":"/media/picture-96x96-150.svg","variant":"icon","description":"App icon"},
+          {"id":"avatar","component":"Image","url":"/media/picture-160x160-20.svg","variant":"avatar","fit":"cover","description":"Portrait"},
+          {"id":"feature","component":"Image","url":"/media/picture-300x300-280.svg","variant":"smallFeature","fit":"cover","description":"Small feature"},
+          {"id":"header","component":"Image","url":"/media/picture-1200x400-200.svg","variant":"header","fit":"cover","description":"Header"},
+          {"id":"large","component":"Image","url":"/media/picture-1280x720-330.svg","variant":"largeFeature","description":"Large feature"}
+        ]}}
+      ]
+    },
+    {
+      "id": "image-fit",
+      "group": "components",
+      "page": "Image",
+      "state": "fit",
+      "name": "A wide picture in a square, with every fit",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-fit","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-fit","components":[
+          {"id":"root","component":"Row","children":["c1","c2","c3","c4","c5"]},
+          {"id":"c1","component":"Column","children":["i1","t1"]},
+          {"id":"i1","component":"Image","url":"/media/picture-600x300-40.svg","variant":"smallFeature","fit":"contain","description":"contain"},
+          {"id":"t1","component":"Text","text":"contain","variant":"caption"},
+          {"id":"c2","component":"Column","children":["i2","t2"]},
+          {"id":"i2","component":"Image","url":"/media/picture-600x300-40.svg","variant":"smallFeature","fit":"cover","description":"cover"},
+          {"id":"t2","component":"Text","text":"cover","variant":"caption"},
+          {"id":"c3","component":"Column","children":["i3","t3"]},
+          {"id":"i3","component":"Image","url":"/media/picture-600x300-40.svg","variant":"smallFeature","fit":"fill","description":"fill"},
+          {"id":"t3","component":"Text","text":"fill","variant":"caption"},
+          {"id":"c4","component":"Column","children":["i4","t4"]},
+          {"id":"i4","component":"Image","url":"/media/picture-600x300-40.svg","variant":"smallFeature","fit":"none","description":"none"},
+          {"id":"t4","component":"Text","text":"none","variant":"caption"},
+          {"id":"c5","component":"Column","children":["i5","t5"]},
+          {"id":"i5","component":"Image","url":"/media/picture-600x300-40.svg","variant":"smallFeature","fit":"scaleDown","description":"scaleDown"},
+          {"id":"t5","component":"Text","text":"scaleDown","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "image-loading",
+      "group": "components",
+      "page": "Image",
+      "state": "loading",
+      "name": "Still loading",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-loading","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-loading","components":[
+          {"id":"root","component":"Row","children":["a","b","c"],"align":"center"},
+          {"id":"a","component":"Image","url":"/media/slow-picture.svg","description":"A picture that takes long"},
+          {"id":"b","component":"Image","url":"/media/slow-avatar.svg","variant":"avatar"},
+          {"id":"c","component":"Image","url":"/media/slow-icon.svg","variant":"icon"}
+        ]}}
+      ]
+    },
+    {
+      "id": "image-failed",
+      "group": "components",
+      "page": "Image",
+      "state": "failed",
+      "name": "Did not load",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-failed","components":[
+          {"id":"root","component":"Row","children":["a","b","c"],"align":"center"},
+          {"id":"a","component":"Image","url":"/media/missing-picture.svg","description":"Chart of sales by month"},
+          {"id":"b","component":"Image","url":"/media/missing-avatar.svg","variant":"avatar","description":"Ada"},
+          {"id":"c","component":"Image","url":"/media/missing-plain.svg","variant":"smallFeature"}
+        ]}}
+      ]
+    },
+    {
+      "id": "image-absent",
+      "group": "components",
+      "page": "Image",
+      "state": "absent",
+      "name": "No address",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-absent","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-absent","components":[
+          {"id":"root","component":"Row","children":["a","b"],"align":"center"},
+          {"id":"a","component":"Image","url":{"@path":"/nothing"},"description":"No picture was sent"},
+          {"id":"b","component":"Image","url":{"@path":"/nothing"},"variant":"avatar"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"image-absent","value":{}}}
+      ]
+    },
+    {
+      "id": "image-rtl",
+      "group": "components",
+      "page": "Image",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"image-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"image-rtl","components":[
+          {"id":"root","component":"Row","children":["a","b"],"align":"center"},
+          {"id":"a","component":"Image","url":"/media/picture-160x160-20.svg","variant":"avatar","fit":"cover","description":"صورة"},
+          {"id":"b","component":"Text","text":"ليلى حداد"}
+        ]}}
+      ]
+    },
+    {
+      "id": "icon-default",
+      "group": "components",
+      "page": "Icon",
+      "state": "default",
+      "name": "Beside words",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"icon-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"icon-default","components":[
+          {"id":"root","component":"Row","children":["i","t"],"align":"center"},
+          {"id":"i","component":"Icon","name":"home"},
+          {"id":"t","component":"Text","text":"Home"}
+        ]}}
+      ]
+    },
+    {
+      "id": "icon-all",
+      "group": "components",
+      "page": "Icon",
+      "state": "all",
+      "name": "Every name of the catalog",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"icon-all","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"icon-all","components":[
+          {"id":"root","component":"Column","children":["r0","r1","r2","r3","r4","r5"]},
+          {"id":"r0","component":"Row","children":["i_accountCircle","i_add","i_arrowBack","i_arrowForward","i_attachFile","i_calendarToday","i_call","i_camera","i_check","i_close"]},
+          {"id":"i_accountCircle","component":"Icon","name":"accountCircle"},
+          {"id":"i_add","component":"Icon","name":"add"},
+          {"id":"i_arrowBack","component":"Icon","name":"arrowBack"},
+          {"id":"i_arrowForward","component":"Icon","name":"arrowForward"},
+          {"id":"i_attachFile","component":"Icon","name":"attachFile"},
+          {"id":"i_calendarToday","component":"Icon","name":"calendarToday"},
+          {"id":"i_call","component":"Icon","name":"call"},
+          {"id":"i_camera","component":"Icon","name":"camera"},
+          {"id":"i_check","component":"Icon","name":"check"},
+          {"id":"i_close","component":"Icon","name":"close"},
+          {"id":"r1","component":"Row","children":["i_delete","i_download","i_edit","i_event","i_error","i_fastForward","i_favorite","i_favoriteOff","i_folder","i_help"]},
+          {"id":"i_delete","component":"Icon","name":"delete"},
+          {"id":"i_download","component":"Icon","name":"download"},
+          {"id":"i_edit","component":"Icon","name":"edit"},
+          {"id":"i_event","component":"Icon","name":"event"},
+          {"id":"i_error","component":"Icon","name":"error"},
+          {"id":"i_fastForward","component":"Icon","name":"fastForward"},
+          {"id":"i_favorite","component":"Icon","name":"favorite"},
+          {"id":"i_favoriteOff","component":"Icon","name":"favoriteOff"},
+          {"id":"i_folder","component":"Icon","name":"folder"},
+          {"id":"i_help","component":"Icon","name":"help"},
+          {"id":"r2","component":"Row","children":["i_home","i_info","i_locationOn","i_lock","i_lockOpen","i_mail","i_menu","i_moreVert","i_moreHoriz","i_notificationsOff"]},
+          {"id":"i_home","component":"Icon","name":"home"},
+          {"id":"i_info","component":"Icon","name":"info"},
+          {"id":"i_locationOn","component":"Icon","name":"locationOn"},
+          {"id":"i_lock","component":"Icon","name":"lock"},
+          {"id":"i_lockOpen","component":"Icon","name":"lockOpen"},
+          {"id":"i_mail","component":"Icon","name":"mail"},
+          {"id":"i_menu","component":"Icon","name":"menu"},
+          {"id":"i_moreVert","component":"Icon","name":"moreVert"},
+          {"id":"i_moreHoriz","component":"Icon","name":"moreHoriz"},
+          {"id":"i_notificationsOff","component":"Icon","name":"notificationsOff"},
+          {"id":"r3","component":"Row","children":["i_notifications","i_pause","i_payment","i_person","i_phone","i_photo","i_play","i_print","i_refresh","i_rewind"]},
+          {"id":"i_notifications","component":"Icon","name":"notifications"},
+          {"id":"i_pause","component":"Icon","name":"pause"},
+          {"id":"i_payment","component":"Icon","name":"payment"},
+          {"id":"i_person","component":"Icon","name":"person"},
+          {"id":"i_phone","component":"Icon","name":"phone"},
+          {"id":"i_photo","component":"Icon","name":"photo"},
+          {"id":"i_play","component":"Icon","name":"play"},
+          {"id":"i_print","component":"Icon","name":"print"},
+          {"id":"i_refresh","component":"Icon","name":"refresh"},
+          {"id":"i_rewind","component":"Icon","name":"rewind"},
+          {"id":"r4","component":"Row","children":["i_search","i_send","i_settings","i_share","i_shoppingCart","i_skipNext","i_skipPrevious","i_star","i_starHalf","i_starOff"]},
+          {"id":"i_search","component":"Icon","name":"search"},
+          {"id":"i_send","component":"Icon","name":"send"},
+          {"id":"i_settings","component":"Icon","name":"settings"},
+          {"id":"i_share","component":"Icon","name":"share"},
+          {"id":"i_shoppingCart","component":"Icon","name":"shoppingCart"},
+          {"id":"i_skipNext","component":"Icon","name":"skipNext"},
+          {"id":"i_skipPrevious","component":"Icon","name":"skipPrevious"},
+          {"id":"i_star","component":"Icon","name":"star"},
+          {"id":"i_starHalf","component":"Icon","name":"starHalf"},
+          {"id":"i_starOff","component":"Icon","name":"starOff"},
+          {"id":"r5","component":"Row","children":["i_stop","i_upload","i_visibility","i_visibilityOff","i_volumeDown","i_volumeMute","i_volumeOff","i_volumeUp","i_warning"]},
+          {"id":"i_stop","component":"Icon","name":"stop"},
+          {"id":"i_upload","component":"Icon","name":"upload"},
+          {"id":"i_visibility","component":"Icon","name":"visibility"},
+          {"id":"i_visibilityOff","component":"Icon","name":"visibilityOff"},
+          {"id":"i_volumeDown","component":"Icon","name":"volumeDown"},
+          {"id":"i_volumeMute","component":"Icon","name":"volumeMute"},
+          {"id":"i_volumeOff","component":"Icon","name":"volumeOff"},
+          {"id":"i_volumeUp","component":"Icon","name":"volumeUp"},
+          {"id":"i_warning","component":"Icon","name":"warning"}
+        ]}}
+      ]
+    },
+    {
+      "id": "icon-path",
+      "group": "components",
+      "page": "Icon",
+      "state": "path",
+      "name": "A path of the agent's own",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"icon-path","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"icon-path","components":[
+          {"id":"root","component":"Row","children":["i","t"],"align":"center"},
+          {"id":"i","component":"Icon","name":{"svgPath":"M12 2l2.9 6.6 7.1.7-5.4 4.8 1.6 7L12 17.4 5.8 21.1l1.6-7L2 9.3l7.1-.7z"}},
+          {"id":"t","component":"Text","text":"Drawn from a path in the message"}
+        ]}}
+      ]
+    },
+    {
+      "id": "icon-sizes",
+      "group": "components",
+      "page": "Icon",
+      "state": "sizes",
+      "name": "Beside a heading and beside a caption",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"icon-sizes","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"icon-sizes","components":[
+          {"id":"root","component":"Column","children":["a","b"]},
+          {"id":"a","component":"Row","children":["ai","at"],"align":"center"},
+          {"id":"ai","component":"Icon","name":"info"},
+          {"id":"at","component":"Text","text":"### In a heading"},
+          {"id":"b","component":"Row","children":["bi","bt"],"align":"center"},
+          {"id":"bi","component":"Icon","name":"info"},
+          {"id":"bt","component":"Text","text":"In a caption","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "icon-rtl",
+      "group": "components",
+      "page": "Icon",
+      "state": "rtl",
+      "name": "Right to left: arrows, send, half a star and the volume turn around",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"icon-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"icon-rtl","components":[
+          {"id":"root","component":"Row","children":["a","b","c","d","e","f","g"],"align":"center"},
+          {"id":"a","component":"Icon","name":"arrowBack"},
+          {"id":"b","component":"Icon","name":"arrowForward"},
+          {"id":"c","component":"Icon","name":"send"},
+          {"id":"d","component":"Icon","name":"starHalf"},
+          {"id":"e","component":"Icon","name":"volumeUp"},
+          {"id":"f","component":"Icon","name":"play"},
+          {"id":"g","component":"Icon","name":"search"}
+        ]}}
+      ]
+    },
+    {
+      "id": "video-default",
+      "group": "components",
+      "page": "Video",
+      "state": "default",
+      "name": "With a poster",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"video-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"video-default","components":[
+          {"id":"root","component":"Video","url":"/media/tone.wav","posterUrl":"/media/picture-1280x720-250.svg"}
+        ]}}
+      ]
+    },
+    {
+      "id": "video-loading",
+      "group": "components",
+      "page": "Video",
+      "state": "loading",
+      "name": "Still loading",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"video-loading","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"video-loading","components":[
+          {"id":"root","component":"Video","url":"/media/slow-film.wav"}
+        ]}}
+      ]
+    },
+    {
+      "id": "video-failed",
+      "group": "components",
+      "page": "Video",
+      "state": "failed",
+      "name": "Did not load",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"video-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"video-failed","components":[
+          {"id":"root","component":"Video","url":"/media/missing-film.mp4"}
+        ]}}
+      ]
+    },
+    {
+      "id": "video-absent",
+      "group": "components",
+      "page": "Video",
+      "state": "absent",
+      "name": "No address",
+      "ended": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"video-absent","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"video-absent","components":[
+          {"id":"root","component":"Video","url":{"@path":"/nothing"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"video-absent","value":{}}}
+      ]
+    },
+    {
+      "id": "video-rtl",
+      "group": "components",
+      "page": "Video",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"video-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"video-rtl","components":[
+          {"id":"root","component":"Video","url":"/media/tone.wav","posterUrl":"/media/picture-1280x720-30.svg"}
+        ]}}
+      ]
+    },
+    {
+      "id": "audio-player-default",
+      "group": "components",
+      "page": "AudioPlayer",
+      "state": "default",
+      "name": "With a description",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"audio-player-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"audio-player-default","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/tone.wav","description":"Voice note from Tuesday"}
+        ]}}
+      ]
+    },
+    {
+      "id": "audio-player-loading",
+      "group": "components",
+      "page": "AudioPlayer",
+      "state": "loading",
+      "name": "Still loading",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"audio-player-loading","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"audio-player-loading","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/slow-note.wav","description":"Voice note from Tuesday"}
+        ]}}
+      ]
+    },
+    {
+      "id": "audio-player-failed",
+      "group": "components",
+      "page": "AudioPlayer",
+      "state": "failed",
+      "name": "Did not load",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"audio-player-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"audio-player-failed","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/missing-note.wav","description":"Voice note from Tuesday"}
+        ]}}
+      ]
+    },
+    {
+      "id": "audio-player-absent",
+      "group": "components",
+      "page": "AudioPlayer",
+      "state": "absent",
+      "name": "No address and no description",
+      "ended": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"audio-player-absent","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"audio-player-absent","components":[
+          {"id":"root","component":"AudioPlayer","url":{"@path":"/nothing"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"audio-player-absent","value":{}}}
+      ]
+    },
+    {
+      "id": "audio-player-long",
+      "group": "components",
+      "page": "AudioPlayer",
+      "state": "long",
+      "name": "A long description",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"audio-player-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"audio-player-long","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/tone.wav","description":"Recording of the weekly planning call with the whole team, the second half, after the break, where the budget was discussed"}
+        ]}}
+      ]
+    },
+    {
+      "id": "audio-player-rtl",
+      "group": "components",
+      "page": "AudioPlayer",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"audio-player-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"audio-player-rtl","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/tone.wav","description":"ملاحظة صوتية من يوم الثلاثاء"}
+        ]}}
+      ]
+    },
+    {
+      "id": "row-default",
+      "group": "components",
+      "page": "Row",
+      "state": "default",
+      "name": "Three children",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"row-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"row-default","components":[
+          {"id":"root","component":"Row","children":["a","b","c"]},
+          {"id":"a","component":"Card","child":"a_t"},
+          {"id":"a_t","component":"Text","text":"One"},
+          {"id":"b","component":"Card","child":"b_t"},
+          {"id":"b_t","component":"Text","text":"Two"},
+          {"id":"c","component":"Card","child":"c_t"},
+          {"id":"c_t","component":"Text","text":"Three"}
+        ]}}
+      ]
+    },
+    {
+      "id": "row-justify",
+      "group": "components",
+      "page": "Row",
+      "state": "justify",
+      "name": "Every justify",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"row-justify","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"row-justify","components":[
+          {"id":"root","component":"Column","children":["n_start","r_start","n_center","r_center","n_end","r_end","n_spaceBetween","r_spaceBetween","n_spaceAround","r_spaceAround","n_spaceEvenly","r_spaceEvenly","n_stretch","r_stretch"]},
+          {"id":"n_start","component":"Text","text":"start","variant":"caption"},
+          {"id":"r_start","component":"Row","children":["start_a","start_b","start_c"],"justify":"start"},
+          {"id":"start_a","component":"Card","child":"start_a_t"},
+          {"id":"start_a_t","component":"Text","text":"One"},
+          {"id":"start_b","component":"Card","child":"start_b_t"},
+          {"id":"start_b_t","component":"Text","text":"Two"},
+          {"id":"start_c","component":"Card","child":"start_c_t"},
+          {"id":"start_c_t","component":"Text","text":"Three"},
+          {"id":"n_center","component":"Text","text":"center","variant":"caption"},
+          {"id":"r_center","component":"Row","children":["center_a","center_b","center_c"],"justify":"center"},
+          {"id":"center_a","component":"Card","child":"center_a_t"},
+          {"id":"center_a_t","component":"Text","text":"One"},
+          {"id":"center_b","component":"Card","child":"center_b_t"},
+          {"id":"center_b_t","component":"Text","text":"Two"},
+          {"id":"center_c","component":"Card","child":"center_c_t"},
+          {"id":"center_c_t","component":"Text","text":"Three"},
+          {"id":"n_end","component":"Text","text":"end","variant":"caption"},
+          {"id":"r_end","component":"Row","children":["end_a","end_b","end_c"],"justify":"end"},
+          {"id":"end_a","component":"Card","child":"end_a_t"},
+          {"id":"end_a_t","component":"Text","text":"One"},
+          {"id":"end_b","component":"Card","child":"end_b_t"},
+          {"id":"end_b_t","component":"Text","text":"Two"},
+          {"id":"end_c","component":"Card","child":"end_c_t"},
+          {"id":"end_c_t","component":"Text","text":"Three"},
+          {"id":"n_spaceBetween","component":"Text","text":"spaceBetween","variant":"caption"},
+          {"id":"r_spaceBetween","component":"Row","children":["spaceBetween_a","spaceBetween_b","spaceBetween_c"],"justify":"spaceBetween"},
+          {"id":"spaceBetween_a","component":"Card","child":"spaceBetween_a_t"},
+          {"id":"spaceBetween_a_t","component":"Text","text":"One"},
+          {"id":"spaceBetween_b","component":"Card","child":"spaceBetween_b_t"},
+          {"id":"spaceBetween_b_t","component":"Text","text":"Two"},
+          {"id":"spaceBetween_c","component":"Card","child":"spaceBetween_c_t"},
+          {"id":"spaceBetween_c_t","component":"Text","text":"Three"},
+          {"id":"n_spaceAround","component":"Text","text":"spaceAround","variant":"caption"},
+          {"id":"r_spaceAround","component":"Row","children":["spaceAround_a","spaceAround_b","spaceAround_c"],"justify":"spaceAround"},
+          {"id":"spaceAround_a","component":"Card","child":"spaceAround_a_t"},
+          {"id":"spaceAround_a_t","component":"Text","text":"One"},
+          {"id":"spaceAround_b","component":"Card","child":"spaceAround_b_t"},
+          {"id":"spaceAround_b_t","component":"Text","text":"Two"},
+          {"id":"spaceAround_c","component":"Card","child":"spaceAround_c_t"},
+          {"id":"spaceAround_c_t","component":"Text","text":"Three"},
+          {"id":"n_spaceEvenly","component":"Text","text":"spaceEvenly","variant":"caption"},
+          {"id":"r_spaceEvenly","component":"Row","children":["spaceEvenly_a","spaceEvenly_b","spaceEvenly_c"],"justify":"spaceEvenly"},
+          {"id":"spaceEvenly_a","component":"Card","child":"spaceEvenly_a_t"},
+          {"id":"spaceEvenly_a_t","component":"Text","text":"One"},
+          {"id":"spaceEvenly_b","component":"Card","child":"spaceEvenly_b_t"},
+          {"id":"spaceEvenly_b_t","component":"Text","text":"Two"},
+          {"id":"spaceEvenly_c","component":"Card","child":"spaceEvenly_c_t"},
+          {"id":"spaceEvenly_c_t","component":"Text","text":"Three"},
+          {"id":"n_stretch","component":"Text","text":"stretch","variant":"caption"},
+          {"id":"r_stretch","component":"Row","children":["stretch_a","stretch_b","stretch_c"],"justify":"stretch"},
+          {"id":"stretch_a","component":"Card","child":"stretch_a_t"},
+          {"id":"stretch_a_t","component":"Text","text":"One"},
+          {"id":"stretch_b","component":"Card","child":"stretch_b_t"},
+          {"id":"stretch_b_t","component":"Text","text":"Two"},
+          {"id":"stretch_c","component":"Card","child":"stretch_c_t"},
+          {"id":"stretch_c_t","component":"Text","text":"Three"}
+        ]}}
+      ]
+    },
+    {
+      "id": "row-align",
+      "group": "components",
+      "page": "Row",
+      "state": "align",
+      "name": "Every align",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"row-align","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"row-align","components":[
+          {"id":"root","component":"Column","children":["n_start","r_start","n_center","r_center","n_end","r_end","n_stretch","r_stretch"]},
+          {"id":"n_start","component":"Text","text":"start","variant":"caption"},
+          {"id":"r_start","component":"Row","children":["start_a","start_b","start_c"],"align":"start"},
+          {"id":"start_a","component":"Card","child":"start_a_t"},
+          {"id":"start_a_t","component":"Text","text":"One"},
+          {"id":"start_b","component":"Card","child":"start_b_t"},
+          {"id":"start_b_t","component":"Text","text":"Two\nlines"},
+          {"id":"start_c","component":"Card","child":"start_c_t"},
+          {"id":"start_c_t","component":"Text","text":"Three\nlines\nhere"},
+          {"id":"n_center","component":"Text","text":"center","variant":"caption"},
+          {"id":"r_center","component":"Row","children":["center_a","center_b","center_c"],"align":"center"},
+          {"id":"center_a","component":"Card","child":"center_a_t"},
+          {"id":"center_a_t","component":"Text","text":"One"},
+          {"id":"center_b","component":"Card","child":"center_b_t"},
+          {"id":"center_b_t","component":"Text","text":"Two\nlines"},
+          {"id":"center_c","component":"Card","child":"center_c_t"},
+          {"id":"center_c_t","component":"Text","text":"Three\nlines\nhere"},
+          {"id":"n_end","component":"Text","text":"end","variant":"caption"},
+          {"id":"r_end","component":"Row","children":["end_a","end_b","end_c"],"align":"end"},
+          {"id":"end_a","component":"Card","child":"end_a_t"},
+          {"id":"end_a_t","component":"Text","text":"One"},
+          {"id":"end_b","component":"Card","child":"end_b_t"},
+          {"id":"end_b_t","component":"Text","text":"Two\nlines"},
+          {"id":"end_c","component":"Card","child":"end_c_t"},
+          {"id":"end_c_t","component":"Text","text":"Three\nlines\nhere"},
+          {"id":"n_stretch","component":"Text","text":"stretch","variant":"caption"},
+          {"id":"r_stretch","component":"Row","children":["stretch_a","stretch_b","stretch_c"],"align":"stretch"},
+          {"id":"stretch_a","component":"Card","child":"stretch_a_t"},
+          {"id":"stretch_a_t","component":"Text","text":"One"},
+          {"id":"stretch_b","component":"Card","child":"stretch_b_t"},
+          {"id":"stretch_b_t","component":"Text","text":"Two\nlines"},
+          {"id":"stretch_c","component":"Card","child":"stretch_c_t"},
+          {"id":"stretch_c_t","component":"Text","text":"Three\nlines\nhere"}
+        ]}}
+      ]
+    },
+    {
+      "id": "row-weights",
+      "group": "components",
+      "page": "Row",
+      "state": "weights",
+      "name": "Weights of one, two and one",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"row-weights","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"row-weights","components":[
+          {"id":"root","component":"Row","children":["a","b","c"]},
+          {"id":"a","component":"Card","child":"a_t","weight":1},
+          {"id":"a_t","component":"Text","text":"One"},
+          {"id":"b","component":"Card","child":"b_t","weight":2},
+          {"id":"b_t","component":"Text","text":"Two"},
+          {"id":"c","component":"Card","child":"c_t","weight":1},
+          {"id":"c_t","component":"Text","text":"One"}
+        ]}}
+      ]
+    },
+    {
+      "id": "row-wide",
+      "group": "components",
+      "page": "Row",
+      "state": "wide",
+      "name": "Wider than its place: it scrolls in itself",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"row-wide","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"row-wide","components":[
+          {"id":"root","component":"Column","children":["head","r1","r2"]},
+          {"id":"head","component":"Row","children":["h0","h1","h2","h3","h4","h5","h6","h7"]},
+          {"id":"h0","component":"Button","child":"h0_t","action":{"event":{"name":"h0"}}},
+          {"id":"h1","component":"Button","child":"h1_t","action":{"event":{"name":"h1"}}},
+          {"id":"h2","component":"Button","child":"h2_t","action":{"event":{"name":"h2"}}},
+          {"id":"h3","component":"Button","child":"h3_t","action":{"event":{"name":"h3"}}},
+          {"id":"h4","component":"Button","child":"h4_t","action":{"event":{"name":"h4"}}},
+          {"id":"h5","component":"Button","child":"h5_t","action":{"event":{"name":"h5"}}},
+          {"id":"h6","component":"Button","child":"h6_t","action":{"event":{"name":"h6"}}},
+          {"id":"h7","component":"Button","child":"h7_t","action":{"event":{"name":"h7"}}},
+          {"id":"h0_t","component":"Text","text":"January"},
+          {"id":"h1_t","component":"Text","text":"February"},
+          {"id":"h2_t","component":"Text","text":"March"},
+          {"id":"h3_t","component":"Text","text":"April"},
+          {"id":"h4_t","component":"Text","text":"May"},
+          {"id":"h5_t","component":"Text","text":"June"},
+          {"id":"h6_t","component":"Text","text":"July"},
+          {"id":"h7_t","component":"Text","text":"August"},
+          {"id":"r1","component":"Row","children":["w1","w2"]},
+          {"id":"w1","component":"Text","text":"Text gives way first:","weight":1},
+          {"id":"w2","component":"Text","text":"a long sentence in a row wraps before anything has to scroll.","weight":2},
+          {"id":"r2","component":"Row","children":["x1","x2","x3"],"align":"center"},
+          {"id":"x1","component":"Icon","name":"attachFile"},
+          {"id":"x2","component":"Text","text":"annual-report-2026-final-reviewed-and-signed-by-everyone.pdf"},
+          {"id":"x3","component":"Button","child":"x3_t","action":{"event":{"name":"x3"}},"variant":"borderless"},
+          {"id":"x3_t","component":"Text","text":"Open"}
+        ]}}
+      ]
+    },
+    {
+      "id": "row-rtl",
+      "group": "components",
+      "page": "Row",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"row-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"row-rtl","components":[
+          {"id":"root","component":"Row","children":["a","b","c"]},
+          {"id":"a","component":"Card","child":"a_t"},
+          {"id":"a_t","component":"Text","text":"واحد"},
+          {"id":"b","component":"Card","child":"b_t"},
+          {"id":"b_t","component":"Text","text":"اثنان"},
+          {"id":"c","component":"Card","child":"c_t"},
+          {"id":"c_t","component":"Text","text":"ثلاثة"}
+        ]}}
+      ]
+    },
+    {
+      "id": "column-default",
+      "group": "components",
+      "page": "Column",
+      "state": "default",
+      "name": "Three children",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"column-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"column-default","components":[
+          {"id":"root","component":"Column","children":["a","b","c"]},
+          {"id":"a","component":"Card","child":"a_t"},
+          {"id":"a_t","component":"Text","text":"One"},
+          {"id":"b","component":"Card","child":"b_t"},
+          {"id":"b_t","component":"Text","text":"Two"},
+          {"id":"c","component":"Card","child":"c_t"},
+          {"id":"c_t","component":"Text","text":"Three"}
+        ]}}
+      ]
+    },
+    {
+      "id": "column-justify",
+      "group": "components",
+      "page": "Column",
+      "state": "justify",
+      "name": "Every justify, beside something taller",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"column-justify","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"column-justify","components":[
+          {"id":"root","component":"Column","children":["r_start","r_center","r_end","r_spaceBetween","r_spaceAround","r_spaceEvenly","r_stretch"]},
+          {"id":"r_start","component":"Row","children":["i_start","c_start"]},
+          {"id":"i_start","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_start","component":"Column","children":["start_a","start_b"],"justify":"start","weight":1},
+          {"id":"start_a","component":"Text","text":"start"},
+          {"id":"start_b","component":"Text","text":"Second child"},
+          {"id":"r_center","component":"Row","children":["i_center","c_center"]},
+          {"id":"i_center","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_center","component":"Column","children":["center_a","center_b"],"justify":"center","weight":1},
+          {"id":"center_a","component":"Text","text":"center"},
+          {"id":"center_b","component":"Text","text":"Second child"},
+          {"id":"r_end","component":"Row","children":["i_end","c_end"]},
+          {"id":"i_end","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_end","component":"Column","children":["end_a","end_b"],"justify":"end","weight":1},
+          {"id":"end_a","component":"Text","text":"end"},
+          {"id":"end_b","component":"Text","text":"Second child"},
+          {"id":"r_spaceBetween","component":"Row","children":["i_spaceBetween","c_spaceBetween"]},
+          {"id":"i_spaceBetween","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_spaceBetween","component":"Column","children":["spaceBetween_a","spaceBetween_b"],"justify":"spaceBetween","weight":1},
+          {"id":"spaceBetween_a","component":"Text","text":"spaceBetween"},
+          {"id":"spaceBetween_b","component":"Text","text":"Second child"},
+          {"id":"r_spaceAround","component":"Row","children":["i_spaceAround","c_spaceAround"]},
+          {"id":"i_spaceAround","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_spaceAround","component":"Column","children":["spaceAround_a","spaceAround_b"],"justify":"spaceAround","weight":1},
+          {"id":"spaceAround_a","component":"Text","text":"spaceAround"},
+          {"id":"spaceAround_b","component":"Text","text":"Second child"},
+          {"id":"r_spaceEvenly","component":"Row","children":["i_spaceEvenly","c_spaceEvenly"]},
+          {"id":"i_spaceEvenly","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_spaceEvenly","component":"Column","children":["spaceEvenly_a","spaceEvenly_b"],"justify":"spaceEvenly","weight":1},
+          {"id":"spaceEvenly_a","component":"Text","text":"spaceEvenly"},
+          {"id":"spaceEvenly_b","component":"Text","text":"Second child"},
+          {"id":"r_stretch","component":"Row","children":["i_stretch","c_stretch"]},
+          {"id":"i_stretch","component":"Image","url":"/media/picture-300x300-200.svg","variant":"smallFeature","fit":"cover"},
+          {"id":"c_stretch","component":"Column","children":["stretch_a","stretch_b"],"justify":"stretch","weight":1},
+          {"id":"stretch_a","component":"Text","text":"stretch"},
+          {"id":"stretch_b","component":"Text","text":"Second child"}
+        ]}}
+      ]
+    },
+    {
+      "id": "column-align",
+      "group": "components",
+      "page": "Column",
+      "state": "align",
+      "name": "Every align",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"column-align","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"column-align","components":[
+          {"id":"root","component":"Row","children":["c_start","c_center","c_end","c_stretch"]},
+          {"id":"c_start","component":"Column","children":["n_start","start_a","start_b"],"align":"start","weight":1},
+          {"id":"n_start","component":"Text","text":"start","variant":"caption"},
+          {"id":"start_a","component":"Card","child":"start_a_t"},
+          {"id":"start_a_t","component":"Text","text":"One"},
+          {"id":"start_b","component":"Card","child":"start_b_t"},
+          {"id":"start_b_t","component":"Text","text":"Two words"},
+          {"id":"c_center","component":"Column","children":["n_center","center_a","center_b"],"align":"center","weight":1},
+          {"id":"n_center","component":"Text","text":"center","variant":"caption"},
+          {"id":"center_a","component":"Card","child":"center_a_t"},
+          {"id":"center_a_t","component":"Text","text":"One"},
+          {"id":"center_b","component":"Card","child":"center_b_t"},
+          {"id":"center_b_t","component":"Text","text":"Two words"},
+          {"id":"c_end","component":"Column","children":["n_end","end_a","end_b"],"align":"end","weight":1},
+          {"id":"n_end","component":"Text","text":"end","variant":"caption"},
+          {"id":"end_a","component":"Card","child":"end_a_t"},
+          {"id":"end_a_t","component":"Text","text":"One"},
+          {"id":"end_b","component":"Card","child":"end_b_t"},
+          {"id":"end_b_t","component":"Text","text":"Two words"},
+          {"id":"c_stretch","component":"Column","children":["n_stretch","stretch_a","stretch_b"],"align":"stretch","weight":1},
+          {"id":"n_stretch","component":"Text","text":"stretch","variant":"caption"},
+          {"id":"stretch_a","component":"Card","child":"stretch_a_t"},
+          {"id":"stretch_a_t","component":"Text","text":"One"},
+          {"id":"stretch_b","component":"Card","child":"stretch_b_t"},
+          {"id":"stretch_b_t","component":"Text","text":"Two words"}
+        ]}}
+      ]
+    },
+    {
+      "id": "column-rtl",
+      "group": "components",
+      "page": "Column",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"column-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"column-rtl","components":[
+          {"id":"root","component":"Column","children":["a","b"],"align":"start"},
+          {"id":"a","component":"Card","child":"a_t"},
+          {"id":"a_t","component":"Text","text":"واحد"},
+          {"id":"b","component":"Card","child":"b_t"},
+          {"id":"b_t","component":"Text","text":"اثنان"}
+        ]}}
+      ]
+    },
+    {
+      "id": "list-default",
+      "group": "components",
+      "page": "List",
+      "state": "default",
+      "name": "Children named one by one",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"list-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"list-default","components":[
+          {"id":"root","component":"List","children":["a","b","c"]},
+          {"id":"a","component":"Text","text":"Read the brief"},
+          {"id":"b","component":"Text","text":"Draft the plan"},
+          {"id":"c","component":"Text","text":"Send it for review"}
+        ]}}
+      ]
+    },
+    {
+      "id": "list-template",
+      "group": "components",
+      "page": "List",
+      "state": "template",
+      "name": "A row for each item of the data",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"list-template","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"list-template","components":[
+          {"id":"root","component":"List","children":{"componentId":"person","path":"/people"}},
+          {"id":"person","component":"Row","children":["face","who"],"align":"center"},
+          {"id":"face","component":"Image","url":{"@path":"face"},"variant":"avatar","fit":"cover"},
+          {"id":"who","component":"Column","children":["name","role"],"weight":1},
+          {"id":"name","component":"Text","text":{"@path":"name"}},
+          {"id":"role","component":"Text","text":{"@path":"role"},"variant":"caption"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"list-template","value":{"people":[{"name":"Ada Okafor","role":"Design","face":"/media/picture-160x160-20.svg"},{"name":"Bram Visser","role":"Engineering","face":"/media/picture-160x160-150.svg"},{"name":"Chen Wei","role":"Support","face":"/media/picture-160x160-280.svg"},{"name":"Dalia Haddad","role":"Finance","face":"/media/picture-160x160-330.svg"}]}}}
+      ]
+    },
+    {
+      "id": "list-horizontal",
+      "group": "components",
+      "page": "List",
+      "state": "horizontal",
+      "name": "Horizontal: it scrolls sideways",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"list-horizontal","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"list-horizontal","components":[
+          {"id":"root","component":"List","direction":"horizontal","children":{"componentId":"place","path":"/places"}},
+          {"id":"place","component":"Card","child":"place_in"},
+          {"id":"place_in","component":"Column","children":["shot","title","price"]},
+          {"id":"shot","component":"Image","url":{"@path":"shot"},"fit":"cover"},
+          {"id":"title","component":"Text","text":{"@path":"title"}},
+          {"id":"price","component":"Text","text":{"@path":"price"},"variant":"caption"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"list-horizontal","value":{"places":[{"title":"Harbour loft","price":"From 120 a night","shot":"/media/picture-600x400-200.svg"},{"title":"Garden room","price":"From 85 a night","shot":"/media/picture-600x400-120.svg"},{"title":"Old mill","price":"From 140 a night","shot":"/media/picture-600x400-30.svg"},{"title":"Lighthouse","price":"From 210 a night","shot":"/media/picture-600x400-260.svg"},{"title":"Cabin","price":"From 95 a night","shot":"/media/picture-600x400-160.svg"}]}}}
+      ]
+    },
+    {
+      "id": "list-align",
+      "group": "components",
+      "page": "List",
+      "state": "align",
+      "name": "Aligned to the end",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"list-align","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"list-align","components":[
+          {"id":"root","component":"List","align":"end","children":["a","b"]},
+          {"id":"a","component":"Text","text":"Short"},
+          {"id":"b","component":"Text","text":"A longer line of text"}
+        ]}}
+      ]
+    },
+    {
+      "id": "list-empty",
+      "group": "components",
+      "page": "List",
+      "state": "empty",
+      "name": "No items",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"list-empty","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"list-empty","components":[
+          {"id":"root","component":"List","children":{"componentId":"person","path":"/people"}},
+          {"id":"person","component":"Row","children":["face","who"],"align":"center"},
+          {"id":"face","component":"Image","url":{"@path":"face"},"variant":"avatar","fit":"cover"},
+          {"id":"who","component":"Column","children":["name","role"],"weight":1},
+          {"id":"name","component":"Text","text":{"@path":"name"}},
+          {"id":"role","component":"Text","text":{"@path":"role"},"variant":"caption"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"list-empty","value":{"people":[]}}}
+      ]
+    },
+    {
+      "id": "list-rtl",
+      "group": "components",
+      "page": "List",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"list-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"list-rtl","components":[
+          {"id":"root","component":"List","children":{"componentId":"person","path":"/people"}},
+          {"id":"person","component":"Row","children":["face","who"],"align":"center"},
+          {"id":"face","component":"Image","url":{"@path":"face"},"variant":"avatar","fit":"cover"},
+          {"id":"who","component":"Column","children":["name","role"],"weight":1},
+          {"id":"name","component":"Text","text":{"@path":"name"}},
+          {"id":"role","component":"Text","text":{"@path":"role"},"variant":"caption"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"list-rtl","value":{"people":[{"name":"ليلى حداد","role":"التصميم","face":"/media/picture-160x160-20.svg"},{"name":"عمر خليل","role":"الهندسة","face":"/media/picture-160x160-150.svg"}]}}}
+      ]
+    },
+    {
+      "id": "card-default",
+      "group": "components",
+      "page": "Card",
+      "state": "default",
+      "name": "One child",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"card-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"card-default","components":[
+          {"id":"root","component":"Card","child":"in"},
+          {"id":"in","component":"Column","children":["t","c"]},
+          {"id":"t","component":"Text","text":"Standard plan"},
+          {"id":"c","component":"Text","text":"Five seats, renewed every month","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "card-nested",
+      "group": "components",
+      "page": "Card",
+      "state": "nested",
+      "name": "A card in a card",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"card-nested","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"card-nested","components":[
+          {"id":"root","component":"Card","child":"in"},
+          {"id":"in","component":"Column","children":["t","inner"]},
+          {"id":"t","component":"Text","text":"Order 2041"},
+          {"id":"inner","component":"Card","child":"inner_in"},
+          {"id":"inner_in","component":"Column","children":["a","b"]},
+          {"id":"a","component":"Text","text":"Two items"},
+          {"id":"b","component":"Text","text":"Arrives on Friday","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "card-long",
+      "group": "components",
+      "page": "Card",
+      "state": "long",
+      "name": "Long content",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"card-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"card-long","components":[
+          {"id":"root","component":"Card","child":"in"},
+          {"id":"in","component":"Column","children":["t","p","w"]},
+          {"id":"t","component":"Text","text":"Terms of the trial"},
+          {"id":"p","component":"Text","text":"The trial lasts thirty days from the day you start it. You can invite as many people as you like, and nothing you make is lost when it ends. If you do nothing, the workspace becomes read only and stays that way until someone chooses a plan."},
+          {"id":"w","component":"Text","text":"reference-TRIAL-2026-12-24-00000000000000000000000000000000000001","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "card-rtl",
+      "group": "components",
+      "page": "Card",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"card-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"card-rtl","components":[
+          {"id":"root","component":"Card","child":"in"},
+          {"id":"in","component":"Column","children":["t","c"]},
+          {"id":"t","component":"Text","text":"الخطة القياسية"},
+          {"id":"c","component":"Text","text":"خمسة مقاعد، تتجدد كل شهر","variant":"caption"}
+        ]}}
+      ]
+    },
+    {
+      "id": "tabs-default",
+      "group": "components",
+      "page": "Tabs",
+      "state": "default",
+      "name": "Three tabs",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"tabs-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"tabs-default","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"Overview","child":"a"},{"title":"Activity","child":"b"},{"title":"Settings","child":"c"}]},
+          {"id":"a","component":"Text","text":"Four projects are open, and two are due this week."},
+          {"id":"b","component":"Text","text":"Nothing has happened today."},
+          {"id":"c","component":"Text","text":"Only owners can change the settings."}
+        ]}}
+      ]
+    },
+    {
+      "id": "tabs-many",
+      "group": "components",
+      "page": "Tabs",
+      "state": "many",
+      "name": "More tabs than fit",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"tabs-many","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"tabs-many","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"January","child":"p0"},{"title":"February","child":"p1"},{"title":"March","child":"p2"},{"title":"April","child":"p3"},{"title":"May","child":"p4"},{"title":"June","child":"p5"},{"title":"July","child":"p6"},{"title":"August","child":"p7"},{"title":"September","child":"p8"},{"title":"October","child":"p9"},{"title":"November","child":"p10"},{"title":"December","child":"p11"}]},
+          {"id":"p0","component":"Text","text":"Figures for January"},
+          {"id":"p1","component":"Text","text":"Figures for February"},
+          {"id":"p2","component":"Text","text":"Figures for March"},
+          {"id":"p3","component":"Text","text":"Figures for April"},
+          {"id":"p4","component":"Text","text":"Figures for May"},
+          {"id":"p5","component":"Text","text":"Figures for June"},
+          {"id":"p6","component":"Text","text":"Figures for July"},
+          {"id":"p7","component":"Text","text":"Figures for August"},
+          {"id":"p8","component":"Text","text":"Figures for September"},
+          {"id":"p9","component":"Text","text":"Figures for October"},
+          {"id":"p10","component":"Text","text":"Figures for November"},
+          {"id":"p11","component":"Text","text":"Figures for December"}
+        ]}}
+      ]
+    },
+    {
+      "id": "tabs-controls",
+      "group": "components",
+      "page": "Tabs",
+      "state": "controls",
+      "name": "Controls in a tab",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"tabs-controls","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"tabs-controls","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"Profile","child":"a"},{"title":"Notifications","child":"b"}]},
+          {"id":"a","component":"Column","children":["name","save"],"align":"start"},
+          {"id":"name","component":"TextField","label":"Display name","value":{"@path":"/name"}},
+          {"id":"save","component":"Button","child":"save_t","action":{"event":{"name":"save"}},"variant":"primary"},
+          {"id":"save_t","component":"Text","text":"Save"},
+          {"id":"b","component":"CheckBox","label":"Email me about mentions","value":{"@path":"/mentions"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"tabs-controls","value":{"name":"Ada Okafor","mentions":true}}}
+      ]
+    },
+    {
+      "id": "tabs-one",
+      "group": "components",
+      "page": "Tabs",
+      "state": "one",
+      "name": "A single tab",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"tabs-one","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"tabs-one","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"Summary","child":"a"}]},
+          {"id":"a","component":"Text","text":"There is only one tab."}
+        ]}}
+      ]
+    },
+    {
+      "id": "tabs-rtl",
+      "group": "components",
+      "page": "Tabs",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"tabs-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"tabs-rtl","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"نظرة عامة","child":"a"},{"title":"النشاط","child":"b"},{"title":"الإعدادات","child":"c"}]},
+          {"id":"a","component":"Text","text":"أربعة مشاريع مفتوحة."},
+          {"id":"b","component":"Text","text":"لا شيء اليوم."},
+          {"id":"c","component":"Text","text":"للمالكين فقط."}
+        ]}}
+      ]
+    },
+    {
+      "id": "modal-default",
+      "group": "components",
+      "page": "Modal",
+      "state": "default",
+      "name": "Closed, behind a button",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"modal-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"modal-default","components":[
+          {"id":"root","component":"Modal","trigger":"open","content":"content"},
+          {"id":"open","component":"Button","child":"open_t","action":{"event":{"name":"open"}}},
+          {"id":"open_t","component":"Text","text":"Cancellation terms"},
+          {"id":"content","component":"Column","children":["h","p","ok"],"align":"start"},
+          {"id":"h","component":"Text","text":"### Cancellation"},
+          {"id":"p","component":"Text","text":"You can cancel free of charge until 24 hours before your stay. After that the first night is charged."},
+          {"id":"ok","component":"Button","child":"ok_t","action":{"event":{"name":"ok"}},"variant":"primary"},
+          {"id":"ok_t","component":"Text","text":"I understand"}
+        ]}}
+      ]
+    },
+    {
+      "id": "modal-open",
+      "group": "components",
+      "page": "Modal",
+      "state": "open",
+      "name": "Open",
+      "opened": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"modal-open","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"modal-open","components":[
+          {"id":"root","component":"Modal","trigger":"open","content":"content"},
+          {"id":"open","component":"Button","child":"open_t","action":{"event":{"name":"open"}}},
+          {"id":"open_t","component":"Text","text":"Cancellation terms"},
+          {"id":"content","component":"Column","children":["h","p","ok"],"align":"start"},
+          {"id":"h","component":"Text","text":"### Cancellation"},
+          {"id":"p","component":"Text","text":"You can cancel free of charge until 24 hours before your stay. After that the first night is charged."},
+          {"id":"ok","component":"Button","child":"ok_t","action":{"event":{"name":"ok"}},"variant":"primary"},
+          {"id":"ok_t","component":"Text","text":"I understand"}
+        ]}}
+      ]
+    },
+    {
+      "id": "modal-text",
+      "group": "components",
+      "page": "Modal",
+      "state": "text",
+      "name": "Behind a text, which is then a button",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"modal-text","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"modal-text","components":[
+          {"id":"root","component":"Modal","trigger":"open","content":"content"},
+          {"id":"open","component":"Text","text":"Read the cancellation terms"},
+          {"id":"content","component":"Column","children":["h","p","ok"],"align":"start"},
+          {"id":"h","component":"Text","text":"### Cancellation"},
+          {"id":"p","component":"Text","text":"You can cancel free of charge until 24 hours before your stay. After that the first night is charged."},
+          {"id":"ok","component":"Button","child":"ok_t","action":{"event":{"name":"ok"}},"variant":"primary"},
+          {"id":"ok_t","component":"Text","text":"I understand"}
+        ]}}
+      ]
+    },
+    {
+      "id": "modal-long",
+      "group": "components",
+      "page": "Modal",
+      "state": "long",
+      "name": "Open, with more than fits",
+      "opened": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"modal-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"modal-long","components":[
+          {"id":"root","component":"Modal","trigger":"open","content":"content"},
+          {"id":"open","component":"Button","child":"open_t","action":{"event":{"name":"open"}}},
+          {"id":"open_t","component":"Text","text":"All terms"},
+          {"id":"content","component":"Column","children":["h","p0","p1","p2","p3","p4","p5","p6","p7","p8","p9","p10","p11","p12","p13"]},
+          {"id":"h","component":"Text","text":"### Terms"},
+          {"id":"p0","component":"Text","text":"1. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p1","component":"Text","text":"2. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p2","component":"Text","text":"3. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p3","component":"Text","text":"4. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p4","component":"Text","text":"5. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p5","component":"Text","text":"6. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p6","component":"Text","text":"7. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p7","component":"Text","text":"8. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p8","component":"Text","text":"9. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p9","component":"Text","text":"10. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p10","component":"Text","text":"11. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p11","component":"Text","text":"12. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p12","component":"Text","text":"13. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."},
+          {"id":"p13","component":"Text","text":"14. A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."}
+        ]}}
+      ]
+    },
+    {
+      "id": "modal-rtl",
+      "group": "components",
+      "page": "Modal",
+      "state": "rtl",
+      "name": "Right to left, open",
+      "direction": "rtl",
+      "opened": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"modal-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"modal-rtl","components":[
+          {"id":"root","component":"Modal","trigger":"open","content":"content"},
+          {"id":"open","component":"Button","child":"open_t","action":{"event":{"name":"open"}}},
+          {"id":"open_t","component":"Text","text":"شروط الإلغاء"},
+          {"id":"content","component":"Column","children":["h","p"],"align":"start"},
+          {"id":"h","component":"Text","text":"### الإلغاء"},
+          {"id":"p","component":"Text","text":"يمكنك الإلغاء مجاناً حتى 24 ساعة قبل الإقامة."}
+        ]}}
+      ]
+    },
+    {
+      "id": "divider-default",
+      "group": "components",
+      "page": "Divider",
+      "state": "default",
+      "name": "Horizontal",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"divider-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"divider-default","components":[
+          {"id":"root","component":"Column","children":["a","d","b"]},
+          {"id":"a","component":"Text","text":"Above the line"},
+          {"id":"d","component":"Divider"},
+          {"id":"b","component":"Text","text":"Below the line"}
+        ]}}
+      ]
+    },
+    {
+      "id": "divider-vertical",
+      "group": "components",
+      "page": "Divider",
+      "state": "vertical",
+      "name": "Vertical, in a row",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"divider-vertical","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"divider-vertical","components":[
+          {"id":"root","component":"Row","children":["a","d","b","d2","c"],"align":"center"},
+          {"id":"a","component":"Text","text":"Inbox"},
+          {"id":"d","component":"Divider","axis":"vertical"},
+          {"id":"b","component":"Text","text":"Sent"},
+          {"id":"d2","component":"Divider","axis":"vertical"},
+          {"id":"c","component":"Text","text":"Archive"}
+        ]}}
+      ]
+    },
+    {
+      "id": "divider-rtl",
+      "group": "components",
+      "page": "Divider",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"divider-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"divider-rtl","components":[
+          {"id":"root","component":"Row","children":["a","d","b"],"align":"center"},
+          {"id":"a","component":"Text","text":"الوارد"},
+          {"id":"d","component":"Divider","axis":"vertical"},
+          {"id":"b","component":"Text","text":"المرسل"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-default",
+      "group": "components",
+      "page": "Button",
+      "state": "default",
+      "name": "The default variant",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-default","components":[
+          {"id":"root","component":"Button","child":"t","action":{"event":{"name":"root"}}},
+          {"id":"t","component":"Text","text":"Save draft"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-primary",
+      "group": "components",
+      "page": "Button",
+      "state": "primary",
+      "name": "Primary",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-primary","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-primary","components":[
+          {"id":"root","component":"Button","child":"t","action":{"event":{"name":"root"}},"variant":"primary"},
+          {"id":"t","component":"Text","text":"Send invoice"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-borderless",
+      "group": "components",
+      "page": "Button",
+      "state": "borderless",
+      "name": "Borderless",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-borderless","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-borderless","components":[
+          {"id":"root","component":"Button","child":"t","action":{"event":{"name":"root"}},"variant":"borderless"},
+          {"id":"t","component":"Text","text":"Skip for now"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-variants",
+      "group": "components",
+      "page": "Button",
+      "state": "variants",
+      "name": "The three together",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-variants","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-variants","components":[
+          {"id":"root","component":"Row","children":["a","b","c"],"align":"center"},
+          {"id":"a","component":"Button","child":"a_t","action":{"event":{"name":"a"}},"variant":"primary"},
+          {"id":"a_t","component":"Text","text":"Send"},
+          {"id":"b","component":"Button","child":"b_t","action":{"event":{"name":"b"}}},
+          {"id":"b_t","component":"Text","text":"Save draft"},
+          {"id":"c","component":"Button","child":"c_t","action":{"event":{"name":"c"}},"variant":"borderless"},
+          {"id":"c_t","component":"Text","text":"Discard"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-disabled",
+      "group": "components",
+      "page": "Button",
+      "state": "disabled",
+      "name": "A rule failed: it does nothing, and says why",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-disabled","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-disabled","components":[
+          {"id":"root","component":"Row","children":["a","b","c"],"align":"start"},
+          {"id":"a","component":"Button","child":"a_t","action":{"event":{"name":"a"}},"variant":"primary","@checks":[{"condition":{"@path":"/allowed"},"message":"Enter an address first"}]},
+          {"id":"a_t","component":"Text","text":"Send"},
+          {"id":"b","component":"Button","child":"b_t","action":{"event":{"name":"b"}},"@checks":[{"condition":{"@path":"/allowed"},"message":"Nothing has changed"}]},
+          {"id":"b_t","component":"Text","text":"Save draft"},
+          {"id":"c","component":"Button","child":"c_t","action":{"event":{"name":"c"}},"variant":"borderless","@checks":[{"condition":{"@path":"/allowed"},"message":"Nothing to discard"}]},
+          {"id":"c_t","component":"Text","text":"Discard"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"button-disabled","value":{"allowed":false}}}
+      ]
+    },
+    {
+      "id": "button-icon",
+      "group": "components",
+      "page": "Button",
+      "state": "icon",
+      "name": "An icon alone, which then says its name",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-icon","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-icon","components":[
+          {"id":"root","component":"Row","children":["a","b","c","d"],"align":"center"},
+          {"id":"a","component":"Button","child":"a_i","action":{"event":{"name":"a"}},"variant":"primary"},
+          {"id":"a_i","component":"Icon","name":"send"},
+          {"id":"b","component":"Button","child":"b_i","action":{"event":{"name":"b"}}},
+          {"id":"b_i","component":"Icon","name":"edit"},
+          {"id":"c","component":"Button","child":"c_i","action":{"event":{"name":"c"}},"variant":"borderless"},
+          {"id":"c_i","component":"Icon","name":"moreVert"},
+          {"id":"d","component":"Button","child":"d_i","action":{"event":{"name":"d"}},"@checks":[{"condition":{"@path":"/allowed"},"message":"You have no right to delete this"}]},
+          {"id":"d_i","component":"Icon","name":"delete"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"button-icon","value":{"allowed":false}}}
+      ]
+    },
+    {
+      "id": "button-icon-text",
+      "group": "components",
+      "page": "Button",
+      "state": "icon-text",
+      "name": "An icon and words",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-icon-text","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-icon-text","components":[
+          {"id":"root","component":"Row","children":["a","b"],"align":"center"},
+          {"id":"a","component":"Button","child":"a_r","action":{"event":{"name":"a"}},"variant":"primary"},
+          {"id":"a_r","component":"Row","children":["a_i","a_t"],"align":"center"},
+          {"id":"a_i","component":"Icon","name":"download"},
+          {"id":"a_t","component":"Text","text":"Download"},
+          {"id":"b","component":"Button","child":"b_r","action":{"event":{"name":"b"}}},
+          {"id":"b_r","component":"Row","children":["b_i","b_t"],"align":"center"},
+          {"id":"b_i","component":"Icon","name":"share"},
+          {"id":"b_t","component":"Text","text":"Share"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-long",
+      "group": "components",
+      "page": "Button",
+      "state": "long",
+      "name": "A long label",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-long","components":[
+          {"id":"root","component":"Column","children":["a"],"align":"start"},
+          {"id":"a","component":"Button","child":"a_t","action":{"event":{"name":"a"}},"variant":"primary"},
+          {"id":"a_t","component":"Text","text":"Confirm the booking and send the confirmation to everyone on the list"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-stretch",
+      "group": "components",
+      "page": "Button",
+      "state": "stretch",
+      "name": "In a column it is as wide as the column",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-stretch","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-stretch","components":[
+          {"id":"root","component":"Column","children":["a","b"]},
+          {"id":"a","component":"Button","child":"a_t","action":{"event":{"name":"a"}},"variant":"primary"},
+          {"id":"a_t","component":"Text","text":"Continue"},
+          {"id":"b","component":"Button","child":"b_t","action":{"event":{"name":"b"}}},
+          {"id":"b_t","component":"Text","text":"Back"}
+        ]}}
+      ]
+    },
+    {
+      "id": "button-rtl",
+      "group": "components",
+      "page": "Button",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"button-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"button-rtl","components":[
+          {"id":"root","component":"Row","children":["a","b"],"align":"center"},
+          {"id":"a","component":"Button","child":"a_r","action":{"event":{"name":"a"}},"variant":"primary"},
+          {"id":"a_r","component":"Row","children":["a_i","a_t"],"align":"center"},
+          {"id":"a_i","component":"Icon","name":"send"},
+          {"id":"a_t","component":"Text","text":"إرسال"},
+          {"id":"b","component":"Button","child":"b_t","action":{"event":{"name":"b"}}},
+          {"id":"b_t","component":"Text","text":"حفظ المسودة"}
+        ]}}
+      ]
+    },
+    {
+      "id": "text-field-default",
+      "group": "components",
+      "page": "TextField",
+      "state": "default",
+      "name": "Empty, with a placeholder",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-default","components":[
+          {"id":"root","component":"TextField","label":"Email address","value":{"@path":"/value"},"placeholder":"name@example.com"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-default","value":{"value":""}}}
+      ]
+    },
+    {
+      "id": "text-field-value",
+      "group": "components",
+      "page": "TextField",
+      "state": "value",
+      "name": "With a value",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-value","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-value","components":[
+          {"id":"root","component":"TextField","label":"Email address","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-value","value":{"value":"ada@example.com"}}}
+      ]
+    },
+    {
+      "id": "text-field-long-text",
+      "group": "components",
+      "page": "TextField",
+      "state": "long-text",
+      "name": "Long text",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-long-text","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-long-text","components":[
+          {"id":"root","component":"TextField","label":"Message","value":{"@path":"/value"},"variant":"longText","placeholder":"What would you like to say?"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-long-text","value":{"value":"Thank you for the quick answer.\nI will look at it on Monday."}}}
+      ]
+    },
+    {
+      "id": "text-field-number",
+      "group": "components",
+      "page": "TextField",
+      "state": "number",
+      "name": "A number",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-number","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-number","components":[
+          {"id":"root","component":"TextField","label":"Seats","value":{"@path":"/value"},"variant":"number"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-number","value":{"value":"12"}}}
+      ]
+    },
+    {
+      "id": "text-field-obscured",
+      "group": "components",
+      "page": "TextField",
+      "state": "obscured",
+      "name": "Obscured",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-obscured","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-obscured","components":[
+          {"id":"root","component":"TextField","label":"Access code","value":{"@path":"/value"},"variant":"obscured"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-obscured","value":{"value":"not-a-real-secret"}}}
+      ]
+    },
+    {
+      "id": "text-field-invalid",
+      "group": "components",
+      "page": "TextField",
+      "state": "invalid",
+      "name": "A value that came wrong is marked at once",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-invalid","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-invalid","components":[
+          {"id":"root","component":"TextField","label":"Email address","value":{"@path":"/value"},"@checks":[{"condition":{"@call":"email","args":{"value":{"@path":"/value"}}},"message":"Enter an address like name@example.com"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-invalid","value":{"value":"ada@example"}}}
+      ]
+    },
+    {
+      "id": "text-field-rule",
+      "group": "components",
+      "page": "TextField",
+      "state": "rule",
+      "name": "Empty: the rule is shown, and nothing is marked yet",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-rule","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-rule","components":[
+          {"id":"root","component":"TextField","label":"Email address","value":{"@path":"/value"},"@checks":[{"condition":{"@call":"email","args":{"value":{"@path":"/value"}}},"message":"Enter an address like name@example.com"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-rule","value":{"value":""}}}
+      ]
+    },
+    {
+      "id": "text-field-hint",
+      "group": "components",
+      "page": "TextField",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-hint","components":[
+          {"id":"root","component":"TextField","label":"Display name","value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-hint","value":{"value":"ADA","advice":{"valid":false,"severity":"warning","message":"Names in capitals are hard to read"}}}}
+      ]
+    },
+    {
+      "id": "text-field-long",
+      "group": "components",
+      "page": "TextField",
+      "state": "long",
+      "name": "A long label and a long value",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-long","components":[
+          {"id":"root","component":"TextField","label":"The address that the confirmation, the invoice and every later reminder should be sent to","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-long","value":{"value":"a-very-long-mailbox-name-for-the-accounts-department@subsidiary.example.com"}}}
+      ]
+    },
+    {
+      "id": "text-field-bare",
+      "group": "components",
+      "page": "TextField",
+      "state": "bare",
+      "name": "Without a label",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-bare","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-bare","components":[
+          {"id":"root","component":"TextField","label":"","value":{"@path":"/value"},"placeholder":"Search"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-bare","value":{"value":""}}}
+      ]
+    },
+    {
+      "id": "text-field-rtl",
+      "group": "components",
+      "page": "TextField",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"text-field-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"text-field-rtl","components":[
+          {"id":"root","component":"TextField","label":"الاسم","value":{"@path":"/value"},"placeholder":"الاسم الكامل"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"text-field-rtl","value":{"value":"ليلى حداد"}}}
+      ]
+    },
+    {
+      "id": "check-box-default",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "default",
+      "name": "Not ticked",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-default","components":[
+          {"id":"root","component":"CheckBox","label":"Send me the weekly summary","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-default","value":{"value":false}}}
+      ]
+    },
+    {
+      "id": "check-box-checked",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "checked",
+      "name": "Ticked",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-checked","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-checked","components":[
+          {"id":"root","component":"CheckBox","label":"Send me the weekly summary","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-checked","value":{"value":true}}}
+      ]
+    },
+    {
+      "id": "check-box-invalid",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "invalid",
+      "name": "A rule failed",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-invalid","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-invalid","components":[
+          {"id":"root","component":"CheckBox","label":"I accept the terms","value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/value"},"message":"Accept the terms to go on"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-invalid","value":{"value":false}}}
+      ]
+    },
+    {
+      "id": "check-box-long",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "long",
+      "name": "A long label",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-long","components":[
+          {"id":"root","component":"CheckBox","label":"I have read the terms of the trial, the privacy notice and the list of sub-processors, and I accept all three on behalf of my organisation","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-long","value":{"value":true}}}
+      ]
+    },
+    {
+      "id": "check-box-bare",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "bare",
+      "name": "Without a label",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-bare","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-bare","components":[
+          {"id":"root","component":"CheckBox","label":"","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-bare","value":{"value":false}}}
+      ]
+    },
+    {
+      "id": "check-box-rtl",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-rtl","components":[
+          {"id":"root","component":"CheckBox","label":"أرسل لي الملخص الأسبوعي","value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-rtl","value":{"value":true}}}
+      ]
+    },
+    {
+      "id": "check-box-hint",
+      "group": "components",
+      "page": "CheckBox",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"check-box-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"check-box-hint","components":[
+          {"id":"root","component":"CheckBox","label":"Remember this device","value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"check-box-hint","value":{"value":true,"advice":{"valid":false,"severity":"warning","message":"Do not use this on a shared computer"}}}}
+      ]
+    },
+    {
+      "id": "choice-picker-default",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "default",
+      "name": "One of several",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-default","components":[
+          {"id":"root","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-default","value":{"value":["m"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-multiple",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "multiple",
+      "name": "Several",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-multiple","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-multiple","components":[
+          {"id":"root","component":"ChoicePicker","label":"Toppings","options":[{"label":"Mushrooms","value":"mushrooms"},{"label":"Olives","value":"olives"},{"label":"Peppers","value":"peppers"},{"label":"Onions","value":"onions"}],"value":{"@path":"/value"},"variant":"multipleSelection"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-multiple","value":{"value":["olives","onions"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-chips",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "chips",
+      "name": "Chips, one of several",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-chips","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-chips","components":[
+          {"id":"root","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":{"@path":"/value"},"displayStyle":"chips"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-chips","value":{"value":["m"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-chips-multiple",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "chips-multiple",
+      "name": "Chips, several",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-chips-multiple","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-chips-multiple","components":[
+          {"id":"root","component":"ChoicePicker","label":"Days","options":[{"label":"Mon","value":"mon"},{"label":"Tue","value":"tue"},{"label":"Wed","value":"wed"},{"label":"Thu","value":"thu"},{"label":"Fri","value":"fri"},{"label":"Sat","value":"sat"},{"label":"Sun","value":"sun"}],"value":{"@path":"/value"},"variant":"multipleSelection","displayStyle":"chips"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-chips-multiple","value":{"value":["mon","wed","fri"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-filterable",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "filterable",
+      "name": "With a filter",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-filterable","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-filterable","components":[
+          {"id":"root","component":"ChoicePicker","label":"Country","options":[{"label":"Argentina","value":"argentina"},{"label":"Belgium","value":"belgium"},{"label":"Canada","value":"canada"},{"label":"Denmark","value":"denmark"},{"label":"Egypt","value":"egypt"},{"label":"Finland","value":"finland"},{"label":"Ghana","value":"ghana"}],"value":{"@path":"/value"},"filterable":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-filterable","value":{"value":["canada"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-invalid",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "invalid",
+      "name": "A rule failed",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-invalid","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-invalid","components":[
+          {"id":"root","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":{"@path":"/value"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/value"}}},"message":"Choose at least one"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-invalid","value":{"value":[]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-invalid-chips",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "invalid-chips",
+      "name": "Chips, a rule failed",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-invalid-chips","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-invalid-chips","components":[
+          {"id":"root","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":{"@path":"/value"},"displayStyle":"chips","variant":"multipleSelection","@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/value"}}},"message":"Choose at least one"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-invalid-chips","value":{"value":[]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-long",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "long",
+      "name": "Long options",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-long","components":[
+          {"id":"root","component":"ChoicePicker","label":"How should we deliver the order, and when would you like it to arrive?","options":[{"label":"To the front desk of the building, between nine in the morning and five in the afternoon on a working day","value":"desk"},{"label":"To a neighbour","value":"neighbour"}],"value":{"@path":"/value"},"variant":"multipleSelection"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-long","value":{"value":["desk"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-long-chips",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "long-chips",
+      "name": "Many chips",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-long-chips","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-long-chips","components":[
+          {"id":"root","component":"ChoicePicker","label":"Tags","options":[{"label":"design","value":"design"},{"label":"engineering","value":"engineering"},{"label":"support","value":"support"},{"label":"finance","value":"finance"},{"label":"legal","value":"legal"},{"label":"people","value":"people"},{"label":"sales","value":"sales"},{"label":"marketing","value":"marketing"},{"label":"operations","value":"operations"},{"label":"a-tag-with-a-rather-long-name","value":"a-tag-with-a-rather-long-name"}],"value":{"@path":"/value"},"variant":"multipleSelection","displayStyle":"chips"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-long-chips","value":{"value":["support","legal"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-empty",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "empty",
+      "name": "No options",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-empty","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-empty","components":[
+          {"id":"root","component":"ChoicePicker","label":"Size","options":[],"value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-empty","value":{"value":[]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-rtl",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-rtl","components":[
+          {"id":"root","component":"Column","children":["a","b"]},
+          {"id":"a","component":"ChoicePicker","label":"الحجم","options":[{"label":"صغير","value":"s"},{"label":"متوسط","value":"m"},{"label":"كبير","value":"l"}],"value":{"@path":"/value"}},
+          {"id":"b","component":"ChoicePicker","label":"الأيام","options":[{"label":"الإثنين","value":"mon"},{"label":"الثلاثاء","value":"tue"},{"label":"الأربعاء","value":"wed"}],"value":{"@path":"/days"},"displayStyle":"chips","variant":"multipleSelection"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-rtl","value":{"value":["m"],"days":["tue"]}}}
+      ]
+    },
+    {
+      "id": "choice-picker-hint",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-hint","components":[
+          {"id":"root","component":"ChoicePicker","label":"Toppings","options":[{"label":"Mushrooms","value":"mushrooms"},{"label":"Olives","value":"olives"},{"label":"Peppers","value":"peppers"},{"label":"Onions","value":"onions"}],"value":{"@path":"/value"},"variant":"multipleSelection","@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-hint","value":{"value":["mushrooms","olives","peppers","onions"],"advice":{"valid":false,"severity":"warning","message":"More than three toppings cost extra"}}}}
+      ]
+    },
+    {
+      "id": "choice-picker-filtered",
+      "group": "components",
+      "page": "ChoicePicker",
+      "state": "filtered",
+      "name": "Several, filtered: a line under them says how many are left",
+      "filter": "an",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"choice-picker-filtered","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"choice-picker-filtered","components":[
+          {"id":"root","component":"ChoicePicker","label":"Country","options":[{"label":"Argentina","value":"argentina"},{"label":"Belgium","value":"belgium"},{"label":"Canada","value":"canada"},{"label":"Denmark","value":"denmark"},{"label":"Egypt","value":"egypt"},{"label":"Finland","value":"finland"},{"label":"Ghana","value":"ghana"}],"value":{"@path":"/value"},"variant":"multipleSelection","filterable":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"choice-picker-filtered","value":{"value":["canada"]}}}
+      ]
+    },
+    {
+      "id": "slider-default",
+      "group": "components",
+      "page": "Slider",
+      "state": "default",
+      "name": "With a value",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-default","components":[
+          {"id":"root","component":"Slider","label":"Volume","min":0,"max":100,"value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-default","value":{"value":40}}}
+      ]
+    },
+    {
+      "id": "slider-steps",
+      "group": "components",
+      "page": "Slider",
+      "state": "steps",
+      "name": "Five steps",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-steps","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-steps","components":[
+          {"id":"root","component":"Slider","label":"Rating","min":0,"max":5,"value":{"@path":"/value"},"steps":5}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-steps","value":{"value":3}}}
+      ]
+    },
+    {
+      "id": "slider-empty",
+      "group": "components",
+      "page": "Slider",
+      "state": "empty",
+      "name": "No value yet",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-empty","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-empty","components":[
+          {"id":"root","component":"Slider","label":"Volume","min":0,"max":100,"value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-empty","value":{}}}
+      ]
+    },
+    {
+      "id": "slider-invalid",
+      "group": "components",
+      "page": "Slider",
+      "state": "invalid",
+      "name": "A rule failed",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-invalid","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-invalid","components":[
+          {"id":"root","component":"Slider","label":"Seats","min":0,"max":50,"value":{"@path":"/value"},"@checks":[{"condition":{"@call":"numeric","args":{"value":{"@path":"/value"},"min":1}},"message":"Book at least one seat"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-invalid","value":{"value":0}}}
+      ]
+    },
+    {
+      "id": "slider-decimal",
+      "group": "components",
+      "page": "Slider",
+      "state": "decimal",
+      "name": "Between zero and one",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-decimal","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-decimal","components":[
+          {"id":"root","component":"Slider","label":"Opacity","min":0,"max":1,"value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-decimal","value":{"value":0.35}}}
+      ]
+    },
+    {
+      "id": "slider-long",
+      "group": "components",
+      "page": "Slider",
+      "state": "long",
+      "name": "A long label",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-long","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-long","components":[
+          {"id":"root","component":"Slider","label":"How likely are you to recommend the service to a colleague who does the same work as you","min":0,"max":10,"value":{"@path":"/value"},"steps":10}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-long","value":{"value":8}}}
+      ]
+    },
+    {
+      "id": "slider-rtl",
+      "group": "components",
+      "page": "Slider",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-rtl","components":[
+          {"id":"root","component":"Slider","label":"مستوى الصوت","min":0,"max":100,"value":{"@path":"/value"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-rtl","value":{"value":40}}}
+      ]
+    },
+    {
+      "id": "slider-hint",
+      "group": "components",
+      "page": "Slider",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"slider-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"slider-hint","components":[
+          {"id":"root","component":"Slider","label":"Volume","min":0,"max":10,"value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"slider-hint","value":{"value":9,"advice":{"valid":false,"severity":"warning","message":"This is loud for headphones"}}}}
+      ]
+    },
+    {
+      "id": "date-time-input-default",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "default",
+      "name": "A date",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-default","components":[
+          {"id":"root","component":"DateTimeInput","label":"Arrival","value":{"@path":"/value"},"enableDate":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-default","value":{"value":"2027-03-14"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-time",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "time",
+      "name": "A time",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-time","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-time","components":[
+          {"id":"root","component":"DateTimeInput","label":"Wake-up call","value":{"@path":"/value"},"enableDate":false,"enableTime":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-time","value":{"value":"07:30:00"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-date-time",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "date-time",
+      "name": "A date and a time",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-date-time","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-date-time","components":[
+          {"id":"root","component":"DateTimeInput","label":"Meeting","value":{"@path":"/value"},"enableDate":true,"enableTime":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-date-time","value":{"value":"2027-03-14T09:30:00"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-limits",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "limits",
+      "name": "Between two dates",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-limits","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-limits","components":[
+          {"id":"root","component":"DateTimeInput","label":"Arrival","value":{"@path":"/value"},"enableDate":true,"min":"2027-03-01","max":"2027-03-31"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-limits","value":{"value":"2027-03-14"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-invalid",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "invalid",
+      "name": "Outside its limits",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-invalid","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-invalid","components":[
+          {"id":"root","component":"DateTimeInput","label":"Arrival","value":{"@path":"/value"},"enableDate":true,"min":"2027-03-01","max":"2027-03-31"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-invalid","value":{"value":"2027-04-02"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-rule",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "rule",
+      "name": "A rule failed",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-rule","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-rule","components":[
+          {"id":"root","component":"DateTimeInput","label":"Arrival","value":{"@path":"/value"},"enableDate":true,"@checks":[{"condition":{"@path":"/free"},"message":"That day is fully booked"}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-rule","value":{"value":"2027-03-14","free":false}}}
+      ]
+    },
+    {
+      "id": "date-time-input-empty",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "empty",
+      "name": "Nothing chosen",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-empty","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-empty","components":[
+          {"id":"root","component":"DateTimeInput","label":"Arrival","value":{"@path":"/value"},"enableDate":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-empty","value":{"value":""}}}
+      ]
+    },
+    {
+      "id": "date-time-input-rtl",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "rtl",
+      "name": "Right to left",
+      "direction": "rtl",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-rtl","components":[
+          {"id":"root","component":"DateTimeInput","label":"تاريخ الوصول","value":{"@path":"/value"},"enableDate":true}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-rtl","value":{"value":"2027-03-14"}}}
+      ]
+    },
+    {
+      "id": "date-time-input-hint",
+      "group": "components",
+      "page": "DateTimeInput",
+      "state": "hint",
+      "name": "A warning that marks nothing",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"date-time-input-hint","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"date-time-input-hint","components":[
+          {"id":"root","component":"DateTimeInput","label":"Delivery day","enableDate":true,"value":{"@path":"/value"},"@checks":[{"condition":{"@path":"/advice"}}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"date-time-input-hint","value":{"value":"2026-12-25","advice":{"valid":false,"severity":"warning","message":"This is a public holiday"}}}}
+      ]
+    },
+    {
+      "id": "form-default",
+      "group": "surfaces",
+      "page": "Form",
+      "state": "default",
+      "name": "A form: a request for a workspace",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"form-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"form-default","components":[
+          {"id":"root","component":"Column","children":["title","lead","name","email","plan","seats","start","notes","terms","actions"]},
+          {"id":"title","component":"Text","text":"## New workspace"},
+          {"id":"lead","component":"Text","text":"It takes a minute, and you can change everything later.","variant":"caption"},
+          {"id":"name","component":"TextField","label":"Workspace name","value":{"@path":"/form/name"},"@checks":[{"condition":{"@call":"required","args":{"value":{"@path":"/form/name"}}},"message":"Give the workspace a name"}]},
+          {"id":"email","component":"TextField","label":"Owner's email","placeholder":"name@example.com","value":{"@path":"/form/email"},"@checks":[{"condition":{"@call":"email","args":{"value":{"@path":"/form/email"}}},"message":"Enter an address like name@example.com"}]},
+          {"id":"plan","component":"ChoicePicker","label":"Plan","displayStyle":"chips","options":[{"label":"Starter","value":"starter"},{"label":"Team","value":"team"},{"label":"Business","value":"business"}],"value":{"@path":"/form/plan"}},
+          {"id":"seats","component":"Slider","label":"Seats","min":1,"max":50,"steps":49,"value":{"@path":"/form/seats"}},
+          {"id":"start","component":"DateTimeInput","label":"Start on","enableDate":true,"min":"2027-01-01","value":{"@path":"/form/start"}},
+          {"id":"notes","component":"TextField","label":"Anything we should know?","variant":"longText","value":{"@path":"/form/notes"}},
+          {"id":"terms","component":"CheckBox","label":"I accept the terms of service","value":{"@path":"/form/terms"}},
+          {"id":"actions","component":"Row","children":["cancel","create"],"justify":"end"},
+          {"id":"cancel","component":"Button","child":"cancel_t","action":{"event":{"name":"cancel"}},"variant":"borderless"},
+          {"id":"cancel_t","component":"Text","text":"Cancel"},
+          {"id":"create","component":"Button","child":"create_t","action":{"event":{"name":"createWorkspace","context":{"form":{"@path":"/form"}}}},"variant":"primary","@checks":[{"condition":{"@call":"and","args":{"values":[{"@call":"required","args":{"value":{"@path":"/form/name"}}},{"@call":"email","args":{"value":{"@path":"/form/email"}}},{"@path":"/form/terms"}]}},"message":"Fill in the name and the email, and accept the terms"}]},
+          {"id":"create_t","component":"Text","text":"Create workspace"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"form-default","value":{"form":{"name":"Harbour Studio","email":"","plan":["team"],"seats":12,"start":"2027-01-11","notes":"","terms":false}}}}
+      ]
+    },
+    {
+      "id": "results-default",
+      "group": "surfaces",
+      "page": "Results",
+      "state": "default",
+      "name": "A list of results with details",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"results-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"results-default","components":[
+          {"id":"root","component":"Column","children":["head","filter","list","detail"]},
+          {"id":"head","component":"Row","children":["count","sort"],"justify":"spaceBetween","align":"center"},
+          {"id":"count","component":"Text","text":"### Three places near the harbour"},
+          {"id":"sort","component":"Button","child":"sort_r","action":{"event":{"name":"sort"}},"variant":"borderless"},
+          {"id":"sort_r","component":"Row","children":["sort_i","sort_t"],"align":"center"},
+          {"id":"sort_i","component":"Icon","name":"refresh"},
+          {"id":"sort_t","component":"Text","text":"Search again"},
+          {"id":"filter","component":"ChoicePicker","label":"Show","variant":"multipleSelection","displayStyle":"chips","options":[{"label":"Free cancellation","value":"free"},{"label":"Breakfast","value":"breakfast"},{"label":"Parking","value":"parking"}],"value":{"@path":"/filters"}},
+          {"id":"list","component":"List","children":{"componentId":"place","path":"/places"}},
+          {"id":"place","component":"Card","child":"place_r"},
+          {"id":"place_r","component":"Row","children":["shot","about","side"],"align":"center"},
+          {"id":"shot","component":"Image","url":{"@path":"shot"},"variant":"smallFeature","fit":"cover","description":{"@path":"name"}},
+          {"id":"about","component":"Column","children":["name","where","stars"],"weight":1},
+          {"id":"name","component":"Text","text":{"@path":"name"}},
+          {"id":"where","component":"Text","text":{"@path":"where"},"variant":"caption"},
+          {"id":"stars","component":"Row","children":["star","score"],"align":"center"},
+          {"id":"star","component":"Icon","name":"star"},
+          {"id":"score","component":"Text","text":{"@path":"score"},"variant":"caption"},
+          {"id":"side","component":"Column","children":["price","choose"],"align":"end"},
+          {"id":"price","component":"Text","text":{"@path":"price"}},
+          {"id":"choose","component":"Button","child":"choose_t","action":{"event":{"name":"choosePlace","context":{"id":{"@path":"id"}}}}},
+          {"id":"choose_t","component":"Text","text":"Details"},
+          {"id":"detail","component":"Card","child":"tabs"},
+          {"id":"tabs","component":"Tabs","tabs":[{"title":"Overview","child":"overview"},{"title":"Rooms","child":"rooms"},{"title":"Getting there","child":"way"}]},
+          {"id":"overview","component":"Column","children":["o_t","o_p","o_f"]},
+          {"id":"o_t","component":"Text","text":"### Harbour loft"},
+          {"id":"o_p","component":"Text","text":"A quiet loft on the second floor of an old warehouse, five minutes from the ferry. Two rooms, a kitchen, and a view of the water."},
+          {"id":"o_f","component":"Row","children":["f1","f1t","f2","f2t"],"align":"center"},
+          {"id":"f1","component":"Icon","name":"check"},
+          {"id":"f1t","component":"Text","text":"Free cancellation","variant":"caption"},
+          {"id":"f2","component":"Icon","name":"check"},
+          {"id":"f2t","component":"Text","text":"Breakfast","variant":"caption"},
+          {"id":"rooms","component":"List","children":["room1","room_d","room2"]},
+          {"id":"room1","component":"Row","children":["r1n","r1p"],"justify":"spaceBetween"},
+          {"id":"r1n","component":"Text","text":"Double room"},
+          {"id":"r1p","component":"Text","text":"120 a night"},
+          {"id":"room_d","component":"Divider"},
+          {"id":"room2","component":"Row","children":["r2n","r2p"],"justify":"spaceBetween"},
+          {"id":"r2n","component":"Text","text":"Whole loft"},
+          {"id":"r2p","component":"Text","text":"210 a night"},
+          {"id":"way","component":"Column","children":["w1","w2"]},
+          {"id":"w1","component":"Row","children":["w1i","w1t"],"align":"center"},
+          {"id":"w1i","component":"Icon","name":"locationOn"},
+          {"id":"w1t","component":"Text","text":"12 Quay Street, by the east pier"},
+          {"id":"w2","component":"Row","children":["w2i","w2t"],"align":"center"},
+          {"id":"w2i","component":"Icon","name":"call"},
+          {"id":"w2t","component":"Text","text":"Ring the bell marked \"Loft\""}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"results-default","value":{"filters":["free"],"places":[{"id":"loft","name":"Harbour loft","where":"Old town, 300 m from the ferry","score":"4.8 from 212 stays","price":"120 a night","shot":"/media/picture-300x300-200.svg"},{"id":"garden","name":"Garden room","where":"North side, by the park","score":"4.6 from 87 stays","price":"85 a night","shot":"/media/picture-300x300-120.svg"},{"id":"mill","name":"The old mill with the long name that does not fit on one line","where":"Riverside","score":"4.9 from 41 stays","price":"140 a night","shot":"/media/picture-300x300-30.svg"}]}}}
+      ]
+    },
+    {
+      "id": "dashboard-default",
+      "group": "surfaces",
+      "page": "Dashboard",
+      "state": "default",
+      "name": "A small dashboard",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"dashboard-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"dashboard-default","components":[
+          {"id":"root","component":"Column","children":["head","stats","by","voice"]},
+          {"id":"head","component":"Row","children":["title","period"],"justify":"spaceBetween","align":"end"},
+          {"id":"title","component":"Column","children":["t1","t2"]},
+          {"id":"t1","component":"Text","text":"## Support this week"},
+          {"id":"t2","component":"Text","text":{"@path":"/updated"},"variant":"caption"},
+          {"id":"period","component":"ChoicePicker","displayStyle":"chips","options":[{"label":"Day","value":"day"},{"label":"Week","value":"week"},{"label":"Month","value":"month"}],"value":{"@path":"/period"}},
+          {"id":"stats","component":"Row","children":["open","time","happy"]},
+          {"id":"open","component":"Card","child":"open_c","weight":1},
+          {"id":"open_c","component":"Column","children":["open_l","open_v","open_n"]},
+          {"id":"open_l","component":"Text","text":"Open requests","variant":"caption"},
+          {"id":"open_v","component":"Text","text":{"@path":"/stats/open"}},
+          {"id":"open_n","component":"Row","children":["open_i","open_t"],"align":"center"},
+          {"id":"open_i","component":"Icon","name":"check"},
+          {"id":"open_t","component":"Text","text":"Twelve fewer than last week","variant":"caption"},
+          {"id":"time","component":"Card","child":"time_c","weight":1},
+          {"id":"time_c","component":"Column","children":["time_l","time_v","time_n"]},
+          {"id":"time_l","component":"Text","text":"First answer","variant":"caption"},
+          {"id":"time_v","component":"Text","text":{"@path":"/stats/time"}},
+          {"id":"time_n","component":"Row","children":["time_i","time_t"],"align":"center"},
+          {"id":"time_i","component":"Icon","name":"warning"},
+          {"id":"time_t","component":"Text","text":"Slower than the target","variant":"caption"},
+          {"id":"happy","component":"Card","child":"happy_c","weight":1},
+          {"id":"happy_c","component":"Column","children":["happy_l","happy_v","happy_n"]},
+          {"id":"happy_l","component":"Text","text":"Satisfied","variant":"caption"},
+          {"id":"happy_v","component":"Text","text":{"@path":"/stats/happy"}},
+          {"id":"happy_n","component":"Row","children":["happy_i","happy_t"],"align":"center"},
+          {"id":"happy_i","component":"Icon","name":"favorite"},
+          {"id":"happy_t","component":"Text","text":"From 318 answers","variant":"caption"},
+          {"id":"by","component":"Card","child":"by_tabs"},
+          {"id":"by_tabs","component":"Tabs","tabs":[{"title":"By channel","child":"channels"},{"title":"By team","child":"teams"}]},
+          {"id":"channels","component":"List","children":{"componentId":"line","path":"/channels"}},
+          {"id":"teams","component":"List","children":{"componentId":"line","path":"/teams"}},
+          {"id":"line","component":"Row","children":["line_n","line_o","line_s"],"align":"center"},
+          {"id":"line_n","component":"Text","text":{"@path":"name"},"weight":3},
+          {"id":"line_o","component":"Text","text":{"@path":"open"},"weight":1},
+          {"id":"line_s","component":"Text","text":{"@path":"share"},"variant":"caption"},
+          {"id":"voice","component":"AudioPlayer","url":"/media/tone.wav","description":"This week in two minutes"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"dashboard-default","value":{"updated":"Updated at 09:40","period":["week"],"stats":{"open":"### 84","time":"### 2 h 10 min","happy":"### 94 %"},"channels":[{"name":"Email","open":"51 open","share":"61 %"},{"name":"Chat","open":"22 open","share":"26 %"},{"name":"Phone","open":"11 open","share":"13 %"}],"teams":[{"name":"Billing","open":"30 open","share":"36 %"},{"name":"Accounts","open":"28 open","share":"33 %"},{"name":"Technical","open":"26 open","share":"31 %"}]}}}
+      ]
+    },
+    {
+      "id": "booking-open",
+      "group": "surfaces",
+      "page": "Booking",
+      "state": "open",
+      "name": "A booking with a dialog",
+      "opened": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"booking-open","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"booking-open","components":[
+          {"id":"root","component":"Card","child":"in"},
+          {"id":"in","component":"Column","children":["shot","title","where","facts","line","when","guests","actions"]},
+          {"id":"shot","component":"Image","url":"/media/picture-1200x400-200.svg","variant":"header","fit":"cover","description":"The harbour at dusk"},
+          {"id":"title","component":"Text","text":"## Harbour loft"},
+          {"id":"where","component":"Row","children":["where_i","where_t"],"align":"center"},
+          {"id":"where_i","component":"Icon","name":"locationOn"},
+          {"id":"where_t","component":"Text","text":"12 Quay Street, old town","variant":"caption"},
+          {"id":"facts","component":"Row","children":["f1","f1t","f2","f2t"],"align":"center"},
+          {"id":"f1","component":"Icon","name":"person"},
+          {"id":"f1t","component":"Text","text":"Up to four guests"},
+          {"id":"f2","component":"Icon","name":"star"},
+          {"id":"f2t","component":"Text","text":"4.8"},
+          {"id":"line","component":"Divider"},
+          {"id":"when","component":"DateTimeInput","label":"Arrival","enableDate":true,"min":"2027-01-01","value":{"@path":"/arrival"}},
+          {"id":"guests","component":"ChoicePicker","label":"Guests","displayStyle":"chips","options":[{"label":"1","value":"1"},{"label":"2","value":"2"},{"label":"3","value":"3"},{"label":"4","value":"4"}],"value":{"@path":"/guests"}},
+          {"id":"actions","component":"Row","children":["terms","book"],"justify":"spaceBetween","align":"center"},
+          {"id":"terms","component":"Modal","trigger":"terms_t","content":"terms_c"},
+          {"id":"terms_t","component":"Text","text":"Cancellation terms"},
+          {"id":"terms_c","component":"Text","text":"Free until 24 hours before arrival."},
+          {"id":"book","component":"Modal","trigger":"book_b","content":"confirm"},
+          {"id":"book_b","component":"Button","child":"book_t","action":{"event":{"name":"book-b"}},"variant":"primary"},
+          {"id":"book_t","component":"Text","text":"Reserve"},
+          {"id":"confirm","component":"Column","children":["c_h","c_card","c_agree","c_actions"]},
+          {"id":"c_h","component":"Text","text":"### Confirm your stay"},
+          {"id":"c_card","component":"Card","child":"c_in"},
+          {"id":"c_in","component":"Column","children":["c1","c_d","c2"]},
+          {"id":"c1","component":"Row","children":["c1a","c1b"],"justify":"spaceBetween"},
+          {"id":"c1a","component":"Text","text":"Two nights, two guests"},
+          {"id":"c1b","component":"Text","text":"240"},
+          {"id":"c_d","component":"Divider"},
+          {"id":"c2","component":"Row","children":["c2a","c2b"],"justify":"spaceBetween"},
+          {"id":"c2a","component":"Text","text":"**Total**"},
+          {"id":"c2b","component":"Text","text":"**240**"},
+          {"id":"c_agree","component":"CheckBox","label":"I have read the cancellation terms","value":{"@path":"/agreed"}},
+          {"id":"c_actions","component":"Row","children":["c_pay"],"justify":"end"},
+          {"id":"c_pay","component":"Button","child":"c_pay_t","action":{"event":{"name":"reserve","context":{"arrival":{"@path":"/arrival"},"guests":{"@path":"/guests"}}}},"variant":"primary","@checks":[{"condition":{"@path":"/agreed"},"message":"Tick the box above first"}]},
+          {"id":"c_pay_t","component":"Text","text":"Reserve and pay later"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"booking-open","value":{"arrival":"2027-03-14","guests":["2"],"agreed":false}}}
+      ]
+    },
+    {
+      "id": "approval-default",
+      "group": "surfaces",
+      "page": "Approval",
+      "state": "default",
+      "name": "A message with an approval",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"approval-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"approval-default","components":[
+          {"id":"root","component":"Column","children":["head","what","detail","seen","actions"]},
+          {"id":"head","component":"Row","children":["head_i","head_t"],"align":"center"},
+          {"id":"head_i","component":"Icon","name":"warning"},
+          {"id":"head_t","component":"Text","text":"### Publish the price list?"},
+          {"id":"what","component":"Text","text":"I have updated **14 prices** from the sheet you sent. Publishing replaces the list that customers see now."},
+          {"id":"detail","component":"Card","child":"detail_c"},
+          {"id":"detail_c","component":"Column","children":["d1","d_line","d2","d3"]},
+          {"id":"d1","component":"Row","children":["d1a","d1b"],"justify":"spaceBetween"},
+          {"id":"d1a","component":"Text","text":"Changes","variant":"caption"},
+          {"id":"d1b","component":"Text","text":"14 prices, 2 new products"},
+          {"id":"d_line","component":"Divider"},
+          {"id":"d2","component":"Row","children":["d2a","d2b"],"justify":"spaceBetween"},
+          {"id":"d2a","component":"Text","text":"Takes effect","variant":"caption"},
+          {"id":"d2b","component":"Text","text":"At once"},
+          {"id":"d3","component":"Row","children":["d3a","d3b"],"justify":"spaceBetween"},
+          {"id":"d3a","component":"Text","text":"Can be undone","variant":"caption"},
+          {"id":"d3b","component":"Text","text":"For 30 days"},
+          {"id":"seen","component":"CheckBox","label":"I have looked at the changes","value":{"@path":"/seen"}},
+          {"id":"actions","component":"Row","children":["deny","approve"],"justify":"end"},
+          {"id":"deny","component":"Button","child":"deny_t","action":{"event":{"name":"answer","context":{"approved":false}}}},
+          {"id":"deny_t","component":"Text","text":"Not now"},
+          {"id":"approve","component":"Button","child":"approve_t","action":{"event":{"name":"answer","context":{"approved":true}}},"variant":"primary","@checks":[{"condition":{"@path":"/seen"},"message":"Look at the changes first"}]},
+          {"id":"approve_t","component":"Text","text":"Publish"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"approval-default","value":{"seen":false}}}
+      ]
+    },
+    {
+      "id": "accessibility-text-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "text-label",
+      "name": "A label on a text: a group with that name",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-text-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-text-label","components":[
+          {"id":"root","component":"Text","text":"Some words","@accessibility":{"label":"Note"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-text-live",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "text-live",
+      "name": "A live region: what changes in it is read out",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-text-live","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-text-live","components":[
+          {"id":"root","component":"Text","text":{"@path":"/progress"},"@accessibility":{"live":"polite"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-text-live","value":{"progress":"3 of 5 done"}}}
+      ]
+    },
+    {
+      "id": "accessibility-hidden",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "hidden",
+      "name": "Hidden from a screen reader: drawn, and nobody can use it",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-hidden","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-hidden","components":[
+          {"id":"root","component":"Row","children":["hidden","shown"]},
+          {"id":"hidden","component":"Column","children":["hidden_title","hidden_button","hidden_field","hidden_check","hidden_size","hidden_line"],"weight":1},
+          {"id":"hidden_title","component":"Text","text":"Hidden from a screen reader","variant":"caption"},
+          {"id":"hidden_button","component":"Button","child":"hidden_word","action":{"event":{"name":"save"}},"variant":"primary","@accessibility":{"hidden":true}},
+          {"id":"hidden_word","component":"Text","text":"Save changes"},
+          {"id":"hidden_field","component":"TextField","label":"Name","value":"Ada Lovelace","@accessibility":{"hidden":true}},
+          {"id":"hidden_check","component":"CheckBox","label":"I agree","value":true,"@accessibility":{"hidden":true}},
+          {"id":"hidden_size","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":["m"],"displayStyle":"chips","@accessibility":{"hidden":true}},
+          {"id":"hidden_line","component":"Row","children":["hidden_icon","hidden_text"],"align":"center"},
+          {"id":"hidden_icon","component":"Icon","name":"star","@accessibility":{"hidden":true}},
+          {"id":"hidden_text","component":"Text","text":"Favourite","@accessibility":{"hidden":true}},
+          {"id":"shown","component":"Column","children":["shown_title","shown_button","shown_field","shown_check","shown_size","shown_line"],"weight":1},
+          {"id":"shown_title","component":"Text","text":"As always","variant":"caption"},
+          {"id":"shown_button","component":"Button","child":"shown_word","action":{"event":{"name":"save"}},"variant":"primary"},
+          {"id":"shown_word","component":"Text","text":"Save changes"},
+          {"id":"shown_field","component":"TextField","label":"Name","value":"Ada Lovelace"},
+          {"id":"shown_check","component":"CheckBox","label":"I agree","value":true},
+          {"id":"shown_size","component":"ChoicePicker","label":"Size","options":[{"label":"Small","value":"s"},{"label":"Medium","value":"m"},{"label":"Large","value":"l"}],"value":["m"],"displayStyle":"chips"},
+          {"id":"shown_line","component":"Row","children":["shown_icon","shown_text"],"align":"center"},
+          {"id":"shown_icon","component":"Icon","name":"star"},
+          {"id":"shown_text","component":"Text","text":"Favourite"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-image-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "image-label",
+      "name": "A label on a picture, in place of its description",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-image-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-image-label","components":[
+          {"id":"root","component":"Image","url":"/media/picture-600x400-200.svg","description":"Hills under a pale sun","@accessibility":{"label":"Logo"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-icon-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "icon-label",
+      "name": "A label on an icon, which is decoration without one",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-icon-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-icon-label","components":[
+          {"id":"root","component":"Icon","name":"star","@accessibility":{"label":"Favourite"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-video",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "video",
+      "name": "A label and a description on a film",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-video","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-video","components":[
+          {"id":"root","component":"Video","url":"/media/tone.wav","posterUrl":"/media/picture-1280x720-250.svg","@accessibility":{"label":"How it works","description":"Two minutes."}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-audio-player-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "audio-player-label",
+      "name": "A label on a player, over its description",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-audio-player-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-audio-player-label","components":[
+          {"id":"root","component":"AudioPlayer","url":"/media/tone.wav","description":"The call","@accessibility":{"label":"Call of Monday"}}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-card-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "card-label",
+      "name": "A label and a description on a card: a group",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-card-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-card-label","components":[
+          {"id":"root","component":"Card","child":"a","@accessibility":{"label":"Your trip","description":"Two days."}},
+          {"id":"a","component":"Text","text":"Lisbon"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-icon-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-icon-label",
+      "name": "A label on a button with an icon alone",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-icon-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-icon-label","components":[
+          {"id":"root","component":"Button","child":"icon","action":{"event":{"name":"save"}},"@accessibility":{"label":"Your cart"}},
+          {"id":"icon","component":"Icon","name":"shoppingCart"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-label-more",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-label-more",
+      "name": "A label that says more than the words on the button",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-label-more","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-label-more","components":[
+          {"id":"root","component":"Button","child":"word","action":{"event":{"name":"save"}},"@accessibility":{"label":"Save changes to the trip"}},
+          {"id":"word","component":"Text","text":"Save changes"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-label-other",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-label-other",
+      "name": "A label that says something else: the words on the button are read after it",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-label-other","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-label-other","components":[
+          {"id":"root","component":"Button","child":"word","action":{"event":{"name":"save"}},"@accessibility":{"label":"Cancel"}},
+          {"id":"word","component":"Text","text":"Save changes"}
+        ]}}
+      ]
+    },
+    {
+      "id": "accessibility-button-label-disabled",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "button-label-disabled",
+      "name": "A label and a description on a button that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-button-label-disabled","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-button-label-disabled","components":[
+          {"id":"root","component":"Button","child":"word","action":{"event":{"name":"save"}},"@checks":[{"condition":{"@path":"/ok"},"message":"Accept the terms first."}],"@accessibility":{"label":"Save changes now","description":"Agent description."}},
+          {"id":"word","component":"Text","text":"Save changes"}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-button-label-disabled","value":{"ok":false}}}
+      ]
+    },
+    {
+      "id": "accessibility-text-field-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "text-field-wrong",
+      "name": "A label and a description on a field that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-text-field-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-text-field-wrong","components":[
+          {"id":"root","component":"TextField","label":"Name","value":{"@path":"/name"},"placeholder":"Ada","@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-text-field-wrong","value":{"ok":false,"name":"Bob"}}}
+      ]
+    },
+    {
+      "id": "accessibility-check-box-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "check-box-wrong",
+      "name": "A label and a description on a checkbox that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-check-box-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-check-box-wrong","components":[
+          {"id":"root","component":"CheckBox","label":"I agree","value":{"@path":"/yes"},"@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-check-box-wrong","value":{"ok":false,"yes":true}}}
+      ]
+    },
+    {
+      "id": "accessibility-choice-picker-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "choice-picker-wrong",
+      "name": "A label and a description on choices that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-choice-picker-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-choice-picker-wrong","components":[
+          {"id":"root","component":"ChoicePicker","label":"Fruit","options":[{"label":"Apple","value":"apple"},{"label":"Pear","value":"pear"},{"label":"Plum","value":"plum"}],"value":{"@path":"/fruit"},"variant":"mutuallyExclusive","@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-choice-picker-wrong","value":{"ok":false,"fruit":["pear"]}}}
+      ]
+    },
+    {
+      "id": "accessibility-choice-picker-filter",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "choice-picker-filter",
+      "name": "A label on choices without one: the field over them has it too",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-choice-picker-filter","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-choice-picker-filter","components":[
+          {"id":"root","component":"ChoicePicker","options":[{"label":"Apple","value":"apple"},{"label":"Pear","value":"pear"},{"label":"Plum","value":"plum"}],"value":{"@path":"/fruit"},"filterable":true,"@accessibility":{"label":"Your fruit"}}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-choice-picker-filter","value":{"fruit":[]}}}
+      ]
+    },
+    {
+      "id": "accessibility-slider-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "slider-wrong",
+      "name": "A label and a description on a slider that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-slider-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-slider-wrong","components":[
+          {"id":"root","component":"Slider","label":"Volume","min":0,"max":10,"steps":10,"value":{"@path":"/level"},"@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-slider-wrong","value":{"ok":false,"level":4}}}
+      ]
+    },
+    {
+      "id": "accessibility-date-time-input-wrong",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "date-time-input-wrong",
+      "name": "A label and a description on a date that a rule refuses",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-date-time-input-wrong","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-date-time-input-wrong","components":[
+          {"id":"root","component":"DateTimeInput","label":"Day","enableDate":true,"enableTime":false,"value":{"@path":"/day"},"@accessibility":{"label":"Agent label","description":"Agent description."},"@checks":[{"condition":{"@path":"/ok"},"message":"That does not fit."}]}
+        ]}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"accessibility-date-time-input-wrong","value":{"ok":false,"day":"2026-12-24"}}}
+      ]
+    },
+    {
+      "id": "accessibility-tabs-label",
+      "group": "renderer",
+      "page": "Accessibility",
+      "state": "tabs-label",
+      "name": "A label on tabs",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"accessibility-tabs-label","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"accessibility-tabs-label","components":[
+          {"id":"root","component":"Tabs","tabs":[{"title":"Trip","child":"a"},{"title":"Cost","child":"b"}],"@accessibility":{"label":"Your plan"}},
+          {"id":"a","component":"Text","text":"Lisbon"},
+          {"id":"b","component":"Text","text":"300"}
+        ]}}
+      ]
+    },
+    {
+      "id": "arriving-open",
+      "group": "renderer",
+      "page": "Arriving",
+      "state": "arriving",
+      "name": "Arriving: room is kept for two parts that the agent gave a height, and none for a third",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"arriving-open","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-open","components":[
+          {"id":"root","component":"Column","children":["title","summary","figures","sources","actions"],"@metadata":{"extensions":{"dev_getforma_placeholder":{"version":1,"lines":{"summary":3,"figures":8}}}}},
+          {"id":"title","component":"Text","text":"## Support in week 51"},
+          {"id":"actions","component":"Row","children":["open"]},
+          {"id":"open","component":"Button","child":"open_word","action":{"event":{"name":"open"}}},
+          {"id":"open_word","component":"Text","text":"Open the report"}
+        ]}}
+      ]
+    },
+    {
+      "id": "arriving-ended",
+      "group": "renderer",
+      "page": "Arriving",
+      "state": "incomplete",
+      "name": "The run is over, and two parts never came",
+      "ended": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"arriving-ended","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-ended","components":[
+          {"id":"root","component":"Column","children":["title","summary","figures","sources","actions"],"@metadata":{"extensions":{"dev_getforma_placeholder":{"version":1,"lines":{"summary":3,"figures":8}}}}},
+          {"id":"title","component":"Text","text":"## Support in week 51"},
+          {"id":"actions","component":"Row","children":["open"]},
+          {"id":"open","component":"Button","child":"open_word","action":{"event":{"name":"open"}}},
+          {"id":"open_word","component":"Text","text":"Open the report"}
+        ]}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-ended","components":[
+          {"id":"summary","component":"Text","text":"Tickets fell by a fifth. Most of them were about the new invoices, and nine in ten were answered within a day."}
+        ]}}
+      ]
+    },
+    {
+      "id": "arriving-failed",
+      "group": "renderer",
+      "page": "Arriving",
+      "state": "failed",
+      "name": "The run is over, and the root never came",
+      "ended": true,
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"arriving-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"arriving-failed","components":[
+          {"id":"title","component":"Text","text":"## Support in week 51"}
+        ]}}
+      ]
+    },
+    {
+      "id": "status-building",
+      "group": "renderer",
+      "page": "Status",
+      "state": "building",
+      "name": "After a surface, another one is being made",
+      "statuses": [{"messageId":"chart","status":"building"}],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"status-building","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"status-building","components":[
+          {"id":"root","component":"Text","text":"The plan for Thursday is ready. A chart of the costs comes next."}
+        ]}}
+      ]
+    },
+    {
+      "id": "status-failed",
+      "group": "renderer",
+      "page": "Status",
+      "state": "failed",
+      "name": "After a surface, another one could not be made",
+      "statuses": [{"messageId":"chart","status":"failed"}],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"status-failed","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"status-failed","components":[
+          {"id":"root","component":"Text","text":"The plan for Thursday is ready. A chart of the costs comes next."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-default",
+      "group": "renderer",
+      "page": "Question",
+      "state": "default",
+      "name": "A yes or a no",
+      "questions": [
+        {"id":"send","reason":"approval","message":"Shall I send the report to the whole team?"}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-default","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-default","components":[
+          {"id":"root","component":"Text","text":"The report of March is ready. Three people have read it."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-form",
+      "group": "renderer",
+      "page": "Question",
+      "state": "form",
+      "name": "A detail of each kind",
+      "questions": [
+        {"id":"book","reason":"details","message":"Shall I book the train to Porto?","responseSchema":{
+          "type":"object","title":"Your booking","required":["name","window","day"],
+          "properties":{
+            "name":{"type":"string","title":"Name","description":"As in your passport"},
+            "day":{"type":"string","format":"date","title":"Day"},
+            "window":{"type":"boolean","title":"A seat at the window"},
+            "meals":{"type":"array","title":"Meals","items":{"enum":["Breakfast","Lunch","Dinner"]},"default":["Breakfast"]},
+            "note":{"title":"Note","anyOf":[{"type":"string","maxLength":500},{"type":"null"}],"default":null}
+          }}}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-form","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-form","components":[
+          {"id":"root","component":"Text","text":"The night train to Porto has two seats left."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-several",
+      "group": "renderer",
+      "page": "Question",
+      "state": "several",
+      "name": "Two questions, and one of them says nothing",
+      "questions": [
+        {"id":"spring","reason":"approval","message":"Delete the spring report?","responseSchema":{"type":"object","properties":{"copies":{"type":"object","properties":{}}}}},
+        {"id":"tool","reason":"tool_call"}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-several","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-several","components":[
+          {"id":"root","component":"Text","text":"Both reports are from last year."}
+        ]}}
+      ]
+    },
+    {
+      "id": "question-rtl",
+      "group": "renderer",
+      "page": "Question",
+      "state": "rtl",
+      "name": "A question from right to left",
+      "direction": "rtl",
+      "questions": [
+        {"id":"send","reason":"approval","message":"هل أرسل التقرير إلى الفريق كله؟"}
+      ],
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"question-rtl","catalogId":"https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json"}},
+        {"version":"1.0","updateComponents":{"surfaceId":"question-rtl","components":[
+          {"id":"root","component":"Text","text":"تقرير مارس جاهز."}
+        ]}}
+      ]
+    }
+  ]
+}

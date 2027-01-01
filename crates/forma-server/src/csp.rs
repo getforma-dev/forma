@@ -282,7 +282,7 @@ pub(crate) fn report_only_policy() -> Option<String> {
 /// What a handler may add to a page's policy, and nothing else.
 ///
 /// The strict policy ([`build_csp_header`]) is the floor. A page that needs
-/// another image or frame source, a form target, or a login popup adds it
+/// another image, media or frame source, a form target, or a login popup adds it
 /// here; it cannot remove a directive, loosen `script-src` or `style-src`,
 /// or write the policy as text. The same builder names the application's
 /// reporting endpoint ([`PolicyExtensions::report_to`]) and relaxes Trusted
@@ -308,13 +308,18 @@ pub(crate) fn report_only_policy() -> Option<String> {
 /// let login = PolicyExtensions::new()
 ///     .form_action("https://idp.example.com")
 ///     .allow_popups();
-/// # let _ = (console, login);
+/// // A page that plays its own recordings and those of a media host.
+/// let player = PolicyExtensions::new()
+///     .media_src("'self'")
+///     .media_src("https://media.example.com");
+/// # let _ = (console, login, player);
 /// ```
 ///
 /// Verified by: crates/forma-server/tests/internal_renderer/page_response.rs > "no_policy_extension_yields_a_response_without_the_policy"
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PolicyExtensions {
     img_src: Vec<String>,
+    media_src: Vec<String>,
     frame_src: Vec<String>,
     form_action: Vec<String>,
     allow_popups: bool,
@@ -333,6 +338,17 @@ impl PolicyExtensions {
     #[must_use]
     pub fn img_src(mut self, source: impl Into<String>) -> Self {
         self.img_src.push(source.into());
+        self
+    }
+
+    /// Allow audio and video from `source`. The strict policy names no
+    /// `media-src`, so they fall back to `default-src 'none'` and load from
+    /// nowhere, the application's own origin included. The first extension adds
+    /// the directive with that source alone: name `'self'` for the application's
+    /// own files. The poster of a video is an image ([`PolicyExtensions::img_src`]).
+    #[must_use]
+    pub fn media_src(mut self, source: impl Into<String>) -> Self {
+        self.media_src.push(source.into());
         self
     }
 
@@ -598,8 +614,9 @@ pub(crate) fn page_policy(
     nonce: &CspNonce,
     extensions: &PolicyExtensions,
 ) -> Result<PagePolicy, PolicyError> {
-    let added: [(&'static str, &[String]); 3] = [
+    let added: [(&'static str, &[String]); 4] = [
         ("img-src", &extensions.img_src),
+        ("media-src", &extensions.media_src),
         ("frame-src", &extensions.frame_src),
         ("form-action", &extensions.form_action),
     ];
@@ -1368,6 +1385,8 @@ mod tests {
         for (directive, source) in [
             ("img-src", "data:"),
             ("img-src", "blob:"),
+            ("media-src", "data:"),
+            ("media-src", "blob:"),
             ("frame-src", "blob:"),
             ("frame-src", "'self'"),
             ("frame-src", "https:"),
@@ -1422,6 +1441,7 @@ mod tests {
             &nonce,
             &PolicyExtensions::new()
                 .img_src("https:")
+                .media_src("https:")
                 .frame_src("'self'")
                 .form_action("https://idp.example.com")
                 .allow_popups()

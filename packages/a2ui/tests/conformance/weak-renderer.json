@@ -1,0 +1,5 @@
+{
+ "conformance/core/adapter_conformance.yaml": [
+  "multi_catalog_mixed_surface_rendering"
+ ]
+}

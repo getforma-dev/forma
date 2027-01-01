@@ -391,11 +391,31 @@ local or single hosted run does not establish N7. A qualifying 20-command campai
 must time this normal entrypoint and retain the admitted mode and every original
 outcome, without mixing serial fallbacks or replacing failed observations.
 The maintainer [waived the extra campaign for 3.2.0](release/3.2-PERFORMANCE-DECISION.md);
-ordinary CI still runs this complete entrypoint, and no N7 pass is claimed.
+ordinary CI still runs every stage of this entrypoint, and no N7 pass is claimed.
+
+**In CI the command runs in two jobs side by side**, `check` and `check-agent-ui`.
+`npm run check` alone stays the whole of it, for a person and for a release.
+
+| Job | Command | Stages |
+|---|---|---|
+| `check` | `npm run check -- framework` | everything but the row below |
+| `check-agent-ui` | `npm run check -- agent-ui` | the crates `forma-ag-ui` and `forma-a2ui` with all features; the unit tests of `packages/ag-ui`, `packages/a2ui` and `packages/a2ui-data`; their types, sizes, guards and browser tests; the interop tests |
+
+Both install and build the npm packages. There is one list, the `stages` of
+[check-scheduler-workload.json](../scripts/check-scheduler-workload.json): each stage
+names its part or parts, and one that does work of both is split into a piece for each.
+A stage in neither part, or in no list, is refused before any work starts, and
+[check-parts.test.mjs](../scripts/check-parts.test.mjs) holds that both parts together
+are what the one command runs. A part always runs its stages one after the other: the
+overlapping schedule above is for the whole command. The log gives the time of each
+stage and, at the end, the stages of the other job.
+
+The number of browser tests of `packages/a2ui` that run at once is two, and CI sets its
+own in `FORMA_A2UI_BROWSER_WORKERS` ([ci.yml](../.github/workflows/ci.yml)).
 
 | Gate | Current owner |
 |---|---|
-| Workspace builds, unit tests, core/router types and packaging | `npm run check` builds/tests all five coordinated npm packages, the three Rust crates and the four experimental agent UI members, whose own checks are `scripts/agent-ui-*`. Published 3.0/3.1 records retain their original four-npm-package scope. |
+| Workspace builds, unit tests, core/router types and packaging | `npm run check` builds/tests all five coordinated npm packages, the three Rust crates and the five experimental agent UI members, whose own checks are `scripts/agent-ui-*`. Published 3.0/3.1 records retain their original four-npm-package scope. |
 | Optional native navigation | The integrated native fixture runs Chromium and the pinned paired size gate; engine qualification repeats it in Firefox/WebKit. Packed P17 additionally runs the native-router starter against candidate archives. |
 | Compiler/native FMIR contract and typed props | The integrated command regenerates the compiler corpus, checks the native fixtures and runs reader tests. |
 | Native/browser parity and values | Blocking parity and generated value-rule checks run against actual compiler, native walker and browser products. |

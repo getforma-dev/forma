@@ -11,6 +11,8 @@ export interface SsrEntryProduct {
   readonly irHash: string;
   readonly browserRequired: boolean;
   readonly navigationOutlet?: string | null;
+  /** The page has a place that a server fills (`data-forma-place`). Absent when it has none. */
+  readonly hasPlace?: boolean;
   readonly islands: readonly Readonly<{ name: string; mode: 'ssr' | 'browserOnly'; declaration?: string; contract?: string }>[];
 }
 
@@ -29,6 +31,7 @@ export function recordSsrEntryProduct(result: BuildResult, output: OutputFile,
   const product: SsrEntryProduct = Object.freeze({
     page: input.page, mode: 'ssr', sourceEntry: input.sourceEntry, browserEntry: input.browserEntry,
     ...(input.navigationOutlet !== undefined ? { navigationOutlet: input.navigationOutlet } : {}),
+    ...(input.hasPlace ? { hasPlace: true } : {}),
     irFile: output.path, irHash: digest(output.contents), browserRequired: islands.length > 0, islands,
   });
   contributions.set(result, Object.freeze([...previous, Object.freeze({ product, output })]));

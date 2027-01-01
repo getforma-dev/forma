@@ -3,14 +3,16 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { generateManifest } from '../src/manifest';
+import { assembleRoute, formatSizeReport, REPORT_CEILINGS } from '../src/route-size';
 import type { BuildConfig } from '../src/types';
 import type { EntryProducts } from '../src/entry-products';
 
+const ONE = { raw: 1, gzip: 1, brotli: 1 };
 const roots: string[] = [];
 afterEach(() => roots.splice(0).forEach(root => rmSync(root, { recursive: true, force: true })));
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'forma-static-manifest-')); roots.push(root);
-  for (const file of ['home.hash.ir', 'style.hash.css', 'font.woff2', 'extra.hash.js']) writeFileSync(join(root, file), file);
+  for (const file of ['home.hash.ir', 'style.hash.css', 'font.woff2', 'extra.hash.js', 'chunk.js']) writeFileSync(join(root, file), file);
   const config: BuildConfig = { outputDir: root, app: 'static-fixture', ssr: true,
     entryPoints: [{ entry: join(root, 'home.ts'), outfile: 'home.js' }, { entry: join(root, 'extra.ts'), outfile: 'extra.js', ssr: false }],
     routes: { '/': { js: ['home'], css: ['style'] } } };
@@ -29,11 +31,37 @@ it('retains configured native ownership and CSS/fonts when its accepted browser 
   expect(manifest.aliases['home.js']).toBeUndefined();
   expect(manifest.assets['home.hash.ir'].integrity).toMatch(/^sha384-/);
 });
-it.each(['extra-script', 'server-inlined'] as const)('refuses a contradictory static %s instead of claiming zero JS', kind => {
+it('never says of a page that has a script that it has none', () => {
   const { config, products, assets } = fixture();
-  if (kind === 'extra-script') config.routes['/'].js.push('extra');
-  else config.serverInlined = ['home.js'];
-  expect(() => generateManifest(config, assets, {}, new Set(), products)).toThrow('BUILD-611');
+  config.routes['/'].js.push('extra');
+  config.routes['/plain'] = { js: ['home'], css: ['style'] };
+  const { manifest, classes } = generateManifest(config, assets, { 'extra.hash.js': ['chunk.js'] }, new Set(), products);
+  // The scripts of the page, and not its own entry, which has no browser output.
+  expect(manifest.routes['/']).toMatchObject({ mode: 'ssr', ir: 'home.hash.ir', js: ['extra.hash.js'], modulepreload: ['chunk.js'] });
+  expect(manifest.routes['/plain']).toMatchObject({ mode: 'ssr', ir: 'home.hash.ir', js: [] });
+  expect(manifest.routes['/plain'].modulepreload).toBeUndefined();
+  expect(classes).toEqual({ '/': 'page-script', '/plain': 'no-interactive-region' });
+
+  const files = [{ file: 'extra.hash.js', ...ONE, forma: ONE }];
+  const [scripted, plain] = [assembleRoute('/', classes['/'], false, files, ONE), assembleRoute('/plain', classes['/plain'], false, [], ONE)];
+  expect([scripted.javascript.gzip, plain.javascript.gzip]).toEqual([2, 0]);
+  const printed = formatSizeReport({ version: 1, ceilings: REPORT_CEILINGS, routes: [scripted, plain] });
+  expect(printed.find(line => line.includes('/ '))).toMatch(/page script .*JavaScript 2 of 76,800 B.* extra\.hash\.js$/);
+  expect(printed.filter(line => line.endsWith('no JavaScript'))).toEqual([expect.stringContaining('/plain')]);
+});
+it.each([[['home']], [['home', 'extra']]])('refuses to inline the entry of a page without an island, which has no browser output: %j', js => {
+  const { config, products, assets } = fixture();
+  config.routes['/'].js = js;
+  config.serverInlined = ['home.js'];
+  expect(() => generateManifest(config, assets, {}, new Set(), products)).toThrow('BUILD-611 static route / cannot inline its own entry (serverInlined)');
+  // A script of the page may be inlined, as beside an island.
+  config.serverInlined = ['extra.js'];
+  expect(generateManifest(config, assets, {}, new Set(), products).manifest.routes['/'].js).toEqual(js.slice(1).map(() => 'extra.hash.js'));
+});
+it('refuses a second server-rendered entry as the script of a page without an island', () => {
+  const { config, products, assets } = fixture();
+  config.entryPoints[1].ssr = true; config.routes['/'].js.push('extra');
+  expect(() => generateManifest(config, assets, {}, new Set(), products)).toThrow('BUILD-611 route / selects a native entry outside its primary owner');
 });
 it('does not infer static or Browser mode when native product metadata is missing', () => {
   const { config, assets } = fixture();

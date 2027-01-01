@@ -40,8 +40,18 @@ forma_check_stage() {
       cargo test --locked --workspace
       ;;
     s08)
+      # Its two pieces run in two jobs in CI (check-scheduler-workload.json).
+      forma_check_stage s08-framework
+      forma_check_stage s08-agent-ui
+      ;;
+    s08-framework)
       step "cargo test --locked -p forma-server --all-features"
       cargo test --locked -p forma-server --all-features
+      ;;
+    s08-agent-ui)
+      step "cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features"
+      # The bridge, the model kit and both example servers are behind features.
+      cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features
       ;;
     s09)
       step "actual renderer 3.1 accepts older writers and refuses 3.2 before bind"
@@ -52,7 +62,7 @@ forma_check_stage() {
       cargo doc --locked --workspace --no-deps
       ;;
     s11)
-      step "npm run build (compiler, build, core, router, ag-ui, a2ui, create-app)"
+      step "npm run build (compiler, build, core, router, ag-ui, a2ui, a2ui-data, create-app)"
       # Keep npm run build's dependency order. Only this shell and its explicitly
       # sourced subshells know which fresh builds succeeded; no exported skip flag.
       source scripts/check-builds.sh
@@ -62,11 +72,22 @@ forma_check_stage() {
       forma_check_build_package packages/router dist/index.js dist/index.d.ts
       forma_check_build_package packages/ag-ui dist/index.js dist/index.d.ts
       forma_check_build_package packages/a2ui dist/index.js dist/index.d.ts
+      forma_check_build_package packages/a2ui-data dist/index.js dist/index.d.ts dist/views.json
       forma_check_build_package packages/create-app dist/index.js
       ;;
     s12)
       step "npm test --workspaces"
+      # Every workspace. The two pieces below are the same workspaces, for two
+      # jobs in CI; scripts/check-parts.test.mjs compares them.
       npm test --workspaces
+      ;;
+    s12-framework)
+      step "npm test: core, router, compiler, build, create-app"
+      npm test -w packages/core -w packages/router -w packages/compiler -w packages/build -w packages/create-app
+      ;;
+    s12-agent-ui)
+      step "npm test: ag-ui, a2ui, a2ui-data"
+      npm test -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       ;;
     s13)
       step "declared props: compiler bytes match the native typed-handler fixtures"
@@ -126,7 +147,7 @@ forma_check_stage() {
       ;;
     s23)
       step "e2e lanes: fixtures, the SSR site, the preview frame, the fixture applications"
-      node --test scripts/check-builds.test.mjs
+      node --test scripts/check-builds.test.mjs scripts/check-parts.test.mjs
       node --test e2e/performance/build/measurement.test.mjs
       node --test scripts/sync-fixtures.test.mjs
       # Subshells inherit the private build state and isolate fixture cwd/variables.
@@ -181,16 +202,22 @@ forma_check_stage() {
       npx playwright test --config e2e/ssr/indexed-products.config.ts --project=chromium --workers=1 --grep 'indexed products: complete public set' --output test-results/indexed-chromium
       ;;
     s32)
-      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs"
-      npm run typecheck -w packages/ag-ui -w packages/a2ui
-      npm run check:pack -w packages/ag-ui -w packages/a2ui
+      step "agent UI: types, packed public exports, sizes, source guard, inventory and vendored specs, the renderer in Chromium"
+      npm run typecheck -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
+      npm run check:pack -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       node scripts/agent-ui-size.mjs
       node --test scripts/agent-ui-*.test.mjs
+      npm run test:browser -w packages/a2ui -w packages/a2ui-data
+      ;;
+    s33)
+      step "agent UI: the official AG-UI schema and client against our producer and reader"
+      (cd e2e/agent-ui && npm ci --ignore-scripts --no-audit --no-fund)
+      node --test e2e/agent-ui/*.test.mjs
       ;;
     s12-overlap)
       step "npm test workspaces: core correctness partition, then the remaining packages"
       node scripts/check-core-partition.mjs unit overlap
-      npm test -w packages/router -w packages/compiler -w packages/build -w packages/create-app -w packages/ag-ui -w packages/a2ui
+      npm test -w packages/router -w packages/compiler -w packages/build -w packages/create-app -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
       ;;
     s12-exclusive)
       step "exclusive core unit resource guards"

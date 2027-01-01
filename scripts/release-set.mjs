@@ -15,7 +15,7 @@ import { FINAL_WAIVER_GATES, validateFinalWaiverGate } from './release-final-wai
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 import { NPM_PACKAGES, CRATE_PACKAGES, npmPackagesForVersion, ROUTER_PACKAGE_SET } from './release-package-inventory.mjs';
-import { COORDINATED_CARGO_SELECTION, EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
+import { COORDINATED_CARGO_SELECTION, EXPERIMENTAL_CRATES, EXPERIMENTAL_NPM_PACKAGES } from './experimental-line.mjs';
 export const NPM = NPM_PACKAGES;
 export const CRATES = CRATE_PACKAGES;
 // Pre-release counters start at 1: the first alpha is -alpha.1, never -alpha.0.
@@ -144,12 +144,17 @@ export function versionFiles(root, version, { legacyInventory = false } = {}) {
   assert(/\[workspace.package\]\s*\nversion = "[^"]+"/.test(cargo));
   cargo = cargo.replace(/(\[workspace.package\]\s*\nversion = ")[^"]+"/, `$1${version}"`);
   files.set('Cargo.toml', cargo);
+  const follow = text => text.replace(/^(forma-(?:ir|ir-derive|server)\s*=\s*\{[^\n]*?version\s*=\s*")[^"]+"/gm, `$1=${version}"`);
   for (const name of CRATES) {
     const path = `crates/${name}/Cargo.toml`;
-    let text = read(path);
-    text = text.replace(/^(version = ")[^"]+"/m, `$1${version}"`);
-    text = text.replace(/^(forma-(?:ir|ir-derive|server)\s*=\s*\{[^\n]*?version\s*=\s*")[^"]+"/gm, `$1=${version}"`);
-    files.set(path, text);
+    files.set(path, follow(read(path).replace(/^(version = ")[^"]+"/m, `$1${version}"`)));
+  }
+  // An experimental crate keeps its own version, and what it asks of the coordinated crates follows: Cargo refuses a
+  // workspace with a member that asks for another version than the one beside it. Sources from before the line have none.
+  for (const path of EXPERIMENTAL_CRATES.map(name => `crates/${name}/Cargo.toml`)) {
+    if (!existsSync(join(root, path))) continue;
+    const text = read(path), next = follow(text);
+    if (next !== text) files.set(path, next);
   }
   for (const name of npm) {
     const path = `packages/${name}/package.json`, p = JSON.parse(read(path));

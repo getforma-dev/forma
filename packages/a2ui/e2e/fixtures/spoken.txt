@@ -1,0 +1,1180 @@
+text-default:
+  StaticText "The quarterly report is ready. Three teams finished ahead of plan."
+text-caption:
+  StaticText "Invoice 2041 was paid in full."
+  StaticText "Updated two minutes ago"
+text-markdown:
+  heading "Release notes"
+    StaticText "Release notes"
+  StaticText "Version "
+  strong
+    StaticText "2.4"
+  StaticText " is out. It is "
+  emphasis
+    StaticText "faster"
+  StaticText " and adds "
+  code
+    StaticText "export"
+  StaticText "."
+  heading "What changed"
+    StaticText "What changed"
+  list
+    listitem
+      ListMarker "• "
+      StaticText "Reports open in under a second"
+    listitem
+      ListMarker "• "
+      StaticText "Export to CSV"
+      list
+        listitem
+          ListMarker "◦ "
+          StaticText "with or without headers"
+    listitem
+      ListMarker "• "
+      StaticText "Twelve fixes"
+  heading "To upgrade"
+    StaticText "To upgrade"
+  list
+    listitem
+      ListMarker "1. "
+      StaticText "Stop the service"
+    listitem
+      ListMarker "2. "
+      StaticText "Run the installer"
+  code
+    StaticText "service stop
+install --version 2.4"
+  heading "Known limits"
+    StaticText "Known limits"
+  StaticText "Exports stop at one million rows."
+  heading "Support"
+    StaticText "Support"
+  heading "Until March 2027"
+    StaticText "Until March 2027"
+text-lines:
+  StaticText "Harbour Office
+12 Quay Street
+Bristol BS1 4DH"
+text-long:
+  StaticText "When a surface is narrow the text wraps, and it keeps wrapping for as long as there are words. Nothing is cut off and nothing runs out of the frame, however long the sentence gets, because a person cannot read what is not on the screen and should never have to scroll sideways for a paragraph."
+  StaticText "https://example.com/a/very/long/address/that/has/no/spaces/anywhere/in/it/and/goes/on/for/quite/a/while/report-2026-12-24.pdf"
+text-empty:
+text-rtl:
+  StaticText "التقرير الفصلي جاهز. ثلاثة فرق أنهت العمل قبل الموعد."
+  StaticText "آخر تحديث قبل دقيقتين"
+image-default:
+  image "Hills at dusk"
+image-variants:
+  image "App icon"
+  image "Portrait"
+  image "Small feature"
+  image "Header"
+  image "Large feature"
+image-fit:
+  image "contain"
+  StaticText "contain"
+  image "cover"
+  StaticText "cover"
+  image "fill"
+  StaticText "fill"
+  image "none"
+  StaticText "none"
+  image "scaleDown"
+  StaticText "scaleDown"
+image-loading:
+  image "A picture that takes long"
+image-failed:
+  image "Chart of sales by month"
+  image "Ada"
+image-absent:
+  image "No picture was sent"
+image-rtl:
+  image "صورة"
+  StaticText "ليلى حداد"
+icon-default:
+  StaticText "Home"
+icon-all:
+icon-path:
+  StaticText "Drawn from a path in the message"
+icon-sizes:
+  heading "In a heading"
+    StaticText "In a heading"
+  StaticText "In a caption"
+icon-rtl:
+video-default:
+  Video
+  status [live=polite]
+video-loading:
+  Video
+  status [live=polite]
+video-failed:
+  status [live=polite]
+    StaticText "This video is not available."
+video-absent:
+  status [live=polite]
+    StaticText "This video is not available."
+video-rtl:
+  Video
+  status [live=polite]
+audio-player-default:
+  StaticText "Voice note from Tuesday"
+  Audio "Voice note from Tuesday"
+  status [live=polite]
+audio-player-loading:
+  StaticText "Voice note from Tuesday"
+  Audio "Voice note from Tuesday"
+  status [live=polite]
+audio-player-failed:
+  StaticText "Voice note from Tuesday"
+  status [live=polite]
+    StaticText "This audio is not available."
+audio-player-absent:
+  status [live=polite]
+    StaticText "This audio is not available."
+audio-player-long:
+  StaticText "Recording of the weekly planning call with the whole team, the second half, after the break, where the budget was discussed"
+  Audio "Recording of the weekly planning call with the whole team, the second half, after the break, where the budget was discussed"
+  status [live=polite]
+audio-player-rtl:
+  StaticText "ملاحظة صوتية من يوم الثلاثاء"
+  Audio "ملاحظة صوتية من يوم الثلاثاء"
+  status [live=polite]
+row-default:
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+row-justify:
+  StaticText "start"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+  StaticText "center"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+  StaticText "end"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+  StaticText "spaceBetween"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+  StaticText "spaceAround"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+  StaticText "spaceEvenly"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+  StaticText "stretch"
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+row-align:
+  StaticText "start"
+  StaticText "One"
+  StaticText "Two
+lines"
+  StaticText "Three
+lines
+here"
+  StaticText "center"
+  StaticText "One"
+  StaticText "Two
+lines"
+  StaticText "Three
+lines
+here"
+  StaticText "end"
+  StaticText "One"
+  StaticText "Two
+lines"
+  StaticText "Three
+lines
+here"
+  StaticText "stretch"
+  StaticText "One"
+  StaticText "Two
+lines"
+  StaticText "Three
+lines
+here"
+row-weights:
+  StaticText "One"
+  StaticText "Two"
+  StaticText "One"
+row-wide:
+  button "January"
+    StaticText "January"
+  button "February"
+    StaticText "February"
+  button "March"
+    StaticText "March"
+  button "April"
+    StaticText "April"
+  button "May"
+    StaticText "May"
+  button "June"
+    StaticText "June"
+  button "July"
+    StaticText "July"
+  button "August"
+    StaticText "August"
+  StaticText "Text gives way first:"
+  StaticText "a long sentence in a row wraps before anything has to scroll."
+  StaticText "annual-report-2026-final-reviewed-and-signed-by-everyone.pdf"
+  button "Open"
+    StaticText "Open"
+row-rtl:
+  StaticText "واحد"
+  StaticText "اثنان"
+  StaticText "ثلاثة"
+column-default:
+  StaticText "One"
+  StaticText "Two"
+  StaticText "Three"
+column-justify:
+  StaticText "start"
+  StaticText "Second child"
+  StaticText "center"
+  StaticText "Second child"
+  StaticText "end"
+  StaticText "Second child"
+  StaticText "spaceBetween"
+  StaticText "Second child"
+  StaticText "spaceAround"
+  StaticText "Second child"
+  StaticText "spaceEvenly"
+  StaticText "Second child"
+  StaticText "stretch"
+  StaticText "Second child"
+column-align:
+  StaticText "start"
+  StaticText "One"
+  StaticText "Two words"
+  StaticText "center"
+  StaticText "One"
+  StaticText "Two words"
+  StaticText "end"
+  StaticText "One"
+  StaticText "Two words"
+  StaticText "stretch"
+  StaticText "One"
+  StaticText "Two words"
+column-rtl:
+  StaticText "واحد"
+  StaticText "اثنان"
+list-default:
+  StaticText "Read the brief"
+  StaticText "Draft the plan"
+  StaticText "Send it for review"
+list-template:
+  StaticText "Ada Okafor"
+  StaticText "Design"
+  StaticText "Bram Visser"
+  StaticText "Engineering"
+  StaticText "Chen Wei"
+  StaticText "Support"
+  StaticText "Dalia Haddad"
+  StaticText "Finance"
+list-horizontal:
+  StaticText "Harbour loft"
+  StaticText "From 120 a night"
+  StaticText "Garden room"
+  StaticText "From 85 a night"
+  StaticText "Old mill"
+  StaticText "From 140 a night"
+  StaticText "Lighthouse"
+  StaticText "From 210 a night"
+  StaticText "Cabin"
+  StaticText "From 95 a night"
+list-align:
+  StaticText "Short"
+  StaticText "A longer line of text"
+list-empty:
+list-rtl:
+  StaticText "ليلى حداد"
+  StaticText "التصميم"
+  StaticText "عمر خليل"
+  StaticText "الهندسة"
+card-default:
+  StaticText "Standard plan"
+  StaticText "Five seats, renewed every month"
+card-nested:
+  StaticText "Order 2041"
+  StaticText "Two items"
+  StaticText "Arrives on Friday"
+card-long:
+  StaticText "Terms of the trial"
+  StaticText "The trial lasts thirty days from the day you start it. You can invite as many people as you like, and nothing you make is lost when it ends. If you do nothing, the workspace becomes read only and stays that way until someone chooses a plan."
+  StaticText "reference-TRIAL-2026-12-24-00000000000000000000000000000000000001"
+card-rtl:
+  StaticText "الخطة القياسية"
+  StaticText "خمسة مقاعد، تتجدد كل شهر"
+tabs-default:
+  tablist [orientation=horizontal]
+    tab "Overview" [selected=true]
+      StaticText "Overview"
+    tab "Activity"
+      StaticText "Activity"
+    tab "Settings"
+      StaticText "Settings"
+  tabpanel "Overview"
+    StaticText "Four projects are open, and two are due this week."
+tabs-many:
+  tablist [orientation=horizontal]
+    tab "January" [selected=true]
+      StaticText "January"
+    tab "February"
+      StaticText "February"
+    tab "March"
+      StaticText "March"
+    tab "April"
+      StaticText "April"
+    tab "May"
+      StaticText "May"
+    tab "June"
+      StaticText "June"
+    tab "July"
+      StaticText "July"
+    tab "August"
+      StaticText "August"
+    tab "September"
+      StaticText "September"
+    tab "October"
+      StaticText "October"
+    tab "November"
+      StaticText "November"
+    tab "December"
+      StaticText "December"
+  tabpanel "January"
+    StaticText "Figures for January"
+tabs-controls:
+  tablist [orientation=horizontal]
+    tab "Profile" [selected=true]
+      StaticText "Profile"
+    tab "Notifications"
+      StaticText "Notifications"
+  tabpanel "Profile"
+    StaticText "Display name"
+    textbox "Display name"
+      StaticText "Ada Okafor"
+    button "Save"
+      StaticText "Save"
+tabs-one:
+  tablist [orientation=horizontal]
+    tab "Summary" [selected=true]
+      StaticText "Summary"
+  tabpanel "Summary"
+    StaticText "There is only one tab."
+tabs-rtl:
+  tablist [orientation=horizontal]
+    tab "نظرة عامة" [selected=true]
+      StaticText "نظرة عامة"
+    tab "النشاط"
+      StaticText "النشاط"
+    tab "الإعدادات"
+      StaticText "الإعدادات"
+  tabpanel "نظرة عامة"
+    StaticText "أربعة مشاريع مفتوحة."
+modal-default:
+  button "Cancellation terms"
+    StaticText "Cancellation terms"
+modal-open:
+  dialog "Cancellation terms"
+    button "Close"
+      StaticText "Close"
+    heading "Cancellation"
+      StaticText "Cancellation"
+    StaticText "You can cancel free of charge until 24 hours before your stay. After that the first night is charged."
+    button "I understand"
+      StaticText "I understand"
+modal-text:
+  button "Read the cancellation terms"
+    StaticText "Read the cancellation terms"
+modal-long:
+  dialog "All terms"
+    button "Close"
+      StaticText "Close"
+    heading "Terms"
+      StaticText "Terms"
+    list
+      listitem
+        ListMarker "1. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "2. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "3. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "4. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "5. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "6. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "7. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "8. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "9. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "10. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "11. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "12. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "13. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+    list
+      listitem
+        ListMarker "14. "
+        StaticText "A paragraph of the terms, long enough to take two lines in a dialog of an ordinary width, so that the whole is higher than a window."
+modal-rtl:
+  dialog "شروط الإلغاء"
+    button "Close"
+      StaticText "Close"
+    heading "الإلغاء"
+      StaticText "الإلغاء"
+    StaticText "يمكنك الإلغاء مجاناً حتى 24 ساعة قبل الإقامة."
+divider-default:
+  StaticText "Above the line"
+  separator [orientation=horizontal]
+  StaticText "Below the line"
+divider-vertical:
+  StaticText "Inbox"
+  separator [orientation=vertical]
+  StaticText "Sent"
+  separator [orientation=vertical]
+  StaticText "Archive"
+divider-rtl:
+  StaticText "الوارد"
+  separator [orientation=vertical]
+  StaticText "المرسل"
+button-default:
+  button "Save draft"
+    StaticText "Save draft"
+button-primary:
+  button "Send invoice"
+    StaticText "Send invoice"
+button-borderless:
+  button "Skip for now"
+    StaticText "Skip for now"
+button-variants:
+  button "Send"
+    StaticText "Send"
+  button "Save draft"
+    StaticText "Save draft"
+  button "Discard"
+    StaticText "Discard"
+button-disabled:
+  button "Send" (Enter an address first) [disabled=true]
+    StaticText "Send"
+  button "Save draft" (Nothing has changed) [disabled=true]
+    StaticText "Save draft"
+  button "Discard" (Nothing to discard) [disabled=true]
+    StaticText "Discard"
+button-icon:
+  button "send"
+    image "send"
+  button "edit"
+    image "edit"
+  button "more"
+    image "more"
+  button "delete" (You have no right to delete this) [disabled=true]
+    image "delete"
+button-icon-text:
+  button "Download"
+    StaticText "Download"
+  button "Share"
+    StaticText "Share"
+button-long:
+  button "Confirm the booking and send the confirmation to everyone on the list"
+    StaticText "Confirm the booking and send the confirmation to everyone on the list"
+button-stretch:
+  button "Continue"
+    StaticText "Continue"
+  button "Back"
+    StaticText "Back"
+button-rtl:
+  button "إرسال"
+    StaticText "إرسال"
+  button "حفظ المسودة"
+    StaticText "حفظ المسودة"
+text-field-default:
+  StaticText "Email address"
+  textbox "Email address"
+text-field-value:
+  StaticText "Email address"
+  textbox "Email address"
+    StaticText "ada@example.com"
+text-field-long-text:
+  StaticText "Message"
+  textbox "Message"
+    StaticText "Thank you for the quick answer."
+    LineBreak "
+"
+    StaticText "I will look at it on Monday."
+text-field-number:
+  StaticText "Seats"
+  textbox "Seats"
+    StaticText "12"
+text-field-obscured:
+  StaticText "Access code"
+  textbox "Access code"
+    StaticText "•••••••••••••••••"
+text-field-invalid:
+  StaticText "Email address"
+  textbox "Email address" (Enter an address like name@example.com) [invalid=true]
+    StaticText "ada@example"
+  paragraph [live=polite]
+    StaticText "Enter an address like name@example.com"
+text-field-rule:
+  StaticText "Email address"
+  textbox "Email address" (Enter an address like name@example.com)
+  StaticText "Enter an address like name@example.com"
+text-field-hint:
+  StaticText "Display name"
+  textbox "Display name" (Names in capitals are hard to read)
+    StaticText "ADA"
+  paragraph [live=polite]
+    StaticText "Names in capitals are hard to read"
+text-field-long:
+  StaticText "The address that the confirmation, the invoice and every later reminder should be sent to"
+  textbox "The address that the confirmation, the invoice and every later reminder should be sent to"
+    StaticText "a-very-long-mailbox-name-for-the-accounts-department@subsidiary.example.com"
+text-field-bare:
+  textbox
+text-field-rtl:
+  StaticText "الاسم"
+  textbox "الاسم"
+    StaticText "ليلى حداد"
+check-box-default:
+  checkbox "Send me the weekly summary" [checked=false]
+  StaticText "Send me the weekly summary"
+check-box-checked:
+  checkbox "Send me the weekly summary" [checked=true]
+  StaticText "Send me the weekly summary"
+check-box-invalid:
+  checkbox "I accept the terms" (Accept the terms to go on) [checked=false invalid=true]
+  StaticText "I accept the terms"
+  paragraph [live=polite]
+    StaticText "Accept the terms to go on"
+check-box-long:
+  checkbox "I have read the terms of the trial, the privacy notice and the list of sub-processors, and I accept all three on behalf of my organisation" [checked=true]
+  StaticText "I have read the terms of the trial, the privacy notice and the list of sub-processors, and I accept all three on behalf of my organisation"
+check-box-bare:
+  checkbox [checked=false]
+check-box-rtl:
+  checkbox "أرسل لي الملخص الأسبوعي" [checked=true]
+  StaticText "أرسل لي الملخص الأسبوعي"
+check-box-hint:
+  checkbox "Remember this device" (Do not use this on a shared computer) [checked=true]
+  StaticText "Remember this device"
+  paragraph [live=polite]
+    StaticText "Do not use this on a shared computer"
+choice-picker-default:
+  radiogroup "Size"
+    StaticText "Size"
+    radio "Small" [checked=false]
+    StaticText "Small"
+    radio "Medium" [checked=true]
+    StaticText "Medium"
+    radio "Large" [checked=false]
+    StaticText "Large"
+choice-picker-multiple:
+  group "Toppings"
+    StaticText "Toppings"
+    checkbox "Mushrooms" [checked=false]
+    StaticText "Mushrooms"
+    checkbox "Olives" [checked=true]
+    StaticText "Olives"
+    checkbox "Peppers" [checked=false]
+    StaticText "Peppers"
+    checkbox "Onions" [checked=true]
+    StaticText "Onions"
+choice-picker-chips:
+  radiogroup "Size"
+    StaticText "Size"
+    radio "Small" [checked=false]
+    StaticText "Small"
+    radio "Medium" [checked=true]
+    StaticText "Medium"
+    radio "Large" [checked=false]
+    StaticText "Large"
+choice-picker-chips-multiple:
+  group "Days"
+    StaticText "Days"
+    checkbox "Mon" [checked=true]
+    StaticText "Mon"
+    checkbox "Tue" [checked=false]
+    StaticText "Tue"
+    checkbox "Wed" [checked=true]
+    StaticText "Wed"
+    checkbox "Thu" [checked=false]
+    StaticText "Thu"
+    checkbox "Fri" [checked=true]
+    StaticText "Fri"
+    checkbox "Sat" [checked=false]
+    StaticText "Sat"
+    checkbox "Sun" [checked=false]
+    StaticText "Sun"
+choice-picker-filterable:
+  radiogroup "Country"
+    StaticText "Country"
+    searchbox "Country"
+    radio "Argentina" [checked=false]
+    StaticText "Argentina"
+    radio "Belgium" [checked=false]
+    StaticText "Belgium"
+    radio "Canada" [checked=true]
+    StaticText "Canada"
+    radio "Denmark" [checked=false]
+    StaticText "Denmark"
+    radio "Egypt" [checked=false]
+    StaticText "Egypt"
+    radio "Finland" [checked=false]
+    StaticText "Finland"
+    radio "Ghana" [checked=false]
+    StaticText "Ghana"
+    status [live=polite]
+choice-picker-invalid:
+  radiogroup "Size" (Choose at least one) [invalid=true]
+    StaticText "Size"
+    radio "Small" [checked=false]
+    StaticText "Small"
+    radio "Medium" [checked=false]
+    StaticText "Medium"
+    radio "Large" [checked=false]
+    StaticText "Large"
+    paragraph [live=polite]
+      StaticText "Choose at least one"
+choice-picker-invalid-chips:
+  group "Size" (Choose at least one) [invalid=true]
+    StaticText "Size"
+    checkbox "Small" [checked=false]
+    StaticText "Small"
+    checkbox "Medium" [checked=false]
+    StaticText "Medium"
+    checkbox "Large" [checked=false]
+    StaticText "Large"
+    paragraph [live=polite]
+      StaticText "Choose at least one"
+choice-picker-long:
+  group "How should we deliver the order, and when would you like it to arrive?"
+    StaticText "How should we deliver the order, and when would you like it to arrive?"
+    checkbox "To the front desk of the building, between nine in the morning and five in the afternoon on a working day" [checked=true]
+    StaticText "To the front desk of the building, between nine in the morning and five in the afternoon on a working day"
+    checkbox "To a neighbour" [checked=false]
+    StaticText "To a neighbour"
+choice-picker-long-chips:
+  group "Tags"
+    StaticText "Tags"
+    checkbox "design" [checked=false]
+    StaticText "design"
+    checkbox "engineering" [checked=false]
+    StaticText "engineering"
+    checkbox "support" [checked=true]
+    StaticText "support"
+    checkbox "finance" [checked=false]
+    StaticText "finance"
+    checkbox "legal" [checked=true]
+    StaticText "legal"
+    checkbox "people" [checked=false]
+    StaticText "people"
+    checkbox "sales" [checked=false]
+    StaticText "sales"
+    checkbox "marketing" [checked=false]
+    StaticText "marketing"
+    checkbox "operations" [checked=false]
+    StaticText "operations"
+    checkbox "a-tag-with-a-rather-long-name" [checked=false]
+    StaticText "a-tag-with-a-rather-long-name"
+choice-picker-empty:
+  radiogroup "Size"
+    StaticText "Size"
+choice-picker-rtl:
+  radiogroup "الحجم"
+    StaticText "الحجم"
+    radio "صغير" [checked=false]
+    StaticText "صغير"
+    radio "متوسط" [checked=true]
+    StaticText "متوسط"
+    radio "كبير" [checked=false]
+    StaticText "كبير"
+  group "الأيام"
+    StaticText "الأيام"
+    checkbox "الإثنين" [checked=false]
+    StaticText "الإثنين"
+    checkbox "الثلاثاء" [checked=true]
+    StaticText "الثلاثاء"
+    checkbox "الأربعاء" [checked=false]
+    StaticText "الأربعاء"
+choice-picker-hint:
+  group "Toppings" (More than three toppings cost extra)
+    StaticText "Toppings"
+    checkbox "Mushrooms" [checked=true]
+    StaticText "Mushrooms"
+    checkbox "Olives" [checked=true]
+    StaticText "Olives"
+    checkbox "Peppers" [checked=true]
+    StaticText "Peppers"
+    checkbox "Onions" [checked=true]
+    StaticText "Onions"
+    paragraph [live=polite]
+      StaticText "More than three toppings cost extra"
+choice-picker-filtered:
+  group "Country"
+    StaticText "Country"
+    searchbox "Country"
+      StaticText "an"
+    checkbox "Canada" [checked=true]
+    StaticText "Canada"
+    checkbox "Finland" [checked=false]
+    StaticText "Finland"
+    checkbox "Ghana" [checked=false]
+    StaticText "Ghana"
+    status [live=polite]
+      StaticText "3 of 7"
+slider-default:
+  StaticText "Volume"
+  slider "Volume" [orientation=horizontal valuetext=40]
+slider-steps:
+  StaticText "Rating"
+  slider "Rating" [orientation=horizontal valuetext=3]
+slider-empty:
+  StaticText "Volume"
+  slider "Volume" [orientation=horizontal valuetext=50]
+slider-invalid:
+  StaticText "Seats"
+  slider "Seats" (Book at least one seat) [invalid=true orientation=horizontal valuetext=0]
+  paragraph [live=polite]
+    StaticText "Book at least one seat"
+slider-decimal:
+  StaticText "Opacity"
+  slider "Opacity" [orientation=horizontal valuetext=0.35]
+slider-long:
+  StaticText "How likely are you to recommend the service to a colleague who does the same work as you"
+  slider "How likely are you to recommend the service to a colleague who does the same work as you" [orientation=horizontal valuetext=8]
+slider-rtl:
+  StaticText "مستوى الصوت"
+  slider "مستوى الصوت" [orientation=horizontal valuetext=40]
+slider-hint:
+  StaticText "Volume"
+  slider "Volume" (This is loud for headphones) [orientation=horizontal valuetext=9]
+  paragraph [live=polite]
+    StaticText "This is loud for headphones"
+date-time-input-default:
+  StaticText "Arrival"
+  Date "Arrival"
+date-time-input-time:
+  StaticText "Wake-up call"
+  InputTime "Wake-up call"
+date-time-input-date-time:
+  StaticText "Meeting"
+  DateTime "Meeting"
+date-time-input-limits:
+  StaticText "Arrival"
+  Date "Arrival"
+date-time-input-invalid:
+  StaticText "Arrival"
+  Date "Arrival" (Value must be 03/31/2027 or earlier.) [invalid=true]
+  paragraph [live=polite]
+    StaticText "Value must be 03/31/2027 or earlier."
+date-time-input-rule:
+  StaticText "Arrival"
+  Date "Arrival" (That day is fully booked) [invalid=true]
+  paragraph [live=polite]
+    StaticText "That day is fully booked"
+date-time-input-empty:
+  StaticText "Arrival"
+  Date "Arrival"
+date-time-input-rtl:
+  StaticText "تاريخ الوصول"
+  Date "تاريخ الوصول"
+date-time-input-hint:
+  StaticText "Delivery day"
+  Date "Delivery day" (This is a public holiday)
+  paragraph [live=polite]
+    StaticText "This is a public holiday"
+form-default:
+  heading "New workspace"
+    StaticText "New workspace"
+  StaticText "It takes a minute, and you can change everything later."
+  StaticText "Workspace name"
+  textbox "Workspace name"
+    StaticText "Harbour Studio"
+  StaticText "Owner's email"
+  textbox "Owner's email" (Enter an address like name@example.com)
+  StaticText "Enter an address like name@example.com"
+  radiogroup "Plan"
+    StaticText "Plan"
+    radio "Starter" [checked=false]
+    StaticText "Starter"
+    radio "Team" [checked=true]
+    StaticText "Team"
+    radio "Business" [checked=false]
+    StaticText "Business"
+  StaticText "Seats"
+  slider "Seats" [orientation=horizontal valuetext=12]
+  StaticText "Start on"
+  Date "Start on"
+  StaticText "Anything we should know?"
+  textbox "Anything we should know?"
+  checkbox "I accept the terms of service" [checked=false]
+  StaticText "I accept the terms of service"
+  button "Cancel"
+    StaticText "Cancel"
+  button "Create workspace" (Fill in the name and the email, and accept the terms) [disabled=true]
+    StaticText "Create workspace"
+results-default:
+  heading "Three places near the harbour"
+    StaticText "Three places near the harbour"
+  button "Search again"
+    StaticText "Search again"
+  group "Show"
+    StaticText "Show"
+    checkbox "Free cancellation" [checked=true]
+    StaticText "Free cancellation"
+    checkbox "Breakfast" [checked=false]
+    StaticText "Breakfast"
+    checkbox "Parking" [checked=false]
+    StaticText "Parking"
+  image "Harbour loft"
+  StaticText "Harbour loft"
+  StaticText "Old town, 300 m from the ferry"
+  StaticText "4.8 from 212 stays"
+  StaticText "120 a night"
+  button "Details"
+    StaticText "Details"
+  image "Garden room"
+  StaticText "Garden room"
+  StaticText "North side, by the park"
+  StaticText "4.6 from 87 stays"
+  StaticText "85 a night"
+  button "Details"
+    StaticText "Details"
+  image "The old mill with the long name that does not fit on one line"
+  StaticText "The old mill with the long name that does not fit on one line"
+  StaticText "Riverside"
+  StaticText "4.9 from 41 stays"
+  StaticText "140 a night"
+  button "Details"
+    StaticText "Details"
+  tablist [orientation=horizontal]
+    tab "Overview" [selected=true]
+      StaticText "Overview"
+    tab "Rooms"
+      StaticText "Rooms"
+    tab "Getting there"
+      StaticText "Getting there"
+  tabpanel "Overview"
+    heading "Harbour loft"
+      StaticText "Harbour loft"
+    StaticText "A quiet loft on the second floor of an old warehouse, five minutes from the ferry. Two rooms, a kitchen, and a view of the water."
+    StaticText "Free cancellation"
+    StaticText "Breakfast"
+dashboard-default:
+  heading "Support this week"
+    StaticText "Support this week"
+  StaticText "Updated at 09:40"
+  radiogroup
+    radio "Day" [checked=false]
+    StaticText "Day"
+    radio "Week" [checked=true]
+    StaticText "Week"
+    radio "Month" [checked=false]
+    StaticText "Month"
+  StaticText "Open requests"
+  heading "84"
+    StaticText "84"
+  StaticText "Twelve fewer than last week"
+  StaticText "First answer"
+  heading "2 h 10 min"
+    StaticText "2 h 10 min"
+  StaticText "Slower than the target"
+  StaticText "Satisfied"
+  heading "94 %"
+    StaticText "94 %"
+  StaticText "From 318 answers"
+  tablist [orientation=horizontal]
+    tab "By channel" [selected=true]
+      StaticText "By channel"
+    tab "By team"
+      StaticText "By team"
+  tabpanel "By channel"
+    StaticText "Email"
+    StaticText "51 open"
+    StaticText "61 %"
+    StaticText "Chat"
+    StaticText "22 open"
+    StaticText "26 %"
+    StaticText "Phone"
+    StaticText "11 open"
+    StaticText "13 %"
+  StaticText "This week in two minutes"
+  Audio "This week in two minutes"
+  status [live=polite]
+booking-open:
+  dialog "Reserve"
+    button "Close"
+      StaticText "Close"
+    heading "Confirm your stay"
+      StaticText "Confirm your stay"
+    StaticText "Two nights, two guests"
+    StaticText "240"
+    separator [orientation=horizontal]
+    strong
+      StaticText "Total"
+    strong
+      StaticText "240"
+    checkbox "I have read the cancellation terms" [checked=false]
+    StaticText "I have read the cancellation terms"
+    button "Reserve and pay later" (Tick the box above first) [disabled=true]
+      StaticText "Reserve and pay later"
+approval-default:
+  heading "Publish the price list?"
+    StaticText "Publish the price list?"
+  StaticText "I have updated "
+  strong
+    StaticText "14 prices"
+  StaticText " from the sheet you sent. Publishing replaces the list that customers see now."
+  StaticText "Changes"
+  StaticText "14 prices, 2 new products"
+  separator [orientation=horizontal]
+  StaticText "Takes effect"
+  StaticText "At once"
+  StaticText "Can be undone"
+  StaticText "For 30 days"
+  checkbox "I have looked at the changes" [checked=false]
+  StaticText "I have looked at the changes"
+  button "Not now"
+    StaticText "Not now"
+  button "Publish" (Look at the changes first) [disabled=true]
+    StaticText "Publish"
+accessibility-text-label:
+  group "Note"
+    StaticText "Some words"
+accessibility-text-live:
+  generic [live=polite]
+    StaticText "3 of 5 done"
+accessibility-hidden:
+  StaticText "Hidden from a screen reader"
+  StaticText "As always"
+  button "Save changes"
+    StaticText "Save changes"
+  StaticText "Name"
+  textbox "Name"
+    StaticText "Ada Lovelace"
+  checkbox "I agree" [checked=true]
+  StaticText "I agree"
+  radiogroup "Size"
+    StaticText "Size"
+    radio "Small" [checked=false]
+    StaticText "Small"
+    radio "Medium" [checked=true]
+    StaticText "Medium"
+    radio "Large" [checked=false]
+    StaticText "Large"
+  StaticText "Favourite"
+accessibility-image-label:
+  image "Logo"
+accessibility-icon-label:
+  image "Favourite"
+accessibility-video:
+  Video "How it works" (Two minutes.)
+  status [live=polite]
+accessibility-audio-player-label:
+  StaticText "The call"
+  Audio "Call of Monday"
+  status [live=polite]
+accessibility-card-label:
+  group "Your trip" (Two days.)
+    StaticText "Lisbon"
+accessibility-button-icon-label:
+  button "Your cart"
+    image "shopping cart"
+accessibility-button-label-more:
+  button "Save changes to the trip"
+    StaticText "Save changes"
+accessibility-button-label-other:
+  button "Cancel" (Save changes)
+    StaticText "Save changes"
+accessibility-button-label-disabled:
+  button "Save changes now" (Agent description. Accept the terms first.) [disabled=true]
+    StaticText "Save changes"
+accessibility-text-field-wrong:
+  StaticText "Name"
+  textbox "Agent label" (Name. Agent description. That does not fit.) [invalid=true]
+    StaticText "Bob"
+  paragraph [live=polite]
+    StaticText "That does not fit."
+accessibility-check-box-wrong:
+  checkbox "Agent label" (I agree. Agent description. That does not fit.) [checked=true invalid=true]
+  StaticText "I agree"
+  paragraph [live=polite]
+    StaticText "That does not fit."
+accessibility-choice-picker-wrong:
+  radiogroup "Agent label" (Fruit. Agent description. That does not fit.) [invalid=true]
+    StaticText "Fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=true]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+    paragraph [live=polite]
+      StaticText "That does not fit."
+accessibility-choice-picker-filter:
+  radiogroup "Your fruit"
+    searchbox "Your fruit"
+    radio "Apple" [checked=false]
+    StaticText "Apple"
+    radio "Pear" [checked=false]
+    StaticText "Pear"
+    radio "Plum" [checked=false]
+    StaticText "Plum"
+    status [live=polite]
+accessibility-slider-wrong:
+  StaticText "Volume"
+  slider "Agent label" (Volume. Agent description. That does not fit.) [invalid=true orientation=horizontal valuetext=4]
+  paragraph [live=polite]
+    StaticText "That does not fit."
+accessibility-date-time-input-wrong:
+  StaticText "Day"
+  Date "Agent label" (Day. Agent description. That does not fit.) [invalid=true]
+  paragraph [live=polite]
+    StaticText "That does not fit."
+accessibility-tabs-label:
+  tablist "Your plan" [orientation=horizontal]
+    tab "Trip" [selected=true]
+      StaticText "Trip"
+    tab "Cost"
+      StaticText "Cost"
+  tabpanel "Trip"
+    StaticText "Lisbon"
+arriving-open:
+  heading "Support in week 51"
+    StaticText "Support in week 51"
+  button "Open the report"
+    StaticText "Open the report"
+  status [live=polite]
+arriving-ended:
+  heading "Support in week 51"
+    StaticText "Support in week 51"
+  StaticText "Tickets fell by a fifth. Most of them were about the new invoices, and nine in ten were answered within a day."
+  button "Open the report"
+    StaticText "Open the report"
+  status [live=polite]
+    StaticText "Part of this could not be shown."
+arriving-failed:
+  status [live=polite]
+    StaticText "This could not be shown."
+status-building:
+  StaticText "The plan for Thursday is ready. A chart of the costs comes next."
+status [live=polite]
+  StaticText "This is being prepared."
+generic [busy=1]
+status-failed:
+  StaticText "The plan for Thursday is ready. A chart of the costs comes next."
+status [live=polite]
+  StaticText "This could not be shown."
+question-default:
+  StaticText "The report of March is ready. Three people have read it."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 1"
+  StaticText "Assistant: question 1 of 1"
+  StaticText "Shall I send the report to the whole team?"
+  button "Approve"
+    StaticText "Approve"
+  button "Decline"
+    StaticText "Decline"
+question-form:
+  StaticText "The night train to Porto has two seats left."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 1"
+  StaticText "Assistant: question 1 of 1"
+  StaticText "Shall I book the train to Porto?"
+  StaticText "Your booking"
+  StaticText "Name"
+  textbox "Name" (As in your passport)
+  StaticText "As in your passport"
+  StaticText "Day"
+  Date "Day"
+  radiogroup "A seat at the window"
+    StaticText "A seat at the window"
+    radio "Yes" [checked=false]
+    StaticText "Yes"
+    radio "No" [checked=false]
+    StaticText "No"
+  group "Meals (optional)"
+    StaticText "Meals (optional)"
+    checkbox "Breakfast" [checked=true]
+    StaticText "Breakfast"
+    checkbox "Lunch" [checked=false]
+    StaticText "Lunch"
+    checkbox "Dinner" [checked=false]
+    StaticText "Dinner"
+  StaticText "Note (optional)"
+  textbox "Note (optional)"
+  button "Send"
+    StaticText "Send"
+  button "Decline"
+    StaticText "Decline"
+question-several:
+  StaticText "Both reports are from last year."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 2"
+  StaticText "Assistant: question 1 of 2"
+  StaticText "Delete the spring report?"
+  StaticText "More was asked for than can be shown here. Your answer goes without it."
+  button "Approve"
+    StaticText "Approve"
+  button "Decline"
+    StaticText "Decline"
+region "Assistant: question 2 of 2"
+  StaticText "Assistant: question 2 of 2"
+  StaticText "tool_call"
+  StaticText "This could not be shown."
+  button "Decline"
+    StaticText "Decline"
+question-rtl:
+  StaticText "تقرير مارس جاهز."
+status [live=polite]
+  StaticText "Assistant is waiting for your answer."
+region "Assistant: question 1 of 1"
+  StaticText "Assistant: question 1 of 1"
+  StaticText "هل أرسل التقرير إلى الفريق كله؟"
+  button "Approve"
+    StaticText "Approve"
+  button "Decline"
+    StaticText "Decline"

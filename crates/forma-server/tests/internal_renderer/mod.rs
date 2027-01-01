@@ -76,6 +76,7 @@ pub(super) fn render_shell(
 mod checked_render;
 mod island_state;
 mod page_response;
+mod places;
 mod preview_frame;
 mod raw_html;
 mod typed_homes;

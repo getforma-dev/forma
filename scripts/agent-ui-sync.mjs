@@ -1,20 +1,23 @@
 /**
- * Compare the vendored agent UI standards with upstream (FORMA-458).
+ * Compare the vendored agent UI standards with upstream, and say what a change does to us (FORMA-458, FORMA-481).
  *
  * Usage:
- *   node scripts/agent-ui-sync.mjs <a2ui|ag-ui> [<commit, tag or branch>] [--json]
+ *   node scripts/agent-ui-sync.mjs <a2ui|ag-ui> [<commit, tag or branch>] [--rehearse] [--json]
  *   node scripts/agent-ui-sync.mjs --weekly [--json]
  *
  * Without a reference it reads upstream's default branch. `--weekly` reads the
  * default branch and the newest tag of both standards, for the scheduled issue.
  * There, a comparison that fails is a line in the report and not an exit code,
  * so that it cannot hide the others; the first line then says `incomplete`.
+ * `--rehearse`, which `--weekly` includes, runs our generators and gates against
+ * the fetched files in a copy of this repository: see agent-ui-rehearse.mjs. It
+ * takes about a minute, and the crates' dependencies from a `cargo fetch --locked`.
  * It reports and never moves a pin; `agent-ui-vendor.mjs --write` does that.
  *
  * Upstream is data. Git fetches one commit into an empty bare repository in a
  * temporary folder, so there is no working tree, no hook and no symlink to
  * follow. Only files that differ from ours are downloaded. Nothing fetched is
- * installed, imported or run.
+ * installed, imported or run. A rehearsal runs our own code, which reads them.
  *
  * Verified by: scripts/agent-ui-sync.test.mjs
  */
@@ -25,10 +28,12 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { classify, compareTrees } from './agent-ui-sync-diff.mjs';
+import { rehearse } from './agent-ui-rehearse.mjs';
 import { hasNews, renderReport } from './agent-ui-sync-report.mjs';
-import { isVendored, readManifest, readProvenance, SOURCES, VENDOR_ROOT, verifySource } from './agent-ui-vendor.mjs';
+import { isInside, isVendored, readManifest, readProvenance, SOURCES, VENDOR_ROOT, verifySource } from './agent-ui-vendor.mjs';
 
 const PACKAGES = new URL('./agent-ui-packages.json', import.meta.url);
+const WATCHED = new URL('./agent-ui-watch.json', import.meta.url);
 // GitHub refuses an issue body over 65,536 characters.
 const ISSUE_LIMIT = 60_000;
 
@@ -98,7 +103,7 @@ function readUpstream(remote, name, provenance, vendored) {
     if (!commit) throw new Error('the reference does not lead to a commit');
     const entries = git(['ls-tree', '-r', '-z', '--full-tree', commit]).toString('utf8').split('\0').filter(Boolean).map(line => {
       const [, mode, id, path] = /^(\d+) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(line);
-      return { path, id, regular: mode === '100644' || mode === '100755' };
+      return { path, id, regular: (mode === '100644' || mode === '100755') && isInside(path) };
     });
     const included = entries.filter(({ path }) => isVendored(path, provenance));
     const wanted = included.filter(({ regular }) => regular);
@@ -148,7 +153,22 @@ export function compareWithUpstream(standard, reference, { root = VENDOR_ROOT, r
     newerVersions: upstream.newerVersions,
     bridgePackages: Object.entries(provenance.packages ?? {}).map(([name, pinned]) => ({ name, pinned, found: versions.get(name) })),
   };
-  return { ...result, level: classify(result, standard) };
+  return { ...result, level: classify(result, standard), tree: upstream.tree };
+}
+
+const sameTree = (a, b) => a.size === b.size && [...a].every(([path, bytes]) => b.get(path)?.equals(bytes));
+
+/** Adds a `rehearsal` to each run that found something. A tag with the files of the default branch gets that one's. */
+export async function addRehearsals(runs, options) {
+  const found = runs.filter(({ level }) => level !== undefined && level !== 'none');
+  const twinOf = run => found.slice(0, found.indexOf(run)).find(other => other.standard === run.standard && sameTree(other.tree, run.tree));
+  const first = found.filter(run => twinOf(run) === undefined);
+  const results = await rehearse(first, options);
+  return runs.map(run => {
+    if (!found.includes(run)) return run;
+    const twin = twinOf(run);
+    return { ...run, rehearsal: twin === undefined ? results[first.indexOf(run)] : { sameAs: twin.reference.kind } };
+  });
 }
 
 /** Why a comparison failed. For git that is its last line, not node's message, which begins with the whole command. */
@@ -186,17 +206,33 @@ export async function checkPackages(packages = JSON.parse(readFileSync(PACKAGES,
   }));
 }
 
+/**
+ * The upstream discussions that touch something we added, as they stand now. Of GitHub's answer only
+ * two known words, a number, a date and the title are taken. `state` is absent when it gave no usable answer.
+ */
+export async function checkWatched(watched = JSON.parse(readFileSync(WATCHED, 'utf8')), get = fetch) {
+  return Promise.all(watched.map(async entry => {
+    try {
+      const response = await get(`https://api.github.com/repos/${entry.repository}/issues/${entry.number}`, { headers: { accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(20_000) });
+      const { state, title, comments, updated_at: updated } = response.ok ? await response.json() : {};
+      if (!['open', 'closed'].includes(state) || typeof title !== 'string' || !Number.isSafeInteger(comments) || !/^\d{4}-\d\d-\d\dT/.test(updated)) return { ...entry };
+      return { ...entry, state, title, comments, updated: updated.slice(0, 10) };
+    } catch { return { ...entry }; }
+  }));
+}
+
 async function main(argv) {
-  const json = argv.includes('--json');
-  const weekly = argv.includes('--weekly');
-  const [standard, name, ...extra] = argv.filter(argument => argument !== '--json' && argument !== '--weekly');
+  const [json, weekly, rehearsed] = ['--json', '--weekly', '--rehearse'].map(flag => argv.includes(flag));
+  const [standard, name, ...extra] = argv.filter(argument => !['--json', '--weekly', '--rehearse'].includes(argument));
   if (extra.length > 0 || (weekly ? standard !== undefined : !SOURCES.includes(standard))) {
-    throw new Error(`usage: agent-ui-sync.mjs <${SOURCES.join('|')}> [<commit, tag or branch>] [--json]\n       agent-ui-sync.mjs --weekly [--json]`);
+    throw new Error(`usage: agent-ui-sync.mjs <${SOURCES.join('|')}> [<commit, tag or branch>] [--rehearse] [--json]\n       agent-ui-sync.mjs --weekly [--json]`);
   }
   const reference = name === undefined ? { kind: 'default branch', name: 'HEAD' } : { kind: 'given', name };
   const runs = weekly ? SOURCES.flatMap(source => compareWeekly(source)) : [compareWithUpstream(standard, reference)];
-  const report = { runs, packages: await checkPackages() };
-  process.stdout.write(json ? `${JSON.stringify({ news: hasNews(report), ...report }, null, 2)}\n` : renderReport(report, weekly ? ISSUE_LIMIT : Infinity));
+  const [packages, watched] = await Promise.all([checkPackages(), weekly ? checkWatched() : []]);
+  const report = { runs: weekly || rehearsed ? await addRehearsals(runs) : runs, packages, watched };
+  const withoutFiles = (key, value) => (key === 'tree' ? undefined : value);
+  process.stdout.write(json ? `${JSON.stringify({ news: hasNews(report), ...report }, withoutFiles, 2)}\n` : renderReport(report, weekly ? ISSUE_LIMIT : Infinity));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

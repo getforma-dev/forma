@@ -145,7 +145,7 @@ export function majorMinor(version: string): string | null {
   return m ? `${m[1]}.${m[2]}` : null;
 }
 
-function compareMinor(a: string, b: string): number {
+export function compareMinor(a: string, b: string): number {
   const [am, an] = a.split('.').map(Number);
   const [bm, bn] = b.split('.').map(Number);
   return am !== bm ? am - bm : an - bn;

@@ -5,6 +5,7 @@ import { BUILD_WRITER_VERSION } from './compatibility.js';
 import type { AssetManifest, AssetMetadata, BuildConfig, RouteManifest } from './types.js';
 import type { EntryProducts } from './entry-products.js';
 import type { RouteClass } from './route-size.js';
+import type { ServerViews } from './views.js';
 
 export function generateManifest(
   config: BuildConfig,
@@ -14,6 +15,10 @@ export function generateManifest(
   products: EntryProducts = new Map(),
   identity?: string,
   retained: ReadonlySet<string> = new Set(),
+  /** Catalog documents, by their path under outputDir: the only files that are not directly in it. */
+  documents: Iterable<string> = [],
+  /** The compiled views of the catalogs, whose files are in outputDir. */
+  views?: ServerViews,
 ): { manifest: AssetManifest; warnings: string[]; classes: Record<string, RouteClass> } {
   const distDir = config.outputDir;
   const BUDGET_THRESHOLD = config.budgetThreshold ?? 200_000;
@@ -39,8 +44,9 @@ export function generateManifest(
   // interactive region, one that does activates islands; any other route that
   // lists a script mounts its whole page (a declared ssr:false entry, or every
   // route of an application built without ssr), and one that lists none ships
-  // nothing.
+  // nothing. A static page with scripts of its own is neither: it is a page-script.
   // Verified by: packages/build/tests/route-size.test.ts > "classifies each route from its entry's native product: a static page has no interactive region, a page with islands is islands, a declared ssr:false entry is a whole-page mount"
+  // Verified by: packages/build/tests/static-manifest.test.ts > "never says of a page that has a script that it has none"
   const classes: Record<string, RouteClass> = {};
 
   for (const [route, mapping] of Object.entries(config.routes)) {
@@ -55,14 +61,15 @@ export function generateManifest(
     const navigationGroup = config.navigationGroups?.find(group => group.owners.includes(mapping.js[0]));
     if (navigationGroup && (product?.mode !== 'ssr' || product.navigationOutlet === undefined)) throw new Error(`BUILD-827 route ${route} has no compiler-checked navigation owner`);
     const staticRoute = serverRendered && product?.browserRequired === false && !navigationGroup;
-    if (staticRoute && (mapping.js.length !== 1 || config.serverInlined?.includes(entry!.outfile))) {
-      throw new Error(`BUILD-611 static route ${route} cannot request extra scripts or an executable server-inlined owner`);
+    if (staticRoute && config.serverInlined?.includes(entry!.outfile)) {
+      throw new Error(`BUILD-611 static route ${route} cannot inline its own entry (serverInlined): a page without an island has no browser output; give its script an entry of its own with ssr:false`);
     }
     if (config.ssr && mapping.js.slice(1).some(name => config.entryPoints.some(candidate =>
       basename(candidate.outfile, '.js') === name && candidate.ssr !== false))) {
       throw new Error(`BUILD-611 route ${route} selects a native entry outside its primary owner; keep one SSR owner and mark extra browser entries ssr:false`);
     }
-    const jsFiles = (staticRoute ? [] : mapping.js).map(
+    // The entry of a page without an island has no browser output. The scripts named after it do (FORMA-617).
+    const jsFiles = (staticRoute ? mapping.js.slice(1) : mapping.js).map(
       (name) => assets[`${name}.js`] ?? `${name}.js`,
     );
     const cssFiles = mapping.css.map(
@@ -119,7 +126,7 @@ export function generateManifest(
     if (serverRendered && !routeEntry.ir) throw new Error(`BUILD-817 route ${route} declares SSR but its compiled module is missing; fix compilation before serving this build`);
     routes[route] = routeEntry;
     classes[route] = navigationGroup ? 'navigation-group' : serverRendered
-      ? (staticRoute ? 'no-interactive-region' : 'islands')
+      ? (!staticRoute ? 'islands' : jsFiles.length > 0 ? 'page-script' : 'no-interactive-region')
       : (jsFiles.length > 0 ? 'whole-page-mount' : 'no-interactive-region');
 
     // Budget warning
@@ -133,9 +140,9 @@ export function generateManifest(
 
   // Metadata is based on the build graph/hash operation, never a filename guess.
   const immutable = new Set(Object.entries(assets).filter(([logical, file]) => logical !== file).map(([, file]) => file));
-  if (!config.watch) for (const file of graphFiles) immutable.add(file);
+  if (!config.watch) for (const file of [...graphFiles, ...(views?.files.keys() ?? [])]) immutable.add(file);
   const metadata: Record<string, AssetMetadata> = {};
-  for (const file of readdirSync(distDir).sort()) {
+  for (const file of [...readdirSync(distDir), ...documents].sort()) {
     if (file === 'manifest.json' || file === 'size-report.json' || file === 'sw.js' || /\.(?:br|gz)$/.test(file)) continue;
     if (!statSync(join(distDir, file)).isFile()) continue;
     // A retained file (retention.ts) is the previous release's, kept for tabs still open
@@ -163,6 +170,23 @@ export function generateManifest(
     aliases,
     assets: metadata,
     routes,
+    ...(views ? { catalogs: views.catalogs } : {}),
   };
   return { manifest, warnings, classes };
+}
+
+/**
+ * Says of each page that has a place for an agent's surface and no script that the surface will not become live.
+ * Only where the build has the views that a server draws surfaces with (`catalogs`).
+ *
+ * Verified by: packages/build/tests/catalog-views.test.ts > "says once that a page with a place for a surface has no script, and is silent when it has one"
+ */
+export function warnOfPlaces(config: BuildConfig, manifest: AssetManifest, products: EntryProducts, warnings: string[]): void {
+  for (const [route, { js }] of manifest.catalogs ? Object.entries(config.routes) : []) {
+    const product = products.get(`${js[0]}.js`);
+    if (product?.mode !== 'ssr' || !product.hasPlace || manifest.routes[route].js.length > 0) continue;
+    const text = `${route} has a place for a surface (data-forma-place) and no script, so a surface there is shown and never becomes live. Name the page's script after its entry, js: ['${js[0]}', 'its-script'], as an entry with ssr: false`;
+    warnings.push(text);
+    console.warn(`   Warning: ${text}`);
+  }
 }

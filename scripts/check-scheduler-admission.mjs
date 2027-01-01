@@ -24,11 +24,23 @@ export const fallbackContext = (platform = process.platform, env = process.env, 
   ...Object.fromEntries(preloadKeys.map(key => [key, Boolean(env[key])])),
 });
 
+// CI runs the list in two jobs side by side, one for each part. A stage names
+// its part or parts; one that does work of both names a piece for each.
+export const PARTS = ['framework', 'agent-ui'];
+export const pieces = plan => plan.stages.flatMap(row => row.split ?? [row]);
+export function partPlan(plan, part) {
+  assert(PARTS.includes(part), `unknown part ${part}: ${PARTS.join(' or ')}`);
+  return pieces(plan).filter(row => row.parts.includes(part)).map(row => row.id);
+}
+
 export function validatePlan(root = ROOT, plan = json(root, planFile)) {
   assert.equal(plan.schema, 2);
   const stages = plan.stages.map(row => row.id);
   assert(stages.length && new Set(stages).size === stages.length);
   assert.deepEqual(plan.serial, stages, 'serial order must retain the authoritative stage order');
+  const all = pieces(plan);
+  assert.equal(new Set(all.map(row => row.id)).size, all.length, 'a stage is listed twice');
+  for (const { id, parts } of all) assert(parts?.length && parts.every(part => PARTS.includes(part)), `stage ${id} is in no part of the check`);
   const catalogue = readFileSync(resolve(root, 'scripts/check-stages.sh'), 'utf8');
   const defined = [...catalogue.matchAll(/^    ([a-z0-9-]+)\)$/gm)].map(row => row[1]);
   assert.equal(new Set(defined).size, defined.length);
@@ -37,7 +49,9 @@ export function validatePlan(root = ROOT, plan = json(root, planFile)) {
   assert.equal(new Set(concurrent).size, concurrent.length, 'a stage cannot execute in two phases');
   const expanded = stages.flatMap(id => plan.replacements[id] ?? [id]);
   assert.deepEqual([...concurrent].sort(), [...expanded, ...plan.additional].sort(), 'all work must occur exactly once');
-  for (const id of [...stages, ...concurrent]) assert(defined.includes(id), `undefined stage ${id}`);
+  const listed = new Set([...stages, ...all.map(row => row.id), ...concurrent]);
+  for (const id of listed) assert(defined.includes(id), `undefined stage ${id}`);
+  for (const id of defined) assert(listed.has(id), `stage ${id} is in no list`);
   assert.deepEqual(plan.resources, { a: { browserWorkers: 0, cargoPools: 0 }, b: { browserWorkers: 2, cargoPools: 0 } });
   assert.deepEqual(plan.compileCargo, ['s05', 's06', 's09', 's10']);
   assert.deepEqual(plan.compileNpm, ['s00', 's01', 's02', 's03', 's04', 's11']);
@@ -165,9 +179,11 @@ export function ancestorConfigurationRefusals(root = ROOT) {
   return reasons;
 }
 
-export function decideSchedule(root = ROOT, context = fallbackContext()) {
+export function decideSchedule(root = ROOT, context = fallbackContext(), part = null) {
   const plan = validatePlan(root);
   const reasons = [];
+  // The overlapping schedule is for the whole list. A part already runs beside the other one.
+  if (part !== null) reasons.push(`the part ${part}: ${partPlan(plan, part).length} stages, one after the other`);
   if (context.platform !== 'linux') reasons.push('original non-Linux serial context');
   if (!Number.isInteger(context.availableParallelism) || context.availableParallelism < 4)
     reasons.push('complete serial on fewer than four available CPUs; preserve original browser-worker default');
@@ -183,7 +199,7 @@ export function decideSchedule(root = ROOT, context = fallbackContext()) {
       validatePartition(root);
     } catch (error) { reasons.push(`resource admission refused: ${error.message}`); }
   }
-  return { schema: 1, mode: reasons.length ? 'serial' : 'linux-overlap', reasons, context,
+  return { schema: 1, mode: reasons.length ? 'serial' : 'linux-overlap', part, reasons, context,
     manifestSha256, profileVersion, planSha256: hash(readFileSync(resolve(root, planFile))),
     inputSnapshotSha256: hash(JSON.stringify(inputs)), inputs, plan };
 }
@@ -207,10 +223,17 @@ export function evidenceDirectory(root = ROOT, parent = process.env.RUNNER_TEMP 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const [command, argument] = process.argv.slice(2);
   if (command === '--plan') {
-    assert(['serial', 'compileCargo', 'compileNpm', 'beforeFork', 'a', 'b', 'afterJoin'].includes(argument));
-    console.log(validatePlan()[argument].join(' '));
+    if (PARTS.includes(argument)) console.log(partPlan(validatePlan(), argument).join(' '));
+    else {
+      assert(['serial', 'compileCargo', 'compileNpm', 'beforeFork', 'a', 'b', 'afterJoin'].includes(argument), `unknown plan ${argument}`);
+      console.log(validatePlan()[argument].join(' '));
+    }
+  } else if (command === '--rest') {
+    const plan = validatePlan(), own = partPlan(plan, argument);
+    console.log(`Not in this part (${argument}), but in the job beside it:`);
+    for (const { id, label } of pieces(plan)) if (!own.includes(id)) console.log(`  ${id}  ${label}`);
   } else if (command === '--admit') {
-    const decision = decideSchedule(), directory = evidenceDirectory();
+    const decision = decideSchedule(ROOT, fallbackContext(), argument || null), directory = evidenceDirectory();
     const git = args => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
     Object.assign(decision, { recordedAt: new Date().toISOString(), sourceCommit: git(['rev-parse', 'HEAD']),
       sourceStatus: git(['status', '--short']), trackedDiffSha256: hash(execFileSync('git', ['diff', 'HEAD'], { cwd: ROOT })) });
@@ -219,6 +242,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } else if (command === '--mode' || command === '--explain') {
     const decision = json(argument, 'admission.json');
     if (command === '--mode') { assert(['serial', 'linux-overlap'].includes(decision.mode)); console.log(decision.mode); }
+    else if (decision.part) console.log(`R17 runs ${decision.reasons[0]}`);
     else for (const reason of decision.reasons) console.log(`R17 complete serial fallback: ${reason}`);
   } else if (command === '--complete') {
     const decision = json(argument, 'admission.json');

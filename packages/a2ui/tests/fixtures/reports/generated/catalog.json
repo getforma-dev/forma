@@ -1,0 +1,309 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.com/catalogs/reports/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "catalogId": "https://example.com/catalogs/reports/v1/catalog.json",
+  "title": "Reports",
+  "description": "What the reports page can draw.",
+  "instructions": "Put at most one SummaryTable on a screen.",
+  "components": {
+    "SummaryTable": {
+      "type": "object",
+      "description": "A table of figures, one row for each thing compared. A person can select one row.",
+      "allowedParents": [
+        "Surface",
+        "Column",
+        "Card"
+      ],
+      "metadata": {
+        "extensions": {
+          "dev_getforma_actions": {
+            "version": 1,
+            "actions": {
+              "select": {
+                "event": "select_row",
+                "context": {
+                  "row": {
+                    "setting": "selected"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "properties": {
+        "component": {
+          "const": "SummaryTable"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The heading above the table."
+        },
+        "rows": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "A short, stable name for the row. No two rows share it."
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "What the row is about."
+                  },
+                  "total": {
+                    "type": "number",
+                    "description": "The figure."
+                  },
+                  "tone": {
+                    "type": "string",
+                    "enum": [
+                      "good",
+                      "bad",
+                      "plain"
+                    ],
+                    "default": "plain",
+                    "description": "What the figure means for the reader."
+                  },
+                  "change": {
+                    "type": "object",
+                    "properties": {
+                      "percent": {
+                        "type": "number",
+                        "description": "The change since the period before, in percent."
+                      },
+                      "direction": {
+                        "type": "string",
+                        "enum": [
+                          "up",
+                          "down",
+                          "flat"
+                        ],
+                        "description": "Which way the figure went."
+                      }
+                    },
+                    "required": [
+                      "percent",
+                      "direction"
+                    ],
+                    "additionalProperties": false,
+                    "description": "Leave it out when the period before is not known."
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "total"
+                ],
+                "additionalProperties": false
+              }
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "The rows, in the order to show them."
+        },
+        "asOf": {
+          "oneOf": [
+            {
+              "type": "string",
+              "format": "date-time"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "When the figures were read."
+        },
+        "selected": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The id of the selected row. Bind it: pressing a row writes it."
+        },
+        "select": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "Raised when a person presses a row, after `selected` is written."
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "rows"
+      ]
+    },
+    "PeriodPicker": {
+      "type": "object",
+      "description": "Lets a person choose one or more periods to compare.",
+      "metadata": {
+        "extensions": {
+          "dev_getforma_actions": {
+            "version": 1,
+            "actions": {
+              "apply": {
+                "event": "compare",
+                "context": {
+                  "periods": {
+                    "setting": "chosen"
+                  },
+                  "mode": {
+                    "setting": "mode"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "Why these periods, in a few words."
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/Checkable"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "PeriodPicker"
+            },
+            "label": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "The question above the periods."
+            },
+            "mode": {
+              "type": "string",
+              "enum": [
+                "one",
+                "several"
+              ],
+              "default": "one",
+              "description": "Whether a person can choose more than one."
+            },
+            "periods": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "description": "A short, stable name for the period. No two rows share it."
+                  },
+                  "from": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Its first day."
+                  },
+                  "to": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Its last day. Leave it out for a period that has not ended."
+                  }
+                },
+                "required": [
+                  "name",
+                  "from"
+                ],
+                "additionalProperties": false
+              },
+              "description": "The periods to choose from."
+            },
+            "chosen": {
+              "$ref": "common_types.json#/$defs/DynamicStringList",
+              "description": "The names of the chosen periods. Bind it: choosing writes it."
+            },
+            "most": {
+              "type": "integer",
+              "default": 3,
+              "description": "How many periods can be chosen at most."
+            },
+            "searchable": {
+              "type": "boolean",
+              "default": true,
+              "description": "Shows a field that finds a period by its name."
+            },
+            "tone": {
+              "$ref": "#/$defs/Tone"
+            },
+            "apply": {
+              "$ref": "common_types.json#/$defs/Action",
+              "description": "Raised by the button under the periods."
+            }
+          },
+          "required": [
+            "component",
+            "periods",
+            "chosen",
+            "tone",
+            "apply"
+          ]
+        }
+      ]
+    },
+    "Trend": {
+      "type": "object",
+      "description": "A line over time, drawn on a canvas.",
+      "allowedParents": [
+        "Card"
+      ],
+      "properties": {
+        "component": {
+          "const": "Trend"
+        },
+        "points": {
+          "$ref": "common_types.json#/$defs/DynamicValue",
+          "description": "The points, as the charting library takes them."
+        },
+        "tone": {
+          "$ref": "#/$defs/Tone"
+        }
+      },
+      "required": [
+        "component",
+        "points",
+        "tone"
+      ]
+    }
+  },
+  "$defs": {
+    "Tone": {
+      "type": "string",
+      "enum": [
+        "good",
+        "bad",
+        "plain"
+      ],
+      "description": "What a figure means for the reader. It chooses a colour."
+    },
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/SummaryTable"
+        },
+        {
+          "$ref": "#/components/PeriodPicker"
+        },
+        {
+          "$ref": "#/components/Trend"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}

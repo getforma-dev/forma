@@ -1,0 +1,61 @@
+{
+  "name": "@getforma/a2ui-data",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Forma Data, a catalog for A2UI 1.0: a table and a figure that an agent draws from data your application placed",
+  "type": "module",
+  "sideEffects": [
+    "*.css"
+  ],
+  "types": "./dist/index.d.ts",
+  "module": "./dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./data.css": "./dist/data.css",
+    "./views.json": "./dist/views.json",
+    "./catalog.json": "./dist/catalog.json"
+  },
+  "files": [
+    "dist",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "catalog": "node scripts/catalog.mjs",
+    "build": "node scripts/catalog.mjs --check && tsup && node scripts/views.mjs",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "test:pixels": "playwright test --config playwright.pixels.config.ts",
+    "gallery": "node gallery/serve.mjs",
+    "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./data.css ./views.json ./catalog.json"
+  },
+  "peerDependencies": {
+    "@getforma/a2ui": "^0.1.0",
+    "@getforma/core": "^3.2.0"
+  },
+  "devDependencies": {
+    "@arethetypeswrong/cli": "^0.18.5",
+    "@getforma/build": "^3.2.0",
+    "@getforma/compiler": "^3.2.0",
+    "happy-dom": "^21.0.4",
+    "publint": "^0.3.23",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.11"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "license": "MIT",
+  "author": "Forma <victor@getforma.dev>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/getforma-dev/forma.git",
+    "directory": "packages/a2ui-data"
+  }
+}

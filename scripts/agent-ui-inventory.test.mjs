@@ -21,7 +21,7 @@ test('every workspace member is in the coordinated release or on the experimenta
   assert.deepEqual(misplaced(cargo, CRATE_PACKAGES, EXPERIMENTAL_CRATES), []);
   for (const name of EXPERIMENTAL_NPM_PACKAGES) assert(npm.includes(name), `${name} left the npm workspace`);
   for (const name of EXPERIMENTAL_CRATES) assert(cargo.includes(name), `${name} left the Cargo workspace`);
-  assert.deepEqual([...EXPERIMENTAL_NPM_PACKAGES, ...EXPERIMENTAL_CRATES], ['ag-ui', 'a2ui', 'forma-ag-ui', 'forma-a2ui']);
+  assert.deepEqual([...EXPERIMENTAL_NPM_PACKAGES, ...EXPERIMENTAL_CRATES], ['ag-ui', 'a2ui', 'a2ui-data', 'forma-ag-ui', 'forma-a2ui']);
   assert.deepEqual(misplaced([...npm, 'stray'], NPM_PACKAGES, EXPERIMENTAL_NPM_PACKAGES), ['stray']);
   assert.deepEqual(misplaced(npm, [...NPM_PACKAGES, 'a2ui'], EXPERIMENTAL_NPM_PACKAGES), ['a2ui']);
 });
@@ -55,10 +55,16 @@ test('the coordinated release packs its eight packages and leaves the experiment
       assert.deepEqual(lock[path].peerDependencies, after.peerDependencies);
     }
     for (const name of EXPERIMENTAL_CRATES) {
-      assert(!files.has(`crates/${name}/Cargo.toml`));
+      const path = `crates/${name}/Cargo.toml`, before = readFileSync(resolve(ROOT, path), 'utf8'), after = files.get(path) ?? before;
+      // The one change is what it asks of the coordinated crates, without which Cargo refuses the prepared workspace.
+      const asks = text => [...text.matchAll(/^(forma-(?:ir|ir-derive|server)) = \{[^\n]*version = "([^"]+)"/gm)].map(([, crate, wanted]) => [crate, wanted]);
+      assert.deepEqual(asks(after), asks(before).map(([crate]) => [crate, `=${version}`]), name);
+      const rest = text => text.replace(/^(forma-(?:ir|ir-derive|server) = \{[^\n]*version = ")[^"]+/gm, '$1');
+      assert.equal(rest(after), rest(before));
       const block = text => text.split('[[package]]').find(each => each.includes(`name = "${name}"\n`));
       assert.equal(block(files.get('Cargo.lock')), block(readFileSync(resolve(ROOT, 'Cargo.lock'), 'utf8')));
     }
+    assert.match(files.get('crates/forma-a2ui/Cargo.toml'), new RegExp(`^forma-server = .*"=${version.replaceAll('.', '\\.')}"`, 'm'));
   }
 });
 
@@ -69,5 +75,5 @@ test('the check scheduler sees every file of the line and of the vendored specs,
   const tracked = execFileSync('git', ['ls-files', '-z', '--', ...folders], { cwd: ROOT, encoding: 'utf8' }).split('\0').filter(Boolean);
   for (const folder of folders) assert(tracked.some(path => path.startsWith(`${folder}/`)), folder);
   assert.deepEqual(tracked.filter(path => !seen.has(path) && !/^(packages|crates)\/[^/]+\/(README\.md|CHANGELOG\.md|LICENSE)$/.test(path)), []);
-  assert(![...seen].some(path => /^packages\/(ag-ui|a2ui)\/dist\//.test(path)), 'built files are products, not inputs');
+  assert(![...seen].some(path => /^packages\/(ag-ui|a2ui|a2ui-data)\/dist\//.test(path)), 'built files are products, not inputs');
 });

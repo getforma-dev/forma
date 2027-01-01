@@ -1,8 +1,8 @@
 // The command table (plan §4, commands.ts). One CommandSpec per command; the
 // doors only parse and print. Capabilities are declared, and the guard
 // (commandTableProblems) holds the security model's two rules (plan §10 A1, A2):
-// nothing an MCP tool runs may write or execute, and only verify, new, upgrade
-// and dev may execute anything.
+// nothing an MCP tool runs may write or execute, and only verify, new, upgrade,
+// dev and catalog may execute anything.
 
 import type { z } from 'zod';
 import type { ExitCode } from './codes.js';
@@ -16,6 +16,7 @@ import { verifyCommand } from '../commands/verify.js';
 import { agentsCommand } from '../commands/agents.js';
 import { newCommand } from '../commands/new.js';
 import { addCommand, scaffoldTool } from '../commands/scaffold.js';
+import { catalogCommand, catalogDiffTool } from '../commands/catalog.js';
 
 export interface CommandContext {
   /** The directory the command was run from. */
@@ -49,7 +50,7 @@ export interface CommandResult<O> {
 export interface CommandCaps {
   /** Writes files (outside its own caches). */
   writes: boolean;
-  /** Starts processes. */
+  /** Starts processes, or runs the app's own code. */
   execs: boolean;
 }
 
@@ -96,8 +97,8 @@ export interface CommandSpec<I extends z.ZodObject = z.ZodObject, O = unknown> {
   text(data: O): string;
 }
 
-/** The only commands that may start processes (plan §10 A2). */
-export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgrade', 'dev']);
+/** The only commands that may start processes (plan §10 A2). catalog runs the app's catalog.ts, and git to read a commit (FORMA-504). */
+export const EXEC_ALLOWED: ReadonlySet<string> = new Set(['verify', 'new', 'upgrade', 'dev', 'catalog']);
 
 // Specs are stored with their input and output types erased; each spec's own
 // run and text agree with each other.
@@ -115,6 +116,8 @@ export const COMMANDS: readonly AnyCommandSpec[] = [
   newCommand,
   addCommand,
   scaffoldTool,
+  catalogCommand,
+  catalogDiffTool,
 ];
 
 /** The shell door's commands: the table without the tools that only MCP has. */

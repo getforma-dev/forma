@@ -299,7 +299,12 @@ impl NavigationBranch {
     /// immutable head authority; island occurrence indices are reindexed across
     /// all owners before initial adoption. The outer router container survives
     /// subsequent branch replacements.
+    ///
+    /// The document has the language that an owner's [`RenderCtx::with_lang`]
+    /// named. Two owners that name different ones are refused with `RENDER-601`,
+    /// because a document has one `lang`.
     pub fn into_document_response(mut self) -> Result<PageResponse, RenderError> {
+        let lang = self.lang()?;
         let metadata =
             bounded_json(&self.envelope(false)?, self.limit).map_err(|_| self.budget())?;
         let metadata = String::from_utf8(metadata)
@@ -311,7 +316,17 @@ impl NavigationBranch {
         let mut instances = Vec::new();
         let mut bodies = Vec::new();
         for owner in &self.owners {
-            bodies.push(reindex(&owner.body, &owner.markup.states, instances.len()));
+            let body = reindex(&owner.body, &owner.markup.states, instances.len());
+            // A full document may hold what the answer to a navigation may not, so its places are filled.
+            // Each was held to the rule when the owner was rendered.
+            let body = crate::place::fill(body, owner.ctx.places()).map_err(|problem| {
+                RenderError::Place {
+                    route: owner.route.clone(),
+                    place: problem.place,
+                    message: problem.message.into(),
+                }
+            })?;
+            bodies.push(body);
             instances.extend(
                 owner.state["i"]
                     .as_array()
@@ -352,7 +367,10 @@ impl NavigationBranch {
             .ok_or_else(|| refusal(&self.route, "missing branch leaf"))?
             .title
             .clone();
-        let root = self.owners.remove(0);
+        let mut root = self.owners.remove(0);
+        if let Some(lang) = lang {
+            root.ctx = root.ctx.with_lang(lang);
+        }
         let config = PageConfig {
             title: &title,
             route_pattern: &root.route,
@@ -401,6 +419,21 @@ impl NavigationBranch {
             counts: self.counts,
             status: StatusCode::OK,
         })
+    }
+
+    /// The one language that the owners name, if any does.
+    fn lang(&self) -> Result<Option<String>, RenderError> {
+        let mut named = self.owners.iter().filter_map(|owner| owner.ctx.lang());
+        let Some(lang) = named.next() else {
+            return Ok(None);
+        };
+        match named.find(|other| *other != lang) {
+            Some(other) => Err(refusal(
+                &self.route,
+                format!("owners name two languages for one document: {lang:?} and {other:?}"),
+            )),
+            None => Ok(Some(lang.to_owned())),
+        }
     }
 
     fn budget(&self) -> RenderError {

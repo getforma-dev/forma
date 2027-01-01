@@ -1,0 +1,32 @@
+[
+  {
+    "repository": "a2ui-project/a2ui",
+    "number": 4620,
+    "topic": "Reconnect and replay",
+    "touches": "Replay after a reload"
+  },
+  {
+    "repository": "a2ui-project/a2ui",
+    "number": 1316,
+    "topic": "JSON Patch for updates",
+    "touches": "Updates that send only what changed"
+  },
+  {
+    "repository": "a2ui-project/a2ui",
+    "number": 2013,
+    "topic": "Missing components while streaming",
+    "touches": "The placeholder hint"
+  },
+  {
+    "repository": "a2ui-project/a2ui",
+    "number": 1745,
+    "topic": "Unkeyed children",
+    "touches": "The key hint for list children"
+  },
+  {
+    "repository": "a2ui-project/a2ui",
+    "number": 4045,
+    "topic": "The address policy",
+    "touches": "Our fixed rule for addresses"
+  }
+]

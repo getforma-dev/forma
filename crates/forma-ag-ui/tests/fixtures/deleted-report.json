@@ -1,0 +1,138 @@
+{
+  "format": "forma-a2ui-recording",
+  "version": 1,
+  "scrubbed": false,
+  "startedAt": "2001-01-01T00:00:00.000Z",
+  "catalogs": [],
+  "labels": [],
+  "before": [],
+  "steps": [],
+  "runs": [
+    {
+      "id": "run-1",
+      "at": 0,
+      "ended": 40,
+      "status": "finished",
+      "warnings": [],
+      "request": {
+        "threadId": "thread-1",
+        "runId": "run-1",
+        "protocolVersion": "1.0",
+        "messages": [
+          {
+            "id": "said-1",
+            "role": "user",
+            "content": "delete spring"
+          }
+        ]
+      },
+      "bytes": 300,
+      "events": [
+        {
+          "at": 10,
+          "event": {
+            "type": "RUN_STARTED",
+            "threadId": "thread-1",
+            "runId": "run-1",
+            "protocolVersion": "1.0"
+          }
+        },
+        {
+          "at": 20,
+          "event": {
+            "type": "RUN_FINISHED",
+            "threadId": "thread-1",
+            "runId": "run-1",
+            "outcome": {
+              "type": "interrupt",
+              "interrupts": [
+                {
+                  "id": "question-1",
+                  "reason": "approval",
+                  "message": "Delete the spring report?",
+                  "metadata": {
+                    "report": "spring"
+                  }
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "missing": 0
+    },
+    {
+      "id": "run-2",
+      "at": 2000,
+      "ended": 2040,
+      "status": "finished",
+      "warnings": [],
+      "request": {
+        "threadId": "thread-1",
+        "runId": "run-2",
+        "protocolVersion": "1.0",
+        "messages": [
+          {
+            "id": "said-1",
+            "role": "user",
+            "content": "delete spring"
+          }
+        ],
+        "resume": [
+          {
+            "interruptId": "question-1",
+            "status": "resolved"
+          }
+        ]
+      },
+      "bytes": 300,
+      "events": [
+        {
+          "at": 2010,
+          "event": {
+            "type": "RUN_STARTED",
+            "threadId": "thread-1",
+            "runId": "run-2",
+            "protocolVersion": "1.0"
+          }
+        },
+        {
+          "at": 2020,
+          "event": {
+            "type": "TEXT_MESSAGE_START",
+            "messageId": "run-2/answer",
+            "role": "assistant"
+          }
+        },
+        {
+          "at": 2030,
+          "event": {
+            "type": "TEXT_MESSAGE_CONTENT",
+            "messageId": "run-2/answer",
+            "delta": "The spring report is deleted."
+          }
+        },
+        {
+          "at": 2040,
+          "event": {
+            "type": "TEXT_MESSAGE_END",
+            "messageId": "run-2/answer"
+          }
+        },
+        {
+          "at": 2050,
+          "event": {
+            "type": "RUN_FINISHED",
+            "threadId": "thread-1",
+            "runId": "run-2",
+            "outcome": {
+              "type": "success"
+            }
+          }
+        }
+      ],
+      "missing": 0
+    }
+  ],
+  "reports": []
+}

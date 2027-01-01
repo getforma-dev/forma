@@ -1,0 +1,307 @@
+// The Table and the Figure of "Forma Data" in a browser: what a person sees before and after the page runs, at 320
+// pixels and with large text, and what a press sends. The same DOM from the server and from the page is gate G5:
+// packages/a2ui/e2e/server-parity.spec.ts, the group "every entry of the gallery of Forma Data".
+import { startServer } from '../../a2ui/e2e/support/parity/server.js';
+import { ENTRIES, expect, openGallery, openServed, rowsOf, test } from './support.js';
+
+const DEFAULT = [
+  ['Depot', 'Share', 'Parcels', 'Revenue', 'Late', 'Opened'],
+  ['Northgate', '28.4%', '12,840', '€51,360.50', '0.40%', 'Nov 15, 2021'],
+  ['Harbour', '21.8%', '9,870', '€39,480.00', '1.50%', 'Mar 1, 2019'],
+  ['Quayside', '20.6%', '9,310', '-€1,250.75', '2.25%', 'Jun 12, 2023'],
+  ['Eastfield', '16.6%', '7,490', '–no value', '–no value', 'Sep 2, 2024'],
+  ['Hillcrest', '12.6%', '5,690', '€22,760.00', '0.00%', '–no value'],
+];
+
+let server: ReturnType<typeof startServer>;
+let served: ReturnType<ReturnType<typeof startServer>['draw']>;
+test.beforeAll(() => {
+  // It may have to build the crate first.
+  test.setTimeout(600_000);
+  server = startServer();
+  served = server.draw(ENTRIES.map(({ id, messages }) => ({ id, messages })));
+});
+test.afterAll(() => { server?.stop(); });
+const htmlOf = (id: string): string => {
+  const { html, refused } = served.get(id) ?? {};
+  if (html === undefined) throw new Error(`the server drew no ${id}: ${refused}`);
+  return html;
+};
+
+test.describe('with scripts off', () => {
+  test.use({ javaScriptEnabled: false });
+
+  test('every number of a table is text that can be read and found, each kind of cell is there, and a unit is in sight', async ({ page }) => {
+    await openServed(page, htmlOf('table-default'));
+    // Numbers as the data holds them, each unit in its heading, a day as it is written, and a dash for nothing.
+    expect(await rowsOf(page, 'table-default')).toEqual([
+      ['Depot', 'Share percent', 'Parcels', 'Revenue EUR', 'Late percent', 'Opened'],
+      ['Northgate', '28.4', '12840', '51360.5', '0.4', '2021-11-15'],
+      ['Harbour', '21.8', '9870', '39480', '1.5', '2019-03-01'],
+      ['Quayside', '20.6', '9310', '-1250.75', '2.25', '2023-06-12'],
+      ['Eastfield', '16.6', '7490', '–', '–', '2024-09-02'],
+      ['Hillcrest', '12.6', '5690', '22760', '0', '–'],
+    ]);
+    await expect(page.getByText('12840', { exact: true })).toBeVisible();
+    await expect(page.locator('caption')).toHaveText('Parcels by depot, week 50');
+    await expect(page.locator('thead th').nth(2)).toHaveAttribute('aria-sort', 'descending');
+    await expect(page.locator('.a2ui-about')).toHaveText('2026-12-14T06:00:00Z dispatch log');
+    // Numbers stand at the right of their column and words at its start.
+    const sides = await page.locator('tbody tr').first().locator('th, td').evaluateAll(cells => cells.map(cell => getComputedStyle(cell).textAlign));
+    expect(sides).toEqual(['start', 'right', 'right', 'right', 'right', 'start']);
+  });
+
+  test('a number that the application wrote itself stands as it wrote it, and a table that is cut names its source', async ({ page }) => {
+    await openServed(page, htmlOf('table-own-text') + htmlOf('table-cut') + htmlOf('table-empty'));
+    expect((await rowsOf(page, 'table-own-text')).slice(1)).toEqual([['Northgate to Harbour', '45 min', '18.50 EUR'], ['Harbour to Hillcrest', '1 h 24 min', '31.00 EUR']]);
+    // The sentence about the rows and the button for more need the page. What the application wrote into the source is there.
+    const cut = page.locator('[data-a2ui-surface="table-cut"]');
+    await expect(cut.locator('.a2ui-table-count')).toBeHidden();
+    await expect(cut.locator('.a2ui-table-more')).toBeHidden();
+    await expect(cut.locator('.a2ui-source')).toHaveText('dispatch log, the first 5 of 12,400');
+    // The headings are buttons that do nothing yet, and say how the rows stand.
+    await expect(cut.locator('thead button')).toHaveCount(6);
+    await expect(page.locator('[data-a2ui-surface="table-empty"] thead th')).toHaveCount(2);
+  });
+
+  test('a figure has its name, its number and its unit', async ({ page }) => {
+    await openServed(page, ['figure-up', 'figure-down', 'figure-own-text', 'figure-absent'].map(htmlOf).join(''));
+    const numbers = page.locator('.a2ui-figure-number');
+    expect(await numbers.evaluateAll(all => all.map(each => (getComputedStyle(each, '::before').content === 'none' ? '' : '–') + (each as HTMLElement).innerText.replace(/\s+/g, ' ').trim()))).toEqual(['48210', '181440.5 EUR', '7 h 24 min', '–']);
+    await expect(page.locator('.a2ui-figure-label').first()).toHaveText('Parcels delivered');
+    // The change is worked out by the page, so there is none yet.
+    await expect(page.locator('.a2ui-figure-change').first()).toBeHidden();
+  });
+});
+
+test('when the page runs, each number and day is written for the person, each number has its unit, and the headings give theirs up', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Table');
+  expect(await rowsOf(page, 'table-default')).toEqual(DEFAULT);
+  // A screen reader hears "no value" where the eye sees a dash.
+  const empty = page.locator('#table-default tbody tr').nth(3).locator('td').nth(2);
+  await expect(empty.locator('.a2ui-said')).toHaveText('no value');
+  expect(await empty.locator('.a2ui-said').evaluate(said => said.getBoundingClientRect().width)).toBeLessThanOrEqual(1);
+  expect((await rowsOf(page, 'table-days')).map(([day]) => day)).toEqual(['Week of', 'Nov 9, 2026', 'Nov 16, 2026', 'Nov 23, 2026', 'Nov 30, 2026', 'Dec 7, 2026']);
+});
+
+test("numbers of one column share their right edge and their heading's, also from right to left, and a mark for the order takes nothing of it", async ({ page, problems }) => {
+  for (const settings of ['page=Table', 'page=Table&dir=rtl']) {
+    await openGallery(page, problems, settings);
+    for (const [entry, column] of [['table-default', 3], ['table-decimals', 2], ['table-sortable', 3]] as const) {
+      const edges = await page.locator(`#${entry} table`).evaluate((table, column) => {
+        const right = (element: Element): number => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().right; };
+        return [table.querySelector(`thead th:nth-child(${column}) :is(button, span) > span`)!, ...table.querySelectorAll(`tbody td:nth-child(${column}) > .a2ui-said`)].map(right);
+      }, column);
+      expect(edges.length, `${settings} ${entry}`).toBeGreaterThan(3);
+      expect(Math.max(...edges) - Math.min(...edges), `${settings} ${entry}: ${edges}`).toBeLessThan(1);
+    }
+    // The mark stands beside the word, on the side where no digit is.
+    const mark = (nth: number): Promise<string[]> => page.locator('#table-sortable thead button').nth(nth).evaluate(button => ['::before', '::after'].map(each => /^"(.)"/.exec(getComputedStyle(button, each).content)?.[1] ?? ''));
+    expect([await mark(0), await mark(2)], settings).toEqual(settings.endsWith('rtl') ? [['', '\u2195'], ['', '\u25bc']] : [['', '\u2195'], ['\u25bc', '']]);
+  }
+});
+
+test('the period of a figure keeps its place in the sentence, also in another script', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Figure');
+  const [period, before] = await page.locator('#figure-rtl .a2ui-figure-change').evaluate(change => {
+    const [text, said] = [change.firstChild!, change.textContent!];
+    return [['\u2068', '\u2069'], ['(', ')']].map(([from, to]) => {
+      const range = document.createRange();
+      range.setStart(text, said.indexOf(from!) + 1);
+      range.setEnd(text, said.indexOf(to!));
+      const { left, right } = range.getBoundingClientRect();
+      return { left, right };
+    });
+  });
+  // "up 6.4% from" the period, and then the number in brackets.
+  expect(period!.right - period!.left).toBeGreaterThan(20);
+  expect(before!.left).toBeGreaterThanOrEqual(period!.right);
+});
+
+test('a table without rows, and one without headings, ends in one line', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Table states');
+  const lines = (selector: string): Promise<string[]> => page.locator(selector).evaluateAll(all => all.map(each => getComputedStyle(each).borderBlockEndWidth));
+  expect(await lines('#table-empty thead th')).toEqual(['0px', '0px']);
+  expect(await lines('#table-absent caption')).toEqual(['0px']);
+  expect([await lines('#table-empty caption'), await lines('#table-one thead th')]).toEqual([['1px'], ['1px', '1px']]);
+});
+
+test('nothing below a figure or a table that is cut moves down when the page runs', async ({ page, problems }) => {
+  const [figure, table] = ['figure-up', 'table-cut'];
+  const heights = async (): Promise<number[]> => Promise.all([['.a2ui-figure', figure], ['.a2ui-table', table]].map(([root, id]) => page.locator(`:is(#${id}, [data-a2ui-surface="${id}"]) ${root}`).evaluate(element => Math.round(element.getBoundingClientRect().height))));
+  await openServed(page, htmlOf('figure-up') + htmlOf('table-cut') + htmlOf('figure-alone') + htmlOf('table-one'));
+  const served = await heights();
+  // The room is empty, and nothing in it can be pressed or read. Without a change to come, or more rows, there is none.
+  await expect(page.locator('[data-a2ui-surface="table-cut"] .a2ui-table-more')).toBeHidden();
+  const roomOf = (selector: string): Promise<number> => page.locator(selector).evaluate(element => element.getBoundingClientRect().height);
+  expect(await roomOf('[data-a2ui-surface="figure-up"] .a2ui-figure-change')).toBeGreaterThan(10);
+  expect([await roomOf('[data-a2ui-surface="figure-alone"] .a2ui-figure-change'), await roomOf('[data-a2ui-surface="table-one"] .a2ui-table-count')]).toEqual([0, 0]);
+  await page.unrouteAll();
+  await openGallery(page, problems);
+  expect(served).toEqual(await heights());
+  expect(await roomOf('#table-one .a2ui-table-count')).toBe(0);
+});
+
+test('on paper every table is as wide as the sheet, and no number is cut', async ({ page, problems }) => {
+  // An A4 sheet with no margin, in the pixels of CSS.
+  await page.setViewportSize({ width: 794, height: 1123 });
+  await openGallery(page, problems);
+  await page.emulateMedia({ media: 'print' });
+  const measured = await page.locator('.a2ui-table table').evaluateAll(tables => tables.map(table => ({
+    table: table.closest('main > section')!.id, out: Math.round(table.getBoundingClientRect().right - document.documentElement.clientWidth),
+    cut: [...table.querySelectorAll('th, td')].filter(cell => cell.scrollWidth > cell.clientWidth + 1).length,
+  })));
+  expect(measured.length).toBeGreaterThan(8);
+  expect(measured.filter(({ out, cut }) => out > 0 || cut > 0)).toEqual([]);
+  // On a screen the long one is wider than that.
+  await page.emulateMedia({ media: 'screen' });
+  expect(await page.locator('#table-long table').evaluate(table => table.getBoundingClientRect().width)).toBeGreaterThan(794);
+});
+
+test.describe('at 320 pixels with text at 200 %', () => {
+  test.use({ viewport: { width: 320, height: 640 } });
+
+  test('a name is no wider than the box that it stands in, and the box shows that there is more to the side', async ({ page, problems }) => {
+    for (const direction of ['ltr', 'rtl']) {
+      await openGallery(page, problems, `page=Table states&text=200&dir=${direction}`);
+      for (const entry of ['table-one', 'table-own-text', 'table-long']) {
+        const box = page.locator(`#${entry} .a2ui-table-box`);
+        // Every name is whole in the box before anybody moves the table.
+        const out = await box.evaluate((box, rtl) => {
+          const { left, right } = box.getBoundingClientRect();
+          return Math.max(...[...box.querySelectorAll('tbody th > span')].map(name => name.getBoundingClientRect()).map(name => (rtl ? left - name.left : name.right - right)));
+        }, direction === 'rtl');
+        expect(out, `${entry} ${direction}`).toBeLessThanOrEqual(0);
+        // A pixel of the last row at the end of the box: darker than the fill while there is more, and the fill at the end.
+        const shade = async (): Promise<number> => page.evaluate(async ([bytes, rtl]) => {
+          const picture = await createImageBitmap(new Blob([new Uint8Array(bytes)]));
+          const canvas = new OffscreenCanvas(picture.width, picture.height).getContext('2d')!;
+          canvas.drawImage(picture, 0, 0);
+          return canvas.getImageData(rtl ? 3 : picture.width - 4, picture.height - 16, 1, 1).data[0]!;
+        }, [[...await box.screenshot()], direction === 'rtl'] as const);
+        const more = await shade();
+        await box.evaluate((box, rtl) => { box.scrollLeft = rtl ? -box.scrollWidth : box.scrollWidth; }, direction === 'rtl');
+        expect([more < 245, await shade()], `${entry} ${direction}: ${more}`).toEqual([true, 255]);
+      }
+    }
+  });
+});
+
+// The second font is wide, as the one that a machine with Linux has by itself.
+for (const [name, width, settings, font] of [
+  ['a wide screen', 1280, '', ''], ['a telephone', 360, '', ''], ['a telephone with text at 200 %', 360, '&text=200', ''], ['a telephone with text at 200 % in a wide font', 360, '&text=200', 'Verdana, "DejaVu Sans", sans-serif'],
+] as const) {
+  for (const [kind, entry] of [['three figures side by side', 'Figures in a row'], ['figures in cards and in a column side by side', 'Figures in cards']] as const) test(`${kind} keep each number in one piece and in sight on ${name}, and what does not fit is on the next line`, async ({ page, problems }) => {
+    await page.setViewportSize({ width, height: 740 });
+    await openGallery(page, problems, `page=${entry}${settings}`);
+    await page.evaluate(font => { document.body.style.fontFamily = font; }, font);
+    const row = page.locator('main .a2ui-row');
+    const { rows, ...seen } = await row.evaluate(row => {
+      const linesOf = (element: Element): number => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size;
+      };
+      const figures = [...row.querySelectorAll('.a2ui-figure')];
+      const numbers = figures.map(figure => figure.querySelector('.a2ui-figure-number > .a2ui-said')!);
+      const names = figures.map(figure => figure.querySelector('.a2ui-figure-label')!);
+      const box = row.getBoundingClientRect();
+      const isIn = (element: Element): boolean => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const { left, right } = range.getBoundingClientRect();
+        return left >= box.left - 1 && right <= box.right + 1;
+      };
+      return {
+        lines: numbers.map(linesOf),
+        // No word of a name is broken either: it has at most a line for each word.
+        words: names.every(label => linesOf(label) <= label.textContent!.split(' ').length),
+        wide: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        hidden: [...numbers, ...names].filter(element => !isIn(element)).map(element => element.textContent),
+        // At most a part of a card's empty edge.
+        out: Math.floor((row.scrollWidth - row.clientWidth) / 8),
+        rows: new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size,
+      };
+    });
+    expect(seen).toEqual({ lines: [1, 1, 1], wide: 0, words: true, hidden: [], out: 0 });
+    expect(rows > 1).toBe(width === 360);
+    await expect(row.locator('.a2ui-figure-number > .a2ui-said').first()).toHaveText('-€11,484.50');
+  });
+}
+
+test('cards with a figure and a sentence stand side by side where they fit, and below each other on a telephone', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Figures in cards');
+  const row = page.locator('main .a2ui-row');
+  await row.evaluate(row => {
+    for (const child of row.children) {
+      const sentence = Object.assign(document.createElement('span'), { className: 'a2ui-text', textContent: 'Compared with the same week of the last year, without the holidays' });
+      child.append(sentence);
+    }
+  });
+  const lines = (): Promise<number> => row.evaluate(row => new Set([...row.children].map(child => Math.round(child.getBoundingClientRect().top))).size);
+  for (const [width, expected] of [[1280, 1], [768, 1], [360, 3]] as const) {
+    await page.setViewportSize({ width, height: 740 });
+    expect(await lines(), `${width}`).toBe(expected);
+    expect(await row.evaluate(row => row.scrollWidth - row.clientWidth), `${width}`).toBe(0);
+  }
+});
+
+test('a press on a heading asks for the order and changes nothing, and the button for more asks for more', async ({ page, problems }) => {
+  await openGallery(page, problems, 'page=Table states');
+  const cut = page.locator('#table-cut');
+  const marks = (): Promise<(string | null)[]> => cut.locator('thead th').evaluateAll(headings => headings.map(heading => heading.getAttribute('aria-sort')));
+  const before = [await marks(), await rowsOf(page, 'table-cut')];
+  await cut.getByRole('button', { name: 'Parcels' }).click();
+  await expect(cut.locator('pre')).toHaveText('sort_rows {"by":"parcels","descending":false}');
+  await cut.getByRole('button', { name: 'Depot' }).click();
+  await expect(cut.locator('pre')).toHaveText('sort_rows {"by":"depot","descending":false}');
+  expect([await marks(), await rowsOf(page, 'table-cut')]).toEqual(before);
+  await expect(cut.locator('.a2ui-table-count')).toHaveText('5 of 12,400 rows');
+  await cut.getByRole('button', { name: 'Show more rows' }).click();
+  await expect(cut.locator('pre')).toHaveText('more_rows {}');
+  // The mark of a column is no part of the name of its button.
+  await expect(cut.locator('thead th[aria-sort="descending"] button')).toHaveAccessibleName('Parcels');
+  await expect(page.locator('#table-empty .a2ui-table-count')).toHaveText('No rows.');
+  // A table that has not come is no table of no rows.
+  await expect(page.locator('#table-absent .a2ui-table-count')).toBeHidden();
+});
+
+for (const [name, viewport, settings] of [['at 320 pixels', { width: 320, height: 640 }, ''], ['with text at 200 %', { width: 768, height: 800 }, '&text=200'], ['at 320 pixels from right to left', { width: 320, height: 640 }, '&dir=rtl']] as const) {
+  test.describe(name, () => {
+    test.use({ viewport });
+
+    test('the page does not scroll sideways, a table does, its first column stays, and no cell is cut', async ({ page, problems }) => {
+      await openGallery(page, problems, `page=Table states${settings}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      const box = page.locator('#table-long .a2ui-table-box');
+      const measured = await box.evaluate(async box => {
+        const rtl = getComputedStyle(box).direction === 'rtl';
+        const start = (element: Element): number => (rtl ? box.getBoundingClientRect().right - element.getBoundingClientRect().right : element.getBoundingClientRect().left - box.getBoundingClientRect().left);
+        box.scrollLeft = rtl ? -box.scrollWidth : box.scrollWidth;
+        await new Promise(requestAnimationFrame);
+        const [first, second] = box.querySelector('tbody tr')!.children as unknown as [HTMLElement, HTMLElement];
+        return {
+          scrolls: box.scrollWidth > box.clientWidth, moved: Math.abs(box.scrollLeft) > 0,
+          // The cell that names the row is at the start of the box, and the next one has gone behind it.
+          first: Math.round(start(first)), second: start(second) < first.getBoundingClientRect().width,
+          cut: [...box.querySelectorAll('th, td')].filter(cell => cell.scrollWidth > cell.clientWidth + 1).length,
+          // A box that scrolls is a stop for the keyboard, with the name of its table.
+          stop: [box.getAttribute('tabindex'), box.getAttribute('role'), box.getAttribute('aria-labelledby') === box.querySelector('caption')!.id],
+          narrow: first.getBoundingClientRect().width <= box.clientWidth * 0.6,
+        };
+      });
+      expect(measured).toEqual({ scrolls: true, moved: true, first: expect.closeTo(1, 0), second: true, cut: 0, stop: ['0', 'region', true], narrow: true });
+      // A table that fits is no stop.
+      expect(await page.locator('#table-empty .a2ui-table-box').evaluate(box => [box.getAttribute('tabindex'), box.getAttribute('role')])).toEqual([null, null]);
+    });
+
+    test('a figure wraps, and a heading that sorts is large enough to touch', async ({ page, problems }) => {
+      await openGallery(page, problems, `page=Figure${settings}`);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      await page.goto(`https://gallery.test/?page=Table${settings}`);
+      await page.waitForSelector('html[data-ready]');
+      const sizes = await page.locator('#table-sortable thead button').evaluateAll(buttons => buttons.map(button => { const { width, height } = button.getBoundingClientRect(); return Math.min(width, height); }));
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(44);
+    });
+  });
+}

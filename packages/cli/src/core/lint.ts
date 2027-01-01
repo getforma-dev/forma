@@ -63,8 +63,9 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type Lost, type Reach } from './bundle.js';
+import { catalogListProblems, catalogSources, isWritten } from './catalogs.js';
 import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
-import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { ODD_REASON, oddSourceFrom } from './source-guard.js';
@@ -1259,11 +1260,29 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
   }
 
+  // FORMA-501: the build refuses an isolated navigation owner, in these words.
+  for (const { page, line, column, message } of isolatedOwners(config)) {
+    add({ layer: 'lint', code: 'BUILD-827', strict: true, page, file: config.file, line, column, message });
+  }
+
   // BB-169: a navigation group's client file, which the build bundles with the
   // group's pages. A note, though the build fails: check-fast.test.ts holds check to exit 0 of one.
   for (const { client, line, column } of ssrBuild ? (config.navigationClients ?? []) : []) {
     if (!isInsideRel(path.relative(project.root, path.resolve(base, client))) || buildResolves(base, client, listed)) continue;
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: false, page: '', file: config.file, line, column, message: notResolved(client, base) });
+  }
+
+  // FORMA-504: what the build refuses of the catalogs. What each declares is forma catalog check's, which runs catalog.ts.
+  const catalogs = catalogSources(config, project.npmDir) ?? [];
+  const problems = catalogListProblems(config, catalogs);
+  for (const problem of problems) add(problem);
+  if (catalogs.length > 0 && problems.length === 0) {
+    const unwritten = catalogs.filter((source) => !isWritten(source));
+    layer.info.push(
+      unwritten.length > 0
+        ? `${projectPath(unwritten[0].file, ctx)}${unwritten.length > 1 ? ` and ${unwritten.length - 1} more` : ''} has no generated/catalog.json yet: forma catalog build writes the files its page imports`
+        : `build.ts names ${catalogs.length} A2UI catalog${catalogs.length === 1 ? '' : 's'}: forma catalog check compares what is declared, generated and released (it runs catalog.ts, which this check does not)`,
+    );
   }
 
   // CHECK-103: pages the reader could not find are named once, on build.ts.

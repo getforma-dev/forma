@@ -16,12 +16,15 @@ export function selectRun(response, sha, repository) {
 }
 export function checkJobs(response) {
   assert(Array.isArray(response?.jobs) && response.jobs.length, 'unreadable CI jobs');
-  for (const required of ['check', 'release-workflow', 'candidate-pack', 'candidate-scaffold (ubuntu-latest)', 'candidate-scaffold (windows-latest)']) {
+  for (const required of ['check', 'check-agent-ui', 'release-workflow', 'candidate-pack', 'candidate-scaffold (ubuntu-latest)', 'candidate-scaffold (windows-latest)']) {
     const job = response.jobs.find(j => j.name === required);
     assert(job && job.status === 'completed' && job.conclusion === 'success', `CI job ${required} did not run successfully`);
   }
-  const check = response.jobs.find(j => j.name === 'check');
-  assert(check.steps?.some(s => s.conclusion === 'success' && /one command|R17/i.test(s.name)), 'R17/probes step did not execute');
+  // The two parts of the one command.
+  for (const name of ['check', 'check-agent-ui']) {
+    const check = response.jobs.find(j => j.name === name);
+    assert(check.steps?.some(s => s.conclusion === 'success' && /one command|R17/i.test(s.name)), `${name}: R17/probes step did not execute`);
+  }
   const pack = response.jobs.find(j => j.name === 'candidate-pack');
   assert(pack.steps?.some(s => s.conclusion === 'success' && s.name === 'Pack committed candidates and record ten-file restoration'), 'candidate-pack: pack step did not execute');
   for (const name of ['candidate-scaffold (ubuntu-latest)', 'candidate-scaffold (windows-latest)']) {

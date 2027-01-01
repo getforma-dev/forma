@@ -79,7 +79,9 @@ export async function watching(config: BuildConfig, body: (watcher: Watcher) => 
   const completed = () => (output.match(/\[watch\] build finished/g) ?? []).length;
   // Non-split builds register one context per entry. A later initial marker
   // must not stand in for the rebuild triggered by the test's first edit.
-  const expectedInitials = config.codeSplitting && config.entryPoints.length ? 1 : config.entryPoints.length;
+  // A split build registers one for the shared graph and one per isolated entry.
+  const isolated = config.entryPoints.filter(entry => entry.isolated).length;
+  const expectedInitials = config.codeSplitting ? isolated + (config.entryPoints.length > isolated ? 1 : 0) : config.entryPoints.length;
   const ready = async () => vi.waitFor(() => {
     expect(child.exitCode, output).toBeNull();
     expect((output.match(/\[watch\] build finished, watching for changes/g) ?? []).length, output).toBe(expectedInitials);

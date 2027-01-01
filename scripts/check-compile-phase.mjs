@@ -15,7 +15,7 @@ export const compileSpecs = [
   { id: 'cargo', browserWorkers: 0, cargoPools: 1 },
   { id: 'npm', browserWorkers: 0, cargoPools: 0 },
 ];
-export const buildPackages = ['packages/compiler', 'packages/build', 'packages/core', 'packages/router', 'packages/ag-ui', 'packages/a2ui', 'packages/create-app'];
+export const buildPackages = ['packages/compiler', 'packages/build', 'packages/core', 'packages/router', 'packages/ag-ui', 'packages/a2ui', 'packages/a2ui-data', 'packages/create-app'];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const save = (path, value) => writeFileSync(path, JSON.stringify(value, null, 2) + '\n', { flag: 'wx' });

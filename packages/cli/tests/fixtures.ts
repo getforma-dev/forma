@@ -1,7 +1,7 @@
 // Fake apps for the tests: only the files project discovery and the version
 // gate read (manifests, installed package.json files, Cargo.lock).
 
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach } from 'vitest';
@@ -13,7 +13,8 @@ const made: string[] = [];
  * that ran it was told to stop (a session's esbuild, copied into the app):
  * EPERM, then free. Tried for up to 5 s; rmSync's own maxRetries is no help,
  * since Node 24 throws a "Permission denied" at once. A process that never
- * ends still fails the test.
+ * ends still fails the test. EPERM may also be a file that is read-only, as
+ * git writes its objects, so each try makes the files writable first.
  */
 async function remove(dir: string): Promise<void> {
   for (let left = 50; ; left--) {
@@ -23,8 +24,17 @@ async function remove(dir: string): Promise<void> {
     } catch (err) {
       const busy = ['EPERM', 'EBUSY', 'ENOTEMPTY'].includes((err as NodeJS.ErrnoException).code ?? '');
       if (!busy || left === 0) throw err;
+      makeWritable(dir);
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
+  }
+}
+
+function makeWritable(dir: string): void {
+  try {
+    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) if (entry.isFile()) chmodSync(path.join(entry.parentPath, entry.name), 0o600);
+  } catch {
+    // What cannot be changed fails the removal, which says why.
   }
 }
 

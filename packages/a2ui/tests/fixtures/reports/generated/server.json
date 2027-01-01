@@ -1,0 +1,45 @@
+{
+  "SummaryTable": {
+    "keys": {
+      "rows": "id"
+    },
+    "derive": {
+      "rows.current": {
+        "keyIn": "selected"
+      }
+    }
+  },
+  "PeriodPicker": {
+    "keys": {
+      "periods": "name"
+    },
+    "state": {
+      "search": ""
+    },
+    "derive": {
+      "kind": {
+        "when": "mode",
+        "cases": {
+          "one": "radio",
+          "several": "checkbox"
+        }
+      },
+      "periods.picked": {
+        "keyIn": "chosen"
+      },
+      "periods.mark": {
+        "when": "periods.picked",
+        "cases": {
+          "true": "on",
+          "false": "off"
+        }
+      },
+      "periods.hidden": {
+        "inPage": false
+      }
+    }
+  },
+  "Trend": {
+    "browserOnly": true
+  }
+}

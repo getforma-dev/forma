@@ -10,6 +10,7 @@
  * Usage:
  *   node scripts/agent-ui-profile.mjs                   # check, offline
  *   node scripts/agent-ui-profile.mjs --write           # rewrite conformance.json and the tables in the two documents
+ *   node scripts/agent-ui-profile.mjs --fit             # after a new upstream commit: fit the counts, then --write
  *   node scripts/agent-ui-profile.mjs --pending <side>  # a first pending list for a new harness
  *
  * Verified by: scripts/agent-ui-profile.test.mjs
@@ -262,6 +263,40 @@ export function checkProfile(profile, upstream) {
   return problems;
 }
 
+/**
+ * The profile for another commit of upstream: each suite has the number of cases its file holds now, and what
+ * upstream took away is gone. `changes` says so, as sentences. What only a person can decide stays a fault that
+ * `checkProfile` names, such as a new suite.
+ */
+export function fitProfile(profile, upstream) {
+  const changes = [];
+  const suites = profile.suites.flatMap(suite => {
+    const cases = upstream.suites.get(suite.path);
+    if (cases === undefined) { changes.push(`${suite.path}: upstream has no such suite any more`); return []; }
+    if (cases.length !== suite.cases) changes.push(`${suite.path}: ${suite.cases} cases before, ${cases.length} now`);
+    return [{ ...suite, cases: cases.length }];
+  });
+  const fit = (feature, cover) => {
+    const there = upstream.suites.get(cover.suite);
+    if (there === undefined) return [];
+    if (cover.cases === undefined) return [cover];
+    const cases = cover.cases.filter(name => there.some(other => other.name === name));
+    for (const name of cover.cases) if (!cases.includes(name)) changes.push(`${feature.id}: ${cover.suite} has no case '${name}' any more`);
+    return cases.length === 0 ? [] : [{ ...cover, cases }];
+  };
+  return { changes, profile: { ...profile, suites, features: profile.features.map(feature => ({ ...feature, covers: feature.covers.flatMap(cover => fit(feature, cover)) })) } };
+}
+
+/** Upstream without the cases that the profile has no single answer for, so that the others can still be written and run. */
+function answered(profile, upstream) {
+  const suites = [...upstream.suites].map(([path, cases]) => {
+    const suite = profile.suites.find(other => other.path === path);
+    const sides = suite && Object.keys(suite.sides).length > 0 ? Object.keys(suite.sides) : [null];
+    return [path, suite ? cases.filter(testCase => testCase.name && sides.every(side => covering(profile, suite, testCase, side).length === 1)) : cases];
+  });
+  return { ...upstream, suites: new Map(suites) };
+}
+
 // ------------------------------------------------------------------ the documents
 
 const table = (head, rows) => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map(row => `| ${row.join(' | ')} |`)].join('\n');
@@ -374,8 +409,15 @@ export function firstPending(side) {
 
 async function main(argv) {
   if (argv[0] === '--pending') { console.log(JSON.stringify(firstPending(argv[1]), null, 2)); return 0; }
-  const profile = readProfile();
+  let profile = readProfile();
   const upstream = await readUpstream(profile);
+  if (argv[0] === '--fit') {
+    const fitted = fitProfile(profile, upstream);
+    ({ profile } = fitted);
+    const files = { 'profile.json': `${JSON.stringify(profile, null, 2)}\n`, ...generatedFiles(profile, answered(profile, upstream)) };
+    for (const [file, content] of Object.entries(files)) writeFileSync(join(FOLDER, file), content);
+    for (const change of fitted.changes) console.log(change);
+  }
   const problems = checkProfile(profile, upstream);
   if (problems.length === 0) {
     const files = generatedFiles(profile, upstream);

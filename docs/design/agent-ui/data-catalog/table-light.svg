@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 268" width="560" height="268" role="img" aria-label="Drawing of the proposed Table: parcels by depot, sorted by the number of parcels, with one empty cell" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="13">
+  <title>Drawing of the proposed Table: parcels by depot, sorted by the number of parcels, with one empty cell</title>
+  <rect width="560" height="268" fill="#ffffff"/>
+  <text x="20" y="30" fill="#1b1b1f" font-size="15" font-weight="600">Parcels by depot, week 50</text>
+  <rect x="20" y="46" width="520" height="30" fill="#f8f8fa"/>
+  <text x="20" y="66" fill="#1b1b1f" text-anchor="start" font-weight="600">Depot</text>
+  <rect x="14.0" y="50" width="49.0" height="22" rx="4" fill="none" stroke="#8a8a94"/>
+  <text x="234" y="66" fill="#1b1b1f" text-anchor="end" font-weight="600">Parcels</text>
+  <path d="M 240 58 h 10 l -5 8 z" fill="#1b1b1f"/>
+  <rect x="176.2" y="50" width="79.8" height="22" rx="4" fill="none" stroke="#8a8a94"/>
+  <text x="360" y="66" fill="#1b1b1f" text-anchor="end" font-weight="600">On time</text>
+  <rect x="302.2" y="50" width="63.8" height="22" rx="4" fill="none" stroke="#8a8a94"/>
+  <text x="540" y="66" fill="#1b1b1f" text-anchor="end" font-weight="600">Change</text>
+  <rect x="489.6" y="50" width="56.4" height="22" rx="4" fill="none" stroke="#8a8a94"/>
+  <line x1="20" x2="540" y1="76" y2="76" stroke="#8a8a94"/>
+  <text x="20" y="98" fill="#1b1b1f"  text-anchor="start" font-weight="600">Northgate</text>
+  <text x="250" y="98" fill="#1b1b1f"  text-anchor="end">12,840</text>
+  <text x="360" y="98" fill="#1b1b1f"  text-anchor="end">96.2 %</text>
+  <text x="540" y="98" fill="#1b1b1f"  text-anchor="end">+4.1 %</text>
+  <line x1="20" x2="540" y1="107" y2="107" stroke="#dcdce2"/>
+  <text x="20" y="126" fill="#1b1b1f"  text-anchor="start" font-weight="600">Riverside</text>
+  <text x="250" y="126" fill="#1b1b1f"  text-anchor="end">11,305</text>
+  <text x="360" y="126" fill="#1b1b1f"  text-anchor="end">93.8 %</text>
+  <text x="540" y="126" fill="#1b1b1f"  text-anchor="end">−2.1 %</text>
+  <line x1="20" x2="540" y1="135" y2="135" stroke="#dcdce2"/>
+  <text x="20" y="154" fill="#1b1b1f"  text-anchor="start" font-weight="600">Old Mill</text>
+  <text x="250" y="154" fill="#1b1b1f"  text-anchor="end">9,960</text>
+  <text x="360" y="154" fill="#5d5d66" text-anchor="end">–</text>
+  <text x="540" y="154" fill="#1b1b1f"  text-anchor="end">+0.6 %</text>
+  <line x1="20" x2="540" y1="163" y2="163" stroke="#dcdce2"/>
+  <text x="20" y="182" fill="#1b1b1f"  text-anchor="start" font-weight="600">Harbour</text>
+  <text x="250" y="182" fill="#1b1b1f"  text-anchor="end">8,415</text>
+  <text x="360" y="182" fill="#1b1b1f"  text-anchor="end">97.4 %</text>
+  <text x="540" y="182" fill="#1b1b1f"  text-anchor="end">+7.9 %</text>
+  <line x1="20" x2="540" y1="191" y2="191" stroke="#dcdce2"/>
+  <text x="20" y="210" fill="#1b1b1f"  text-anchor="start" font-weight="600">Hillcrest</text>
+  <text x="250" y="210" fill="#1b1b1f"  text-anchor="end">5,690</text>
+  <text x="360" y="210" fill="#1b1b1f"  text-anchor="end">91.0 %</text>
+  <text x="540" y="210" fill="#1b1b1f"  text-anchor="end">−5.3 %</text>
+  <line x1="20" x2="540" y1="219" y2="219" stroke="#dcdce2"/>
+  <text x="20" y="252" fill="#5d5d66" font-size="12">5 rows · As of 14 Dec 2026 · Source: dispatch log</text>
+</svg>

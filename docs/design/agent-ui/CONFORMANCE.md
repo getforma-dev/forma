@@ -29,15 +29,216 @@ This page lists every suite, how to run a case, and what each gate must print. [
 |---|---|---|---|---|---|
 | G1 (FORMA-474) | reader | 273 | 7 | 7 | 287 |
 | G1 (FORMA-474) | producer | 219 | 0 | 0 | 219 |
-| G2 (FORMA-485) | engine | 688 | 128 | 267 | 1083 |
-| G2 (FORMA-485) | validator | 404 | 123 | 98 | 625 |
+| G2 (FORMA-485) | engine | 691 | 128 | 267 | 1086 |
+| G2 (FORMA-485) | validator | 407 | 123 | 98 | 628 |
 | adapter (FORMA-498) | renderer | 43 | 1 | 20 | 64 |
 | catalogs (FORMA-503) | validator | 13 | 0 | 15 | 28 |
 <!-- end: gates -->
 
 A gate also needs 0 failed, 0 unexplained and no pending case in its own suites. `conformance.json` names the gate of each suite.
 The validator has two gates, because catalog agreement (FORMA-503) is built after G2.
-G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart.
+G1 counts the event streams and the schema documents together. The [AG-UI table](#ag-ui-suites) has them apart. It has a half for each language, and each prints its row:
+
+| Half | Command |
+|---|---|
+| reader | `(cd packages/ag-ui && npx vitest run tests/conformance/gate.test.ts)` |
+| producer | `cargo test -p forma-ag-ui --test gate` |
+
+Each half runs every case itself, reads the folders of upstream as well as the profile, and compares its counts with the table above. A failed case, one that did not run, one that upstream has and the profile does not, and any entry in a pending list each stop it, and a test plants one of each. The reader's half prints apart the passes that check little. It also reads all 68 streams as a newer producer would send them, with unknown events, unknown members and the members that the draft of 1.1 adds, and each must end as it does without them.
+
+G2 counts the suites of the engine and of the validator, each as its own half:
+
+| Half | Command | What it prints |
+|---|---|---|
+| engine | `(cd packages/a2ui && npx vitest run tests/conformance/gate.test.ts)` | The engine's row, by suite and in sum |
+| validator | `cargo test -p forma-a2ui --test conformance` | The validator's row, by suite and in sum |
+
+What stops either half:
+
+| What | Note |
+|---|---|
+| A case that failed or did not run | |
+| A case in an upstream file that the profile does not answer, or a case of the profile that no file holds | Also two cases with one name |
+| A suite file in upstream's folders that the profile does not list, or a listed one that is not there | Also a suite that only another side runs |
+| An entry of the pending list for a suite of G2 | The key of FORMA-503 is for its own gate and does not count here |
+| A count that differs from the table above | |
+| A pass that checks little and is not in `weak.json`, or an entry there that is no such pass | |
+
+A test of each half plants each of these and expects the gate to stop.
+
+**Passes that check little.** A pass checks little when the case refuses nothing, and all it expects is that what was sent is there. `checksLittle` in the engine's harness and `checks_little` in the validator's read that from the case. An expected `null` stands for a key that is gone, so it is a real check. `weak.json` beside each harness names these passes, so no case joins or leaves them unnoticed. The validator does not compare a surface's `sendDataModel` and `metadata`, so there they are no check.
+
+**The harness has to look.** Each half runs every other pass a second time with its expectation changed: every value under a member `expect...`, and `valid`, and the components that must be valid change places with those that must not. An expected category becomes another known one, so the case fails on the comparison and not on a word the harness cannot read. Each such case has to fail, so a case that nothing checks is found. A single check that stops looking may not be: everything the case expects is changed at once, and another check can still fail it. The tests of the harness give the checks of errors, surfaces and catalogs one wrong value at a time: `harness.test.ts` for the engine, and `surfaces.rs` for the validator. The three timing cases expect a ratio and no value, so they are not changed.
+
+**A newer peer.** Each half sends the messages of its passing cases twice, plain and decorated. The places are written in the test, not read from our tables.
+
+| Added to a message | [`PROFILE.md`](PROFILE.md) says | With Forma's default | With upstream's permissive settings | Strict, and our own server |
+|---|---|---|---|---|
+| An unknown extension in `metadata`, and a later version of one of ours | Kept and ignored | Same result | Same result | Same result |
+| An unknown property on the message or its body | Ignored with a warning | Same result | Same result | Refused |
+| A message of an unknown kind beside it | Ignored with a warning | Same result | Refused | Refused |
+| A key beside `extensions` in `metadata` | Refused | Refused | Refused | Refused |
+| A setting the catalog does not give a component | Refused | Refused | Refused, for a component the catalog has | Refused |
+| `"version": "1.1"` | Refused: any version but `1.0` ([`BRIDGE.md`](BRIDGE.md), section 6) | Refused | Refused | Refused |
+
+A newer 1.x peer therefore still works when it adds kinds and properties and goes on to say `1.0`. The validator has no permissive settings. Its half also reads what a page sends:
+
+| From a page | Result |
+|---|---|
+| An unknown extension in an action's `metadata` | Read, and kept |
+| An unknown property on the message or on an action, an unknown kind, another version, a key beside `extensions` | Refused, as the published schema asks |
+| Capabilities with an entry for a later version, or an unknown key beside the version entries | The same capabilities |
+| An unknown property in the entry for `1.0` | `read_renderer_capabilities` refuses it, as upstream's reader does. `ServedCatalogs::agree` still agrees on the same catalogs |
+
+The adapter gate is `npx playwright test conformance.spec.ts` in `packages/a2ui`, after `npm run build`. It draws in a real browser, so each case is a test of its own, and a last test compares the counts with the table above.
+
+| What stops it | Note |
+|---|---|
+| A case that fails | There is no pending list and no time that a case may wait |
+| A case with one value of its expectation changed that still passes | Each case runs again for one value of every kind that it expects, such as the label of a control after the second turn. It has to fail because the value was compared |
+| A case that upstream's file has and the profile does not, or the other way round | |
+| A count that differs from the table | |
+| A pass that checks little and is not in `weak-renderer.json`, or an entry there that is no such pass | For a renderer a pass checks little when the case only sends, and expects to see nothing but values that stand in the components as they were sent. There is one: `multi_catalog_mixed_surface_rendering` |
+
+## Gate G6
+
+G6 (FORMA-515, FORMA-602) is no suite of upstream either. It asks whether the screens that a model draws with the kit are valid and show what was asked for, and it is answered on recorded answers: [`evals/agent-ui`](../../../evals/agent-ui/README.md) has the forty requests, what each is owed, the method and every count.
+
+```
+cargo test -p forma-a2ui --features agent,ssr --test agent_evals
+```
+
+It runs with the crate's tests, with no model, no key and no network, in about three seconds.
+
+| Rule | Bar | The recording of 2026-12-25, 200 runs |
+|---|---|---|
+| An answer that the checks refuse reaches a page | Never | None |
+| The first answer is valid | At least 95 % | 197 (98.5 %) |
+| An answer is valid after at most two repairs | At least 98 % | 200 (100 %) |
+| A person finds everything that the request is owed | At least 90 % | 199 (99.5 %) |
+| A request that no run serves | None | None |
+| The mean time until a valid screen, for each model | Not longer than before the change by more than a tenth | 6 %, 19 % and 25 % shorter over 30 pairs of runs for each model. 3 %, 14 % and 21 % over the 10 of them that ran side by side. For the smallest model that is no gain: it is not slower |
+
+The gate was passed on 2026-12-25 with the kit of FORMA-602, which is the one that ships and in which a model writes the components and the data of a surface and the kit writes the messages around them ([ARCHITECTURE.md](ARCHITECTURE.md), D58). A press counts when a page opens its address, and [`addresses.json`](../../../evals/agent-ui/addresses.json) holds the evaluation and the page to the same answer.
+
+The test also fails when what a model is told has changed since the recording, and says how to record again. It sends the same answers through `ModelKit::stream` in random pieces, which have to end in the same surface.
+
+**Two catalogs in one screen (FORMA-605)** have a round of their own beside the gate: ten more requests for the Basic Catalog with Forma Data, and the first five rules of the bar on 100 runs. All 100 first answers are valid, and 92 show what their request is owed, or 89 by a stricter reading of one request ([ARCHITECTURE.md](ARCHITECTURE.md), D59). `cargo test -p forma-a2ui --features agent,ssr --test agent_evals_data` plays it. The recording of the gate stays as it is.
+
+## Gate G5
+
+G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same from the server and from the browser, and runs `packages/a2ui/e2e/server-parity.spec.ts`:
+
+```
+(cd packages/a2ui && npx playwright test server-parity.spec.ts)
+```
+
+`forma-a2ui` writes the HTML, with views that are compiled as a build compiles them, and Chromium reads it. `npm run check` runs it in the job `check` of CI, which has Rust and a browser, with the other browser tests of the package. It takes a little over a minute on an Apple M-series, and less than one more to build the example of the crate first.
+
+| Comparison | What is held against what |
+|---|---|
+| The same HTML | The HTML as the browser parses it, against the tree that the page describes at the moment it takes over, node by node. Only a label that is not ASCII may be missing, with the attributes that come with it. And the paint beside it, against the surface that the server was given |
+| Taken over | No surface is refused, no node goes or moves, and each write has a rule that explains it |
+| The same afterwards | The page a moment later against a page that only mounted: every element with its attributes, its texts, the state of a field, its place and its size, and what Chrome tells a screen reader. A picture without an address gets one size on both, see below |
+
+Each must find no difference:
+
+| Surfaces | All | Written by the server | The same HTML | Taken over | The same afterwards |
+|---|---|---|---|---|---|
+| The gallery | 154 | 151 | 151 | 151 | 151 |
+| Upstream's examples | 43 | 42 | 42 | 42 | 42 |
+| Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
+| The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
+| The gallery of Forma Data | 29 | 29 | 29 | 29 | 29 |
+| What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
+| Random surfaces | 240 | 240 | 240 | 240 | 240 |
+| All | 534 | 517 | 517 | 517 | 517 |
+
+- The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
+- The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
+- **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
+- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
+- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,237 faults in all.
+- A Button in a Button is the one arrangement that is refused on purpose: the parser takes the two apart ([SSR.md](SSR.md) section 2). The page then draws the surface itself, and a test holds that.
+
+**What a server leaves out** is a list in `packages/a2ui/e2e/support/parity/rules.ts`. Each entry has its reason and the section that decides it, and each is used by a surface above. Nothing else may differ.
+
+| Left out | Decided by |
+|---|---|
+| What a late function gives, and the sentence of a check rule that reaches one | [SSR.md](SSR.md) section 3 |
+| A value that only the page works out (`inPage`) | [DEFINITION.md](DEFINITION.md) sections 8 and 9 |
+| The mark on every option but the first that the data chooses, where one can be chosen. The server marks each, so a browser shows the last one until the page takes over, and with scripts off | [DEFINITION.md](DEFINITION.md) section 9, ChoicePicker |
+| What only a page knows, such as whether a picture is there, and the words of the package | [SSR.md](SSR.md) section 2 |
+| An address of media that browsers read in more than one way, and the text node of an empty text | D50 in [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Of `@accessibility`: a label that is not ASCII, the label as the `alt` of a picture, words that are joined, and what the page takes away | [SSR.md](SSR.md) section 2, D46 |
+| A `weight` that a browser writes another way | [SSR.md](SSR.md) section 2 |
+| A component without a view | [SSR.md](SSR.md) section 2 |
+| Line ends other than a line feed, and the character 0 | [parity-rules.md](../../parity-rules.md), rule 1 |
+| For a screen reader, a space beside a marker: Chrome leaves out a space that stands after a comment. No component of the Basic Catalog has one there | [parity-rules.md](../../parity-rules.md), the marker vocabulary |
+
+**A picture without an address** has no size of its own. What Chrome draws in its place hangs on how the element came to be, in any page: it makes no room for words that come later than the picture, as the `alt` that the page works out does ([DEFINITION.md](DEFINITION.md) section 8), and it makes room for its sign of a broken picture when the element was in another document before, as one in a row that core copies from a template. So the third comparison gives such a picture a size, and everything around it is held to that. A test says when Chrome no longer needs it.
+
+**What came late, by component**, in all surfaces above but the random ones. "Without a write" are those in which the page wrote nothing when it took over, but for the place of an empty text, which nobody sees.
+
+| Component | All | Without a write | What the page wrote in the others |
+|---|---|---|---|
+| Amount | 2 | 1 | an element |
+| AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
+| Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
+| Card | 119 | 119 | Nothing |
+| CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
+| ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
+| Column | 172 | 172 | Nothing |
+| DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
+| Divider | 26 | 26 | Nothing |
+| Entry | 2 | 1 | a text |
+| Figure | 22 | 0 | `data-direction`, `data-tone`, `lang`, a text |
+| Icon | 131 | 129 | `aria-hidden`, `d` |
+| Image | 57 | 1 | `alt`, `data-state`, `src` |
+| Level | 1 | 0 | `step` |
+| List | 16 | 16 | Nothing |
+| Modal | 14 | 8 | `role`, `tabindex` |
+| Panels | 2 | 2 | Nothing |
+| PeriodPicker | 1 | 1 | Nothing |
+| Photo | 2 | 1 | `alt` |
+| Player | 1 | 1 | Nothing |
+| Popup | 1 | 1 | Nothing |
+| Reference | 1 | 1 | Nothing |
+| Row | 175 | 175 | Nothing |
+| Sections | 1 | 1 | Nothing |
+| Sheet | 2 | 1 | `hidden` |
+| Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
+| SummaryTable | 1 | 1 | Nothing |
+| Table | 13 | 0 | `hidden`, `lang`, a text |
+| Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
+| Text | 579 | 543 | a text |
+| TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| Trend | 1 | 0 | an element |
+| Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
+
+**What a person sees.** The gallery and upstream's examples are 193 screens that the server writes. With scripts off each is there, and 160 have all their words. When the page takes over, nothing moves in 174 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
+
+| Screen | Layout shift | Why |
+|---|---|---|
+| `example-advanced-form-validator` | 0.0276 | a late value; a value that only the page works out |
+| `example-login-form` | 0.0087 | a value that only the page works out |
+| `form-default` | 0.0083 | a value that only the page works out |
+| `example-live-invitation-builder` | 0.0032 | a value that only the page works out; a late value; what only a page knows, and the words of the package |
+| `example-account-balance` | 0.0018 | a late value |
+| `example-product-card` | 0.0012 | a late value; what only a page knows, and the words of the package |
+| `example-track-list` | 0.0011 | a late value; what only a page knows, and the words of the package |
+| `example-stats-card` | 0.0009 | a late value |
+| `example-purchase-complete` | 0.0007 | a late value; what only a page knows, and the words of the package |
+| `example-calendar-day` | 0.0007 | a late value |
+| `example-coffee-order` | 0.0007 | a late value |
+| `example-step-counter` | 0.0003 | a late value |
+| `example-user-profile` | 0.0001 | a late value; what only a page knows, and the words of the package |
+| `example-weather-current` | 0.0001 | a late value |
+| `example-flight-status` | 0.0001 | a late value |
+| `example-task-card` | under 0.0001 | a value that only the page works out |
+| `example-workout-summary` | under 0.0001 | a late value |
+| `booking-open` | under 0.0001 | a value that only the page works out; what only a page knows, and the words of the package |
+| `image-failed` | under 0.0001 | what only a page knows, and the words of the package; a value that only the page works out |
 
 ## The answer for a case
 
@@ -92,7 +293,7 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Print apart the passes that would hold for almost any implementation.
 
 <!-- generated: readings -->
-- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does.
+- `conformance/core/catalog.yaml`: On the engine only the cases that judge component instances run: the harness generates the validator from the case's catalog, as a build does. On the validator a document that names no version is read as 1.0, and `matchesBuiltinCatalog` compares the loaded document with the names in upstream's implementation guide, because the crate has no catalog built in.
 - `conformance/core/error_responses.yaml`: One case names the 0.9 Basic Catalog, which is not vendored. The harness registers an empty catalog with that id and version.
 - `conformance/core/expressions.yaml`: The six `validate` cases go through `formatString`. Two of them expect the step to refuse a bad template: `test_expression_parser_syntax_error_unclosed_brace` and `test_expression_parser_max_depth_exceeded_error`. For these two the harness resolves every bound property after the step, and the first error report is the step's error ([ARCHITECTURE.md](ARCHITECTURE.md), section 4.6).
 - `conformance/core/functions.yaml`: In 1.0 the five check functions return an object with `valid`. An unlabelled case that expects true or false is compared with that member. One case names the 0.9 Basic Catalog: register an empty catalog with that id and version.
@@ -111,7 +312,7 @@ While the packages are being built, a harness also needs to know what is merely 
 | Harness | Pending list |
 |---|---|
 | engine | `packages/a2ui/tests/conformance/pending.json` |
-| renderer | `packages/a2ui/tests/conformance/pending-renderer.json` |
+| renderer | None. It runs every case of its side, and each one has to pass |
 | validator | `crates/forma-a2ui/tests/conformance/pending.json` |
 | reader | `packages/ag-ui/tests/conformance/pending.json` |
 | producer | `crates/forma-ag-ui/tests/conformance/pending.json` |
@@ -136,18 +337,65 @@ The harness runs every case the profile answers with `run`, pending ones too, an
 A pending case may crash or hang, so run each one with a time limit and count a crash as a failure.
 A list only shrinks. A ticket is done when its key is gone. A case that needs two tickets belongs to the one that is built last.
 
-A gate test judges only the suites of its own gate, with `{}` as the pending list. So G2 can pass while the validator's list still holds the key of FORMA-503.
+How the engine harness (`packages/a2ui/tests/conformance/`) reads what the rules leave open:
+
+- A pass checks little by the rule above. `checksLittle` decides that from the case, and the summary counts these passes apart. A later ticket may find one off its list already: it passes because nothing refuses it, and it must go on passing once something could.
+- A case that names only the category `ValidationError` is not satisfied by a surface that is missing or a tree that is too deep.
+- Four cases of `message_processor_v1_0.yaml` expect a call without a catalog to be refused, and give no path. There the report must point into the component, because a component without a catalog gives the same code.
+- A component that names a catalog by the older bare `catalogId` must be in that catalog after a step that refuses nothing, even where upstream expects only that the surface exists. A case that expects `catalogId` among the component's properties is about a schema that declares it, and is left alone.
+- Two cases of `multi_catalog.yaml` name a catalog `basic` that they do not declare. It is the Basic Catalog.
+- `initial_state_validation.json` refuses a component with the older bare `metadata`, and `message_processor_v1_0.yaml` reads one. Both hold: the harness asks the table about the message as it was sent, and the processor takes it.
+- `null` for a member of a component that is expected means that it is not there.
+- Each message of a `validate` case goes through `checkMessage` before the processor gets it, and the processor must refuse it with the same code, place and sentence.
+- A `from_json` case judges a component by one catalog alone. A call into another catalog is for that one to judge, so the harness puts a catalog in its place that takes any arguments.
+- A `select_catalog` case is about whose component it is, and its components leave settings out. So the harness gives every catalog of the case that type, with any settings.
+- A case of `functions.yaml` without a surface is about the function alone, and gives values that a message cannot hold as literals, such as a text where a number belongs. They arrive by a binding, as they do in a page. One case leaves out the bound that the schema of `numeric` asks for, and gets one.
+- `openUrl` runs in a gesture there, and the harness records what is opened and how.
+- `item_index_2` is row 2 of the repeated component `item_index`. The engine draws nothing, so the harness finds the row by the list whose template holds the component.
+- `validationResult` is the first entry of `validationResults`, compared by the members the case names.
+- `A2UI_CONFORMANCE_DETAILS=1` also prints why each pending case fails and which passes check little.
+
+How the renderer harness (`packages/a2ui/e2e/conformance.spec.ts`, `npm run test:browser -w packages/a2ui`) reads what the rules leave open:
+
+- It draws with the published files, on a page with a strict Content Security Policy and Trusted Types. Each case is a test of its own on a page of its own.
+- The view tree is what `describeView` gives, which fails when the elements on the page are not the ones the renderer holds.
+- `occupiesLayout: false` holds when the parent has an element for each child that is drawn and no other.
+- The data of a deleted surface counts no subscriptions, whatever its view did. So `expectActiveSubscriptions` is also checked at the moment the surface tells its listeners that it ends.
+- A `validate` case that expects an error is about a binding, which the renderer reports when it draws it. Its code is `EXPRESSION_ERROR`, and the message says that it is the failure the case means.
+- A step that names no error and no action must cause none, and nothing may reach the page's `onError` or its console.
+- A step is read right after it. A page judges a rule with a pattern a moment later, when it has loaded what reads a pattern (D57 in [ARCHITECTURE.md](ARCHITECTURE.md)). So the page of the cases starts with that file there.
+- A person's input is the keyboard and the pointer. For a slider and for a date the harness sets the control and fires its events, because their keys differ between systems. Nothing writes to the data from outside.
+- The components of a catalog that a case brings are drawn as an application would: one line for each setting. The case compares each line with the setting.
+- `label` of a control is the text of the `<label>` that the browser ties to it.
+- The page is in the zone of Berlin. A date with a time and a zone names a moment, so the control must show that moment on the clock there. `2026-05-15T19:30:00Z` is shown as 21:30.
+- One accessibility case has `messages` and `steps`. Both run, each on a page of its own.
+- A whole conversation goes through `@getforma/ag-ui` and the bridge, as in the package's README. The test is the agent: it reads each request as it leaves the page, and answers with a text message and with one activity for each surface. A page that names the surface in its request gets a delta, and any other a snapshot ([`BRIDGE.md`](BRIDGE.md) 2.3 and 2.4).
+- What a turn sends back is read from the next request, whole: the action, the error reports, and the data of each surface that was created with `sendDataModel`. After the last turn the page asks once more, so nothing can wait unseen.
+- The request has nothing else under `forwardedProps`. It names the surface that the person used, else the one painted last, and none while no surface is live ([`BRIDGE.md`](BRIDGE.md) 4.1).
+- Every message to the agent is also held against `renderer_to_agent.json`, as upstream's guide asks. So a value that a case leaves open, such as the time of an action, is a right one.
+- In a conversation `targetNode` can be in a list. It is then the one in the first row.
+- `modelChunks`, `formats` and `source` are about the text that a model wrote, which is the agent's half of the case. They are the only keys that this harness names and does not use.
+
+How the validator harness (`crates/forma-a2ui/tests/conformance/`) reads them:
+
+- A `strict` step is one run: its messages go through `ValidationConfig::outgoing()`, and `complete` closes every surface after the last. A case with a `validationConfig` is judged after every message instead, by those rules laid over `ValidationConfig::strict()`.
+- `composition_constraints.yaml` refers to `#/$defs/ChildList`, which none of its catalogs has. The harness reads that as the one of `common_types.json`. The vendored file stays as it is.
+- A catalog of another protocol version cannot be loaded, so the server does not have it.
+- A surface's `sendDataModel` and `metadata` are not compared: they judge no message, so the validator does not hold them.
+- Where only upstream's wording names the cause, a table in the harness gives this crate's sentence for the same cause.
+
+A gate test judges only the suites of its own gate, with `{}` as the pending list, and any entry of its list for one of those suites stops it. So G2 can pass while the validator's list still holds the key of FORMA-503.
 `node scripts/agent-ui-profile.mjs --pending engine` prints the list a new harness starts from.
 
 <!-- generated: tickets -->
 | Ticket | Side | Cases it makes pass |
 |---|---|---|
-| FORMA-476 | engine | 122 |
+| FORMA-476 | engine | 117 |
 | FORMA-477 | engine | 149 |
 | FORMA-478 | engine | 188 |
 | FORMA-479 | engine | 3 |
-| FORMA-480 | engine | 30 |
-| FORMA-554 | engine | 91 |
+| FORMA-480 | engine | 35 |
+| FORMA-554 | engine | 94 |
 | FORMA-556 | engine | 105 |
 | FORMA-486 | renderer | 12 |
 | FORMA-489 | renderer | 8 |
@@ -160,7 +408,7 @@ A gate test judges only the suites of its own gate, with `{}` as the pending lis
 | FORMA-482 | validator | 190 |
 | FORMA-483 | validator | 19 |
 | FORMA-503 | validator | 13 |
-| FORMA-555 | validator | 179 |
+| FORMA-555 | validator | 182 |
 | FORMA-465 | reader | 219 |
 | FORMA-469 | reader | 28 |
 | FORMA-470 | reader | 11 |
@@ -196,7 +444,7 @@ Paths are under `conformance/`, and the last group is under `specification/v1_0/
 | `core/message_processor_scaling.yaml` | 3 | 1.0 ×3 | Many small messages cost time in proportion to their number | engine, FORMA-554: 3 / 0 / 0 | permissive |
 | `core/message_processor_v0_8.yaml` | 9 | 0.8 ×6, none ×3 (read as 0.8) | The message processor, protocol 0.8 | engine, FORMA-476: 0 / 0 / 9 | permissive |
 | `core/message_processor_v0_9.yaml` | 48 | none ×36 (read as 0.9), 0.9 ×11, 0.9.1 ×1 | The message processor, protocol 0.9 | engine, FORMA-476: 4 / 0 / 44 | permissive |
-| `core/message_processor_v1_0.yaml` | 84 | 1.0 ×76, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 81 / 0 / 3<br>validator, FORMA-555: 72 / 0 / 12 | permissive |
+| `core/message_processor_v1_0.yaml` | 87 | 1.0 ×79, none ×7 (read as 1.0), 0.9.1 ×1 | The message processor, protocol 1.0: lifecycle, batches, catalogs, calls, metadata, reports | engine, FORMA-476: 84 / 0 / 3<br>validator, FORMA-555: 75 / 0 / 12 | permissive |
 | `core/multi_catalog.yaml` | 8 | 1.0 ×6, none ×2 (read as 1.0) | Which catalog a component or a call belongs to | engine, FORMA-480: 7 / 0 / 1 | strict |
 | `core/node_resolution.yaml` | 34 | none ×34 (read as 1.0) | Upstream's tree of resolved node objects: identity, callbacks, disposal | engine, FORMA-476: 0 / 0 / 34 | permissive |
 | `core/reserved_keys.yaml` | 10 | 1.0 ×10 | Keys that start with @, and how to escape them | engine, FORMA-477: 10 / 0 / 0<br>validator, FORMA-555: 8 / 0 / 2 | strict |
@@ -233,7 +481,7 @@ Paths are under `conformance/`, and the last group is under `specification/v1_0/
 | `agent/direct_json/scaling.yaml` | 7 | none ×7 | Time to parse direct JSON | none: Later, `a2ui-direct-json-text` |  |
 | `agent/elemental/compiler.yaml` | 8 | none ×8 | The experimental Elemental format | none: Decline, `a2ui-agent-sdk` |  |
 | `agent/experimental/catalog_inspector.yaml` | 17 | 1.0 ×14, 0.9 ×2, 0.8 ×1 | Upstream's catalog inspector | none: Decline, `a2ui-agent-sdk` |  |
-| `agent/express/compiler.yaml` | 139 | none ×139 | The Express notation to messages | none: Later, `a2ui-express` |  |
+| `agent/express/compiler.yaml` | 140 | none ×140 | The Express notation to messages | none: Later, `a2ui-express` |  |
 | `agent/express/decompiler.yaml` | 52 | none ×52 | Messages to Express | none: Later, `a2ui-express` |  |
 | `agent/express/prompt_generator.yaml` | 32 | none ×32 | Upstream's prompt text for Express | none: Later, `a2ui-express` |  |
 | `agent/express/response_parser.yaml` | 39 | none ×39 | Finding Express blocks in model text | none: Later, `a2ui-express` |  |
@@ -278,6 +526,37 @@ Paths are under `spec/1.0/`.
 | `conformance/streams` | 68 | none ×68 (read as 1.0) | One event stream each, and what a client must do with it | reader, FORMA-474: 54 / 7 / 7 |  |
 | `fixtures` | 219 | none ×219 (read as 1.0) | One JSON document per case against one definition of the schema, valid or invalid | reader, FORMA-465: 219 / 0 / 0<br>producer, FORMA-465: 219 / 0 / 0 |  |
 <!-- end: inventory-ag-ui -->
+
+## The Basic Catalog against upstream's document
+
+Our Basic Catalog and upstream's `catalogs/basic/v1/catalog.json` must take and refuse the same component instances. `packages/a2ui/tests/validation/basic-catalog.test.ts` asks both. For us the message processor answers, with the catalog that a page gets. For the document ajv does, with every rule in it, also the formats: `uri` as RFC 3986 writes it, and `date`, `time` and `date-time` as RFC 3339 does. It also judges each call of a function of the catalog.
+
+| Instances | Compared | Taken by the document |
+|---|---|---|
+| Every component in upstream's suites, whatever its case is about | 1,355 | 1,085 |
+| Every component of upstream's 43 examples | 577 | 577 |
+| Every component of our gallery | 823 | 823 |
+| Each of the 18 components with all of its settings, changed in each way that the test knows | 9,487 | 2,047. The other 7,440 have a fault |
+| Made at random from the document's schemas, with a fixed seed | 1,364 | 1,364 |
+| The same, each with one thing changed, five times | 6,820 | 818. The other 6,002 have a fault |
+| An `openUrl` and a DateTimeInput for each form of an address and of a limit that the test lists | 59 | 15 |
+
+An answer that differs fails the test, unless one of these reasons explains it. The test looks up each sentence in the vendored standard, or in our own design where the standard leaves the question open.
+
+| What differs | Who takes it | What decides |
+|---|---|---|
+| The older names `catalogId`, `metadata`, `accessibility` and `checks` on a component | The page | "renderers and Core SDKs still accept a legacy bare `catalogId`, `metadata`, `accessibility`, or `checks` on a v1.0 component" (`evolution_guide.md`) |
+| A `min` or `max` of a DateTimeInput that is a fixed text and a time without its seconds or its offset, alone or after a date, such as `2026-01-31T09:30` | The page | "correctly parse ISO 8601 strings coming from the model into the input field" (the catalog's implementation guide). ISO 8601 lets a time go without them, and the document's `format`, which is RFC 3339, does not |
+| A `min` or `max` of a DateTimeInput that is a fixed text and no such date or time, such as `soon` or `2026-13-45` | The page | "A page takes any address with a scheme and no white space, and reads the other three as notes" ([ARCHITECTURE.md](ARCHITECTURE.md) D20). The three are `date`, `time` and `date-time`. A server refuses the text, and on a page the control has no such limit |
+| An address in `openUrl` that is no RFC 3986 URI, such as `https://example.com/ä` or `https://example.com/%zz` | The page | "A page takes any address with a scheme and no white space, and reads the other three as notes" ([ARCHITECTURE.md](ARCHITECTURE.md) D20). A server refuses each character that RFC 3986 does not have. Whether a page opens an address is judged again when it is pressed |
+| A catalog that the page does not have | The document | "`createSurface` or `updateComponents` references an unregistered `catalogId`" is an error (`a2ui_protocol.md`). A catalog's document cannot know it |
+| `@index` outside a list | The document | "The `@index` function MUST ONLY be available when evaluating template items within a list rendering context" (`a2ui_protocol.md`) |
+| A `@path` that is no JSON Pointer | The document | "Data bindings in A2UI are defined using **JSON Pointers**" (`a2ui_protocol.md`) |
+| A `@path` or a `@call` in an object that cannot be bound | The document | "Unrecognized or misplaced `@`-prefixed reserved key in a component or `DynamicValue` object" is an error (`a2ui_protocol.md`) |
+| A binding or a call in a literal list that is not whole, such as one with a second property | The document | "`resolveDynamicValue` recurses into plain objects and arrays, resolving bindings at any depth" (`a2ui_core.blueprint.md`). The document says nothing of what a literal list holds |
+| Calls nested more than 50 levels deep | The document | "Per-message JSON nesting depth limit (>50, depth 0 per message), which also bounds call nesting" (`a2ui_core.blueprint.md`) |
+
+Two other tests stand beside it. `tests/messages.test.ts` compares the generated tables alone with the schemas. `tests/validation/differential.test.ts` compares whole messages with upstream's own validator.
 
 ## Rules only a declined suite tests
 

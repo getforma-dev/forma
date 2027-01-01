@@ -24,7 +24,7 @@ string or a pending checklist does not authorize publication.
 
 3.2.N (N≥1) is the `@getforma/cli` bridge line. The [compiler exception](#compiler-321-exception) is separate. The
 [CLI changelog](../packages/cli/CHANGELOG.md) links the published packages
-and source tags for 3.2.1, 3.2.2 and 3.2.3. The coordinated framework baseline stays at 3.2.0.
+and source tags for 3.2.1 to 3.2.6. The coordinated framework baseline stays at 3.2.0.
 From 3.3.0 the coordinated set is nine packages.
 
 - **Bridge releases.** `@getforma/cli@3.2.N` holds only `packages/cli`, with its
@@ -64,11 +64,25 @@ From 3.3.0 the coordinated set is nine packages.
      rounds, and for 3.2.2 and later it re-runs the earlier stages' e2e.
      For 3.2.1 only, the release owner accepted the fourteen completed
      rounds on 2026-12-12. The last round found one defect, fixed in #285.
+     For 3.2.4 only, the owner accepted one round on 2026-12-24 that confirmed
+     nine defects: 3.2.4 has the program files of 3.2.3, so none was new, and
+     it stopped the downloads of FORMA-550. The nine are for 3.2.5.
+     For 3.2.5 only, the owner accepted two rounds of the same day. The first
+     confirmed twelve defects, all fixed before the second. The second
+     confirmed fifteen, none of them worse than in 3.2.4. They are for 3.2.6.
+     For 3.2.6 only, the owner accepted two rounds and a check of the last
+     changes, on 2026-12-25. The rounds confirmed twelve and four defects, all
+     fixed but one. The check confirmed two. None of the three that are left is
+     new in 3.2.6. They are for a later bridge release.
      Two consecutive dry rounds are still required to close the bug bash
      and to qualify each later bridge release.
   2. Bump `packages/cli/package.json` (and its shrinkwrap root) to `3.2.N` on
      main; `cli-bridge` and `node packages/cli/scripts/qualify-bridge.mjs` pass
-     on that commit.
+     on that commit. When main holds CLI changes for a framework version that
+     is not released, start a branch at an earlier main commit, bump there, run
+     the three CLI workflows on it by hand, and bring it into main with a merge
+     commit, never a squash. 3.2.4, 3.2.5 and 3.2.6 were released this way. The
+     commit to tag is then the last one of that branch.
   3. Tag that exact main commit `cli-v3.2.N` and push the tag. Never retag.
      The `npm-publish` environment must allow `cli-v*` tags, and `cli-v*` tags
      carry the same admin-only tag rule as `v*`.
@@ -120,30 +134,32 @@ From 3.3.0 the coordinated set is nine packages.
 
 ## The experimental agent UI line
 
-`@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui` are workspace
+`@getforma/ag-ui`, `@getforma/a2ui`, `@getforma/a2ui-data`, `forma-ag-ui` and `forma-a2ui` are workspace
 members on their own 0.x versions. They are not in the coordinated set: no `v*` tag
 packs, records, audits or publishes them. Until their first release they are
 `"private": true` in npm and `publish = false` in Cargo.
 
 - **One list.** [`scripts/experimental-line.mjs`](../scripts/experimental-line.mjs)
-  names the four. `scripts/agent-ui-inventory.test.mjs` fails when a workspace
+  names the five. `scripts/agent-ui-inventory.test.mjs` fails when a workspace
   member is in neither line or in both, and when a coordinated package depends on
   an experimental one.
-- **Preparing a coordinated version.** `release-set.mjs version` leaves the four
-  versions alone. It rewrites only the two npm packages' `@getforma/core` peer
+- **Preparing a coordinated version.** `release-set.mjs version` leaves the five
+  versions alone. It rewrites only the three npm packages' `@getforma/core` peer
   range, as it does the router's, because `npm ci` refuses a workspace whose peer
   range excludes the core beside it.
 - **Renewing the scheduler profiles.** `release-set.mjs version` now rewrites
-  `packages/ag-ui/package.json` and `packages/a2ui/package.json`. When the reviewed
-  profiles in `scripts/check-scheduler-inputs.json` are next renewed, add both paths to
+  `packages/ag-ui/package.json`, `packages/a2ui/package.json` and
+  `packages/a2ui-data/package.json`. When the reviewed
+  profiles in `scripts/check-scheduler-inputs.json` are next renewed, add all three paths to
   its `versionFiles` in the same change. Without them a pre-release and its final are
   refused as differing in a non-version input. They cannot be added earlier, because
   the 3.2 profiles do not contain the files.
-- **Gates.** `npm run check` builds and tests the four with everything else, then
+- **Gates.** `npm run check` builds and tests the five with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
-  archives. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
+  archives. In CI they have a job of their own, `check-agent-ui`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
-  `scripts/agent-ui-size.json` and both packages together to 48,000 B gzip. To accept
+  `scripts/agent-ui-size.json` and `@getforma/ag-ui` and `@getforma/a2ui` together to 68,500 B gzip. What
+  `@getforma/a2ui-data` may add to that has a limit of its own there. To accept
   growth, run it with `--write` and commit the changed lines; the ceiling does not move.
 
 ### Use before the first release
@@ -157,13 +173,13 @@ git checkout <commit>
 npm ci --ignore-scripts
 npm run build
 mkdir -p <application>/vendor
-npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui
+npm pack --pack-destination <application>/vendor -w packages/ag-ui -w packages/a2ui -w packages/a2ui-data
 cd <application>
-npm install ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
+npm install ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz ./vendor/getforma-a2ui-data-0.1.0.tgz
 ```
 
 npm cannot install one folder of a git repository, so a git address does not work for
-these two. Cargo can, so the crates need only the commit:
+these three. An application without tables and figures of data leaves the third one out. Cargo can, so the crates need only the commit:
 
 ```toml
 [dependencies]
@@ -374,7 +390,7 @@ the immutable release record's original zero-credit statement.
 
 Only tag pushes trigger release.yml. `check` requires the latest readable,
 successful main-push CI run for the exact commit, including the executed R17
-command and release workflow probes. A skipped required job, failed run, missing
+command in both of its jobs (`check` and `check-agent-ui`) and release workflow probes. A skipped required job, failed run, missing
 run or API failure refuses the release. It does not silently wait forever;
 rerun after CI completes if the tag arrived first.
 

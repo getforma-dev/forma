@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  answerFor, checkProfile, expectedCounts, firstPending, generatedFiles, judgeRun, readProfile, readUpstream, resolveProfile, staleFiles, suitesFor,
+  answerFor, checkProfile, expectedCounts, firstPending, fitProfile, generatedFiles, judgeRun, readProfile, readUpstream, resolveProfile, staleFiles, suitesFor,
 } from './agent-ui-profile.mjs';
 
 const profile = readProfile();
@@ -20,10 +20,10 @@ test('every upstream case has one explained answer', () => {
 test('the inventory is the whole of upstream, not a part of it', () => {
   const count = path => upstream.suites.get(path).length;
   assert.equal(upstream.suites.size, 92);
-  assert.equal([...upstream.suites.values()].flat().length, 2621);
+  assert.equal([...upstream.suites.values()].flat().length, 2625);
   assert.equal(count(STREAMS), 68);
   assert.equal(count('conformance/core/data_model.yaml'), 52);
-  assert.equal(count(PROCESSOR), 84);
+  assert.equal(count(PROCESSOR), 87);
   assert.equal(count('conformance/agent/builder/builder.yaml'), 22);
   assert.equal(upstream.features.length > 100, true);
 });
@@ -48,9 +48,27 @@ test('what a gate must print', () => {
   const rows = expectedCounts(profile, resolveProfile(profile, upstream)).map(({ gate, side, run, later, declined }) => `${gate} ${side} ${run}/${later}/${declined}`);
   assert.deepEqual(rows, [
     'G1 reader 273/7/7', 'G1 producer 219/0/0',
-    'G2 engine 688/128/267', 'G2 validator 404/123/98',
+    'G2 engine 691/128/267', 'G2 validator 407/123/98',
     'adapter renderer 43/1/20', 'catalogs validator 13/0/15',
   ]);
+});
+
+test('fitting to a newer upstream changes the counts, takes out what is gone, and leaves what a person decides', () => {
+  assert.deepEqual(fitProfile(profile, upstream), { changes: [], profile });
+  const gone = 'test_v10_get_renderer_capabilities';
+  const newer = { ...upstream, suites: new Map(upstream.suites) };
+  newer.suites.set(PROCESSOR, [...upstream.suites.get(PROCESSOR).filter(({ name }) => name !== gone), { name: 'one', action: 'process_messages' }, { name: 'two', action: 'process_messages' }]);
+  newer.suites.delete('conformance/core/add_catalog.yaml');
+  newer.suites.set('conformance/core/planted.yaml', [{ name: 'three' }]);
+  const now = upstream.suites.get(PROCESSOR).length;
+  const { changes, profile: fitted } = fitProfile(profile, newer);
+  assert.deepEqual([...changes].sort(), [
+    `a2ui-catalog-agreement: ${PROCESSOR} has no case '${gone}' any more`,
+    `a2ui-server-scope: ${PROCESSOR} has no case '${gone}' any more`,
+    'conformance/core/add_catalog.yaml: upstream has no such suite any more',
+    `${PROCESSOR}: ${now} cases before, ${now + 1} now`,
+  ]);
+  assert.deepEqual(checkProfile(fitted, newer), ['conformance/core/planted.yaml: an upstream suite with no entry in the profile']);
 });
 
 // ---------------------------------------------------------------- each fault goes red
@@ -65,7 +83,7 @@ const FAULTS = [
   ['a suite with neither a side nor a status', copy => { feature(copy, 'a2ui-a2a').covers = []; }, /a2a_integration\.yaml > .*: nothing in the profile says/],
   ['an adopted suite that no side runs', copy => { suite(copy, 'conformance/core/data_model.yaml').sides = {}; }, /data_model\.yaml > .*adopts it, but the suite has no side and no owner/],
   ['a suite that is not upstream', copy => { suite(copy, PROCESSOR).path = 'conformance/core/gone.yaml'; }, /gone\.yaml: no such suite upstream/],
-  ['a wrong case count', copy => { suite(copy, PROCESSOR).cases = 83; }, /84 cases upstream, 83 in the profile/],
+  ['a wrong case count', copy => { suite(copy, PROCESSOR).cases -= 1; }, /87 cases upstream, 86 in the profile/],
   ['a case name upstream does not have', copy => { feature(copy, 'agui-role-fatal').covers[0].cases = ['unknown-enum-value-role']; }, /has no case 'unknown-enum-value-role'/],
   ['Later without a reason', copy => { delete feature(copy, 'agui-reasoning').reason; }, /agui-reasoning: later, but no reason/],
   ['Later without a reopening event', copy => { delete feature(copy, 'agui-reasoning').reopens; }, /agui-reasoning: later, but no event that reopens it/],

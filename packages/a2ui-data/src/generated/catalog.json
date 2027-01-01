@@ -1,0 +1,284 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+  "protocolVersion": "1.0",
+  "catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalog.json",
+  "title": "Forma Data",
+  "description": "A figure and a table for data that an application placed.",
+  "instructions": "Take a Figure for one number, and a Table when exact values matter or to compare rows. Bind `data` and `figure` to what the application placed, and never write a row or a number.",
+  "components": {
+    "Figure": {
+      "type": "object",
+      "description": "One number that matters, with its name and its change from the period before.",
+      "properties": {
+        "component": {
+          "const": "Figure"
+        },
+        "label": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What the number is, in a few words."
+        },
+        "figure": {
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "value": {
+                  "type": "number",
+                  "description": "The number now."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "How the application itself writes it, with its unit."
+                },
+                "unit": {
+                  "type": "string",
+                  "description": "A currency code such as \"EUR\", or \"percent\", where 96.2 means 96.2 %, or a short unit such as \"kg\"."
+                },
+                "previous": {
+                  "type": "number",
+                  "description": "The number of the period before. Left out when it is not known."
+                },
+                "period": {
+                  "type": "string",
+                  "description": "The period before, in words: \"week 49\"."
+                },
+                "good": {
+                  "type": "string",
+                  "enum": [
+                    "up",
+                    "down",
+                    "neither"
+                  ],
+                  "default": "neither",
+                  "description": "Which way is good news. It chooses a colour and never a word."
+                },
+                "asOf": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When it was read."
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "Bind it to a figure under /app. Never write the number yourself."
+        }
+      },
+      "required": [
+        "component",
+        "label",
+        "figure"
+      ]
+    },
+    "Table": {
+      "type": "object",
+      "description": "Rows and columns of data that the application placed. For exact values, and for finding one row.",
+      "metadata": {
+        "extensions": {
+          "dev_getforma_actions": {
+            "version": 1,
+            "actions": {
+              "sort": {
+                "event": "sort_rows",
+                "context": {
+                  "by": {
+                    "setting": "sortBy"
+                  },
+                  "descending": {
+                    "setting": "descending"
+                  }
+                }
+              },
+              "more": {
+                "event": "more_rows",
+                "context": {}
+              }
+            }
+          }
+        }
+      },
+      "properties": {
+        "component": {
+          "const": "Table"
+        },
+        "title": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "What is shown, in a few words. Say what it is, not what it means: you have not seen the numbers."
+        },
+        "data": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Dataset"
+            },
+            {
+              "$ref": "common_types.json#/$defs/DataBinding"
+            },
+            {
+              "$ref": "common_types.json#/$defs/FunctionCall"
+            }
+          ],
+          "description": "Bind it to a table under /app. Never write rows or numbers yourself."
+        },
+        "sortBy": {
+          "$ref": "common_types.json#/$defs/DynamicString",
+          "description": "The key of the column to sort by. Bind it: a press on a heading writes it. The rows say themselves how they stand."
+        },
+        "descending": {
+          "$ref": "common_types.json#/$defs/DynamicBoolean",
+          "description": "Whether the largest is to come first. Bind it: the same press writes it."
+        },
+        "sort": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "Raised after a press on a heading. Without it the headings are no buttons."
+        },
+        "more": {
+          "$ref": "common_types.json#/$defs/Action",
+          "description": "Raised by the button under the rows, which is there while `total` says that there are more."
+        }
+      },
+      "required": [
+        "component",
+        "title",
+        "data"
+      ]
+    }
+  },
+  "$defs": {
+    "Dataset": {
+      "type": "object",
+      "properties": {
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "A short, stable name for the column. No two rows share it."
+              },
+              "label": {
+                "type": "string",
+                "description": "Its heading, as a person reads it."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "text",
+                  "number",
+                  "date"
+                ],
+                "default": "text",
+                "description": "What its cells hold."
+              },
+              "unit": {
+                "type": "string",
+                "description": "For numbers: a currency code such as \"EUR\", or \"percent\", where 96.2 means 96.2 %, or a short unit such as \"kg\"."
+              },
+              "sorted": {
+                "type": "string",
+                "enum": [
+                  "none",
+                  "ascending",
+                  "descending"
+                ],
+                "default": "none",
+                "description": "How the rows stand by this column now."
+              }
+            },
+            "required": [
+              "key",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The columns, in order. The first one names each row: a thing, a place, a day."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "A short, stable name for the row. No two rows share it."
+              },
+              "name": {
+                "type": "string",
+                "description": "What the row is, for the first column. A date is written as \"2026-12-07\"."
+              },
+              "cells": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "value": {
+                      "type": "number",
+                      "description": "The number, in a column of numbers."
+                    },
+                    "text": {
+                      "type": "string",
+                      "description": "What the cell shows: a text, or a date as \"2026-12-07\". Beside a number: how the application itself writes it, with its unit."
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "description": "One cell for each column after the first, in their order. An empty cell is {}."
+              }
+            },
+            "required": [
+              "key",
+              "cells"
+            ],
+            "additionalProperties": false
+          },
+          "description": "The rows, in the order to show them."
+        },
+        "total": {
+          "type": "integer",
+          "description": "How many rows there are in all, when these are the first of more."
+        },
+        "asOf": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the data was read."
+        },
+        "source": {
+          "type": "string",
+          "description": "Where it is from, in a few words."
+        }
+      },
+      "required": [
+        "columns",
+        "rows"
+      ],
+      "additionalProperties": false,
+      "description": "A table that the application placed."
+    },
+    "anyComponent": {
+      "oneOf": [
+        {
+          "$ref": "#/components/Figure"
+        },
+        {
+          "$ref": "#/components/Table"
+        }
+      ],
+      "discriminator": {
+        "propertyName": "component"
+      }
+    },
+    "anyFunction": {
+      "not": {}
+    }
+  }
+}

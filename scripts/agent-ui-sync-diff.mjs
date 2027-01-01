@@ -200,6 +200,30 @@ export function countLines(before, after) {
   return { added: operations.filter(value => value === -1).length, removed: operations.filter(value => value === 1).length };
 }
 
+/** The text under each heading of a Markdown file. What stands in a code block is no heading. */
+function sectionsOf(bytes) {
+  const sections = new Map();
+  let name = '(before the first heading)';
+  let fence;
+  for (const line of bytes === undefined ? [] : bytes.toString('utf8').split('\n')) {
+    const mark = /^\s*(`{3,}|~{3,})/.exec(line)?.[1];
+    if (mark !== undefined && (fence === undefined || mark.startsWith(fence))) fence = fence === undefined ? mark : undefined;
+    const heading = fence === undefined && /^#{1,6}\s+(.+?)\s*#*$/.exec(line)?.[1];
+    if (heading) {
+      name = heading;
+      for (let copy = 2; sections.has(name); copy += 1) name = `${heading} (${copy})`;
+    }
+    sections.set(name, `${sections.get(name) ?? ''}${line}\n`);
+  }
+  return sections;
+}
+
+/** The headings whose text was added, taken away or changed. No test covers a text, so a person has to read these. */
+export function changedSections(before, after) {
+  const { added, removed, changed } = diffNames(sectionsOf(before), sectionsOf(after));
+  return [...changed, ...added, ...removed];
+}
+
 /** Everything that differs between two copies of one standard. */
 export function compareTrees(standard, before, after) {
   const files = [...new Set([...before.keys(), ...after.keys()])].sort().flatMap(path => {
@@ -221,7 +245,8 @@ export function compareTrees(standard, before, after) {
     return attempt(path, () => diffCases(pick(before), pick(after)));
   });
   const counted = kind => ofKind(kind).map(({ path, status }) => ({ path, status, ...countLines(before.get(path), after.get(path)) }));
-  return { files, schemas, cases: mergeSuites(cases), text: counted('text'), bridge: counted('bridge'), unreadable };
+  const text = counted('text').map(file => ({ ...file, sections: changedSections(before.get(file.path), after.get(file.path)) }));
+  return { files, schemas, cases: mergeSuites(cases), text, bridge: counted('bridge'), unreadable };
 }
 
 // Suites whose cases are single files arrive one case at a time.

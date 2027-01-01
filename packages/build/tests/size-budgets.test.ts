@@ -13,7 +13,7 @@ const route = (forma: number, javascript: number, name = '/', kind: RouteClass =
 const policy = (rule: object): SizeBudgets => ({ version: 1, defaults: { javascript: rule } });
 
 describe('versioned application size budgets', () => {
-  it.each(['islands', 'whole-page-mount', 'navigation-group', 'no-interactive-region'] as RouteClass[])('preserves exact framework boundaries despite permissive overrides: %s', kind => {
+  it.each(['islands', 'page-script', 'whole-page-mount', 'navigation-group', 'no-interactive-region'] as RouteClass[])('preserves exact framework boundaries despite permissive overrides: %s', kind => {
     for (const canvas of [false, true]) for (const metric of ['forma', 'javascript'] as const) {
       const ceiling = routeCeilings(kind, canvas)[metric];
       for (const delta of [-1, 0, 1]) {
@@ -94,7 +94,7 @@ describe('versioned application size budgets', () => {
     expect(routeSizeFailure([plain, surface])?.message).toContain('/chat (islands) agent UI code 1,000 B against 900 B');
     expect(routeSizeFailure([plain, surface])?.message).not.toContain('/ (');
     applySizeBudgets([surface], config, 'framework');
-    expect(surface.budget!.metrics.agentUi).toMatchObject({ source: 'framework', effective: { error: 48_000 }, severity: 'ok' });
+    expect(surface.budget!.metrics.agentUi).toMatchObject({ source: 'framework', effective: { error: 68_500 }, severity: 'ok' });
     expect(() => validateSizeBudgets({ version: 1, defaults: { agentUI: { error: 10 } } }, ['/'])).toThrow('BUILD-826');
   });
   it('requires an explicit valid qualification selector', () => {
