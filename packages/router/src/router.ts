@@ -423,10 +423,11 @@ export function createRouter(input: RouterOptions): Router {
     event.preventDefault(); void submit(event.target, event.submitter ?? undefined);
   }
   function pop() {
-    if (repair) { const pending = repair; repair = undefined; entryOf(history.state)?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
+    const entry = entryOf(history.state);
+    if (repair) { const pending = repair; repair = undefined; entry?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
     // Back or Forward lands on an entry that a router wrote. A move inside the page by a
     // script (location.hash) fires popstate too, on a new entry without state: that is counted.
-    if (entryOf(history.state)) acted = true;
+    if (entry) acted = true;
     void run(win.location.href, { pop: true });
   }
   function foreground() {
