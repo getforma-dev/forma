@@ -175,14 +175,18 @@ describe('a person without a network', () => {
     talk.dispose();
   });
 
-  it('with a browser that says it has a network, reads what they read before, with the button', async () => {
+  it('with a browser that says it has a network, reads that the agent did not get it, and is offered no button: no server answered, and loading the page would lose what was typed', async () => {
     const { place, notice } = page(marked());
     vi.stubGlobal('fetch', lost);
     online(true);
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
-    await talk.say('Milk');
-    expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['The assistant did not get that. Try again.', 'Load the page again']);
+    const { kind, status } = await talk.say('Milk');
+    expect([kind, status]).toEqual(['failed', undefined]);
+    expect([notice.textContent, notice.querySelector('button')]).toEqual(['The assistant did not get that. Try again.', null]);
     talk.dispose();
+    // A server that answered is there, also with an error: the page can be loaded from it.
+    tellPerson(notice)({ kind: 'failed', status: 503 });
+    expect([notice.firstChild?.nodeValue, notice.querySelector('button')?.textContent]).toEqual(['The assistant did not get that. Try again.', 'Load the page again']);
   });
 
   it('is offered no button that would load the page after anything else either, and is again when the network is back', () => {

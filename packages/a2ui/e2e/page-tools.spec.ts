@@ -113,7 +113,7 @@ test.describe('what runs the tools of a page', () => {
 
   const BEFORE: Record<Exclude<Results, 'another call'>, string> = {
     down: 'The assistant did not get that. Try again.Load the page again', busy: 'The assistant is still answering. Try again in a moment.',
-    'a time': 'Not right now. Try again in 42 seconds.', 'no network': 'The assistant did not get that. Try again.Load the page again',
+    'a time': 'Not right now. Try again in 42 seconds.', 'no network': 'The assistant did not get that. Try again.',
   };
   for (const results of ['down', 'busy', 'a time', 'no network', 'another call'] as const) {
     test(`after a tool has run, and then ${results}: the person reads to look at the page first, and before the first round what they read before`, async ({ page, problems }) => {

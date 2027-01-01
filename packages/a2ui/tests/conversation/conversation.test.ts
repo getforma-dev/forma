@@ -587,7 +587,7 @@ describe('what must not happen to a person', () => {
       ['down', [() => refuse(503, 'STORE_FAILED')], 'failed', 'http', 'STORE_FAILED', 'The assistant did not get that. Try again.Load the page again'],
       ['busy', [() => refuse(409, 'THREAD_BUSY')], 'busy', 'http', 'THREAD_BUSY', 'The assistant is still answering. Try again in a moment.'],
       ['a time', [later()], 'busy', 'http', 'TOO_MANY_REQUESTS', 'Not right now. Try again in 42 seconds.'],
-      ['lost', [], 'failed', 'network', undefined, 'The assistant did not get that. Try again.Load the page again'],
+      ['lost', [], 'failed', 'network', undefined, 'The assistant did not get that. Try again.'],
       // What a tool gave is too much for a request, or for the thread. That nothing was changed is true of the results alone.
       ['too long', [() => refuse(413, 'BODY_TOO_LARGE')], 'failed', 'http', 'BODY_TOO_LARGE', 'That is more than fits here. Nothing was changed.'],
       ['too complex', [() => refuse(422, 'TOO_COMPLEX')], 'failed', 'http', 'TOO_COMPLEX', 'That is more than fits here. Nothing was changed.'],
@@ -840,7 +840,7 @@ describe('what the person is told', () => {
     tell({ kind: 'refused', code: 'NOT_ON_SUNDAYS' });
     expect([status.textContent, status.childNodes.length]).toEqual(['That was not done.', 1]);
     // A code that is a member of every object is nobody's sentence.
-    tell({ kind: 'failed', code: 'constructor' });
+    tell({ kind: 'failed', status: 500, code: 'constructor' });
     expect(status.textContent).toBe('The assistant did not get that. Try again.Load the page again');
     tell({ kind: 'done' });
     expect(status.childNodes).toHaveLength(0);

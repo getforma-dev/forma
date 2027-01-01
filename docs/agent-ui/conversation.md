@@ -326,7 +326,7 @@ changed, and any other page gets all of it.
 | `turn.show().await?` | Saves the state with the thread, and then sends its screen |
 | `turn.said()`, `turn.pressed("add")` | What the person said, or pressed |
 | `turn.refused()` | Why a press was not taken, such as one on a button that is gone. `said` and `pressed` give nothing then. Do nothing of it: the person is told, and is sent the screen as it is |
-| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one |
+| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one. A rule of that field then belongs [on the button alone](screens.md#rules-that-a-field-is-held-to) |
 | `turn.say(..).await?` | Words of the agent |
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
@@ -483,6 +483,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
 | `cut` | The answer broke off, or the page ended the request after [five minutes](#a-lost-connection). The agent may have done it all the same. The same for the answer to a question whose request failed without a refusal of the server, as with a network that failed or a server that is down: nobody knows whether the agent has it | The connection was lost. Look at the page before you try again. | Yes |
 | `failed` | The agent did not get it, or had begun: then the person reads another sentence, which stands below. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
+| `failed`, without a status | No server answered, as while yours is down. What the person typed is still there, and loading the page would lose it | The assistant did not get that. Try again. | No |
 | `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
 | `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone. And not 401, which reads as signed out | That cannot be done from this page right now. | Yes |
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
@@ -510,8 +511,9 @@ With [tools of the page](questions.md#a-tool-of-the-page) a sentence can take se
 nobody is told to try again, because the agent may have acted already:
 [What a person is told after a tool](questions.md#what-a-person-is-told-after-a-tool) has which sentences change.
 
-The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
-it: the page would be gone, with what was typed. The page never loads itself again.
+The button stands only where loading the page can help. No sentence has it while the browser says that it has no
+network, and `failed` has none when no server answered: the page would be gone, with what was typed. The page never
+loads itself again.
 
 Give each code of your own agent its sentence. Until you do, the person reads that it was not done, and not why. For
 more than a sentence, write a `tell` of your own, and name it in place of `tellPerson(..)` in the call of
@@ -565,7 +567,8 @@ components in common with it, or another version of a catalog of your own. `repl
 The connection of a request is its run, so the run ends with the page that asked. What `show` has saved is kept. A
 second surface that was half written is not: nothing on half a screen can be used, so the next request takes it
 away, and the person reads that the assistant did not finish its last answer. Their sentence is still there, and
-they ask again.
+they ask again. When the answer was words, what the agent had said so far stays, and nobody says that the rest is
+missing.
 
 A question that was open is there again after the reload, with its buttons.
 
@@ -578,7 +581,8 @@ next request it is sent everything.
 The server does not bound how long an agent may take. The page does: it ends a request after five minutes, whatever
 came until then, and the outcome is `cut`. So put a shorter time limit of your own around a call that can hang. An
 agent that needs longer says so on the page, with `limits: { responseTimeoutMs: 900_000 }` in the call of
-`conversation`.
+`conversation`. A page that has left hears nothing. So the result of long work goes into your records, and `screen`
+shows it: whoever loads the page again has it.
 
 A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
 `There is no network connection. What you typed is still here.` The sentence goes when the browser says that the
@@ -647,6 +651,7 @@ Sign people in, keep the threads in a store that outlives the server, and decide
 - Every option of `conversation` has a row in
   [the README of the package](../../packages/a2ui/README.md#what-it-exports), with the guide that explains it. On the
   server the documentation of the crate has every member of `Setup`, of `Options` and of a `Turn`:
+  `cargo doc --no-deps -p forma-a2ui --open` in an application from the starter, and
   `cargo doc -p forma-a2ui --features conversation --open` in your clone.
 - [A page without `conversation`](by-hand-page.md) and [an agent without `Conversation`](by-hand-server.md) have the
   layers below, for an application that has outgrown a part of this.
