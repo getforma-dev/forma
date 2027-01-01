@@ -232,18 +232,26 @@ describe('forma add island: refusals', () => {
     );
   });
 
-  it('a usage refusal for a name that is not PascalCase, or that the page or its navigation group has', async () => {
+  it('a usage refusal for a name that is not PascalCase, or that the page has', async () => {
     const root = scaffold('minimal');
     for (const name of ['clock', 'My-Clock', 'Clöck', `C${'x'.repeat(41)}`]) expect((await refusal(() => add(root, { name }))).message).toMatch(/^the island name must be a PascalCase component name such as Clock/);
     for (const name of ['Counter', 'Home', 'Fragment']) expect(await refusal(() => add(root, { name, page: 'home' }))).toMatchObject({ name: 'UsageError', message: `admin/src/home/app.tsx already uses the name ${name}; pick another island name` });
-    // The type that goes with it, and a name that is only used.
+  });
+
+  it('a usage refusal for the name of a type that the page has, and for a name that it only uses', async () => {
     expect((await refusal(() => add(withAbout(`${CORE}type ClockProps = {};\n${PAGE}${END}`)))).message).toBe(`${ABOUT} already uses the name ClockProps; pick another island name`);
     expect((await refusal(() => add(withAbout(`${CORE}const all = new Map();\n${PAGE}${END}`), { name: 'Map' }))).message).toBe(`${ABOUT} already uses the name Map; pick another island name`);
-    // Under a quoted key, which is no name that stands in the file.
+  });
+
+  it('a usage refusal for an island under a quoted key, which is no name that stands in the file', async () => {
     for (const list of ["{ 'Clock': Foo }", '{ "Clock": Foo, Bar }']) {
       const text = `${CORE}import { Foo, Bar } from './foo';\n${PAGE}await activateIslands(${list});\n${END}`;
       expect(await refusal(() => add(withAbout(text), { write: true }))).toMatchObject({ name: 'UsageError', message: `${ABOUT} already registers an island Clock; pick another island name` });
     }
+  });
+
+  it("a usage refusal for JavaScript's own name, and for one that another page of the navigation group has", async () => {
+    const root = scaffold('minimal');
     expect((await refusal(() => add(root, { name: 'Promise' }))).message).toBe("the island name Promise is JavaScript's own name, and no component to the build; pick another");
     // The pages of a navigation group share one build of their islands (BUILD-827).
     const router = scaffold('native-router');
