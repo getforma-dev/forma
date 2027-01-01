@@ -24,7 +24,7 @@ pub(super) const MAX_ANSWER: usize = MAX_EVENT;
 pub(super) const MAX_MESSAGE: usize = MAX_EVENT - 8_192;
 
 /// The member of a surface's data that is the application's.
-pub(super) const APP: &str = "app";
+pub(crate) const APP: &str = "app";
 
 /// The function whose text has bindings and calls in it.
 const FORMAT: &str = "formatString";

@@ -57,6 +57,11 @@
 //! }
 //! ```
 
+#[cfg(feature = "agent")]
+mod draw;
+#[cfg(feature = "agent")]
+mod press;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
@@ -67,7 +72,7 @@ use axum::extract::{FromRequestParts, Request, State};
 use axum::http::uri::Authority;
 use axum::response::IntoResponse;
 use axum::routing::{post, MethodRouter};
-use forma_ag_ui::types::{Interrupt, UserMessageContent};
+use forma_ag_ui::types::{Interrupt, Message, ToolMessage, UserMessageContent};
 use forma_ag_ui::{
     BoxFuture, DefaultTrustPolicy, Owner, Rejection, Run, RunEndpoint, RunError, RunRequest,
     RunStream, SequenceError, StoreError, Stored, Thread, ThreadSink, ThreadSinkError, ThreadStore,
@@ -85,6 +90,7 @@ use crate::agui::{allow_surfaces, is_too_large, Asks, PageRequest, PageSurfaces,
 use crate::capabilities::ServedCatalogs;
 use crate::catalog::Catalog;
 use crate::check::Problem;
+use crate::dataset::DatasetError;
 use crate::server::{views, ViewsError};
 use crate::ssr::{Page, SurfaceHtml, Views};
 use crate::surface::Surface;
@@ -115,8 +121,8 @@ const NAME: &str = "forma.conversation.name";
 /// not yield, so it runs where such work may run, and a few at a time.
 const DRAWN_AT_ONCE: usize = 4;
 
-/// What only the application knows of a conversation. Nothing here has a default, so nothing is decided for it:
-/// an implementation without one of the two types or the three functions does not compile.
+/// What only the application knows of a conversation. The two types and the three functions have no default, so
+/// nothing is decided for the application: an implementation without one of them does not compile.
 pub trait Conversation: Send + Sync + Sized + 'static {
     /// Who somebody is: what your sign-in extracts from a request. Threads are kept by its key.
     type Owner: Owner + Send + Sync + 'static;
@@ -161,6 +167,16 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// Two things are not said here. A panic is in the output of the process, and the page hears that the run broke
     /// off. And a store that never answers has not failed: give it a timeout of its own.
     fn failed(&self, failure: &Failure<'_>);
+
+    /// Your log of what a model cost, with the feature `agent`: each request of [`Turn::draw`] to a model, with its
+    /// tokens and what became of it. It is called when the drawing is over, and also when the run is dropped in the
+    /// middle because the person left: the request that was open then is told as unfinished, with what the provider
+    /// had said of its cost. An attempt holds numbers, codes and names of the catalog, and no word that was said, so
+    /// `tracing::info!("{attempt}")` can go where your other logs go. The default does nothing.
+    #[cfg(feature = "agent")]
+    fn attempted(&self, attempt: &crate::agent::Attempt) {
+        let _ = attempt;
+    }
 }
 
 /// What a screen is made of, for [`Conversation::screen`].
@@ -353,7 +369,10 @@ pub enum Failed {
     /// The run cannot be written: the page has gone, the store failed, an event breaks an order rule, or a page would
     /// read no more of it. In the last case a surface that was being written goes back to what it was.
     Run(RunError<ThreadSinkError>),
-    /// Something else, in the application's words for its log: its database, or its model.
+    /// The model or its provider failed, or gave no valid screen: what [`Turn::draw`] gives then, so that a reply can
+    /// go on by its rules. The words are for the application's log, and never for the page.
+    Model(String),
+    /// Something else, in the application's words for its log: its database, or a service.
     Other(String),
 }
 
@@ -376,6 +395,13 @@ impl From<Vec<Problem>> for Failed {
     }
 }
 
+impl From<DatasetError> for Failed {
+    /// A table or a figure that cannot be made of the records, in its own words for the log.
+    fn from(error: DatasetError) -> Self {
+        Self::other(error)
+    }
+}
+
 impl fmt::Display for Failed {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -390,7 +416,7 @@ impl fmt::Display for Failed {
                 f.write_str("the state does not read back from the JSON that it was written as")
             }
             Self::Run(error) => error.fmt(f),
-            Self::Other(error) => f.write_str(error),
+            Self::Model(error) | Self::Other(error) => f.write_str(error),
         }
     }
 }
@@ -440,7 +466,15 @@ pub struct Turn<'a, C: Conversation> {
     questions: Vec<Interrupt>,
     /// What was not done, for the person: see [`REFUSED`].
     refused: Vec<&'static str>,
+    /// How many sentences and calls of tools this run has written: each has an id of its own.
     words: usize,
+    calls: usize,
+    /// What the press of this request brought, as a model is told it. It was decided when the request was taken.
+    #[cfg(feature = "agent")]
+    press: Option<String>,
+    /// For each surface of the screen, the members of its data that hold something of the application's.
+    #[cfg(feature = "agent")]
+    placed: press::Placed,
 }
 
 impl<C: Conversation> Turn<'_, C> {
@@ -471,15 +505,17 @@ impl<C: Conversation> Turn<'_, C> {
     }
 
     /// The press on a surface, if it is of this name. Whether this person may do it is for you to decide. What
-    /// its context holds from a field is what the page sent.
+    /// its context holds from a field is what the page sent: `press.text("name")` is an entry as text.
+    ///
+    /// It is a copy, so the state can be changed while you hold it.
     ///
     /// **A surface that a model wrote may raise any name, with any context**, behind any label. So where a model
     /// writes ([`write`](Self::write)), look at `surface_id` before you act on a name of your own screen:
     /// `turn.pressed("add").filter(|add| add.surface_id == "shopping")`.
     #[must_use]
-    pub fn pressed(&self, name: &str) -> Option<&DecodedAction> {
+    pub fn pressed(&self, name: &str) -> Option<DecodedAction> {
         match &self.page.asks {
-            Asks::Action(action) if action.name == name => Some(action),
+            Asks::Action(action) if action.name == name => Some(action.clone()),
             _ => None,
         }
     }
@@ -576,10 +612,16 @@ impl<C: Conversation> Turn<'_, C> {
         }
         self.surfaces.keep(&mut self.run);
         self.run.keep(SCREEN, json!(made));
+        #[cfg(feature = "agent")]
+        let placed = self.placed_by(&screen);
+        #[cfg(feature = "agent")]
+        self.run.keep(press::PLACED, json!(placed));
         if let Err(error) = self.run.save_state(state.clone()).await {
             self.surfaces = before;
             self.surfaces.keep(&mut self.run);
             self.run.keep(SCREEN, json!(self.screen));
+            #[cfg(feature = "agent")]
+            self.run.keep(press::PLACED, json!(self.placed));
             if matches!(error, RunError::Sequence(SequenceError::StateTooLarge)) {
                 return Err(self.too_large("the state"));
             }
@@ -588,6 +630,10 @@ impl<C: Conversation> Turn<'_, C> {
             return Err(error.into());
         }
         self.has_shown = true;
+        #[cfg(feature = "agent")]
+        {
+            self.placed = placed;
+        }
         self.settled.clone_from(&state);
         self.saved = Some(state);
         self.unwritten.clear();
@@ -605,6 +651,20 @@ impl<C: Conversation> Turn<'_, C> {
             self.sent.insert(surface.id().to_owned(), surface);
         }
         Ok(())
+    }
+
+    /// For each surface of a screen, the members of its data that hold something of the application's: what a press
+    /// brings from any other member was typed into a field.
+    #[cfg(feature = "agent")]
+    fn placed_by(&self, screen: &Screen) -> press::Placed {
+        let returned = self.page.data.as_ref();
+        let surfaces = screen.0.iter().map(|(_, surface)| {
+            let id = surface.id();
+            let returned = returned.and_then(|data| data.surfaces.get(id));
+            let placed = press::placed_now(&surface.model(), returned, self.placed.get(id));
+            (id.to_owned(), placed)
+        });
+        surfaces.collect()
     }
 
     /// Says in the log what the agent set in `entered` for nothing: the field stands on the page as it was, and
@@ -670,6 +730,54 @@ impl<C: Conversation> Turn<'_, C> {
     /// `turn.input.answers()`. Until then the thread takes nothing else.
     pub fn ask(&mut self, questions: impl IntoIterator<Item = Interrupt>) {
         self.questions.extend(questions);
+    }
+
+    /// Has the page run one of its tools: writes the start, the arguments and the end of one call, with an id of its
+    /// own. The run then ends, the page runs the tool, and the next request brings what it gave:
+    /// [`result`](Self::result).
+    ///
+    /// `false`, and nothing is sent, when this page does not offer a tool of that name: a call to it would be one
+    /// that nobody ever answers. Go on without it then.
+    ///
+    /// # Errors
+    ///
+    /// When the run cannot be written.
+    pub async fn call(&mut self, tool: &str, arguments: &Value) -> Result<bool, Failed> {
+        if !self.input.page_tools().iter().any(|it| it.name == tool) {
+            return Ok(false);
+        }
+        self.calls += 1;
+        let id = format!("{}/call-{}", self.input.run_id(), self.calls);
+        self.run.tool_call_start(id.clone(), tool).await?;
+        let arguments = arguments.to_string();
+        self.run.tool_call_args(id.clone(), arguments).await?;
+        self.run.tool_call_end(id).await?;
+        Ok(true)
+    }
+
+    /// What the page's tool of this name gave in this request, as the policy of [`Options::policy`] let it in. Its
+    /// `content` is what the page sent, so read it as anything else that a page sends. When one request brings two
+    /// results of one tool, this is the last of them: `turn.input.results()` has them all.
+    #[must_use]
+    pub fn result(&self, tool: &str) -> Option<&ToolMessage> {
+        // A result names its call and no tool, so the call says which tool it was.
+        let calls = self
+            .input
+            .history()
+            .iter()
+            .filter_map(|entry| match &entry.message {
+                Message::Assistant(message) => message.tool_calls.as_deref(),
+                _ => None,
+            });
+        let of_tool: Vec<&str> = calls
+            .flatten()
+            .filter(|call| call.function.name == tool)
+            .map(|call| call.id.as_str())
+            .collect();
+        let results = self.input.results().into_iter().rev();
+        results
+            .into_iter()
+            .find(|result| of_tool.contains(&result.tool_call_id.as_str()))
     }
 
     /// Tells the person that what they asked was not done, with a code that the page has words for, such as
@@ -1324,6 +1432,23 @@ impl<C: Conversation> Conversations<C> {
             let settled = serde_json::to_value(&state).unwrap_or_default();
             let mut unwritten = surfaces.unwritten();
             unwritten.extend(page.unknown().map(str::to_owned));
+            #[cfg(feature = "agent")]
+            let placed = press::placed_of(input.kept(press::PLACED));
+            // Now, and not when a model is asked: by then `show` may have put another screen on the surface.
+            #[cfg(feature = "agent")]
+            let press = match (&page.asks, page.offered()) {
+                (Asks::Action(action), Some(offered)) => {
+                    let is_current = input.page_shows(&Value::Null);
+                    let of_screen = placed.get(&action.surface_id).filter(|_| is_current);
+                    let whose = if screen.contains(&action.surface_id) {
+                        press::Whose::Screens(of_screen.map(Vec::as_slice))
+                    } else {
+                        press::Whose::Models
+                    };
+                    Some(press::sentence(action, offered, &whose))
+                }
+                _ => None,
+            };
             let mut turn = Turn {
                 owner: &owner,
                 thread,
@@ -1348,6 +1473,11 @@ impl<C: Conversation> Conversations<C> {
                 questions: Vec::new(),
                 refused: Vec::new(),
                 words: 0,
+                calls: 0,
+                #[cfg(feature = "agent")]
+                press,
+                #[cfg(feature = "agent")]
+                placed,
             };
             let result = if is_paint {
                 turn.show().await
@@ -1492,6 +1622,16 @@ impl<C: Conversation> Conversations<C> {
                     shown.push(surface.id().to_owned());
                 }
             }
+            // A document brings its fields as the screen wrote them: what is empty there, a person fills.
+            #[cfg(feature = "agent")]
+            let placed: press::Placed = {
+                let mut placed = press::placed_of(thread.kept(press::PLACED));
+                for (_, surface) in &screen.0 {
+                    let now = press::placed_now(&surface.model(), None, None);
+                    placed.insert(surface.id().to_owned(), now);
+                }
+                placed
+            };
             let Some((written, html)) = self.write(surfaces, screen, &say).await else {
                 break;
             };
@@ -1504,6 +1644,8 @@ impl<C: Conversation> Conversations<C> {
             // Beside what was there: an older tab may still show that. One that offers nothing any more is forgotten.
             shown.retain(|id| surfaces.issued().sends_data_model(id).is_some());
             thread.keep(SCREEN, json!(shown));
+            #[cfg(feature = "agent")]
+            thread.keep(press::PLACED, json!(placed));
             if thread == before {
                 (drawn.html, is_whole) = (html, true);
                 break;

@@ -300,6 +300,12 @@ impl Drawing {
         }
     }
 
+    /// The surface that it draws.
+    #[must_use]
+    pub fn surface_id(&self) -> &str {
+        &self.surface_id
+    }
+
     /// Data the application has: the result of a query, a record, a list. It goes to the page under
     /// `/app` in the surface's data, in place of what was there, tables and figures of an earlier drawing included.
     ///

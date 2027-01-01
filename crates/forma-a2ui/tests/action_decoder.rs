@@ -144,6 +144,16 @@ fn an_action_that_was_issued_is_taken_as_a_typed_value() {
 }
 
 #[test]
+fn an_entry_of_the_context_is_read_as_text_and_one_that_is_missing_or_no_text_is_empty() {
+    let taken = decode(&refund(), &issued(&surface("orders"))).expect("it was offered");
+    assert_eq!(taken.text("orderId"), "A-1");
+    assert_eq!(taken.text("note"), "hello");
+    // A number is no text, and an entry that the offer does not have is not there.
+    assert_eq!(taken.context["amount"], json!(10.0));
+    assert_eq!((taken.text("amount"), taken.text("nothing")), ("", ""));
+}
+
+#[test]
 fn an_action_not_issued_for_the_surface_is_refused() {
     let issued = issued(&surface("orders"));
     assert!(decode(&refund(), &issued).is_ok());
