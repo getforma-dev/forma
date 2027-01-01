@@ -17,7 +17,8 @@
 // 3. gives a stand-in for a file that is neither the app's nor an installed
 //    package's: its real path is outside the app root and has no node_modules
 //    segment (D58.2). It is not read. A file that esbuild has no loader for is
-//    left to esbuild, which says so by the file's name alone (BB-257).
+//    left to esbuild in the first pass, which says so by the file's name alone
+//    (BB-257).
 //
 // Passes. esbuild does not link where a file failed, so one error hides
 // others. When a bundle fails, its errors are noted, what they refuse is left
@@ -28,6 +29,7 @@
 //   Could not resolve import("./p/*"), F   F is loaded without that pattern
 //   No loader is configured for ".x" ...   files that end in .x are loaded empty
 //   No matching export in "T" for ...      T is replaced by the stand-in
+//   Cannot read file "T": ...              T is replaced by the stand-in
 //   anything else placed in a loaded file  that file is replaced by the stand-in
 //   no place, or a file that was not       nothing (a package.json or a
 //   loaded                                 tsconfig.json, which esbuild reads itself)
@@ -171,7 +173,7 @@ export interface PageBundle {
   outside: string[];
   /** The files that esbuild was kept from (source-guard.ts). */
   unread: OddFile[];
-  /** The files that an error is placed in, or that lack a name that is imported, and that a later pass left out for it. */
+  /** The files that an error is placed in, that lack a name that is imported or that cannot be read, and that a later pass left out for it. */
   replaced: string[];
   passes: number;
   /** Set when a pass after the first was lost: what the passes before it found stands, and there is no graph. */
@@ -205,6 +207,7 @@ function unquoted(inner: string): string {
 const QUOTED = String.raw`"((?:[^"\\]|\\.)*)"`;
 const NOT_RESOLVED = new RegExp(`^Could not resolve ${QUOTED}`);
 const NO_PATTERN = new RegExp(String.raw`^Could not resolve (?:import|require)\(${QUOTED}\)`);
+const NO_READ = new RegExp(`^Cannot read file ${QUOTED}: `);
 const NO_LOADER = new RegExp(`^No loader is configured for ${QUOTED} files: `);
 const NO_EXPORT = new RegExp(`^No matching export in ${QUOTED} for import ${QUOTED}`);
 const NO_CLASS = new RegExp(`^The name ${QUOTED} never appears in ${QUOTED}`);
@@ -373,8 +376,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       return standIn(file);
     }
     if (inside && !installed) own.add(file);
-    else if (!inside && !installed) {
-      if (!hasLoader(file)) return undefined;
+    else if (!inside && !installed && hasLoader(file)) {
       outside.add(file);
       return standIn(file);
     }
@@ -416,6 +418,8 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       const key = JSON.stringify([file, at.line, at.column, text]);
       if (add(seen, key)) errors.push({ text, file, ...at });
     }
+    const unreadable = fileOf(unquoted(NO_READ.exec(text)?.[1] ?? ''));
+    if (loaded.has(unreadable)) return add(standIns, unreadable);
     // A file that no hook saw is one that esbuild reads on its own account: nothing of it can be left out.
     if (file === '' || !loaded.has(file)) return false;
     if (ours && about !== null) {

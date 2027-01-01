@@ -9,7 +9,7 @@
 // quiet. The engine's own tests are in tests/bundle.test.ts.
 
 import { spawnSync } from 'node:child_process';
-import { readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { chmodSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { pagesBundle } from '../../src/commands/check.js';
@@ -518,6 +518,43 @@ describe('FORMA-642: an import by a pattern that matches nothing', () => {
     const layer = lintLayer(project, config, ctx, { bundle: await pagesBundle(project, config, ctx, freshToolchain) });
     onceOnly(layer, [], [{ layer: 'types', code: 'TS7006', strict: true, page: '', file: path.join(root, 'admin/src/home/app.tsx'), line: 1, column: 15, message: "Parameter 'name' implicitly has an 'any' type." }], ctx);
     expect(layer.diagnostics.map((d) => [d.code, d.line, d.message])).toEqual([['CHECK-001', 1, NONE]]);
+  });
+});
+
+describe('FORMA-642: a file that the build does not load is left out in the next pass, and the rest of the app is checked', () => {
+  /** What is wrong in the same page besides. */
+  const REST = "import { wrong } from './plain.js';\nconsole.log(wrong);\n";
+  const PLAIN = { 'src/home/plain.js': 'export const plain = 1;\n' };
+  const SECOND = 'No matching export in "admin/src/home/plain.js" for import "wrong"';
+
+  it.each(DOORS)('%s: a picture outside the app root', async (_door, door) => {
+    const root = lintApp(`import logo from '../../../../shared/logo.svg';\n${REST}console.log(logo);\n`, { files: { ...PLAIN, '../../shared/logo.svg': `<svg>${SECRET}</svg>\n` } });
+    expect(await build(root)).toEqual({ errors: ['No loader is configured for ".svg" files: ../../shared/logo.svg'] });
+    const r = await check(root, door);
+    expect(r.found).toEqual([
+      ['CHECK-001', 'admin/src/home/app.tsx', 1, 18, 'No loader is configured for ".svg" files: "<outside-root>/logo.svg"'],
+      ['CHECK-001', 'admin/src/home/app.tsx', 2, 10, SECOND],
+    ]);
+    expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
+    expect(JSON.stringify(r.data)).not.toContain(SECRET);
+  });
+
+  // Windows has no such mode, and root reads any file.
+  it.skipIf(!POSIX || process.getuid?.() === 0)('a file of the app that cannot be read', async () => {
+    const root = lintApp(`import { locked } from './locked';\n${REST}console.log(locked);\n`, { files: { ...PLAIN, 'src/home/locked.ts': 'export const locked = 1;\n' } });
+    const locked = path.join(root, 'admin/src/home/locked.ts');
+    chmodSync(locked, 0o000);
+    try {
+      expect(await build(root)).toEqual({ errors: ['Cannot read file "src/home/locked.ts": permission denied'] });
+      const r = await check(root);
+      expect(r.found.map(([, file, line, , message]) => [file, line, message])).toEqual([
+        ['admin/src/home/app.tsx', 1, 'Cannot read file "admin/src/home/locked.ts": permission denied'],
+        ['admin/src/home/app.tsx', 2, SECOND],
+      ]);
+      expect(r.data.info.filter((line) => NOT_BUNDLED.test(line))).toEqual([]);
+    } finally {
+      chmodSync(locked, 0o644);
+    }
   });
 });
 

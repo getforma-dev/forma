@@ -5,7 +5,7 @@
 // real one; what check says of the same apps is in bugbash/bb-288.test.ts.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -512,6 +512,39 @@ describe('FORMA-642: an import by a pattern that matches nothing leaves the rest
     const found = await bundled(given);
     expect(said(given, found)).toEqual([['src/part.ts', 2, NONE]]);
     expect(found.inputs).not.toBeNull();
+  });
+});
+
+describe('FORMA-642: what can be left out in the next pass, so that the last one is clean', () => {
+  const PLAIN = { 'src/plain.js': 'export const plain = 1;\n' };
+  const WRONG = 'No matching export in "src/plain.js" for import "wrong"';
+
+  it('files outside the app root that esbuild has no loader for, in a script and in a style sheet', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import logo from '../../../shared/logo.svg';\nimport './page.css';\nimport { wrong } from './plain.js';\nconsole.log(logo, wrong);\n", 'src/page.css': "@font-face { font-family: f; src: url('../../../shared/f.woff2') }\n", '../../shared/logo.svg': '<svg>SECRET</svg>\n', '../../shared/f.woff2': 'SECRET' });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([['src/main.tsx', 1, 'No loader is configured for ".svg" files: ../../shared/logo.svg'], ['src/main.tsx', 3, WRONG], ['src/page.css', 1, 'No loader is configured for ".woff2" files: ../../shared/f.woff2']]);
+    expect(found.inputs).not.toBeNull();
+    expect(JSON.stringify(found)).not.toContain('SECRET');
+  });
+
+  it("an @import of what is no style sheet, which the sheet's stand-in does without: the sheet beside it is still judged", async () => {
+    const given = app({ 'src/main.tsx': "import './page.css';\n", 'src/page.css': "@import './data.json';\n@import './next.css';\n", 'src/data.json': '{}\n', 'src/next.css': "@import 'map/map.css';\n", 'node_modules/map/map.css': '.a{background:url(a.png)}\n', 'node_modules/map/a.png': 'x' });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([['node_modules/map/map.css', 1, 'No loader is configured for ".png" files: node_modules/map/a.png'], ['src/page.css', 1, 'Cannot import "src/data.json" into a CSS file']]);
+    expect(reaches(found.inputs!, [given.at('src/main.tsx')], new Set(found.own)).get(given.at('node_modules/map/map.css'))).toEqual({ entry: 0, from: { file: given.at('src/next.css'), original: 'map/map.css' } });
+  });
+
+  // Windows has no such mode, and root reads any file.
+  it.skipIf(!POSIX || process.getuid?.() === 0)('a file that cannot be read: what imports it is judged in the same run', async () => {
+    const given = app({ ...PLAIN, 'src/main.tsx': "import { locked } from './locked';\nimport { wrong } from './plain.js';\nconsole.log(locked, wrong);\n", 'src/locked.ts': 'export const locked = 1;\n' });
+    chmodSync(given.at('src/locked.ts'), 0o000);
+    try {
+      const found = await bundled(given);
+      expect(said(given, found)).toEqual([['src/main.tsx', 1, 'Cannot read file "src/locked.ts": permission denied'], ['src/main.tsx', 2, WRONG]]);
+      expect(found.inputs).not.toBeNull();
+    } finally {
+      chmodSync(given.at('src/locked.ts'), 0o644);
+    }
   });
 });
 
