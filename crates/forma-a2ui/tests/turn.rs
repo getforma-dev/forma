@@ -521,8 +521,12 @@ impl Server {
 
     /// A server that draws with the workshop's catalog too.
     fn start_workshop(app: Desk) -> Self {
-        let store = Arc::new(MemoryThreadStore::new());
-        let manifest = workshop_manifest();
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        Self::start_workshop_on(app, &store)
+    }
+
+    fn start_workshop_on(app: Desk, store: &Arc<dyn ThreadStore>) -> Self {
+        let (store, manifest) = (Arc::clone(store), workshop_manifest());
         Self::start_with(app, store, &[CATALOG, WORKSHOP], &manifest, &workshop_file)
     }
 
@@ -1804,8 +1808,8 @@ async fn a_thread_keeps_of_an_answer_with_long_lists_and_many_buttons_what_it_ke
     }
 }
 
-/// Makes a stored thread what a release before this one kept: no letter of what an entry reads with an offer, and no
-/// record of what the screen placed.
+/// Makes a stored thread what a release before this one kept: no letter of what an entry reads with an offer, nothing of
+/// what a component of the application wrote, and no record of what the screen placed.
 async fn as_an_older_release_kept_it(store: &Arc<dyn ThreadStore>) {
     let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
     let stored = store.load("you", id.as_str()).await.unwrap().unwrap();
@@ -1817,6 +1821,8 @@ async fn as_an_older_release_kept_it(store: &Arc<dyn ThreadStore>) {
         .unwrap()
         .values_mut()
     {
+        let wrote = surface.as_object_mut().unwrap().remove("wrote");
+        assert!(wrote.is_some());
         for action in surface["actions"].as_array_mut().unwrap() {
             letters += usize::from(action.as_object_mut().unwrap().remove("marks").is_some());
         }
@@ -1988,4 +1994,229 @@ async fn the_sentence_of_a_press_has_nothing_of_its_user_message_whatever_that_r
     );
     let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by hand"}."#;
     assert_eq!(went(&server, &mut tab, "answer").await, told);
+}
+
+/// The model's answer on a screen that is up: its components, and nothing of its data.
+fn then(components: Value) -> String {
+    json!({ "components": components }).to_string()
+}
+
+/// The table of the jobs, bound to this path.
+fn jobs_at(path: &str) -> Value {
+    json!({ "id": "jobs", "component": "JobTable", "jobs": { "@path": "/app/jobs" }, "selected": { "@path": path },
+        "open": { "event": { "name": "open_job", "context": { "job": { "@path": path } } } } })
+}
+
+fn thanks() -> Value {
+    json!({ "id": "jobs", "component": "Note", "text": "Thank you" })
+}
+
+/// A table with a button and a field of the model's own beside it, which the person fills in. The button brings `job`,
+/// where the table writes, and `typed`.
+fn jobs_with_a_form() -> String {
+    let context = json!({ "job": { "@path": "/selected" }, "typed": { "@path": "/form/name" } });
+    jobs_screen(
+        "/selected",
+        &["name", "go"],
+        &[field("name", "/form/name"), button("go", context), label()],
+        json!({ "selected": "", "form": { "name": "" } }),
+    )
+}
+
+const JOB_NAMED: &str = r#"user: The person pressed "go" with {"typed":"Ada"}. It also brought "job", from the application's data, which you are not shown."#;
+
+#[tokio::test]
+async fn what_a_component_of_the_application_wrote_is_named_after_the_model_took_the_component_away_or_bound_it_anew(
+) {
+    let first = jobs_with_a_form();
+    for (what, second) in [
+        ("another component in its place", then(json!([thanks()]))),
+        ("bound anew", then(json!([jobs_at("/other")]))),
+        // Nothing draws it any more, and nothing was sent in its place.
+        (
+            "left behind",
+            then(
+                json!([{ "id": "root", "component": "Page", "title": "Done", "children": ["name", "go"] }]),
+            ),
+        ),
+    ] {
+        let third = then(json!([{ "id": "label", "component": "Text", "text": "Go on" }]));
+        let answers = [first.as_str(), second.as_str(), third.as_str()];
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        let server = Server::start_workshop_on(Desk::new(answers).with_workshop(), &store);
+        let mut tab = server.tab(&[]).await;
+        tab.run(tab.saying("draw")).await.unwrap();
+        // The view of the table writes the key of the row that the person presses.
+        tab.write("answer", "/selected", "J-104 Secret");
+        tab.write("answer", "/form/name", "Ada");
+        assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED, "{what}");
+        // It stays in the page's data, however often the model draws on the surface.
+        for _ in 0..2 {
+            tab.run(tab.saying("draw")).await.unwrap();
+            assert_eq!(
+                server.app().attempts().last().map(String::as_str),
+                Some("valid, 100 tokens in, 10 out"),
+                "{what}"
+            );
+            let data = tab.surface("answer").data();
+            assert_eq!(data["selected"], "J-104 Secret", "{what}");
+            assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED, "{what}");
+        }
+        // And after a restart.
+        drop((tab, server));
+        let server = Server::start_workshop_on(Desk::new([]).with_workshop(), &store);
+        let mut tab = server.tab(&[]).await;
+        tab.write("answer", "/selected", "J-104 Secret");
+        tab.write("answer", "/form/name", "Ada");
+        assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED, "{what}");
+    }
+}
+
+/// The first answer of a drawing puts the table on the page and is refused, and the repair has something else in its
+/// place. Between the two the person can press a row, which is written here once the drawing is over.
+#[tokio::test]
+async fn what_a_component_of_the_application_wrote_while_an_answer_was_written_is_named_when_the_repair_has_none(
+) {
+    let mut refused: Value = serde_json::from_str(&jobs_with_a_form()).unwrap();
+    let parts = refused["components"].as_array_mut().unwrap();
+    parts.push(json!({ "id": "wrong", "component": "No such component" }));
+    let mut repair: Value = serde_json::from_str(&jobs_with_a_form()).unwrap();
+    for component in repair["components"].as_array_mut().unwrap() {
+        if component["id"] == "jobs" {
+            *component = thanks();
+        }
+    }
+    let (refused, repair) = (refused.to_string(), repair.to_string());
+    let server =
+        Server::start_workshop(Desk::new([refused.as_str(), repair.as_str()]).with_workshop());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(server.app().attempts().len(), 2);
+    assert_eq!(
+        tab.surface("answer").component("jobs").unwrap()["component"],
+        "Note"
+    );
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/form/name", "Ada");
+    assert_eq!(went(&server, &mut tab, "answer").await, JOB_NAMED);
+}
+
+#[tokio::test]
+async fn on_a_surface_of_an_older_release_nobody_can_say_what_a_component_wrote_that_has_gone_since(
+) {
+    let first = jobs_with_a_form();
+    let second = then(json!([thanks()]));
+    let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+    let desk = Desk::new([first.as_str(), second.as_str()]).with_workshop();
+    let server = Server::start_workshop_on(desk, &store);
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    tab.write("answer", "/selected", "J-104 Secret");
+    tab.write("answer", "/form/name", "Ada");
+    as_an_older_release_kept_it(&store).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    assert_eq!(
+        went(&server, &mut tab, "answer").await,
+        r#"user: The person pressed "go". It also brought "job", "typed", from the application's data, which you are not shown."#
+    );
+}
+
+/// The screen had a field of the application's own catalog, then none, and then one of the Basic Catalog on the same
+/// member of the data.
+#[tokio::test]
+async fn on_the_applications_own_screen_what_a_component_of_its_own_wrote_is_named_when_a_field_stands_there_later(
+) {
+    for goes_in_between in [false, true] {
+        let server = Server::start_workshop(Desk::new([]).with_workshop());
+        let empty = || Form::typed_at("/draft", "/draft", &[("/draft", json!(""))]);
+        let own =
+            json!({ "@catalogId": WORKSHOP_ID, "label": "Note", "value": { "@path": "/draft" } });
+        server.app().make(Form {
+            field: ("Field", own),
+            ..empty()
+        });
+        let mut old = server.tab(&[]).await;
+        old.write("desk", "/draft", "J-104 Secret");
+        let mut new = server.tab(&[]).await;
+        if goes_in_between {
+            server.app().make(None);
+            new.run(new.saying("hello")).await.unwrap();
+            assert_eq!(new.surface_ids().count(), 0);
+        }
+        server.app().make(empty());
+        new.run(new.saying("hello")).await.unwrap();
+        // The page that was open all the while still has what the component wrote.
+        let brought = json!(old.pressing("desk", "go").forwarded_props).to_string();
+        assert!(brought.contains("J-104 Secret"), "{brought}");
+        assert_eq!(
+            went(&server, &mut old, "desk").await,
+            BOTH_NAMED,
+            "the surface was away: {goes_in_between}"
+        );
+    }
+}
+
+/// The first thing that this release does with an older thread is to write the document of a page.
+#[tokio::test]
+async fn a_document_that_is_written_first_keeps_that_nobody_knows_what_an_older_release_placed() {
+    let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+    let server = Server::start_on(Desk::new([]).with_desk(), Arc::clone(&store));
+    server.app().places.store(true, Ordering::Relaxed);
+    let mut old = server.tab(&[]).await;
+    server.app().places.store(false, Ordering::Relaxed);
+    let mut new = server.tab(&[]).await;
+    new.write("desk", "/question", "");
+    new.run(new.saying("thanks")).await.unwrap();
+    as_an_older_release_kept_it(&store).await;
+    let ctx = server.talk.serve(&You, "desk", RenderCtx::new()).await;
+    let page = server.page.render(&Orders {}, &ctx).expect("a page");
+    let html = page.into_parts_unchecked().html;
+    assert!(html.contains("data-a2ui-surface"), "the desk is drawn");
+    let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+    let stored = store.load("you", id.as_str()).await.unwrap().unwrap();
+    assert_eq!(
+        stored.thread.kept("forma.conversation.placed"),
+        Some(&json!({ "desk": null }))
+    );
+    // The page that was open all the while still has the record in the field.
+    let press = old.pressing("desk", "ask");
+    let brought = json!(press.forwarded_props).to_string();
+    assert!(brought.contains("Record Secret"), "{brought}");
+    old.run(press).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "ask". It also brought "both", "customer", "name", "question", "topic", from the application's data, which you are not shown."#
+    );
+}
+
+/// What remains, and is said in AS-29: that a button could be pressed is one yes or no of what its rule reads.
+#[tokio::test]
+async fn a_rule_of_a_button_that_reads_a_record_says_whether_it_holds_by_the_press_and_nothing_more(
+) {
+    let with = |name: &str, pattern: &str| {
+        let value = json!({ "@path": "/app/owner" });
+        let rule =
+            json!({ "@call": "regex", "args": { "value": value.clone(), "pattern": pattern } });
+        let mut button = button(name, json!({ "owner": value, "rule": rule.clone() }));
+        button["@checks"] = json!([{ "condition": rule, "message": "no" }]);
+        button
+    };
+    let components = json!([
+        { "id": "root", "component": "Column", "children": ["with_a", "with_b"] },
+        with("with_a", "^A"),
+        with("with_b", "^B"),
+        label(),
+    ]);
+    let answer = then(components);
+    let server = Server::start(Desk::new([answer.as_str()]));
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    tab.run(tab.pressing("answer", "with_a")).await.unwrap();
+    assert_eq!(
+        server.app().last_asked().1,
+        r#"user: The person pressed "with_a". It also brought "owner", "rule", from the application's data, which you are not shown."#
+    );
+    // The rule of the other does not hold, so nobody can press it.
+    let press = std::panic::AssertUnwindSafe(|| tab.pressing("answer", "with_b"));
+    assert!(std::panic::catch_unwind(press).is_err());
 }

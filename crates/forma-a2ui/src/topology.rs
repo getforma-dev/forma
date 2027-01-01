@@ -97,6 +97,11 @@ impl Placed {
         }
     }
 
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn catalog(&self) -> &Arc<Catalog> {
+        &self.catalog
+    }
+
     fn kind(&self) -> &str {
         let kind = self.component.get("component").and_then(Value::as_str);
         kind.unwrap_or_default()

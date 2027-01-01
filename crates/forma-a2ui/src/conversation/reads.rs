@@ -3,14 +3,21 @@
 //! The thread keeps the answer and not the reason: one letter for an entry, and nothing of the surface that it was
 //! decided from. So an answer of a model makes a thread keep little more than the answer has.
 //!
+//! One thing outlives the surface that it was read from: where the application's own components may have written
+//! ([`Wrote`]). The next answer may take the component away, and what it wrote stays in the page's data.
+//!
 //! What depends on the moment of a press is decided there, in `press`: what the screen once placed, and whether the
 //! page has the thread's last run.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
+use super::press::{MAX_NAME, MAX_NAMED};
+use crate::action::Wrote;
 use crate::agent::APP;
+use crate::catalog::Catalog;
 use crate::check::{actions, holds_binding, Scope};
 use crate::dataset::CATALOG_ID as FORMA_DATA;
 use crate::eval::{parse_template, Part};
@@ -49,8 +56,8 @@ pub(crate) enum Mark {
     /// It reads what the application placed under `/app`, whichever way: by a path, from a row of a list that is
     /// there, in the arguments of a call at any depth, in a text with `${…}`, or as the whole data.
     App,
-    /// It reads a member of the data that a setting of a component outside of the Basic Catalog and Forma Data is
-    /// bound to. Such a component writes there what the application has it write, such as the key of a row.
+    /// It reads a member of the data that a setting of a component outside of the Basic Catalog and Forma Data is or
+    /// was bound to. Such a component writes there what the application has it write, such as the key of a row.
     Written,
     /// Nobody can say what it reads, or what stands where it reads.
     Unknown,
@@ -94,6 +101,24 @@ fn names(context: &Map<String, Value>) -> Vec<&String> {
     names
 }
 
+impl Wrote {
+    /// Whether anything may have been written at all.
+    pub(crate) fn is_any(&self) -> bool {
+        self.anywhere || !self.members.is_empty()
+    }
+
+    /// Adds what was found since. It names as many members as the record of a screen does, and past that it is any.
+    pub(crate) fn add(&mut self, other: Self) {
+        self.anywhere |= other.anywhere;
+        self.members.extend(other.members);
+        let is_long = self.members.iter().any(|name| name.len() > MAX_NAME);
+        if self.anywhere || is_long || self.members.len() > MAX_NAMED {
+            self.anywhere = true;
+            self.members.clear();
+        }
+    }
+}
+
 /// What the components of a surface write into its data, beside the model that wrote the surface and a person who
 /// types into a field of the Basic Catalog.
 #[derive(Debug, Default)]
@@ -115,30 +140,71 @@ impl Writes {
             ..Self::default()
         };
         for (id, component, catalog) in state.drawn() {
-            let scope = Scope::new(std::slice::from_ref(catalog), Some(catalog.id()));
-            let acts = actions(component, &scope);
-            // A function may write only while an action runs, and there it has the whole data.
-            for action in acts.iter().filter_map(|path| component.pointer(path)) {
-                let mut read = Read::on(&writes.catalog);
-                read.value(action, None, None);
-                writes.anywhere |= read.calls;
-            }
-            if [BASIC, FORMA_DATA].contains(&catalog.id()) {
-                continue;
-            }
-            // What such a component is bound to beside its actions, which only read.
-            let mut settings = component.clone();
-            for path in &acts {
-                if let Some(action) = settings.pointer_mut(path) {
-                    *action = Value::Null;
-                }
-            }
-            let mut read = Read::on(&writes.catalog);
-            read.value(&settings, state.rows_of(&id, ways).as_ref(), None);
-            writes.anywhere |= read.is_whole || read.is_lost;
-            writes.members.extend(read.members);
+            writes.read(component, catalog, || state.rows_of(&id, ways));
         }
         writes
+    }
+
+    /// Whether this component of a surface may write anything, wherever it is drawn. It costs what the component has,
+    /// and not the size of the surface.
+    pub(crate) fn may_be_by(state: &SurfaceState, id: &str) -> bool {
+        let mut writes = Self {
+            catalog: state.catalog_id().unwrap_or_default().to_owned(),
+            ..Self::default()
+        };
+        if let Some((component, catalog)) = state.placed(id) {
+            writes.read(component, catalog, || None);
+        }
+        writes.wrote().is_any()
+    }
+
+    fn read(
+        &mut self,
+        component: &Value,
+        catalog: &Arc<Catalog>,
+        rows: impl FnOnce() -> Option<Rows>,
+    ) {
+        let scope = Scope::new(std::slice::from_ref(catalog), Some(catalog.id()));
+        let acts = actions(component, &scope);
+        // A function may write only while an action runs, and there it has the whole data.
+        for action in acts.iter().filter_map(|path| component.pointer(path)) {
+            let mut read = Read::on(&self.catalog);
+            read.value(action, None, None);
+            self.anywhere |= read.calls;
+        }
+        if is_known_catalog(catalog.id()) {
+            return;
+        }
+        // What such a component is bound to beside its actions, which only read.
+        let mut settings = component.clone();
+        for path in &acts {
+            if let Some(action) = settings.pointer_mut(path) {
+                *action = Value::Null;
+            }
+        }
+        let mut read = Read::on(&self.catalog);
+        read.value(&settings, rows().as_ref(), None);
+        self.anywhere |= read.is_whole || read.is_lost;
+        self.members.extend(read.members);
+    }
+
+    /// With what was found on the surface before.
+    pub(crate) fn after(mut self, before: Option<&Wrote>) -> Self {
+        let mut wrote = before.cloned().unwrap_or_default();
+        wrote.add(Wrote {
+            members: std::mem::take(&mut self.members),
+            anywhere: self.anywhere,
+        });
+        (self.members, self.anywhere) = (wrote.members, wrote.anywhere);
+        self
+    }
+
+    /// What a thread keeps of it.
+    pub(crate) fn wrote(self) -> Wrote {
+        Wrote {
+            members: self.members,
+            anywhere: self.anywhere,
+        }
     }
 
     /// One letter for each entry of a context, in the order of their names, for a component that is drawn in `rows`.
@@ -287,15 +353,18 @@ impl<'a> Read<'a> {
     }
 }
 
+/// Whether the components of this catalog write nothing but what a person types or picks, and the key of a column.
+pub(crate) fn is_known_catalog(id: &str) -> bool {
+    [BASIC, FORMA_DATA].contains(&id)
+}
+
 /// Whether it is known here what a function reads and writes: it is one of the Basic Catalog.
 fn is_known(name: &str, catalog: &str) -> bool {
     catalog == BASIC && (name == TEMPLATE || PLAIN.contains(&name))
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
+pub(crate) mod tests {
     use serde_json::json;
 
     use super::*;
@@ -489,21 +558,69 @@ mod tests {
         assert_eq!(writes.marks(&Map::new(), Some(&top())), None);
     }
 
+    #[test]
+    fn what_was_written_on_a_surface_before_marks_an_entry_and_is_kept_within_bounds() {
+        let found = |names: &[&str]| Wrote {
+            members: names.iter().map(|name| (*name).to_owned()).collect(),
+            anywhere: false,
+        };
+        let any = Wrote {
+            anywhere: true,
+            ..Wrote::default()
+        };
+        let mark = |before: Option<&Wrote>| {
+            let writes = on_basic().after(before);
+            writes.mark(&json!({ "@path": "/selected" }), Some(&top()))
+        };
+        assert_eq!(mark(None), None);
+        assert_eq!(mark(Some(&found(&["other"]))), None);
+        assert_eq!(mark(Some(&found(&["selected"]))), Some(Mark::Written));
+        assert_eq!(mark(Some(&any)), Some(Mark::Unknown));
+        // What is found adds up, and what may be anywhere stays so.
+        let mut wrote = found(&["a"]);
+        wrote.add(found(&["b"]));
+        assert_eq!(wrote, found(&["a", "b"]));
+        // As many names as the record of a screen has, each as long: past that nobody can say.
+        let names: Vec<String> = (0..=MAX_NAMED).map(|n| format!("m{n}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (longest, longer) = ("n".repeat(MAX_NAME), "n".repeat(MAX_NAME + 1));
+        for (names, is_named) in [
+            (&names[..MAX_NAMED], true),
+            (&names[..], false),
+            (&[longest.as_str()][..], true),
+            (&[longer.as_str()][..], false),
+        ] {
+            let mut wrote = Wrote::default();
+            names.iter().for_each(|name| wrote.add(found(&[name])));
+            let expected = if is_named { found(names) } else { any.clone() };
+            assert_eq!(wrote, expected);
+            wrote.add(found(&["a"]));
+            assert_eq!(wrote.anywhere, !is_named || names.len() == MAX_NAMED);
+        }
+        // A thread reads it back as it was.
+        for wrote in [Wrote::default(), found(&["a", "b"]), any] {
+            assert_eq!(
+                serde_json::from_value::<Wrote>(json!(wrote)).unwrap(),
+                wrote
+            );
+        }
+    }
+
     fn catalog(document: &str) -> Arc<Catalog> {
         let document: Value = serde_json::from_str(document).unwrap();
         Arc::new(Catalog::from_json(&document).unwrap())
     }
 
-    fn basic() -> Arc<Catalog> {
+    pub(crate) fn basic() -> Arc<Catalog> {
         catalog(include_str!(
             "../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"
         ))
     }
 
-    const OWN: &str = "https://example.com/catalogs/own/v1/catalog.json";
+    pub(crate) const OWN: &str = "https://example.com/catalogs/own/v1/catalog.json";
 
     /// A catalog of an application: a component that writes `value` and raises `open`, and a function.
-    fn own() -> Arc<Catalog> {
+    pub(crate) fn own() -> Arc<Catalog> {
         let text = json!({ "$ref": "common_types.json#/$defs/DynamicString" });
         let action = json!({ "$ref": "common_types.json#/$defs/Action" });
         let pick = json!({ "type": "object", "properties": {

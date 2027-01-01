@@ -121,6 +121,13 @@ impl SurfaceState {
         self.data.value()
     }
 
+    /// A component as it was sent last, with its catalog.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn placed(&self, id: &str) -> Option<(&Value, &Arc<Catalog>)> {
+        let placed = self.tree.component(id)?;
+        Some((&placed.component, placed.catalog()))
+    }
+
     /// What a page draws of it: each component with its id and its catalog.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
         self.tree.drawn()

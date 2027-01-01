@@ -12,7 +12,7 @@
 //! | An entry of the context | On a surface that `Turn::write` wrote | On a surface of the application's screen |
 //! |---|---|---|
 //! | Written out, with no binding and no call in it | Told | Named |
-//! | Marked, for whichever reason (`reads::Mark`): it reads `/app`, a member that a component outside of the Basic Catalog and Forma Data is bound to, or something that nobody can say | Named | Named |
+//! | Marked, for whichever reason (`reads::Mark`): it reads `/app`, a member that a component outside of the Basic Catalog and Forma Data is bound to, or was since the surface is up, or something that nobody can say | Named | Named |
 //! | A binding or a call of an offer that was kept without letters, by an older release | Named | Named |
 //! | A binding to a whole member of the data, and nothing else, where the screen never placed anything, that brings a text, which is also what the page returned from there | As the next row | Told |
 //! | Any other entry with a binding or a call: a part of a member, a path from the top or from a row, a text with `${…}`, a call of the Basic Catalog | Told on a page that has the thread's last run. Else named as what an older screen may have brought | Named |
@@ -26,12 +26,13 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::reads::{marks_of, Mark};
+use super::reads::{marks_of, Mark, Writes};
 use crate::action::{DecodedAction, IssuedActions, Offered};
 use crate::agent::{one_line, quoted, APP, MAX_SHAPE};
 use crate::check::holds_binding;
 use crate::pointer;
 use crate::surface::Surface;
+use crate::topology::Ways;
 
 /// The name under which a thread keeps its [`Placed`].
 pub(super) const PLACED: &str = "forma.conversation.placed";
@@ -40,8 +41,8 @@ pub(super) const PLACED: &str = "forma.conversation.placed";
 /// the first the record of a surface that the screen does not make goes: see [`bound`]. Past the other two every
 /// member of the surface counts as the application's.
 const MAX_SURFACES: usize = 64;
-const MAX_NAMED: usize = 100;
-const MAX_NAME: usize = 64;
+pub(super) const MAX_NAMED: usize = 100;
+pub(super) const MAX_NAME: usize = 64;
 
 /// For each surface of the screen, the members of its data that have held something of the application's since the
 /// thread has had the surface. `None` for a surface with more of them than a record names, and for one that
@@ -70,7 +71,8 @@ pub(super) fn members<'a>(placed: &'a Placed, surface_id: &str) -> Option<&'a [S
 /// Notes a surface as the screen makes it, for a page that `returned` this of its data.
 ///
 /// A member that a button brings and the screen did not write counts as the application's: nobody can say what comes
-/// to stand there.
+/// to stand there. So does a member that a component of the application's own catalog writes: a page may still have what
+/// it wrote when the screen has a field there.
 pub(super) fn note_screen(
     placed: &mut Placed,
     surface: &Surface,
@@ -83,6 +85,13 @@ pub(super) fn note_screen(
     let brought = offers.entries().filter_map(member_of);
     let unwritten = brought.filter(|member| model.get(member).is_none());
     add(placed, surface.id(), unwritten.collect());
+    if let Some(state) = surface.state() {
+        let wrote = Writes::of(state, &mut Ways::new()).wrote();
+        add(placed, surface.id(), wrote.members.into_iter().collect());
+        if wrote.anywhere {
+            placed.insert(surface.id().to_owned(), None);
+        }
+    }
 }
 
 /// Notes that `Turn::write` wrote on a surface. Should it be the screen's, now or later, nobody can say of a member who

@@ -24,14 +24,18 @@ use crate::action::decode_action;
 #[cfg(feature = "conversation")]
 use crate::action::IssuedSurface;
 #[cfg(all(feature = "conversation", feature = "agent"))]
-use crate::action::{decode_offered, Offered};
+use crate::action::{decode_offered, Offered, Wrote};
 use crate::action::{read_message, ActionError, DecodedAction, IssuedActions};
 use crate::capabilities::{CapabilitiesError, ServedCatalogs, RENDERER_CAPABILITIES};
 use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::conversation::reads::{is_known_catalog, Writes};
 use crate::diff::compare;
 use crate::returned_data::read_each;
 use crate::surface::{creation, message, Surface, MAX_EVENT};
+#[cfg(all(feature = "conversation", feature = "agent"))]
+use crate::topology::Ways;
 use crate::types::{ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage};
 use crate::validate::{SurfaceState, ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
@@ -63,6 +67,10 @@ const KEPT: &str = "forma.a2ui";
 /// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
 /// it holds at most half of them, and the other half is for the changes of one run (2.4).
 const MAX_CHANGED_VALUES: usize = 50_000;
+/// How many components one run reads of a surface that it writes, for what the application's own ones wrote there: a
+/// surface of 300 components that are all sent again one by one. Past that anything may have been written.
+#[cfg(all(feature = "conversation", feature = "agent"))]
+const MAX_READ: usize = 100_000;
 
 /// Lets a policy take what a page says about its surfaces: two keys of `forwardedProps` and one context entry.
 ///
@@ -391,6 +399,11 @@ pub struct PageSurfaces {
     #[cfg(feature = "conversation")]
     #[serde(skip)]
     before: BTreeMap<String, Before>,
+    /// The surfaces to which this run sent a component that may write into the data, each with how many components were
+    /// read so far for what such a one wrote: see `wrote_until`.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    #[serde(skip)]
+    read: BTreeMap<String, usize>,
 }
 
 /// A surface before a run began to write it, to go back to. Without a state the page did not have it.
@@ -709,6 +722,8 @@ impl PageSurfaces {
             .any(|message| message.get("createSurface").is_some());
         #[cfg(feature = "conversation")]
         self.remember(request, surface_id);
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        let wrote = self.wrote_until(request, surface_id, messages);
         if let Some(own) = &mut self.page {
             // What `page` took, this copy takes too.
             messages.iter().for_each(|message| drop(own.check(message)));
@@ -718,6 +733,13 @@ impl PageSurfaces {
         };
         self.issued
             .offer_nothing(surface_id, surface.sends_data_model());
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        {
+            self.issued.note(surface_id, wrote);
+            if ids_in(messages).any(|id| Writes::may_be_by(surface, id)) {
+                self.read.entry(surface_id.to_owned()).or_default();
+            }
+        }
         self.writing.insert(surface_id.to_owned());
         let before = self.sent.get(surface_id).copied();
         let mut sent = before.unwrap_or(Sent {
@@ -803,7 +825,48 @@ impl PageSurfaces {
         self.writing.remove(surface_id);
         #[cfg(feature = "conversation")]
         self.before.remove(surface_id);
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        self.read.remove(surface_id);
         Ok(last)
+    }
+
+    /// What the application's own components may have written on a surface, when `messages` are about to take one of them
+    /// away: a person uses the page while it is written too. [`written`](Self::written) reads only what stands at the
+    /// end, and what stood before this run was read then.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    fn wrote_until(
+        &mut self,
+        request: &PageRequest,
+        surface_id: &str,
+        messages: &[Value],
+    ) -> Wrote {
+        let page = self.page.as_ref();
+        let Some(state) = page.and_then(|page| page.surface(surface_id)) else {
+            return Wrote::default();
+        };
+        let anywhere = |anywhere| Wrote {
+            anywhere,
+            ..Wrote::default()
+        };
+        let Some(known) = self.issued.wrote(surface_id) else {
+            // An older release drew it, or its offers went with those of very many others. Nobody can say what stood on
+            // it, but on a page without a catalog of the application's nothing could write.
+            let mut catalogs = request.catalogs.iter();
+            return anywhere(catalogs.any(|catalog| !is_known_catalog(catalog.id())));
+        };
+        // No message deletes a component, and none goes from its place unless one that is there is sent again.
+        let may_go = ids_in(messages).any(|id| state.component(id).is_some());
+        let may_write = known.is_any() || self.read.contains_key(surface_id);
+        if !may_go || !may_write || known.anywhere {
+            return Wrote::default();
+        }
+        // To read all of it for each part would make the work of one answer the square of its size.
+        let read = self.read.entry(surface_id.to_owned()).or_default();
+        *read += state.component_ids().count();
+        if *read > MAX_READ {
+            return anywhere(true);
+        }
+        Writes::of(state, &mut Ways::new()).wrote()
     }
 
     /// Notes what a surface is, the first time that this run writes to it.
@@ -864,6 +927,8 @@ impl PageSurfaces {
         self.writing.remove(surface_id);
         #[cfg(feature = "conversation")]
         self.before.remove(surface_id);
+        #[cfg(all(feature = "conversation", feature = "agent"))]
+        self.read.remove(surface_id);
         self.sent.remove(surface_id);
         self.drawn.remove(surface_id);
         self.added.remove(surface_id);
@@ -1031,6 +1096,19 @@ impl SurfaceUpdate {
     }
 }
 
+/// The ids of the components that these messages bring.
+#[cfg(all(feature = "conversation", feature = "agent"))]
+fn ids_in(messages: &[Value]) -> impl Iterator<Item = &str> {
+    let bodies = messages.iter().filter_map(|message| {
+        let creation = message.get("createSurface");
+        creation.or_else(|| message.get("updateComponents"))
+    });
+    let components = bodies.filter_map(|body| body.get("components")?.as_array());
+    components
+        .flatten()
+        .filter_map(|component| component.get("id")?.as_str())
+}
+
 fn activity_id(surface_id: &str) -> String {
     format!("{ACTIVITY}-{surface_id}")
 }
@@ -1119,4 +1197,175 @@ fn change(surface_id: &str, messages: &[Value]) -> Option<Event> {
             ..Default::default()
         })
     })
+}
+
+#[cfg(all(test, feature = "conversation", feature = "agent"))]
+mod tests {
+    use super::*;
+    use crate::conversation::reads::tests::{basic, own, OWN};
+
+    /// A surface that is written part by part, as a model writes it.
+    struct Written {
+        request: PageRequest,
+        page: Validator,
+        surfaces: PageSurfaces,
+    }
+
+    impl Written {
+        fn new() -> Self {
+            let catalogs = vec![basic(), own()];
+            let request = PageRequest {
+                catalogs: catalogs.clone(),
+                asks: Asks::Question,
+                data: None,
+                errors: Vec::new(),
+                ignored: Vec::new(),
+                shows: None,
+                is_whole: true,
+                refused_on: None,
+                other_release: None,
+                offered: Vec::new(),
+            };
+            let mut surfaces = PageSurfaces::default();
+            Self {
+                request,
+                page: surfaces.page(&catalogs),
+                surfaces,
+            }
+        }
+
+        fn part(&mut self, kind: &str, mut body: Value) {
+            body["surfaceId"] = json!("answer");
+            let messages = [message(kind, body)];
+            self.page.check(&messages[0]).expect("a part");
+            let sent = self
+                .surfaces
+                .add(&self.request, &self.page, "answer", &messages);
+            drop(sent.expect("it fits"));
+        }
+
+        fn creates(&mut self, components: Value) {
+            let body = json!({ "catalogId": basic().id(), "components": components });
+            self.part("createSurface", body);
+        }
+
+        fn updates(&mut self, components: Value) {
+            self.part("updateComponents", json!({ "components": components }));
+        }
+
+        /// What a thread would keep of it.
+        fn wrote(&self) -> Value {
+            json!(self.surfaces)["issued"]["surfaces"]["answer"]["wrote"].clone()
+        }
+
+        fn ends(&mut self) {
+            let last = self.surfaces.written(&self.page, "answer");
+            drop(last.expect("it fits"));
+        }
+    }
+
+    fn pick(path: &str) -> Value {
+        json!({ "id": "pick", "component": "Pick", "@catalogId": OWN, "value": { "@path": path } })
+    }
+
+    fn text(id: &str) -> Value {
+        json!({ "id": id, "component": "Text", "text": "Thank you" })
+    }
+
+    fn column(children: &[&str]) -> Value {
+        json!({ "id": "root", "component": "Column", "children": children })
+    }
+
+    #[test]
+    fn a_component_that_goes_while_the_surface_is_written_is_read_before_it_goes() {
+        // It is drawn, and another one takes its place, or its parent leaves it behind.
+        for goes in [text("pick"), column(&["label"])] {
+            let mut written = Written::new();
+            written.creates(json!([column(&["pick", "label"]), pick("/selected")]));
+            assert_eq!(written.wrote(), json!({}));
+            written.updates(json!([goes]));
+            assert_eq!(written.wrote(), json!({ "members": ["selected"] }));
+            written.updates(json!([text("label")]));
+            written.ends();
+            assert_eq!(written.wrote(), json!({ "members": ["selected"] }));
+        }
+        // It arrives before what draws it, in the rows of a list, and other parts are sent again in between.
+        let mut written = Written::new();
+        written.creates(json!([pick("name"), text("label")]));
+        written.updates(json!([text("label")]));
+        let rows = json!({ "componentId": "pick", "path": "/mine/rows" });
+        written.updates(json!([{ "id": "list", "component": "List", "children": rows }]));
+        written.updates(json!([text("label")]));
+        written.updates(json!([column(&["list", "label"])]));
+        assert_eq!(written.wrote(), json!({}));
+        written.updates(json!([text("pick")]));
+        assert_eq!(written.wrote(), json!({ "members": ["mine"] }));
+        // Its list goes to other rows while it stays as it is.
+        let list = |path: &str| json!({ "id": "list", "component": "List", "children": { "componentId": "pick", "path": path } });
+        let mut written = Written::new();
+        written.creates(json!([
+            column(&["list", "label"]),
+            list("/mine/rows"),
+            pick("name"),
+            text("label")
+        ]));
+        written.updates(json!([text("label")]));
+        written.updates(json!([list("/other/rows")]));
+        written.updates(json!([text("pick")]));
+        assert_eq!(written.wrote(), json!({ "members": ["mine", "other"] }));
+    }
+
+    #[test]
+    fn a_surface_is_read_so_often_while_it_is_written_and_past_that_anything_may_be_written() {
+        for (own, count, expected) in [
+            (false, 400, json!({})),
+            (true, 200, json!({ "members": ["selected"] })),
+            (true, 400, json!({ "anywhere": true })),
+        ] {
+            let ids: Vec<String> = (0..count).map(|at| format!("t{at}")).collect();
+            let mut children: Vec<&str> = ids.iter().map(String::as_str).collect();
+            children.push("pick");
+            let mut components: Vec<Value> = ids.iter().map(|id| text(id)).collect();
+            components.push(column(&children));
+            components.push(if own { pick("/selected") } else { text("pick") });
+            let mut written = Written::new();
+            written.creates(json!(components));
+            for id in &ids {
+                written.updates(json!([text(id)]));
+            }
+            written.ends();
+            assert_eq!(written.wrote(), expected, "{count}");
+        }
+    }
+
+    #[test]
+    fn what_was_written_on_a_surface_stays_known_until_the_surface_is_removed() {
+        let mut written = Written::new();
+        written.creates(json!([column(&["pick"]), pick("/selected")]));
+        written.ends();
+        let known = json!({ "members": ["selected"] });
+        assert_eq!(written.wrote(), known);
+        // The run may send no more, and what the surface offered before is offered again.
+        let before = written.surfaces.issued.surface("answer").cloned().unwrap();
+        written.updates(json!([pick("/other")]));
+        written.updates(json!([text("pick")]));
+        let both = json!({ "members": ["other", "selected"] });
+        assert_eq!(written.wrote(), both);
+        written.surfaces.issued.put_back("answer", before);
+        assert_eq!(written.wrote(), both);
+        // Its offers go with those of very many others. Then nobody can say what stood on it.
+        for n in 0..64 {
+            let id = format!("other-{n}");
+            written.surfaces.issued.offer_nothing(&id, false);
+        }
+        assert_eq!(written.wrote(), Value::Null);
+        written.updates(json!([text("pick")]));
+        assert_eq!(written.wrote(), json!({ "anywhere": true }));
+        // With the surface its data goes, and the next of this id is a new one.
+        drop(written.surfaces.remove("answer"));
+        written.part("deleteSurface", json!({}));
+        written.creates(json!([column(&["label"]), text("label")]));
+        written.ends();
+        assert_eq!(written.wrote(), json!({}));
+    }
 }
