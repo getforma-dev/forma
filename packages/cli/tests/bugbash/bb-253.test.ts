@@ -37,8 +37,9 @@ describe.each(DOORS)('BB-253, %s: a folder outside the app root is named, and no
 });
 
 describe('BB-253: what is said of an import from outside is true', () => {
+  // FORMA-586: the alias was "no findings" while forma alone judged what an alias leads to. esbuild judges it now, and the build fails on both.
   it.each([
-    ['an alias', '@shared/clock', []],
+    ["an alias, which is the page's CHECK-001 too", '@shared/clock', ['CHECK-001']],
     ["a relative path, which is the page's CHECK-001 too", FROM_HOME, ['CHECK-001']],
   ])('a folder that holds nothing for the build is there all the same: %s', async (_how, from, codes) => {
     const root = lintApp(importing(from), { files: { ...ALIAS, [`${CLOCK}/readme.md`]: '' } });
@@ -54,10 +55,11 @@ describe('BB-253: what is said of an import from outside is true', () => {
     expect((await check(root)).unread).toEqual([expect.stringMatching(/package @acme\/clock .*outside the app root/)]);
   });
 
-  it('control: an alias to a place where nothing is there', async () => {
+  // FORMA-586: it was a line, "forma found no file for it". The build's own esbuild says it now, as a finding.
+  it('an alias to a place where nothing is there is CHECK-001, with no line', async () => {
     const root = lintApp(importing('@shared/gone'), { files: { ...MAIN, ...ALIAS } });
     expect(await build(root)).toEqual({ errors: ['Could not resolve "@shared/gone"'] });
-    expect((await check(root)).unread).toEqual([expect.stringContaining('found no file')]);
+    expect(await check(root)).toMatchObject({ found: [['CHECK-001', 'admin/src/home/app.tsx', 1, 22, 'Could not resolve "@shared/gone"']], unread: [] });
   });
 
   it('control: the build goes on to the next target of an alias, and so does the lint', async () => {
@@ -72,11 +74,12 @@ describe('BB-253: what is said of an import from outside is true', () => {
     expect((await check(root)).unread).toEqual([]);
   });
 
-  it('control: an import that the build drops, and files that the lint would not read, get no line', async () => {
+  // FORMA-586 (review, m2): a style sheet outside the app got no line while only scripts were named. It is left out of the bundle, not read, so it is named as any file there is.
+  it('control: an import that the build drops, and a file that esbuild reads as text, get no line; a style sheet that is left out has its own', async () => {
     const root = lintApp(`import { type Shape } from '${FROM_HOME}';\nimport '@shared/clock/sheet.css';\nimport words from '@shared/clock/words.md' with { type: 'text' };\nconsole.log(words);\n`, {
       files: { ...MAIN, ...ALIAS, [`${CLOCK}/sheet.css`]: 'p { color: red }', [`${CLOCK}/words.md`]: 'hi' },
     });
     expect(await build(root)).toEqual({ files: [`${CLOCK}/sheet.css`, expect.stringContaining(`${CLOCK}/words.md`)] });
-    expect(await check(root)).toMatchObject({ found: [], unread: [] });
+    expect(await check(root)).toMatchObject({ found: [], unread: [expect.stringMatching(/^lint layer skipped "<outside-root>\/sheet\.css".*outside the app root/)] });
   });
 });

@@ -20,9 +20,11 @@
 // @babel/parser (already pinned) and a small conservative scope resolver: a
 // name assigned anywhere in a file is never treated as constant.
 // It runs on every entry build.ts declares (SSR and ssr:false) and on every
-// module of the app that they import, however they name it: what the app's
-// build bundles from inside the app root (BB-243, app-imports.ts), so an import
-// that the build drops is not followed (BB-249). When the app's compiler
+// module of the app that they import, however they name it: the files of the
+// app's own in the bundle of the pages, or, where there is none, what the
+// layer's walk finds that the build bundles from inside the app root (BB-243,
+// app-imports.ts), so an import that the build drops is not followed (BB-249).
+// When the app's compiler
 // already reports BUILD-304 (it exports analyzeReactiveReadsFrom, 3.3+),
 // CHECK-101 is skipped with one info line, so nothing is reported twice.
 //
@@ -33,14 +35,21 @@
 // a key, so the page still compiles; the table the template keeps is what is
 // out of step.
 //
-// CHECK-001 on a browser page: its entry, or a file that a module of it imports
-// by a relative path, is not there (BB-126, BB-169); or a module of it imports,
-// in whatever way, a file that the build has no loader for, wherever that is
-// (BB-184, BB-257); or it imports JSON that is not strict JSON, which the
-// installed esbuild judges, as it does a package.json of the app that the build
-// reads (BB-265, BB-266). A server-rendered page's is the compiler layer's to find,
-// but for what a package's name leads to. On build.ts: a navigation group's
-// client file that is not there (BB-169).
+// CHECK-001, what the app's build refuses of a page: check makes the build's
+// first pass itself, one bundle of every entry with the app's own esbuild,
+// installed packages included (bundle.ts, FORMA-586), and what esbuild refuses
+// there is the finding, for a browser page and a server-rendered one: a file
+// or an import that is not there, a file type with no loader, a name that the
+// other file does not export, syntax that the build does not take, JSON that
+// is not strict, a package that cannot be bundled for a browser. The layer
+// guesses nothing of this. It reads the files that the bundle took, and where
+// there is no bundle (esbuild is not installed, or did not answer) one line
+// says so and CHECK-101 is looked for in the files of the layer's own walk,
+// which judges nothing. Also CHECK-001: an entry that is not there (BB-126),
+// and on build.ts a navigation group's client file that is not there (BB-169).
+//
+// BUILD-808: a 'use server' directive in a file of the app's own that the
+// bundle took. The build's first pass refuses it with this code.
 //
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it
@@ -49,18 +58,38 @@
 // forma verify build runs the real build.
 
 import { existsSync, realpathSync, statSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
-import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, jsonError, RELATIVE, type AppImports, type Listed, type NotStrict, type Unused } from './app-imports.js';
+import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
+import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type Lost, type Reach } from './bundle.js';
 import { catalogListProblems, catalogSources, isWritten } from './catalogs.js';
-import { BUNDLE_FAILURE, missingEntry } from './compiler.js';
+import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
 import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
+import { ODD_REASON, oddSourceFrom } from './source-guard.js';
 import { versionInText } from './versions.js';
-import { isInsideRel, lintBoundInfo, morePatternsInfo, notRegularEntryInfo, patternInfo, projectPath, projectText, skippedEntryInfo, type CatalogueEntry, type LayerState, type PathContext, type RawDiagnostic } from './render.js';
+import {
+  guardBoundInfo,
+  isInsideRel,
+  lintBoundInfo,
+  notRegularEntryInfo,
+  projectPath,
+  projectText,
+  skippedEntryInfo,
+  skippedPageInfo,
+  uncheckedFileInfo,
+  type CatalogueEntry,
+  type LayerState,
+  type PathContext,
+  type RawDiagnostic,
+} from './render.js';
 
 export const REACTIVE_READ = 'CHECK-101';
+/** The build's own code for a 'use server' directive, which its first pass refuses. */
+export const SERVER_FUNCTION = 'BUILD-808';
+const SERVER_FUNCTION_MESSAGE = 'Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
 export const PAGES_NOT_FOUND = 'CHECK-103';
 
@@ -117,16 +146,12 @@ export interface ReactiveReadFinding {
   position: { kind: 'child' } | { kind: 'attribute'; name: string };
 }
 
-/** An import the build must resolve, or it fails, where it is written. */
+/** An import that the build resolves. */
 interface RequiredImport {
   specifier: string;
-  line: number;
-  column: number;
   /** It has import attributes (`with { type: 'text' }`), which choose how the build loads the file (BB-184). */
   attributes?: boolean;
-  /** The `type` they give, where it is all that they give and is written out. */
-  type?: string;
-  /** The code handles its failure: the build lets it name a file that is not there. */
+  /** The code handles its failure. */
   handled?: boolean;
   /** The file uses none of its names as a value: the build drops it, unless tsconfig.json keeps it (BB-249). */
   unused?: Unused;
@@ -149,6 +174,10 @@ interface FileAnalysis {
   patterns?: PatternImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
+  /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
+  serverFunctions?: Array<{ line: number; column: number }>;
+  /** Every import that it writes out as a plain string, with the place of that string: `import`, `export … from`, import() and require(). */
+  written?: Array<{ specifier: string; line: number; column: number }>;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
   /** It was read with more syntax than the build takes for its extension: `parseError` is where that begins. */
@@ -562,18 +591,6 @@ function propertyName(node: Node): string | undefined {
   return undefined;
 }
 
-/** The value of an object's one property, when that is `name`. */
-function only(object: Node | undefined, name: string): Node | undefined {
-  const [property, ...more] = object?.properties ?? [];
-  return property && more.length === 0 && !property.computed && propertyName(property) === name ? property.value : undefined;
-}
-
-/** The `type` of an import's attributes, or of the `with` of an import(), where it is their only one. */
-function typeGiven(attributes: Node[] | undefined): string | undefined {
-  const value = only({ properties: attributes }, 'type');
-  return value?.type === 'StringLiteral' ? value.value : undefined;
-}
-
 /** The text that a string is known to start with, and whether that is all of it. */
 function knownStart(node: Node): { text: string; whole: boolean } {
   const at = unwrap(node);
@@ -643,33 +660,47 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       return;
     }
     imports.push(value);
-    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, type: typeGiven(only(options, 'with')?.properties), handled: scope.failureHandled(call) });
+    wrote({ value, loc: arg.loc });
+    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, handled: scope.failureHandled(call) });
   };
   const must = (source: Node, more: Partial<RequiredImport>) => {
-    if (source.loc) required.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1, ...more });
+    if (source.loc) required.push({ specifier: source.value, ...more });
+  };
+  const written: NonNullable<FileAnalysis['written']> = [];
+  const wrote = (source: Node) => {
+    if (typeof source?.value === 'string' && source.loc) written.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1 });
   };
   const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
   // A comment may give JSX other names to call than namesOf has: any name may then be used.
   const ownJsx = /@jsx(?:Frag)?\s/.test(source);
   let used: Set<Node> | null = null;
   const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(program, scope)).has(specifier);
+  const serverFunctions: NonNullable<FileAnalysis['serverFunctions']> = [];
   walk(program, (node) => {
     switch (node.type) {
+      case 'Directive':
+        if (node.value?.value === 'use server' && node.loc) serverFunctions.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
+        break;
+      case 'TSImportEqualsDeclaration':
+        if (node.moduleReference?.type === 'TSExternalModuleReference') wrote(node.moduleReference.expression);
+        break;
       case 'ImportDeclaration': {
+        wrote(node.source);
         if (node.importKind === 'type') break;
         // For its side effect, which `import {} from './x'` is not. In a declared module esbuild keeps each import.
         const bare = node.specifiers.length === 0 && !source.slice(node.start, node.source.start).includes('{');
         const names = node.specifiers.some((s: Node) => s.importKind !== 'type');
         const kept = script || bare || scope.parents.get(node) !== program || (ownJsx && names) || node.specifiers.some(usedAsValue);
         if (kept) imports.push(node.source.value);
-        must(node.source, { attributes: declared(node), type: typeGiven(node.attributes), unused: kept ? undefined : names ? 'value' : 'type' });
+        must(node.source, { attributes: declared(node), unused: kept ? undefined : names ? 'value' : 'type' });
         break;
       }
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration':
+        wrote(node.source);
         if (!node.source || node.exportKind === 'type') break;
         imports.push(node.source.value);
-        must(node.source, { attributes: declared(node), type: typeGiven(node.attributes) });
+        must(node.source, { attributes: declared(node) });
         break;
       case 'ImportExpression':
         called(node, node.source);
@@ -696,7 +727,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, patterns, mount, ...(parseError ? { parseError, widened: true } : {}) };
+  return { findings, imports, required, patterns, mount, ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -730,44 +761,44 @@ function analyzeCached(file: string): FileAnalysis | null {
   return 'why' in read ? null : read;
 }
 
-/** Whether the build finds a file at `p`; a path that may not be looked at counts as one. */
-function maybeFile(p: string, listed: Listed): boolean {
+/**
+ * The imports that the build keeps of a file of the app's own, as they are
+ * written: what the bundle of the pages gives the stand-in of a file that it
+ * leaves out for a mistake, so that what the file imports stays in the graph
+ * (bundle.ts). Not an import that the build drops or may drop (unused in
+ * TypeScript, in a branch that is not taken), and not one with attributes,
+ * which choose a loader that the stand-in does not write. Null where this
+ * parser could not read the file.
+ */
+export function keptImports(file: string): string[] | null {
+  const analysis = analyzeCached(file);
+  if (analysis === null || (analysis.parseError && !analysis.widened)) return null;
+  const plain = new Set((analysis.required ?? []).filter((at) => at.unused === undefined && !at.attributes).map((at) => at.specifier));
+  return [...new Set(analysis.imports.filter((specifier) => plain.has(specifier)))];
+}
+
+/** Whether the build finds a file at `p`; a path that may not be looked at counts as one, unless `sure` asks for a file that is there. */
+function maybeFile(p: string, listed: Listed, sure = false): boolean {
   try {
     return !statSync(p).isDirectory() && listed(p);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    return code !== 'ENOENT' && code !== 'ENOTDIR';
+    return !sure && code !== 'ENOENT' && code !== 'ENOTDIR';
   }
 }
 
 /** Whether the app's build finds a file for a relative import (or a path in build.ts), as esbuild resolves one (BB-169). */
-function buildResolves(fromDir: string, specifier: string, listed: Listed): boolean {
+function buildResolves(fromDir: string, specifier: string, listed: Listed, sure = false): boolean {
   // A `?query` or `#hash` is tried as part of the name, and then without.
   return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
     const base = path.resolve(fromDir, name);
     const index = BUILD_EXTENSIONS.slice(1).map((ext) => path.join(base, `index${ext}`));
-    return [...filesTried(base), ...index, path.join(base, 'package.json')].some((p) => maybeFile(p, listed));
+    return [...filesTried(base), ...index, path.join(base, 'package.json')].some((p) => maybeFile(p, listed, sure));
   });
 }
 
-/** Whether only the Unicode form of its name keeps the build from a file that it does not find (BB-280). */
-const otherForm = (fromDir: string, specifier: string): boolean => buildResolves(fromDir, specifier, () => true);
-
-/** The extensions esbuild loads with no `loader` option, as it compares them: by case (BB-184). */
-const BUILD_LOADERS = new Set(['.js', '.cjs', '.mjs', '.jsx', '.ts', '.cts', '.mts', '.tsx', '.css', '.json', '.txt']);
-
-/**
- * The real path of a file that an import leads to, when the app's build has no
- * loader for its extension (BB-184, BB-257); else null. Its name is enough, so
- * a file outside the app root is judged too, and not read. @getforma/build 3.2
- * takes no loader or plugin from build.ts. A file with no extension is loaded
- * as JavaScript.
- */
-function unloadable(file: string): string | null {
-  const loads = (p: string) => path.extname(p) === '' || BUILD_LOADERS.has(path.extname(p));
-  const real = loads(file) ? null : realOrNull(file);
-  return real !== null && !loads(real) ? real : null;
-}
+/** Whether only the Unicode form of its name keeps the build from a file that it does not find (BB-280): a file that is there, not a link that leads to itself. */
+const otherForm = (fromDir: string, specifier: string): boolean => buildResolves(fromDir, specifier, () => true, true);
 
 /** Whether the walk has something to read where an import leads: a source, or what is no file (a folder outside the app root). */
 function mayBeSource(file: string): boolean {
@@ -782,13 +813,6 @@ function inApp(file: string, root: string): string | null {
   return isInsideRel(rel) && !inNodeModules(rel) ? real : null;
 }
 
-/** The most .json files that one run reads, and the most of one (BB-265). */
-const MAX_JSON_FILES = 200;
-const JSON_FILE_CAP = 1024 * 1024;
-
-/** The most imports by a pattern that one run names (BB-287). */
-const MAX_PATTERN_LINES = 5;
-
 /** An import that names a file the build loads and that holds no code. */
 const NO_CODE = /\.(?:css|json|txt)$/;
 
@@ -800,24 +824,17 @@ const NO_CODE = /\.(?:css|json|txt)$/;
  * in from there, by its real folder (BB-242); an import that names an alias or
  * a package of the app's and leads to no file (BB-243); and the bound itself,
  * when modules were left unvisited past it. `byName`: a package's name led to
- * the file, so the compiler layer does not read it.
+ * the file, so the compiler layer does not read it. The walk judges nothing:
+ * what the build refuses is esbuild's to say (bundle.ts).
  */
 export interface WalkHooks {
   /** Each file inside the root, but an installed package's, that the walk reads or that an import of one leads to, by its real path (BB-290). */
   onFile?: (real: string) => void;
-  /** A relative import that resolves to no file, in a module that was read (BB-169). */
-  onUnresolved?: (file: string, at: RequiredImport, byName: boolean) => void;
-  /** An import that the build keeps, of a file that it has no loader for (BB-184, BB-257), in a module that was read. */
-  onNoLoader?: (file: string, at: RequiredImport, loaded: string, byName: boolean) => void;
   onOutside?: (real: string) => void;
   onPackage?: (folder: string) => void;
   onNowhere?: (file: string, specifier: string, why: 'file' | 'config') => void;
-  /** A .json file inside the app root, by its real path, that the build loads as JSON (BB-265). */
-  onJson?: (real: string, byName: boolean) => void;
-  /** An import by a pattern, whose files the walk does not read (BB-287). */
+  /** An import by a pattern, whose files the walk does not read (BB-287): verify's to know (inputs.ts). */
   onPattern?: (file: string, at: PatternImport, byName: boolean) => void;
-  /** A package.json of the app that the build reads for the page and that is not strict JSON (BB-266). */
-  onManifest?: (at: NotStrict) => void;
   onUnparsed?: (file: string, at: { line: number; column: number }, byName: boolean) => void;
   onUnread?: (file: string, why: NotRead, byName: boolean) => void;
   onBound?: (max: number) => void;
@@ -834,7 +851,7 @@ export function reactiveReadsFrom(
   const seen = new Set<string>();
   const modules = new Set<string>();
   const queue = [{ file: entry, byName: false }];
-  // What is imported only in code that the build may drop, or with attributes: read last, since what is judged by the build's own loader is not judged there.
+  // What is imported only in code that the build may drop, or with attributes: read last.
   const dropped: typeof queue = [];
   const results: Array<{ file: string; findings: ReactiveReadFinding[] }> = [];
   while (queue.length + dropped.length > 0 && seen.size < max) {
@@ -865,7 +882,6 @@ export function reactiveReadsFrom(
       hooks.onUnread?.(file, analysis.why, byName);
       continue;
     }
-    if (built) leads.notStrict(dir).forEach((at) => hooks.onManifest?.(at));
     if (analysis.parseError && (built || !analysis.widened)) hooks.onUnparsed?.(file, analysis.parseError, byName);
     if (built) analysis.patterns?.forEach((at) => hooks.onPattern?.(file, at, byName));
     if (analysis.findings.length) results.push({ file, findings: analysis.findings });
@@ -873,18 +889,9 @@ export function reactiveReadsFrom(
     const required = (analysis.required ?? []).filter(({ unused }) => unused === undefined || kept.includes(unused));
     for (const at of required) {
       const lead = leads(dir, at.specifier);
-      if (built) leads.notStrict(dir, at.specifier).forEach((bad) => hooks.onManifest?.(bad));
-      // A file, which the build opens; else there is none, or only a folder outside the app root.
-      if (lead !== null && 'file' in lead && isFile(lead.file) && leads.listed(lead.file)) {
-        const loaded = at.attributes ? null : unloadable(lead.file);
-        if (loaded !== null) hooks.onNoLoader?.(file, at, loaded, byName || lead.byName);
-        const own = inApp(lead.file, root);
-        if (own !== null) hooks.onFile?.(own);
-        if (built && own !== null) {
-          if (path.extname(own) === '.json' && (!at.attributes || at.type === 'json')) hooks.onJson?.(own, byName || lead.byName);
-          leads.notStrict(path.dirname(own)).forEach((bad) => hooks.onManifest?.(bad));
-        }
-      } else if (!at.handled && RELATIVE.test(at.specifier) && !buildResolves(dir, at.specifier, leads.listed)) hooks.onUnresolved?.(file, at, byName);
+      // A file, which the build opens.
+      const own = lead !== null && 'file' in lead && isFile(lead.file) && leads.listed(lead.file) ? inApp(lead.file, root) : null;
+      if (own !== null) hooks.onFile?.(own);
     }
     for (const specifier of [...analysis.imports, ...required.filter((at) => at.unused).map((at) => at.specifier)]) {
       const lead = leads(dir, specifier);
@@ -908,7 +915,7 @@ export function reactiveReadsFrom(
 // The layer
 // ---------------------------------------------------------------------------
 
-/** A file of a browser page that the lint layer's parser could not read (BB-073). */
+/** A file that forma's parser could not read (BB-073), and of which the build says nothing. */
 export interface UnparsedFile {
   page: string;
   file: string;
@@ -916,15 +923,49 @@ export interface UnparsedFile {
   column: number;
 }
 
+/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered. */
+export interface PageFile {
+  page: string;
+  file: string;
+  browser: boolean;
+}
+
+/** The bundle of the pages (bundle.ts), as check hands it to the layer. */
+export interface PagesBundle {
+  /** The files it was made of, in that order. */
+  entries: PageFile[];
+  /** What the app's esbuild made of them; or that it is not installed, so that it was not asked. */
+  bundled: Bundled | { kind: 'none'; why: 'not-installed' };
+  /** The lines for the pages that were left out of it. */
+  info: string[];
+  /** The files that the compiler layer has named in a line as not read: this layer gives them no second one. */
+  named?: ReadonlySet<string>;
+}
+
+/** What another layer may report too: a syntax error, an error of linking, a 'use server' directive; or neither. */
+type RefusedKind = 'syntax' | 'link' | 'server' | 'other';
+
+/** A finding of the bundle, before check has seen what the other layers report (onceOnly). */
+interface Refused {
+  d: RawDiagnostic;
+  kind: RefusedKind;
+  /** esbuild's own words, which the compiler layer reports for a server-rendered page. */
+  raw: string;
+  /** forma's own parser read the file. */
+  parsed: boolean;
+}
+
 export interface LintLayer {
   state: LayerState;
   info: string[];
   diagnostics: RawDiagnostic[];
+  /** What the bundle of the pages refused, and where among `diagnostics` it belongs. Empty once onceOnly has run. */
+  refused: Refused[];
+  refusedAt: number;
   /**
-   * The browser entries (not server-rendered, so the compiler layer never
-   * reads them), the modules they import and the files of linked packages that
-   * this parser rejected, each once; and the JSON of the app that is not
-   * strict JSON, a package.json that the build reads among it. The command asks the installed esbuild about each (D68c).
+   * The files that this parser rejected and of which the build says nothing,
+   * each once: CHECK-101 was not looked for in them. Each gets a line, unless
+   * another layer reports the file (onceOnly).
    */
   unparsed: UnparsedFile[];
   /**
@@ -941,6 +982,8 @@ export interface LintOptions {
    * (it exports analyzeReactiveReadsFrom): CHECK-101 is then skipped.
    */
   compilerReportsReactiveReads?: string | null;
+  /** The bundle of the pages. Absent: the files are those of the layer's own walk, which judges nothing. */
+  bundle?: PagesBundle;
 }
 
 /** A name of build.ts, or of an import, in a message: in quotes, projectText's own when it has them. */
@@ -949,10 +992,44 @@ function named(name: string): string {
   return shown.startsWith('"') ? shown : `'${shown}'`;
 }
 
-/** esbuild's words for a file it has no loader for, with the file's path in the app. */
-function noLoader(file: string, ctx: PathContext): string {
-  const ext = projectText(path.extname(file));
-  return `No loader is configured for ${ext.startsWith('"') ? ext : `"${ext}"`} files: ${projectPath(file, ctx)}`;
+/** A text of the project between quotes, which projectText gives it where it is not plain. */
+const inQuotes = (text: string): string => {
+  const shown = projectText(text);
+  return shown.startsWith('"') ? shown : `"${shown}"`;
+};
+
+/** esbuild's words for a file it has no loader for, with the file as the answer shows it. */
+function noLoader(ext: string, shown: string): string {
+  return `No loader is configured for ${inQuotes(ext)} files: ${shown}`;
+}
+
+/** The package that a file of an installed package is in, by the name that an import writes: what follows the last node_modules of its path. */
+function packageAt(file: string): string | null {
+  const parts = file.split(/[\\/]/);
+  const at = parts.lastIndexOf('node_modules');
+  if (at === -1 || at + 1 >= parts.length - 1) return null;
+  return parts[at + 1].startsWith('@') && at + 2 < parts.length - 1 ? `${parts[at + 1]}/${parts[at + 2]}` : parts[at + 1];
+}
+
+const CSS_COMMENT = /\/\*[^]*?(?:\*\/|$)/g;
+/** The lines of a style sheet, its comments made blank: what is in one is not written to the build. */
+function sheetLines(file: string): string[] | null {
+  const read = readRegular(file, LINT_FILE_CAP);
+  return read.ok ? read.text.replace(CSS_COMMENT, (comment) => comment.replace(/[^\r\n]/g, ' ')).split(/\r\n|[\r\n]/) : null;
+}
+const isSheet = (file: string) => path.extname(file).toLowerCase() === '.css';
+
+/**
+ * Whether a style sheet names a file in url() at a place, and not in an
+ * @import: such a name is a path, whatever it starts with. esbuild places a
+ * name in quotes at its quote, and one without at `url(`.
+ */
+function inUrl(file: string, line: number, column: number): boolean {
+  const text = sheetLines(file)?.[line - 1];
+  if (text === undefined || column < 1) return false;
+  const before = text.slice(0, column - 1).trimEnd();
+  if (/@import(?:\s+url\()?$/i.test(before)) return false;
+  return /url\($/i.test(before) || /^url\(/i.test(text.slice(column - 1));
 }
 
 /** What a reader cannot see: the two names look the same. */
@@ -976,9 +1053,177 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
   return { line: 0, column: 0 };
 }
 
+/**
+ * Where a file imports a name (m4): in a script, the first import of it in the
+ * syntax tree, so that no comment and no other string counts; in a style
+ * sheet, the first spot outside a comment that holds it in quotes or in
+ * `url(…)`. Null when the file does not write the name. A script that this
+ * parser cannot read is searched as text.
+ */
+function placeOfName(file: string, name: string): { line: number; column: number } | null {
+  if (name === '') return null;
+  const analysis = SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()) ? analyzeCached(file) : null;
+  if (analysis !== null && !(analysis.parseError && !analysis.widened)) {
+    const at = analysis.written?.find((w) => w.specifier === name);
+    return at ? { line: at.line, column: at.column } : null;
+  }
+  const lines = isSheet(file) ? sheetLines(file) : (() => {
+    const read = readRegular(file, LINT_FILE_CAP);
+    return read.ok ? read.text.split(/\r\n|[\r\n\u2028\u2029]/) : null;
+  })();
+  for (const [i, text] of (lines ?? []).entries()) {
+    const spots = ["'", '"', '`'].map((q) => text.indexOf(`${q}${name}${q}`));
+    for (let from = 0, at = text.indexOf(name); at !== -1; from = at + 1, at = text.indexOf(name, from)) {
+      if (/url\(\s*$/.test(text.slice(0, at)) && /^\s*\)/.test(text.slice(at + name.length))) spots.push(at);
+    }
+    const first = Math.min(...spots.filter((at) => at !== -1));
+    if (first !== Infinity) return { line: i + 1, column: first + 1 };
+  }
+  return null;
+}
+
+/**
+ * esbuild's words for an error that it places in `file`, as an answer gives
+ * them, with what forma adds or changes: why a name that is there was not found
+ * (BB-280), that a browser has no module of Node.js, each file's path as the
+ * answer shows it (M2), and for a path from the server's root in a style sheet
+ * words of forma's own (m3): as esbuild writes it, it reads as a file outside
+ * the app. A file of an installed package outside the app root is the
+ * package's name alone, as an import writes it: no name of a file there is
+ * shown (BB-177). The lint layer's, and the compiler layer's for what esbuild
+ * itself refuses of a server-rendered page, so that one mistake reads the same
+ * from both.
+ */
+export function esbuildWords(text: string, file: string, project: Project, ctx: PathContext): string {
+  // esbuild names a file by its path from the folder that it runs in.
+  const npmDir = realOrNull(project.npmDir) ?? project.npmDir;
+  const shown = (named: string): string => {
+    const at = path.resolve(npmDir, named);
+    const outsidePackage = isInsideRel(path.relative(project.root, at)) ? null : packageAt(at);
+    return outsidePackage !== null ? projectText(outsidePackage) : projectPath(at, ctx);
+  };
+  const name = unresolvedName(text);
+  if (name !== null) {
+    if (isBuiltin(name)) return `${text}, ${NODE_ONLY}`;
+    if (isSheet(file) && /^\/[^/]/.test(name)) return `Could not resolve ${projectText(name.slice(1))}, ${SERVER_ROOT}: the style sheet names it with a slash in front, and the build looks for that path on this disk`;
+    return RELATIVE.test(name) && otherForm(path.dirname(file), name) ? `${text}: ${OTHER_FORM}` : text;
+  }
+  const loader = noLoaderFor(text);
+  if (loader !== null) return noLoader(loader.ext, shown(loader.file));
+  const about = subjectOf(text);
+  if (about !== null) return text.replace(`"${about.quoted}"`, () => inQuotes(shown(about.file)));
+  // Any other file that esbuild names in quotes.
+  return text.replace(/"((?:[^"\\]|\\.)*)"/g, (whole, inner: string) => (/[\\/]/.test(inner) && isFile(path.resolve(npmDir, inner)) ? inQuotes(shown(inner)) : whole));
+}
+
+/** What esbuild says of linking two files that both parse: a name that is not exported, or that two files export, an assignment to an import or a constant. */
+const LINKING = /^(?:No matching export in |Ambiguous import |Cannot assign to )/;
+
+/** The files of build.ts that the layer reads, each once, and what it says of those that it does not. */
+interface Declared {
+  files: PageFile[];
+  diagnostics: RawDiagnostic[];
+  info: string[];
+}
+
+/**
+ * Every entry file and SSR entry file that build.ts declares, with its page:
+ * those that the check may read (contained in the root, regular, there, in the
+ * folder's own spelling). This layer sees both browser and SSR entries,
+ * including apps without an installed compiler. Each guard's refusal is kept,
+ * and only the entry failures that the app's own build also reports are findings.
+ */
+function declaredFiles(project: Project, config: BuildConfig, ctx: PathContext, listed: Listed): Declared {
+  const found: Declared = { files: [], diagnostics: [], info: [] };
+  const base = path.dirname(config.file);
+  const entryError = (page: string, file: string, reason: string) => {
+    found.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: `the declared entry ${reason}` });
+  };
+  const contained = (page: string, file: string): boolean => {
+    try {
+      containedPath(project.root, file);
+    } catch (err) {
+      if (!(err instanceof ContainmentRefusal)) throw err;
+      const reason = containmentReason(err.why);
+      if (err.why === 'dangling-link' || err.why === 'link-loop') entryError(page, file, reason);
+      found.info.push(skippedEntryInfo(page, file, ctx, reason));
+      return false;
+    }
+    if (existsNotRegular(file)) {
+      // A directory fails as the declared entry. Devices, sockets and FIFOs
+      // keep the safety skip. A concurrent removal keeps the original skip.
+      try {
+        if (statSync(file).isDirectory()) entryError(page, file, 'is a directory');
+      } catch { /* It changed since the guard checked it. */ }
+      found.info.push(notRegularEntryInfo(page, file, ctx));
+      return false;
+    }
+    return true;
+  };
+  const ssrBuild = config.ssrMode !== 'off';
+  const seenFiles = new Set<string>();
+  for (const e of config.entryPoints) {
+    const own = [path.resolve(base, e.entry)];
+    const ssrEntry = config.ssrEntryPoints[e.page];
+    if (ssrBuild && e.ssr && ssrEntry !== undefined) own.push(path.resolve(base, ssrEntry));
+    for (const file of own) {
+      if (seenFiles.has(file)) continue;
+      seenFiles.add(file);
+      if (!contained(e.page, file)) continue;
+      // `browser`: the page is not server-rendered, so only this layer reads it.
+      const browser = !(ssrBuild && e.ssr);
+      if (browser && !existsSync(file)) found.diagnostics.push(missingEntry('lint', e.page, file));
+      else if (browser && !listed(file)) found.diagnostics.push({ ...missingEntry('lint', e.page, file), message: `build.ts names this entry, but ${OTHER_FORM}` });
+      else found.files.push({ page: e.page, file, browser });
+    }
+  }
+  return found;
+}
+
+/**
+ * The entries of the bundle of the pages: what the build's first pass takes.
+ * Of each entry of build.ts its file, for a page built in SSR mode its SSR
+ * entry too, and the client of each navigation group; of these the files that
+ * the check may read and that are there. A page whose build reads a file that
+ * is not a regular file, or is over the cap, is left out with its line
+ * (source-guard.ts), where esbuild's own resolver reads it: a package.json, a
+ * tsconfig.json and the like. A module that is odd leaves no page out: the
+ * bundle's hook stands in for it, and it has its one line. `compiler` holds
+ * the pages whose bundle did not finish in the compiler layer (`stalled`), and
+ * those whose files it looked at (`guarded`).
+ */
+export function bundleEntries(project: Project, config: BuildConfig, ctx: PathContext, compiler: { stalled: ReadonlySet<string>; guarded: ReadonlySet<string> }): Pick<PagesBundle, 'entries' | 'info'> {
+  if (config.notRead || config.parseError) return { entries: [], info: [] };
+  const listed = folderListings();
+  const info: string[] = [];
+  const left = new Set(compiler.stalled);
+  /** Whether nothing that esbuild's resolver reads from a file on is odd; the page's line where something is. */
+  const readable = ({ page, file }: PageFile): boolean => {
+    if (compiler.guarded.has(page)) return true;
+    let bound: number | null = null;
+    const odd = oddSourceFrom(file, project.root, { modules: false, onBound: (max) => void (bound = max) });
+    if (bound !== null) info.push(guardBoundInfo(page, bound));
+    if (odd !== null) info.push(skippedPageInfo(page, odd.file, ODD_REASON[odd.why], ctx));
+    return odd === null;
+  };
+  // A server-rendered page's files exist where the compiler layer bundles them; a file that is not there is its finding.
+  const files = declaredFiles(project, config, ctx, listed).files.filter(({ file }) => existsSync(file) && listed(file));
+  for (const entry of files) if (!left.has(entry.page) && !readable(entry)) left.add(entry.page);
+  const entries = files.filter(({ page }) => !left.has(page));
+  const base = path.dirname(config.file);
+  for (const { client } of config.ssrMode !== 'off' ? (config.navigationClients ?? []) : []) {
+    // As esbuild finds an entry: by the path, with the extensions that it adds.
+    const file = filesTried(path.resolve(base, client)).find((p) => isFile(p) && listed(p));
+    if (file === undefined || inApp(file, project.root) === null || entries.some((entry) => entry.file === file)) continue;
+    const entry = { page: '', file, browser: false };
+    if (readable(entry)) entries.push(entry);
+  }
+  return { entries, info };
+}
+
 /** The lint layer over the entries build.ts declares (`config` null: there is no build.ts). */
 export function lintLayer(project: Project, config: BuildConfig | null, ctx: PathContext, options: LintOptions = {}): LintLayer {
-  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [], unparsed: [], outside: new Set() };
+  const layer: LintLayer = { state: 'n/a', info: [], diagnostics: [], refused: [], refusedAt: 0, unparsed: [], outside: new Set() };
   if (!config) {
     layer.info.push(`lint layer n/a: no build.ts in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`);
     return layer;
@@ -991,56 +1236,16 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const { line, column, message } = config.parseError;
     layer.state = 'ran';
     layer.diagnostics.push({ layer: 'lint', code: PAGES_NOT_FOUND, strict: true, page: '', file: config.file, line, column, message: `build.ts does not parse: ${message}` });
+    layer.refusedAt = layer.diagnostics.length;
     return layer;
   }
   const base = path.dirname(config.file);
-  // This layer sees both browser and SSR entries, including apps without an
-  // installed compiler. Preserve each guard's refusal and classify only the
-  // entry failures the app's own build also reports.
-  const entryError = (page: string, file: string, reason: string) => {
-    layer.diagnostics.push({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file, line: 0, column: 0, message: `the declared entry ${reason}` });
-  };
-  const contained = (page: string, file: string): boolean => {
-    try {
-      containedPath(project.root, file);
-    } catch (err) {
-      if (!(err instanceof ContainmentRefusal)) throw err;
-      const reason = containmentReason(err.why);
-      if (err.why === 'dangling-link' || err.why === 'link-loop') entryError(page, file, reason);
-      layer.info.push(skippedEntryInfo(page, file, ctx, reason));
-      return false;
-    }
-    if (existsNotRegular(file)) {
-      // A directory fails as the declared entry. Devices, sockets and FIFOs
-      // keep the safety skip. A concurrent removal keeps the original skip.
-      try {
-        if (statSync(file).isDirectory()) entryError(page, file, 'is a directory');
-      } catch { /* It changed since the guard checked it. */ }
-      layer.info.push(notRegularEntryInfo(page, file, ctx));
-      return false;
-    }
-    return true;
-  };
   const ssrBuild = config.ssrMode !== 'off';
-  // Every entry file and SSR entry file build.ts declares, with its page.
-  // `browser`: the page is not server-rendered, so only this layer reads it.
-  const files: Array<{ page: string; file: string; browser: boolean }> = [];
-  const seenFiles = new Set<string>();
   const listed = folderListings();
-  for (const e of config.entryPoints) {
-    const own = [path.resolve(base, e.entry)];
-    const ssrEntry = config.ssrEntryPoints[e.page];
-    if (ssrBuild && e.ssr && ssrEntry !== undefined) own.push(path.resolve(base, ssrEntry));
-    for (const file of own) {
-      if (seenFiles.has(file)) continue;
-      seenFiles.add(file);
-      if (!contained(e.page, file)) continue;
-      const browser = !(ssrBuild && e.ssr);
-      if (browser && !existsSync(file)) layer.diagnostics.push(missingEntry('lint', e.page, file));
-      else if (browser && !listed(file)) layer.diagnostics.push({ ...missingEntry('lint', e.page, file), message: `build.ts names this entry, but ${OTHER_FORM}` });
-      else files.push({ page: e.page, file, browser });
-    }
-  }
+  const declared = declaredFiles(project, config, ctx, listed);
+  const files = declared.files;
+  layer.diagnostics.push(...declared.diagnostics);
+  layer.info.push(...declared.info);
 
   const seen = new Set<string>();
   const add = (d: RawDiagnostic) => {
@@ -1095,101 +1300,247 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       message: pagesNotFound(unreadKeys),
     });
   }
+  // What the bundle refused comes here, before CHECK-101.
+  layer.refusedAt = layer.diagnostics.length;
 
-  if (options.compilerReportsReactiveReads) {
+  const reactive = !options.compilerReportsReactiveReads;
+  if (!reactive) {
     layer.info.push(
-      `CHECK-101 skipped: the installed @getforma/compiler ${versionInText(options.compilerReportsReactiveReads)} reports the same rule as BUILD-304 (server-rendered pages here, browser pages in forma verify build)`,
+      `CHECK-101 skipped: the installed @getforma/compiler ${versionInText(options.compilerReportsReactiveReads!)} reports the same rule as BUILD-304 (server-rendered pages here, browser pages in forma verify build)`,
     );
-  } else {
-    const unparsed = new Set<string>();
-    const packages = linkedPackages(project);
-    const leads = appImports(project.root, packages, listed);
-    const linked = new Set<string>();
-    const jsons = new Set<string>();
-    const patterns = new Set<string>();
-    const manifests = new Set<string>();
-    let jsonsLeft = 0;
-    /** The imports that led to no file, and those whose alias may be in a config that was not read, each with the first file that holds it. */
-    const nowhere = { file: new Map<string, string>(), config: new Map<string, string>() };
-    /** One line for a package linked in from outside the root, else one for the file. */
-    const outside = (real: string, byName: boolean) => {
-      const unread = packages.unread(real, byName);
-      if (unread === null) layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`);
-      else linked.add(unread);
+  }
+  const packages = linkedPackages(project);
+  const leads = appImports(project.root, packages, listed);
+  const linked = new Set<string>();
+  const unparsed = new Set<string>();
+  /** The files that an error of the bundle is placed in: the build says why they were not read. */
+  const refusedFiles = new Set<string>();
+  /** The imports that led to no file, and those whose alias may be in a config that was not read, each with the first file that holds it. */
+  const nowhere = { file: new Map<string, string>(), config: new Map<string, string>() };
+  /** One line for a package linked in from outside the root, else one for the file. */
+  const outside = (real: string, byName: boolean) => {
+    const unread = packages.unread(real, byName);
+    if (unread === null) layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`);
+    else linked.add(unread);
+  };
+  /** The line for what an import leads to outside the app root; whether there is one. For an import that was not resolved, only where the lint would have read the file; for a file that was left out (`all`), whatever it is (m2). */
+  const outsideBy = (lead: Lead, specifier: string, all = false): boolean => {
+    if (lead === null || 'nowhere' in lead || (!all && !mayBeSource(lead.file))) return false;
+    if ('linked' in lead) {
+      if (!all && NO_CODE.test(specifier)) return false;
+      outside(lead.linked, true);
+      return true;
+    }
+    const real = realOrNull(lead.file);
+    if (real === null || isInsideRel(path.relative(project.root, real)) || NODE_MODULES.test(real)) return false;
+    outside(real, false);
+    return true;
+  };
+  const reactiveRead = (page: string, file: string, f: ReactiveReadFinding) =>
+    add({ layer: 'lint', code: REACTIVE_READ, strict: true, page, file, line: f.line, column: f.column, message: reactiveReadMessage(f, `${projectPath(file, ctx)}:${f.line}:${f.column}`) });
+  /** The layer's own walk from a file, for CHECK-101: it reads what the build would bundle, and judges nothing. */
+  /** The files that the compiler layer has named as not read: one line for one file. */
+  const alreadyNamed = new Set([...(options.bundle?.named ?? [])].map((file) => realOrNull(file) ?? file));
+  const walkPages = new Map<string, string>();
+  const walkFrom = ({ page, file, browser }: PageFile) => {
+    const hooks: WalkHooks = {
+      onFile: (real) => void (walkPages.has(real) || walkPages.set(real, page)),
+      onBound: (max) => layer.info.push(lintBoundInfo(page, max)),
+      onOutside: (real) => outside(real, false),
+      onPackage: (folder) => outside(folder, true),
+      onNowhere: (importer, specifier, why) => {
+        if (!nowhere[why].has(specifier)) nowhere[why].set(specifier, importer);
+      },
+      // A browser page's files, and those of a linked package, are read by
+      // this layer alone: it says which of them it could not check (a
+      // server-rendered page's others are the compiler layer's).
+      onUnparsed: (unread, at, byName) => {
+        const real = realOrNull(unread) ?? unread;
+        if (!(browser || byName) || unparsed.has(real) || refusedFiles.has(real)) return;
+        unparsed.add(real);
+        layer.unparsed.push({ page, file: unread, ...at });
+      },
+      onUnread: (unread, why, byName) => {
+        if ((browser || byName) && why !== 'missing' && !alreadyNamed.has(realOrNull(unread) ?? unread)) layer.info.push(notReadInfo(projectPath(unread, ctx), why));
+      },
     };
-    for (const { page, file, browser } of files) {
-      const hooks: WalkHooks = {
-        onBound: (max) => layer.info.push(lintBoundInfo(page, max)),
-        onOutside: (real) => outside(real, false),
-        onPackage: (folder) => outside(folder, true),
-        onNowhere: (importer, specifier, why) => {
-          if (!nowhere[why].has(specifier)) nowhere[why].set(specifier, importer);
-        },
-        // A browser page's files, and those of a linked package, are read by
-        // this layer alone: it says which of them it could not check, and which
-        // of their imports fail (a server-rendered page's others are the
-        // compiler layer's).
-        onUnparsed: (unread, at, byName) => {
-          if (!(browser || byName) || unparsed.has(unread)) return;
-          unparsed.add(unread);
-          layer.unparsed.push({ page, file: unread, ...at });
-        },
-        onPattern: (importer, at, byName) => {
-          if (browser || byName) patterns.add(patternInfo(importer, at.line, at.column, ctx));
-        },
-        onUnread: (unread, why, byName) => {
-          if ((browser || byName) && why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
-        },
-        // JSON.parse takes nothing that esbuild refuses, so esbuild is asked only about what it does not take.
-        onJson: (json, byName) => {
-          if (!(browser || byName) || jsons.has(json)) return;
-          jsons.add(json);
-          const read = jsons.size > MAX_JSON_FILES ? null : readRegular(json, JSON_FILE_CAP);
-          if (read === null || (!read.ok && read.why === 'too-large')) jsonsLeft++;
-          else if (!read.ok) hooks.onUnread?.(json, read.why, byName);
-          else {
-            const at = jsonError(read.text);
-            if (at !== null) layer.unparsed.push({ page, file: json, ...at });
-          }
-        },
-        // Of a server-rendered page as well: the compiler layer does not follow a linked package. What it reports is not asked about.
-        onManifest: (at) => {
-          if (manifests.has(at.file)) return;
-          manifests.add(at.file);
-          layer.unparsed.push({ page, ...at });
-        },
-        onUnresolved: (importer, { specifier, line, column }, byName) => {
-          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: notResolved(specifier, path.dirname(realOrNull(importer) ?? importer)) });
-        },
-        onNoLoader: (importer, { line, column }, loaded, byName) => {
-          if (browser || byName) add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file: importer, line, column, message: noLoader(loaded, ctx) });
-        },
-      };
-      for (const result of reactiveReadsFrom(file, project.root, hooks, undefined, leads)) {
-        for (const f of result.findings) {
-          add({
-            layer: 'lint',
-            code: REACTIVE_READ,
-            strict: true,
-            page,
-            file: result.file,
-            line: f.line,
-            column: f.column,
-            message: reactiveReadMessage(f, `${projectPath(result.file, ctx)}:${f.line}:${f.column}`),
-          });
+    for (const result of reactiveReadsFrom(file, project.root, hooks, undefined, leads)) for (const f of result.findings) reactiveRead(page, result.file, f);
+  };
+
+  const bundle = options.bundle;
+  const taken = bundle?.bundled.kind === 'bundle' ? bundle.bundled : null;
+  if (bundle) layer.info.push(...bundle.info);
+  if (bundle && taken) {
+    const own = new Set(taken.own);
+    const starts = bundle.entries.map(({ file }) => realOrNull(file) ?? file);
+    const reach = taken.inputs ? reaches(taken.inputs, starts, own) : new Map<string, Reach>();
+    const entryOf = (file: string): number => reach.get(file)?.entry ?? starts.indexOf(file);
+    /**
+     * The first page, in the order of build.ts, that reaches a file. For one
+     * that is not in the graph (esbuild reads it on its own account, as a
+     * package.json, or a file that a later pass left out led to it): the first
+     * page that reaches a file of its folder, or else of the nearest folder
+     * above it inside the app.
+     */
+    const reached = [...reach.keys(), ...starts];
+    const pageOf = (file: string): string => {
+      let entry = entryOf(file);
+      for (let dir = path.dirname(file); entry === -1 && isInsideRel(path.relative(project.root, dir)); dir = path.dirname(dir)) {
+        const below = reached.filter((other) => other.startsWith(dir + path.sep)).map(entryOf);
+        if (below.length > 0) entry = Math.min(...below);
+        if (dir === project.root) break;
+      }
+      return bundle.entries[entry]?.page ?? '';
+    };
+    const installed = (file: string) => {
+      const rel = path.relative(project.root, file);
+      return inNodeModules(isInsideRel(rel) ? rel : file);
+    };
+    for (const e of taken.errors) if (e.file !== '') refusedFiles.add(e.file);
+    const isSource = (file: string) => SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase());
+    const parsed = (file: string): boolean => {
+      const analysis = isSource(file) && own.has(file) ? analyzeCached(file) : null;
+      return analysis !== null && !analysis.parseError;
+    };
+    const refuse = (d: RawDiagnostic, e: BundleError, kind: RefusedKind = 'other') => layer.refused.push({ d, kind, raw: e.text, parsed: parsed(e.file) });
+    const inWords = (e: BundleError): string => esbuildWords(e.text, e.file, project, ctx);
+    /** esbuild's error as a finding at its own place, which the engine gives as the compiler layer has it: the authored line, the column in characters. */
+    const placed = (e: BundleError, message: string = inWords(e)): RawDiagnostic => ({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(e.file), file: e.file, line: e.line, column: e.column, message, quotes: e.file });
+    /** The errors in the files of installed packages, by the import of the app that leads to them. */
+    const inPackages = new Map<string, { from: NonNullable<Reach['from']>; errors: BundleError[] }>();
+    /** The files of the bundle in the order of the pages that reach them, which is the order of the findings. */
+    const order = new Map([...starts, ...reach.keys()].map((file, i) => [file, i]));
+    const ordered = <T>(list: T[], fileOf: (item: T) => string): T[] => list.map((item, i) => ({ item, at: order.get(fileOf(item)) ?? Infinity, i })).sort((a, b) => a.at - b.at || a.i - b.i).map(({ item }) => item);
+    /** The names that a file does not write itself, such as a JSX runtime that tsconfig.json asks for: each is one finding for the app. */
+    const unwritten = new Set<string>();
+    for (const e of ordered(taken.errors, (error) => error.file)) {
+      if (e.file === '') {
+        // esbuild gave no place: of the app as a whole.
+        refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: '', line: 0, column: 0, message: e.text }, e);
+        continue;
+      }
+      if (installed(e.file)) {
+        // A package.json of an installed package that npm would not take is a broken install, not the page's (D36).
+        if (!own.has(e.file) && path.basename(e.file) === 'package.json' && !taken.inputs?.some((input) => input.file === e.file)) continue;
+        const from = reach.get(e.file)?.from;
+        if (from === undefined) {
+          refuse(placed(e), e);
+          continue;
         }
+        const key = `${from.file}\0${from.original}`;
+        if (!inPackages.has(key)) inPackages.set(key, { from, errors: [] });
+        inPackages.get(key)!.errors.push(e);
+        continue;
+      }
+      const name = unresolvedName(e.text);
+      if (name !== null) {
+        if (placeOfName(e.file, name) === null) {
+          if (!unwritten.has(name)) refuse(placed(e, e.text), e);
+          unwritten.add(name);
+          continue;
+        }
+        const dir = path.dirname(e.file);
+        const lead = leads(dir, name);
+        outsideBy(lead, name);
+        // D36: a package that is not installed is not the page's fault. A bare name, with no folder in any node_modules from the file up, that no alias leads.
+        // In a style sheet a name in url() is a path, whatever it starts with: a missing one is the sheet's own mistake.
+        const pkg = isSheet(e.file) && inUrl(e.file, e.line, e.column) ? null : packageName(name);
+        if (pkg !== null && !isBuiltin(name) && packages.folder(dir, pkg) === null) {
+          if (lead === null) continue;
+          if ('nowhere' in lead && lead.nowhere === 'config') {
+            if (!nowhere.config.has(name)) nowhere.config.set(name, e.file);
+            continue;
+          }
+        }
+        refuse(placed(e), e);
+        continue;
+      }
+      refuse(placed(e), e, noLoaderFor(e.text) !== null ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+    }
+    for (const { from, errors } of inPackages.values()) {
+      const [first, ...more] = errors;
+      const at = placeOfName(from.file, from.original) ?? { line: 0, column: 0 };
+      const shown = projectText(from.original);
+      const outsideRoot = !isInsideRel(path.relative(project.root, first.file));
+      // BB-177: no word of a file outside the app root is shown.
+      const reason = outsideRoot
+        ? 'it is in a package outside the app root, so the reason is not shown; forma verify build shows it'
+        : `${inWords(first)} (${projectPath(first.file, ctx)}${first.line > 0 ? `:${first.line}` : ''}${more.length > 0 ? `; ${more.length} more error${more.length === 1 ? '' : 's'} in its files` : ''})`;
+      refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(from.file), file: from.file, ...at, message: `${shown} cannot be bundled: ${reason}` }, first);
+    }
+
+    // What was left out because it is outside the app root, whatever kind of file it is (m2): named as the walk names it.
+    const left = new Set(taken.outside);
+    for (const input of taken.inputs ?? []) {
+      if (!own.has(input.file)) continue;
+      for (const to of input.imports) {
+        if (!left.has(to.file)) continue;
+        left.delete(to.file);
+        if (!outsideBy(leads(path.dirname(input.file), to.original), to.original, true)) outside(to.file, false);
       }
     }
-    layer.info.push(...linked);
-    layer.info.push(...[...patterns].slice(0, MAX_PATTERN_LINES));
-    if (patterns.size > MAX_PATTERN_LINES) layer.info.push(morePatternsInfo(patterns.size - MAX_PATTERN_LINES));
-    if (jsonsLeft > 0) layer.info.push(`${jsonsLeft} JSON ${jsonsLeft === 1 ? 'file was' : 'files were'} not checked: the lint layer reads ${MAX_JSON_FILES} in one run, each of at most 1 MiB`);
-    const imported = ([specifier, importer]: [string, string]) => `did not check ${named(specifier)}, which ${projectPath(importer, ctx)} imports`;
-    for (const at of nowhere.file) layer.outside.add(`${imported(at)}: forma found no file for it`);
-    const [first, ...more] = nowhere.config;
-    const others = more.length === 0 ? '' : `, and ${more.length} other import${more.length === 1 ? '' : 's'}`;
-    if (first) layer.outside.add(`${imported(first)}${others}: tsconfig.json, or a config it extends, was not read, so its aliases are not known`);
+    // What imports the others is not known: no pass was clean, or no file of the app leads there.
+    for (const file of left) outside(file, false);
+    // One line for one file: not one that the compiler layer has named.
+    for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
+
+    // The files of the app's own that the bundle took.
+    for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
+      const analysis = readAnalysis(file);
+      if ('why' in analysis) {
+        if (analysis.why !== 'missing') layer.info.push(notReadInfo(projectPath(file, ctx), analysis.why));
+        continue;
+      }
+      const page = pageOf(file);
+      if (analysis.parseError && !analysis.widened && !refusedFiles.has(file) && !unparsed.has(file)) {
+        unparsed.add(file);
+        layer.unparsed.push({ page, file, ...analysis.parseError });
+      }
+      for (const at of analysis.serverFunctions ?? []) {
+        layer.refused.push({ d: { layer: 'lint', code: SERVER_FUNCTION, strict: true, page, file, ...at, message: SERVER_FUNCTION_MESSAGE }, kind: 'server', raw: SERVER_FUNCTION_MESSAGE, parsed: true });
+      }
+      if (reactive) for (const f of analysis.findings) reactiveRead(page, file, f);
+    }
+    // In the order of the pages, and of the lines of each file.
+    const places = new Map(layer.refused.map((r, i) => [r, [order.get(r.d.file) ?? Infinity, r.d.line, r.d.column, i]]));
+    layer.refused.sort((a, b) => places.get(a)!.map((at, i) => at - places.get(b)![i]).find((difference) => difference > 0 || difference < 0) ?? 0);
+    if (reactive && taken.inputs !== null) {
+      // BB-267: what a file that the build refused imports is still read, and so is a page that was left out of the bundle.
+      for (const file of taken.replaced) if (refusedFiles.has(file) && own.has(file) && isSource(file)) walkFrom({ page: pageOf(file), file, browser: true });
+      const given = new Set(bundle.entries.map(({ file }) => file));
+      for (const file of files) if (!given.has(file.file)) walkFrom(file);
+    }
+    if (taken.inputs === null) {
+      // No pass was clean, so there is no graph: the walk finds the files, and the page of each.
+      if (reactive) for (const file of files) walkFrom(file);
+      for (const { d } of layer.refused) {
+        if (d.page !== '' || d.file === '') continue;
+        const file = realOrNull(d.file) ?? d.file;
+        const under = path.dirname(file) + path.sep;
+        d.page = walkPages.get(file) ?? [...walkPages].find(([other]) => other.startsWith(under))?.[1] ?? '';
+      }
+      // What the passes found stands (m6), and the line says why there are no more.
+      layer.info.push(notBundledInfo(taken.lost ? lostWords(taken.lost) : 'esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
+    }
+  } else {
+    const none = bundle?.bundled.kind === 'none' ? bundle.bundled : null;
+    const why =
+      none === null || none.why === 'stand-in'
+        ? null
+        : none.why === 'not-installed'
+          ? `esbuild is not installed in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`
+          : none.why === 'failed'
+            ? `the bundle of the pages failed${none.what ? ` (${none.what})` : ''}`
+            : lostWords({ ...none, why: none.why });
+    if (why !== null && files.length > 0) layer.info.push(notBundledInfo(why));
+    if (reactive) for (const file of files) walkFrom(file);
   }
+  layer.info.push(...linked);
+  const imported = ([specifier, importer]: [string, string]) => `did not check ${named(specifier)}, which ${projectPath(importer, ctx)} imports`;
+  for (const at of nowhere.file) layer.outside.add(`${imported(at)}: forma found no file for it`);
+  const [first, ...more] = nowhere.config;
+  const others = more.length === 0 ? '' : `, and ${more.length} other import${more.length === 1 ? '' : 's'}`;
+  if (first) layer.outside.add(`${imported(first)}${others}: tsconfig.json, or a config it extends, was not read, so its aliases are not known`);
 
   // CHECK-102: only where build.ts keeps an ssrEntryPoints table for its SSR build.
   const keys = Object.keys(config.ssrEntryPoints);
@@ -1221,4 +1572,50 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   }
   layer.state = 'ran';
   return layer;
+}
+
+/** Why esbuild gave no answer, for the line below. */
+function lostWords(lost: Lost): string {
+  if (lost.why === 'stalled') return `esbuild did not bundle the pages in ${Math.max(1, Math.round((lost.ms ?? 0) / 1000))} s`;
+  if (lost.why === 'service') return `esbuild's build service did not run${lost.errno ? ` (${lost.errno})` : ''}`;
+  return lost.errno === 'ENAMETOOLONG' ? 'a path that the bundle reads is longer than this machine allows (ENAMETOOLONG)' : `the machine had no file handle left for the bundle (${lost.errno ?? 'EMFILE'})`;
+}
+
+/** The one line for a bundle of the pages that is not there, or has no clean pass: what the build refuses was not looked for. */
+function notBundledInfo(why: string, how = ''): string {
+  return `the imports, style sheets and packages of the pages were not checked${how === '' ? '' : ` ${how}`}: ${why}; forma verify build runs the real build`;
+}
+
+/**
+ * After the layers that may report the same mistake (rule "once"): what the
+ * bundle refused joins the layer's findings, but
+ * - what the compiler layer reports at the same file and line in the same words
+ *   (a server-rendered page's own files go through esbuild there too);
+ * - a syntax error in a file that forma's parser could not read either, where
+ *   another layer reports the file (BB-073), or on a line that one reports;
+ * - an error of linking (a wrong name, an assignment to an import or a
+ *   constant) on a line where the types layer reports one;
+ * - a 'use server' directive that the compiler layer reports.
+ * A file that forma's parser could not read and of which the build says
+ * nothing gets its line, unless another layer reports the file.
+ */
+export function onceOnly(layer: LintLayer, compiler: readonly RawDiagnostic[], types: readonly RawDiagnostic[], ctx: PathContext): void {
+  const real = (file: string) => (file === '' ? '' : (realOrNull(file) ?? file));
+  const at = (list: readonly RawDiagnostic[]) => list.map((d) => ({ ...d, file: real(d.file) }));
+  const [built, typed] = [at(compiler), at(types)];
+  const reported = new Set([...built, ...typed].map((d) => d.file));
+  const kept = layer.refused.filter(({ d, kind, raw, parsed }) => {
+    const file = real(d.file);
+    const sameLine = (o: RawDiagnostic) => o.file === file && o.line === d.line;
+    if (kind === 'server') return !built.some((o) => o.code === d.code && sameLine(o));
+    // The compiler's own place is in the text its plugin made: where it found no line for it, the words are enough.
+    if (built.some((o) => o.file === file && o.message === raw && (o.line === d.line || o.line === 0))) return false;
+    if (kind === 'link') return !typed.some(sameLine);
+    if (kind === 'syntax') return !(reported.has(file) && (!parsed || [...built, ...typed].some(sameLine)));
+    return true;
+  });
+  layer.diagnostics.splice(layer.refusedAt, 0, ...kept.map(({ d }) => d));
+  for (const u of layer.unparsed) if (!reported.has(real(u.file))) layer.info.push(uncheckedFileInfo(u.file, u.line, u.column, ctx));
+  layer.refused = [];
+  layer.unparsed = [];
 }

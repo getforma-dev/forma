@@ -324,19 +324,9 @@ export function lintBoundInfo(page: string, max: number): string {
   return `page ${projectText(stripUnsafe(page), 80)}: it imports more than ${max} modules; the modules past the first ${max} were not checked by the lint layer`;
 }
 
-/** The info line for a file of a browser page that forma's parser could not read and esbuild did not reject (BB-073, D68c). */
+/** The info line for a file that forma's parser could not read and of which the build says nothing (BB-073, D68c): CHECK-101 was not looked for in it. */
 export function uncheckedFileInfo(file: string, line: number, column: number, ctx: PathContext): string {
   return `${projectPath(file, ctx)} was not checked: forma's parser could not read it at ${line}:${column}`;
-}
-
-/** The info line for an import by a pattern (BB-287): the build takes every file that matches, and the lint layer reads none for it. */
-export function patternInfo(file: string, line: number, column: number, ctx: PathContext): string {
-  return `${projectPath(file, ctx)}:${line}:${column} imports by a pattern: the files that it matches were not checked for it; forma verify build builds them`;
-}
-
-/** The info line for the imports by a pattern past those that are named. */
-export function morePatternsInfo(count: number): string {
-  return `${count} more import${count === 1 ? '' : 's'} by a pattern: the files matched were not checked for ${count === 1 ? 'it' : 'them'}; forma verify build builds them`;
 }
 
 /** The info line for a page that was not built because earlier bundles of the run did not finish (BB-030). */

@@ -13,8 +13,9 @@ import { explainOwnCode } from '../../src/commands/explain.js';
 import { loadBundle } from '../../src/core/knowledge.js';
 import { checkText } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
-import { BUILD_TS, makeCheckApp } from '../check-fixtures.js';
+import { BUILD_TS, installRealEsbuild, makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
+import { build as firstPass } from '../lint-app.js';
 
 const esbuild = await import('esbuild');
 afterAll(() => esbuild.stop());
@@ -24,6 +25,8 @@ const BROWSER = BUILD_TS.replace('ssr: true', 'ssr: false');
 /** An app of two browser pages, the first holding `home`, with these files beside it. */
 function app(home: string, files: Record<string, string> = {}): string {
   const root = makeCheckApp(tempDir(), { home }, BROWSER);
+  // FORMA-586: what the build refuses is the app's own esbuild's to say, so the app has the real one.
+  installRealEsbuild(path.join(root, 'admin'));
   for (const [name, text] of Object.entries(files)) write(path.join(root, 'admin', 'src', 'home', ...name.split('/')), text);
   return root;
 }
@@ -77,13 +80,30 @@ describe("BB-169: a relative import that resolves to no file is a browser page's
     ['a class that it implements', "import { A } from './only';\nexport class X implements A {}\n"],
     ['an import() whose failure it handles', "import('./gone').catch(() => {});\nexport async function f() {\n  try {\n    await import('./gone');\n  } catch {}\n}\n"],
     ['a file by its other names', "import './real';\nimport './real.js';\nimport './view.jsx';\nimport './real.ts?x';\nimport './folder';\nimport '.';\nimport './sheet';\nimport './data.json';\n"],
-    ['a package', "import 'left-pad';\nimport '.hidden';\n"],
+    ['a package', "import 'left-pad';\n"],
   ])('control: %s', async (_what, home) => {
     const root = app(home, { 'only.d.ts': 'export type A = number;\n', 'real.ts': '', 'view.tsx': '', 'folder/index.tsx': '', 'index.ts': '', 'sheet.css': 'p { color: red }\n', 'data.json': '{}\n' });
     expect(await build(root)).toEqual([]);
     const r = await check(root);
     expect(r.found).toEqual([]);
     expect(r.exit).toBe(0);
+  });
+});
+
+// FORMA-586: these three were controls, "no findings", judged against a build with `packages: 'external'` and `minify`.
+// The first pass of the app's build has neither (@getforma/build 3.2 assertNoServerFunctions), and fails on each:
+// tried with the real 3.2.0 build on 2026-12-31. check makes that pass now, so each is CHECK-001.
+describe("BB-169: what only a minified build, or one that leaves packages out, would take", () => {
+  it.each([
+    ['a name with a dot in front that is no path, and no package that npm could install', "import 'left-pad';\nimport '.hidden';\n", 2, 8, 'Could not resolve ".hidden"'],
+    ['import() on a const that is false', "const DEBUG = false;\nexport const a = DEBUG ? import('./gone') : null;\n", 2, 33, GONE],
+    ['import() on NODE_ENV', "declare const process: { env: Record<string, string> };\nif (process.env.NODE_ENV !== 'production') import('./gone');\n", 2, 51, GONE],
+  ])('%s: the first pass of the build fails, and it is CHECK-001', async (_what, home, line, column, message) => {
+    const root = app(home);
+    expect(await firstPass(root)).toMatchObject({ errors: expect.arrayContaining([message]) });
+    const r = await check(root);
+    expect(r.found).toEqual([['CHECK-001', 'error', 'lint', 'home', 'admin/src/home/app.tsx', line, column, message]]);
+    expect(r.exit).toBe(2);
   });
 });
 
@@ -106,11 +126,12 @@ describe.skipIf(process.platform === 'win32')('BB-169: the build reads an import
     expect((await check(root)).found).toEqual([]);
   });
 
+  // FORMA-586: the finding is at esbuild's own place, which is the real path of the linked file (admin/lib/theme.ts), as the build prints it; it was at the link.
   it('a file that is beside the link only is not there, and what the linked file imports is followed', async () => {
     const root = linked("import './theme';\n", { 'src/home/colors.ts': '', 'lib/theme.ts': "import './colors';\nimport './next';\n", 'lib/next.ts': "import './gone';\n" });
     expect((await build(root)).sort()).toEqual(['Could not resolve "./colors"', GONE]);
     expect((await check(root)).found.map(([code, , , , file, line, , message]) => [code, file, line, message])).toEqual([
-      ['CHECK-001', 'admin/src/home/theme.ts', 1, 'Could not resolve "./colors"'],
+      ['CHECK-001', 'admin/lib/theme.ts', 1, 'Could not resolve "./colors"'],
       ['CHECK-001', 'admin/lib/next.ts', 1, GONE],
     ]);
   });
@@ -233,8 +254,6 @@ describe('BB-169: what the build makes of an import is what check makes of it', 
     ['if (false)', "if (false) {\n  import('./gone');\n}\n"],
     ['if (true) ... else', "if (true) console.log(1);\nelse import('./gone');\n"],
     ['false &&', "false && import('./gone');\n"],
-    ['a const that is false', "const DEBUG = false;\nexport const a = DEBUG ? import('./gone') : null;\n"],
-    ['NODE_ENV', "declare const process: { env: Record<string, string> };\nif (process.env.NODE_ENV !== 'production') import('./gone');\n"],
   ])('control: import() that the build drops, %s', async (_what, home) => {
     const root = app(home);
     expect(await build(root)).toEqual([]);

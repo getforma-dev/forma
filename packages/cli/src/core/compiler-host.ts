@@ -19,8 +19,9 @@
 // is the only holder, else when the last holder lets go, and the next call
 // starts a new one. One whose compiler or esbuild failed to load serves no
 // later call at all: Node would give them the same failure (BB-113). Nothing
-// but plain data crosses: requests name an entry, and answers carry findings,
-// the files left unread and the reason a page was skipped. The worker's stdout and stderr are not forwarded (plan section 10;
+// but plain data crosses: requests name an entry, or the entries of one bundle
+// of the pages (bundle.ts), and answers carry findings, the files left unread
+// and the reason a page was skipped, or what that bundle gave. The worker's stdout and stderr are not forwarded (plan section 10;
 // in an MCP session stdout is the JSON-RPC channel).
 //
 // Errors (BB-069): an uncaught exception in the worker never reaches this
@@ -33,7 +34,8 @@
 import { closeSync, existsSync, openSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 import { brokenInstall, CliRefusal, type CliCode } from './codes.js';
-import { catalogueOf, ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type CompilerFacts, type EntryBounds, type OnUnread, type TransformVerdict } from './compiler.js';
+import { BUNDLE_DEADLINE_MS, type BundleRequest, type Bundled } from './bundle.js';
+import { catalogueOf, ENTRY_DEADLINE_MS, errnoOf, noHandleLeft, serviceRefusal, type CompilerFacts, type EntryBounds, type OnUnread } from './compiler.js';
 import type { SsrEntry } from './entries.js';
 import type { RunsIn } from './project.js';
 import type { CatalogueEntry, RawDiagnostic } from './render.js';
@@ -47,7 +49,7 @@ const CLOSE_MS = 2_000;
 export type WorkerRequest =
   | { id: number; kind: 'compiler'; npmDir: string; at?: RunsIn }
   | { id: number; kind: 'entry'; npmDir: string; entry: SsrEntry; deadlineMs: number; at?: RunsIn }
-  | { id: number; kind: 'transform'; npmDir: string; file: string; deadlineMs: number }
+  | { id: number; kind: 'bundle'; request: BundleRequest; at?: RunsIn }
   | { id: number; kind: 'close' };
 
 export type WorkerReply =
@@ -62,7 +64,7 @@ export type WorkerReply =
       /** The errno of the machine's state the bundle stopped on (BB-031). */
       machine?: string;
     }
-  | { id: number; kind: 'transform'; answer: TransformVerdict }
+  | { id: number; kind: 'bundle'; bundled: Bundled }
   | { id: number; kind: 'refusal'; code: CliCode; message: string; next: string[]; detail?: Record<string, unknown>; /** The compiler or esbuild did not load (BB-113). */ load?: true }
   | { id: number; kind: 'failed'; message: string }
   | { id: number; kind: 'closed' }
@@ -75,8 +77,8 @@ type Lost = { kind: 'stalled' } | { kind: 'died'; error: unknown };
 export interface CompilerWorker {
   /** One SSR entry, as checkEntry: its findings, with `onUnread` and `bounds`' callbacks told on this thread. */
   entry(npmDir: string, entry: SsrEntry, onUnread?: OnUnread, bounds?: EntryBounds): Promise<RawDiagnostic[]>;
-  /** What the installed esbuild's transform says of one source file, as transformVerdict (BB-073); 'unknown' when the worker could not say. */
-  transform(npmDir: string, file: string): Promise<TransformVerdict>;
+  /** The bundle of the pages, as bundlePages (bundle.ts); a worker that stalled or died is why there is none. `at` is for the line of a refusal. */
+  bundle(request: BundleRequest, at?: RunsIn): Promise<Bundled>;
   /** Ends the session: the worker stops its esbuild service and goes, once no call holds it. */
   close(): Promise<void>;
 }
@@ -312,25 +314,44 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
         await release(live);
       }
     },
-    async transform(npmDir, file) {
+    async bundle(asked, at) {
+      const deadlineMs = asked.deadlineMs ?? BUNDLE_DEADLINE_MS;
+      /** A worker that could not start, or died: the machine's state by its errno, else a service that did not run. */
+      const lost = (error: unknown): Bundled => {
+        const errno = errnoOf(error);
+        return { kind: 'none', why: noHandleLeft(errno) ? 'machine' : 'service', ...(errno !== undefined ? { errno } : {}) };
+      };
       let live: Live;
       try {
         live = current ??= start();
-      } catch {
-        return { verdict: 'unknown' };
+      } catch (error) {
+        return lost(error);
       }
       live.held++;
       try {
-        const answer = await request(live, { id: nextId++, kind: 'transform', npmDir, file, deadlineMs: ENTRY_DEADLINE_MS }, ENTRY_DEADLINE_MS + WORKER_GRACE_MS);
-        if (answer.kind === 'transform') return answer.answer;
-        // A worker that stalled or died: the file's line says it was not checked, and the answer says the service is lost.
-        if (answer.kind === 'stalled' || answer.kind === 'died') {
-          live.abandoned = true;
-          return { verdict: 'unknown', lost: true };
+        const answer = await request(live, { id: nextId++, kind: 'bundle', request: { ...asked, deadlineMs }, ...(at ? { at } : {}) }, deadlineMs + WORKER_GRACE_MS);
+        switch (answer.kind) {
+          case 'bundle':
+            return answer.bundled;
+          case 'stalled': {
+            // The worker's thread is blocked: nothing it holds is trusted any more.
+            live.abandoned = true;
+            const errno = probe();
+            return errno !== undefined ? { kind: 'none', why: 'machine', errno } : { kind: 'none', why: 'stalled', ms: deadlineMs };
+          }
+          case 'died':
+            live.abandoned = true;
+            return lost(answer.error);
+          case 'refusal':
+            // esbuild is installed and did not load: the refusal that it is for a server-rendered page.
+            if (answer.load) retire(live);
+            throw new CliRefusal(answer.code, answer.message, answer.next, answer.detail);
+          case 'failed':
+            // Not the command's failure: the lint layer says that there is no bundle.
+            return { kind: 'none', why: 'failed' };
+          default:
+            throw new Error('the compiler worker gave an answer forma does not know');
         }
-        // No esbuild to ask (a refusal): the file's line says it was not checked.
-        if (answer.kind === 'refusal' && answer.load) retire(live);
-        return { verdict: 'unknown' };
       } finally {
         await release(live);
       }
