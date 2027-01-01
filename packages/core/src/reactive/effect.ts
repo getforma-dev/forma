@@ -57,10 +57,17 @@ const enum EffectLimit { ReentrantRuns = 100 }
 // writes to signals the effect does not depend on, writes from a nested computed,
 // and a nested effect's self-write never set THIS node's Pending, so they cause
 // no spurious re-run. It also works through batch() (Pending is set at flush).
+//
+// Before each further turn both Pending and Dirty are cleared. A read of the
+// written signal inside the same run adds Dirty to Pending, and the engine
+// marks a running subscriber only while it carries neither: with Dirty left,
+// a write in the second turn went unseen and the effect stopped one turn
+// early, on a value it had not read.
+// Verified by: src/__tests__/flush-ownership.test.ts > "createEffect: a reader that writes what it reads and reads it back runs until it rests (reads back: %s)"
 // ---------------------------------------------------------------------------
 
-// alien-signals ReactiveFlags.Pending (not exported from the package root).
-const enum ReactiveFlag { Pending = 32 }
+// alien-signals ReactiveFlags.Pending and Dirty | Pending (not exported from the package root).
+const enum ReactiveFlag { Pending = 32, Stale = 16 | 32 }
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -162,7 +169,7 @@ export function controlEffect(fn: () => void, sweep: () => void): () => void {
   registerDisposer(dispose);
   stop = internalEffect(() => {
     const node = getActiveSub()!;
-    for (let reentrantRuns = 0; fn(), !disposed && node.flags & ReactiveFlag.Pending; node.flags &= ~ReactiveFlag.Pending) {
+    for (let reentrantRuns = 0; fn(), !disposed && node.flags & ReactiveFlag.Pending; node.flags &= ~ReactiveFlag.Stale) {
       if (++reentrantRuns >= EffectLimit.ReentrantRuns) return reportError(cycle(), 'binding');
     }
     if (disposed) sweep();
@@ -284,7 +291,7 @@ class EffectState implements Owner, EffectNode {
   run(reentrantRuns = 0): void {
     const node = this;
     do {
-      node.flags &= ~ReactiveFlag.Pending;
+      node.flags &= ~ReactiveFlag.Stale;
       const initialThrow = this.initialThrow;
       if (initialThrow) this.initialThrow = false;
       this.clean();

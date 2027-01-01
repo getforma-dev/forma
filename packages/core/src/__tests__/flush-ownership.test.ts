@@ -563,6 +563,47 @@ describe('a helper that is drawing when the write comes', () => {
   });
 });
 
+describe('a reader that is written to while it runs, turn after turn', () => {
+  // The second write is the one that was lost: reading the signal back marks
+  // the running reader in a way that hid every later write from it.
+  it.each([false, true])('createEffect: a reader that writes what it reads and reads it back runs until it rests (reads back: %s)', readsBack => {
+    const [value, setValue] = createSignal(0);
+    const seen: number[] = [];
+    open.push(createRoot(dispose => {
+      createEffect(() => {
+        const now = value();
+        seen.push(now);
+        if (now < 5) { setValue(now + 1); if (readsBack) value(); }
+      });
+      return dispose;
+    }));
+    expect(value()).toBe(5);
+    expect(seen).toEqual([0, 1, 2, 3, 4, 5]);
+    // And it still follows a write from outside.
+    setValue(2);
+    expect(value()).toBe(5);
+    expect(seen.slice(6)).toEqual([2, 3, 4, 5]);
+  });
+
+  it.each([false, true])('createShow: branches that write the condition and read it back are drawn until the signal rests (read back: %s)', readsBack => {
+    const [value, setValue] = createSignal(1);
+    const draws: string[] = [];
+    const branch = (name: string) => () => {
+      draws.push(name);
+      if (value() < 6) { setValue(value() + 1); if (readsBack) value(); }
+      return h('p', null, name);
+    };
+    const host = document.createElement('div');
+    open.push(mount(() => h('div', null, createShow(() => value() % 2 === 0, branch('even'), branch('odd'))), host));
+    expect(value()).toBe(6);
+    expect(draws).toEqual(['odd', 'even', 'odd', 'even', 'odd', 'even']);
+    expect(host.textContent).toBe('even');
+    setValue(3);
+    expect(value()).toBe(6);
+    expect(host.textContent).toBe('even');
+  });
+});
+
 describe('a batch that adoption holds and closes with no owner', () => {
   it('a batch closed with no owner hands nothing of what a function child builds to the root that closed it', () => {
     // A list row is the list's in any case. What a function child builds on a

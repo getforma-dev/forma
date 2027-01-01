@@ -29,11 +29,11 @@
  *   FORMA-338).
  * - A function child returns text only. What it builds on a later run has no
  *   owner of its own (FORMA-558).
- * - The effect of a row never replaces a collection whose rows are drawn again
- *   for a new item: an array with `updateOnItemChange: 'rerender'`, or keyed
- *   rows. Such a write makes new items, a new item draws its row again, and
- *   the new row's effect writes again, with no end. The 100 draws that a helper
- *   allows itself are reported then, and a program that reports anything fails.
+ * - Whatever writes while a page draws, a factory or the effect of a row, only
+ *   ever adds: a number grows, a collection gains a key. Writers outside the
+ *   pages and the steps take back. Otherwise one branch can ask for the other
+ *   for ever. A helper reports such a program after 100 draws, and a program
+ *   that reports anything fails here.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -88,7 +88,7 @@ interface Scope {
   reads: Src;
   /** The factory writes this while it draws. */
   factoryWrite?: { target: Target; value: number; mode: Mode };
-  /** The scope's effect writes this on each run. */
+  /** The scope's effect writes this on each run, from the number it reads. */
   effectWrite?: { target: Target; mode: Mode };
   /** The root is a fragment and not an element. */
   bare: boolean;
@@ -172,7 +172,7 @@ class Program {
       this.stores[target.storeItem]!.set(item.id, item);
     }
   }
-  /** A factory's write never undoes itself: a number only grows, a collection only gains a key. */
+  /** What is written while a page draws never undoes itself: a number only grows, a collection only gains a key. */
   raise(target: Target, n: number): void {
     if ('num' in target) this.nums[target.num]![1](old => Math.max(old, n % 4));
     else if ('keys' in target) this.keys[target.keys]![1](old => old.includes(KEYS[n % 6]!) ? old : [...old, KEYS[n % 6]!]);
@@ -204,10 +204,7 @@ class Program {
   scope(depth: number): Scope {
     const r = this.random, reads = this.src(), scope: Scope = { reads, bare: r.chance(0.15), kids: [] };
     if (this.profile === 'all' && r.chance(0.25)) scope.factoryWrite = { target: this.target(), value: r.int(8), mode: r.pick(MODES) };
-    if (this.profile === 'all' && 'num' in reads && r.chance(0.2)) {
-      const target = this.target(reads.num);
-      if (!('items' in target || 'store' in target)) scope.effectWrite = { target, mode: r.pick(MODES) };
-    }
+    if (this.profile === 'all' && 'num' in reads && r.chance(0.2)) scope.effectWrite = { target: this.target(reads.num), mode: r.pick(MODES) };
     for (let count = r.int(3); count > 0; count--) scope.kids.push(this.spec(depth));
     return scope;
   }
@@ -261,7 +258,7 @@ class Program {
         instance.runs++; this.effectRuns++;
         onCleanup(() => { instance.runs--; });
         const job = scope.effectWrite;
-        if (job) this.write(job.mode, () => this.set(job.target, n + 1));
+        if (job) this.write(job.mode, () => this.raise(job.target, n + 1));
       });
       const job = scope.factoryWrite;
       if (job) this.write(job.mode, () => this.raise(job.target, job.value));
