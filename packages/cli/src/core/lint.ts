@@ -177,7 +177,7 @@ interface FileAnalysis {
   mount: { line: number; column: number } | null;
   /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
   serverFunctions?: Array<{ line: number; column: number }>;
-  /** Every import that it writes out as a plain string, with the place of that string: `import`, `export … from`, import() and require(). */
+  /** Every import whose name it writes out in full, by the value of its strings, with the place of that name: `import`, `export … from`, import() and require(). */
   written?: Array<{ specifier: string; line: number; column: number }>;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
@@ -607,12 +607,15 @@ function knownStart(node: Node): { text: string; whole: boolean } {
   return { text, whole: parts.length > 0 };
 }
 
+/** What an import() or a require() may be given, as far as its text is known (knownStart): esbuild resolves both branches of a condition. */
+function mayBeGiven(node: Node): Array<{ at: Node; text: string; whole: boolean }> {
+  const at = unwrap(node);
+  return at?.type === 'ConditionalExpression' ? [...mayBeGiven(at.consequent), ...mayBeGiven(at.alternate)] : [{ at, ...knownStart(at) }];
+}
+
 /** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts: each has ./ or ../ in front and is not known in full. */
 function patternStarts(node: Node): string[] {
-  const at = unwrap(node);
-  if (at?.type === 'ConditionalExpression') return [...patternStarts(at.consequent), ...patternStarts(at.alternate)];
-  const { text, whole } = knownStart(at);
-  return !whole && /^\.\.?\//.test(text) ? [text] : [];
+  return mayBeGiven(node).flatMap(({ text, whole }) => (!whole && /^\.\.?\//.test(text) ? [text] : []));
 }
 
 /** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
@@ -656,6 +659,8 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
     const options = call.options ?? call.arguments?.[1];
     if (typeof value !== 'string') {
+      // A name that is known in full is written here, though not as one plain string.
+      for (const { at, text, whole } of mayBeGiven(arg)) if (whole) wrote({ value: text, loc: at.loc });
       // In a branch that is not taken as well: esbuild expands a pattern before it drops the code.
       if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const start of patternStarts(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, start });
       return;

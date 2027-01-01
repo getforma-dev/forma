@@ -167,6 +167,28 @@ describe('FORMA-586: a package that is not installed is not the page\'s fault (D
   });
 });
 
+describe('FORMA-642: what a file writes is the value of its strings, not their text', () => {
+  /** Ways to import this name, with an escape in it or none. */
+  const ways = (name: string, escaped: string): Array<[string, string]> => [
+    ['an escape', `import '${escaped}';\n`],
+    ['an escape in an import()', `import(\`${escaped}\`);\n`],
+    ['two strings', `import('${name.slice(0, 4)}' + '${name.slice(4)}');\n`],
+    ['one of two', `import(location.hash ? '${name}' : 'https://example.com/x.js');\n`],
+    ['a string with a type', `import('${name}' as string);\n`],
+  ];
+
+  it.each(ways('left-pad', 'left\\u002dpad'))('a package that is not installed is no finding: %s', async (_what, home) => {
+    const root = lintApp(home);
+    expect(await build(root)).toEqual({ errors: ['Could not resolve "left-pad"'] });
+    expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+  });
+
+  it.each(ways('./gone', './g\\u006fne'))('control: a file that is not there is one: %s', async (_what, home) => {
+    const r = await check(lintApp(home));
+    expect(r.found.map(([code, file, line, , message]) => [code, file, line, message])).toEqual([['CHECK-001', 'admin/src/home/app.tsx', 1, 'Could not resolve "./gone"']]);
+  });
+});
+
 describe('FORMA-586: a name that the file does not write itself', () => {
   const JSX = "import { h } from '@getforma/core';\nexport const view = <p>x</p>;\n";
 
