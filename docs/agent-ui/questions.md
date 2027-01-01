@@ -259,7 +259,32 @@ askPerson(talk, main.querySelector('#question')!);
 | The person says no | The tool does not run, and the agent hears `the person did not allow it` |
 | Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS` |
 
-The server names the tools that a page may answer, in the `Options` of its `Setup`:
+The server has a description of its own of each tool that a page may answer, and a type that the result has to
+read as:
+
+```rust
+/// The tool of the page, as the server describes it. The page offers one of this name.
+fn copy_invitation() -> Tool {
+    Tool {
+        name: "copy_invitation".to_owned(),
+        description: "Copies the invitation to the clipboard of the person".to_owned(),
+        parameters: Some(
+            json!({ "type": "object", "properties": { "text": { "type": "string" } }, "required": ["text"] }),
+        ),
+        ..Tool::default()
+    }
+}
+
+/// What the tool may give back. A result that does not read as this refuses its request.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Copied {
+    #[allow(dead_code)]
+    copied: bool,
+}
+```
+
+Both go into the `Options` of its `Setup`:
 
 ```rust
 options: Options {
@@ -269,11 +294,9 @@ options: Options {
 },
 ```
 
-`DefaultTrustPolicy` and `result_reads_as` are of `forma_ag_ui`. `copy_invitation()` gives a `Tool` of
-`forma_ag_ui::types` with the name, a description and the parameters in the server's own words, and `Copied` is a
-struct with the one member `copied`. Both stand in [`questions.rs`](../../crates/forma-a2ui/tests/guides/questions.rs),
-as does `is_a_day` from above. A result for a call that the server never
-made, a second result, and one that does not read as `Copied` are not taken.
+`Tool` is of `forma_ag_ui::types`, `DefaultTrustPolicy` and `result_reads_as` are of `forma_ag_ui`, and `is_a_day`
+from above stands in [`questions.rs`](../../crates/forma-a2ui/tests/guides/questions.rs). A result for a call that the
+server never made, a second result, and one that does not read as `Copied` are not taken.
 
 The agent calls the tool with three lines on the run, and only when this page offers it:
 
