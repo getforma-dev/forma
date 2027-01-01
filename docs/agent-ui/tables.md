@@ -74,7 +74,7 @@ and has to come after it. There are two ways, and one of them is for both sheets
 
 | Way | What you write |
 |---|---|
-| The page imports them | `import '@getforma/a2ui/basic.css';` and then `import '@getforma/a2ui-data/data.css';` in the script of the page. The build links them to the page, before your own stylesheet. `basic.css` then leaves `input` of `cssEntries` |
+| Import them in the page | `import '@getforma/a2ui/basic.css';` and then `import '@getforma/a2ui-data/data.css';` in the script of the page. The build links them to the page, before your own stylesheet. `basic.css` then leaves `input` of `cssEntries` |
 | One file, which is one request. The starter does this | `'node_modules/@getforma/a2ui-data/dist/data.css'` in `input` of `cssEntries`, after `basic.css` and before your own |
 
 **The page.** Its script names the catalog beside the first one:
