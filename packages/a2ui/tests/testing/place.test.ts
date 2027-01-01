@@ -6,8 +6,8 @@ import { resolve } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { scriptAgent } from '../../../ag-ui/src/testing.js';
 import { createBasicCatalog } from '../../src/basic.js';
-import { conversation } from '../../src/conversation.js';
-import { paint, servedPlace } from '../../src/testing.js';
+import { conversation, tellPerson } from '../../src/conversation.js';
+import { paint, refused, servedPlace } from '../../src/testing.js';
 
 const basicCatalog = createBasicCatalog();
 afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ''; });
@@ -52,4 +52,27 @@ it('a conversation reads it as the place of a server: the thread, the label, and
   expect((await quiet.talk.opened).kind).toBe('done');
   expect([quiet.talk.threadId, quiet.agent.requests.length]).toEqual(['shelf.1f', 0]);
   quiet.talk.dispose();
+});
+
+it('`refused` is what `turn.refuse` of the server sends: the outcome of the page has the code, and the person reads the sentence for it', async () => {
+  // The name and the shape, as the server's own code has them.
+  const server = readFileSync(resolve(import.meta.dirname, '../../../../crates/forma-a2ui/src/conversation.rs'), 'utf8');
+  const event = refused('SHELF_FULL');
+  expect(event).toEqual({ type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'SHELF_FULL' } });
+  expect(server).toContain(`pub const REFUSED: &str = "${event.name}";`);
+  expect(server).toContain('json!({ "version": 1, "code": code })');
+
+  document.body.innerHTML = `<main>${servedPlace('shelf', { screen: false })}<p id="notice" role="status"></p></main>`;
+  const agent = scriptAgent([refused('SHELF_FULL')], [refused('NOT_ON_SUNDAYS')], []);
+  vi.stubGlobal('fetch', agent.fetch);
+  const notice = document.querySelector('#notice')!;
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place]'), tell: tellPerson(notice, { codes: { SHELF_FULL: 'The shelf is full. Take one off first.' } }) });
+  expect(await talk.say('one more')).toMatchObject({ kind: 'refused', code: 'SHELF_FULL' });
+  expect(notice.textContent).toBe('The shelf is full. Take one off first.');
+  // A code that the page has no sentence for, and a run that refused nothing.
+  expect(await talk.say('one more')).toMatchObject({ kind: 'refused', code: 'NOT_ON_SUNDAYS' });
+  expect(notice.textContent).toBe('That was not done.');
+  expect((await talk.say('one more')).kind).toBe('done');
+  expect(notice.textContent).toBe('');
+  talk.dispose();
 });

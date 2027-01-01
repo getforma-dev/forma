@@ -6,7 +6,7 @@
 // later one sends everything again.
 import {
   activities, createAgUiClient, interrupts, resume, selectInterrupts, snapshots, text,
-  type AgUiClient, type EventFamily, type Message, type ResumeEntry, type RunRequest, type RunResult,
+  type AgUiClient, type EventFamily, type Limits, type Message, type ResumeEntry, type RunRequest, type RunResult,
 } from '@getforma/ag-ui';
 import type { Served } from '../adopt/surfaces.js';
 import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
@@ -26,7 +26,7 @@ import type { PageTools } from './tools.js';
  * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
  * - `busy`, `asked`: the agent has nothing of it. Another request is under way, or the server has one. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
- * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same.
+ * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same. So it is for what answers a question of the agent (`talk.answer`) when its request failed and no server refused it with a status from 400 to 499: no network, a server that is down. `code` and `status` say what came.
  * - `failed`: the agent did not get it, or it stopped with an error, or the page could not read its answer to the end: then `result.failure.kind` is neither `http` nor `network`, and it may have done a part or all of it. `code` and `status` say why, where the server did. `TOOL_ROUNDS`, for an agent that called the page's tools again and again, has no `result`, and has `afterTool`.
  * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything.
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
@@ -95,11 +95,20 @@ export interface ConversationOptions {
   tools?: PageTools;
   /** A `fetch` of your own, as for a header with each request. */
   fetch?: typeof fetch;
+  /**
+   * The caps of the client, as `createAgUiClient` takes them: each number that is named here in place of its default.
+   * `responseTimeoutMs` is how long one request may take, whatever came until then: five minutes, and then the page
+   * ends it and the outcome is `cut`. An agent that needs longer says so here. A number that is no positive whole
+   * one throws a `RangeError`, as the client does.
+   */
+  limits?: Partial<Limits>;
 }
 
 export interface Conversation {
   /** The thread that every request names. Empty when the page has none. */
   readonly threadId: string;
+  /** What the application calls the frame around each surface: `label` of the options, or else the one that the server wrote into the place. `askPerson` and `askYesOrNo` name their question with it. */
+  readonly label?: string | undefined;
   /** The words that the conversation was given, which `askPerson` draws its forms with. */
   readonly messages?: Messages | undefined;
   /** What a person says in words. Until it gives `done`, the words are the page's to keep. */
@@ -144,11 +153,11 @@ function iconsOf({ components }: Catalog): string[] {
 
 /**
  * Opens the conversation of a page. Call it once, from the page's entry, before anything else of the page starts: it
- * takes over what the server drew. It does not throw: what is wrong with the page is told to the person through
- * `tell`, and reported to the developer.
+ * takes over what the server drew. It does not throw, but for a number in `limits` that is none: what is wrong with
+ * the page is told to the person through `tell`, and reported to the developer.
  */
 export function conversation(options: ConversationOptions): Conversation {
-  const { place, tools } = options;
+  const { place, tools, limits } = options;
   /** What is wrong with the page, for the developer. */
   const report = (what: string): void => globalThis.reportError?.(new Error(`conversation: ${what}`));
   // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
@@ -183,7 +192,7 @@ export function conversation(options: ConversationOptions): Conversation {
       if (isAsked) conversation.replace(conversation.all().filter(({ id }) => !brought.some(each => each.id === id)));
     },
   };
-  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), unheard, ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }) });
+  const client = createAgUiClient({ url: options.url, families: [text(), activities(), snapshots(), interrupts(), unheard, ...(tools ? [tools.family] : [])], ...(options.fetch && { fetch: options.fetch }), ...(limits && { limits }) });
   const { store } = client;
   const bridge = createSurfaceBridge(processor);
   const label = options.label ?? mark?.getAttribute('data-label') ?? undefined;
@@ -267,8 +276,12 @@ export function conversation(options: ConversationOptions): Conversation {
     if (!hasStarted) tellBridge();
     if (result.status !== 'finished') lastRun = undefined;
     else if (!asks.replay) lastRun = runId;
-    const { status, failure: { code, status: http } = {} } = result;
-    const kind = status === 'finished' ? (isAsked && !asks.paint ? 'asked' : refused === undefined ? 'done' : 'refused') : status === 'truncated' || status === 'aborted' ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
+    const { status, failure: { code, status: http = 0 } = {} } = result;
+    // Cut: the answer broke off, or the page ended it, so the run is neither finished, nor failed, nor refused. And an
+    // answer to a question whose request was refused by no server. It allows what may not be undone, so nobody is told
+    // to send it again on a guess: only a status from 400 to 499 says that nothing was taken.
+    const isCut = status !== 'failed' && (status !== 'rejected' || (more.resume && !(http >= 400 && http < 500)));
+    const kind = status === 'finished' ? (isAsked && !asks.paint ? 'asked' : refused === undefined ? 'done' : 'refused') : isCut ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What the agent did not take is still the person's, also when the server drew the screen again without it. Not
     // after an answer that broke off: the agent may have taken it.
     if (kind !== 'done' && kind !== 'cut') typed ??= carried;
@@ -281,7 +294,7 @@ export function conversation(options: ConversationOptions): Conversation {
       field.dispatchEvent(new Event('input', { bubbles: true }));
     }
     const why = refused ?? code;
-    return { kind, ...(why !== undefined && { code: why }), ...(http !== undefined && { status: http }), result };
+    return { kind, ...(why !== undefined && { code: why }), ...(http && { status: http }), result };
   };
 
   /** Says what an earlier run left unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write it in the run after. */
@@ -325,13 +338,16 @@ export function conversation(options: ConversationOptions): Conversation {
   };
   const stopActions = processor.onAction(action => void send({ action }));
   // Without what reads a pattern a right value is marked as wrong for good, and only a new page asks for the file again.
-  const stopReports = processor.onReport(({ isFileMissing }) => { if (isFileMissing) told({ kind: 'missing' }); });
+  /** What was told of a file that did not come. */
+  let lacks: Outcome | undefined;
+  const stopReports = processor.onReport(({ isFileMissing }) => { if (isFileMissing) lacks = told({ kind: 'missing' }); });
 
   /** Waits for the takeover, and brings what the document did not: the rest of the thread, or all of it. */
   const open = async (): Promise<Outcome> => {
     await taking;
     if (dead || isDisposed) return told({ kind: 'missing' });
-    if (!isBehind()) return { kind: 'done' };
+    // Told, so that what a press or a sentence was told while the page waited for a file goes: the door is open now.
+    if (!isBehind()) return told(lacks ?? { kind: 'done' });
     let came = await once({ replay: true });
     for (let wait = 200; came.kind === 'busy' && !isDisposed; wait = Math.min(2 * wait, 5_000)) {
       told({ kind: 'waiting' });
@@ -351,6 +367,7 @@ export function conversation(options: ConversationOptions): Conversation {
 
   return {
     threadId,
+    label,
     messages: options.messages,
     send,
     say: words => send({}, { messages: [...store.conversation(), { id: crypto.randomUUID(), role: 'user', content: words }] }),

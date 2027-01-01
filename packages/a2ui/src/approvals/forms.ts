@@ -79,6 +79,8 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
   let isSending = false;
   let isReady = false;
   let isGone = false;
+  /** Whether the agent may have an answer to what is asked now. Once that is so, no later request of the page makes it certain again that it has none. */
+  let isOut = false;
   let settles: ReturnType<typeof setTimeout> | undefined;
   let ends: ReturnType<typeof setTimeout> | undefined;
 
@@ -90,6 +92,8 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     if (key) sayWords(sentence, questionWords(key, messages, { label: name }));
     else sentence.replaceChildren();
   };
+  /** How it stands with what is open. The server takes all answers of a request or none, so they are lost together. When the time of every question is over, nobody is waited for. */
+  const waits = ([first]: readonly PendingInterrupt[]): MessageKey => (first?.lost ? 'lost' : shown.every(({ isOver }) => isOver) ? 'expired' : isOut ? 'unsure' : 'asked');
   const write = ({ id }: Question, path: string, value: Json): void => processor.surface(id)?.dataModel.set(path, value);
 
   /** The form as it stands now. Its texts are drawn as they are written, so what `isNamed` reads is what a person sees. */
@@ -157,6 +161,8 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
       question.isOver = true;
       keep(question);
     }
+    // The sentence above the forms is the one that is read out, so it says the end too, when nobody is waited for any more.
+    if (over.length > 0) tell(waits(open));
     // Text that is no date never ends, as in the client, and a time that is over and did not count needs no timer.
     const next = Math.min(...open.map(({ expiresAt = '' }) => Date.parse(expiresAt)).filter(end => end > now));
     if (next < Infinity) ends = setTimeout(expire, Math.min(next - Date.now(), LONGEST));
@@ -208,12 +214,16 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     if (isGone) return;
     isSending = false;
     const isDone = result?.status === 'finished';
-    const { code = '' } = result?.failure ?? {};
+    const { code = '', status = 0 } = result?.failure ?? {};
+    // Only a server that refused the request before any run took nothing for certain, and a request that never went
+    // out: then `answer` gave nothing, or threw. That says nothing of an answer that was sent before.
+    isOut = !isDone && (isOut || (!!result && (status < 400 || status > 499)));
     // The run may have asked something else since, and that is not to be written over.
     for (const question of shown) if (isDone || question === last) keep(question);
-    const isLate = expire() || code === 'INTERRUPT_EXPIRED';
+    // The end of one of several questions is not the news here: another one still waits.
+    const isLate = (expire() && told === 'expired') || code === 'INTERRUPT_EXPIRED';
     const open = untrack(questions);
-    if (open.length > 0) tell(isDone || open[0]?.lost ? waits(open) : isLate ? 'expired' : 'unsent');
+    if (open.length > 0) tell(isDone || open[0]?.lost ? waits(open) : isLate ? 'expired' : isOut ? 'unsure' : 'untaken');
     // That it was sent is said while the agent works on it. Then the page shows what came of it.
     else tell(ELSEWHERE.test(code) ? 'answered' : undefined);
     arm();
@@ -238,6 +248,7 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
   const ask = (now: readonly PendingInterrupt[]): void => {
     for (const { id } of shown) processor.processMessages({ version: '1.0', deleteSurface: { surfaceId: id } });
     asked = timeless(now);
+    isOut = false;
     let inputs = 0;
     shown = (now.length > MAX_SURFACES ? [now] : now.map(each => [each])).map((interrupts): Question => {
       const [first, second] = interrupts;
@@ -326,6 +337,4 @@ export function openForms(
 
 /** To tell whether two are the same question. Whether its time counts changes with the clock, and when a run has its answer. */
 const timeless = (interrupts: readonly PendingInterrupt[]): PendingInterrupt[] => interrupts.map(each => ({ ...each, expired: false }));
-/** How it stands with what is open. The server takes all answers of a request or none, so they are lost together. */
-const waits = ([first]: readonly PendingInterrupt[]): MessageKey => (first?.lost ? 'lost' : 'asked');
 const cancelled = ({ id }: PendingInterrupt): ResumeEntry => ({ interruptId: id, status: 'cancelled' });

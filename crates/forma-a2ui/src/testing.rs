@@ -51,6 +51,8 @@ pub struct SurfacePage {
     sure: Option<String>,
     /// The code with which the last run said that something was not done.
     refused: Option<String>,
+    /// The code with which the last run ended in an error.
+    failed: Option<String>,
 }
 
 /// The name of the custom event with which a conversation says that something was not done: `conversation::REFUSED`.
@@ -76,6 +78,7 @@ impl SurfacePage {
             drawn: BTreeMap::new(),
             sure: None,
             refused: None,
+            failed: None,
         }
     }
 
@@ -111,6 +114,15 @@ impl SurfacePage {
         self.refused.as_deref()
     }
 
+    /// The code with which the last run ended in an error, such as `REPLY_FAILED` when `reply` gave an error, and
+    /// `None` when it came to its end. Such a run is no error of [`run`](Self::run): it started, and the page has
+    /// what it sent until then. An error that names no code gives an empty one. The reason is what `failed` of your
+    /// conversation is told, so print it there, and the output of the test has it.
+    #[must_use]
+    pub fn failed(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+
     /// Sends a request with what the page says about its surfaces, and shows what comes back.
     ///
     /// # Errors
@@ -125,6 +137,7 @@ impl SurfacePage {
         self.speak(&mut input);
         self.sure = None;
         self.refused = None;
+        self.failed = None;
         let events = self.page.run(input).await?;
         self.show(&events);
         Ok(events)
@@ -323,6 +336,9 @@ impl SurfacePage {
             match event {
                 Event::Custom(event) if event.name == REFUSED => {
                     self.refused = event.value["code"].as_str().map(str::to_owned);
+                }
+                Event::RunError(event) => {
+                    self.failed = Some(event.code.clone().unwrap_or_default())
                 }
                 Event::ActivitySnapshot(event) if event.activity_type == ACTIVITY => {
                     let messages = event.content.get(OPERATIONS).and_then(Value::as_array);

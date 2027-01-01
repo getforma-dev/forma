@@ -145,8 +145,8 @@ test.describe('a page in another language, written from right to left', () => {
     expect(await page.evaluate(() => app.say('ask'))).toBe('done');
     const question = page.locator('#question');
     await expect(question.getByRole('button', { name: SAYS.send!, exact: true })).toBeVisible();
-    // The forms have no place of a server, so their label is that of the words.
-    await expect(question).toContainText(SAYS.asked!.replace('{label}', SAYS.label!));
+    // The forms stand under the label of the conversation, which the server wrote into the place: one name on the page.
+    await expect(question).toContainText(SAYS.asked!.replace('{label}', 'עוזר'));
     // A form takes no press for half a second after it came.
     await expect(async () => {
       await question.getByRole('button', { name: SAYS.send!, exact: true }).click();

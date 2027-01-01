@@ -8,7 +8,7 @@ use forma_a2ui::testing::SurfacePage;
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{ResumeEntry, ResumeEntryStatus as Status, RunAgentInput};
 
-use crate::kit::{kinds, refused};
+use crate::kit::{kinds, refused, Hiccup};
 
 const GUIDE: &str = include_str!("../../../../docs/agent-ui/questions.md");
 
@@ -34,7 +34,9 @@ mod smallest {
 
         async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
             // The answer. What to cancel is what this server kept with the question, and only the yes is the page's.
-            if let Some(answer) = turn.input.answers().first() {
+            // It can come a second time, from a page that did not hear of the run which took it: a room that is
+            // gone is cancelled already, so nothing is done twice.
+            if let Some(answer) = turn.answers().into_iter().next().cloned() {
                 let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
                 if let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) {
                     turn.state.bookings.retain(|booking| booking.room != room);
@@ -96,12 +98,17 @@ struct Booking {
 #[serde(deny_unknown_fields)]
 struct Desk {
     bookings: Vec<Booking>,
+    /// The last of the questions that were answered last. Their answers can come a second time, and are then not
+    /// acted on again.
+    #[serde(default)]
+    answered: String,
 }
 
 impl Default for Desk {
     fn default() -> Self {
         let booking = |room: &str, day: &str, people| Booking { room: room.to_owned(), day: day.to_owned(), people };
-        Self { bookings: vec![booking("Room 1", "2027-01-12", 4), booking("Room 2", "2027-01-14", 6)] }
+        let bookings = vec![booking("Room 1", "2027-01-12", 4), booking("Room 2", "2027-01-14", 6)];
+        Self { bookings, answered: String::new() }
     }
 }
 
@@ -261,8 +268,13 @@ impl Conversation for Clerk {
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         // The answers: one for each question that was open, in the order in which they were asked.
-        let answers = turn.input.answers().to_vec();
-        if !answers.is_empty() {
+        let answers: Vec<Answer> = turn.answers().into_iter().cloned().collect();
+        if let Some(last) = answers.last().map(|answer| answer.interrupt.id.clone()) {
+            // A page that did not hear of the run which took its answers sends them again. What `show` saved says
+            // whether that run did its work: the question that was answered last.
+            if turn.state.answered == last {
+                return Ok(());
+            }
             let mut booked = None;
             for answer in &answers {
                 match answer.interrupt.reason.as_str() {
@@ -270,6 +282,7 @@ impl Conversation for Clerk {
                     _ => booked = book(turn, answer).await?,
                 }
             }
+            turn.state.answered = last;
             turn.show().await?;
             return match booked {
                 Some(booking) => invite(turn, &booking).await,
@@ -347,6 +360,8 @@ struct Served<C: Conversation<Owner = You>> {
     router: Router,
     audit: Audit,
     written: Written,
+    /// Where the threads are, which a test can disturb.
+    store: Arc<Hiccup>,
 }
 
 impl<C: Conversation<Owner = You, State = Desk>> Served<C> {
@@ -354,12 +369,13 @@ impl<C: Conversation<Owner = You, State = Desk>> Served<C> {
         let written = Written::default();
         let audit = record(written.clone());
         let own = audit.clone();
-        let talk = crate::kit::with_setup(&crate::kit::page(), |setup| {
+        let store = Arc::new(Hiccup::default());
+        let talk = crate::kit::with_setup_on(&crate::kit::page(), Arc::clone(&store), |setup| {
             Conversations::new(app, with_record_and_tool(setup, own))
         });
         let talk = talk.expect("it starts");
         let router = Router::new().route("/agent", talk.agent());
-        Self { talk, router, audit, written }
+        Self { talk, router, audit, written, store }
     }
 
     /// A tab on the thread `rooms`, which offers the tool of the guide or does not.
@@ -489,6 +505,84 @@ async fn a_question_with_fields_brings_what_was_entered_and_the_server_checks_it
     tab.run(tab.pressing("desk", "book")).await.unwrap();
     let events = tab.run(tab.answering(&Status::Resolved, Some(&entered))).await.unwrap();
     assert_eq!(refused(&events), ["NO_ROOM_FREE"]);
+}
+
+/// The answers to what `asks` brings up come three times: in a run that fails where `show` saves, then again, and then
+/// once more. `done` are the rooms that are booked when the work is done.
+async fn comes_again<C: Conversation<Owner = You, State = Desk>>(
+    server: &Served<C>,
+    asks: impl FnOnce(&SurfacePage) -> RunAgentInput,
+    entered: Option<&Value>,
+    done: &[&str],
+) {
+    let mut tab = server.tab(false).await;
+    tab.run(asks(&tab)).await.unwrap();
+    let yes = tab.answering(&Status::Resolved, entered);
+    let again = |tab: &SurfacePage| {
+        let mut request = tab.request();
+        request.resume.clone_from(&yes.resume);
+        request
+    };
+
+    // The run that takes the answer fails where `show` saves: nothing is done, and the thread has the answer.
+    server.store.fail_save(2);
+    let events = tab.run(yes.clone()).await.unwrap();
+    assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_ERROR"));
+    assert_eq!(tab.failed(), Some("THREAD_NOT_SAVED"));
+    assert_eq!(server.booked().await, ["Room 1", "Room 2"]);
+
+    // The person sends it again, and it does its work now.
+    crate::kit::open(&mut tab).await;
+    let events = tab.run(again(&tab)).await.unwrap();
+    assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_FINISHED"));
+    assert_eq!(tab.failed(), None);
+    assert_eq!(server.booked().await, done, "the second answer did what the first one allowed");
+
+    // And once more, from a page that did not hear of that run: nothing is done a second time.
+    let events = tab.run(again(&tab)).await.unwrap();
+    assert!(refused(&events).is_empty(), "nothing is tried, so nothing is refused");
+    assert_eq!(server.booked().await, done, "no second booking, and nothing else cancelled");
+}
+
+#[tokio::test]
+async fn answers_that_come_again_do_their_work_after_a_run_that_failed_and_nothing_when_it_was_done() {
+    // A yes to cancel Room 2, for the first agent of the guide.
+    let cancels = |tab: &SurfacePage| tab.raising("desk", "cancel", "action", "/bookings/1");
+    comes_again(&Served::start(smallest::Clerk), cancels, None, &["Room 1"]).await;
+    // A booking with its fields, for the whole one: a second one would take the next free room.
+    let entered = json!({ "day": "2027-02-03", "people": 5 });
+    let books = |tab: &SurfacePage| tab.pressing("desk", "book");
+    comes_again(&Served::start(clerk()), books, Some(&entered), &["Room 1", "Room 2", "Room 3"]).await;
+    assert!(flat().contains("`turn.answers()`"));
+}
+
+#[tokio::test]
+async fn an_invitation_that_was_lost_with_its_run_is_not_offered_again_and_the_room_is_booked_once() {
+    let server = Served::start(clerk());
+    let mut tab = server.tab(true).await;
+    tab.run(tab.pressing("desk", "book")).await.unwrap();
+    let yes = tab.answering(&Status::Resolved, Some(&json!({ "day": "2027-02-03", "people": 5 })));
+    // The answer and the booking are saved, and the run breaks off with the call of the tool.
+    server.store.fail_save(3);
+    let events = tab.run(yes.clone()).await.unwrap();
+    assert!(kinds(&events).iter().any(|kind| kind == "TOOL_CALL_START"), "{:?}", kinds(&events));
+    assert_eq!(tab.failed(), Some("THREAD_NOT_SAVED"));
+    assert_eq!(server.booked().await, ["Room 1", "Room 2", "Room 3"]);
+
+    // The same answer again: the person has the screen with the room, and nothing is booked or called.
+    crate::kit::open(&mut tab).await;
+    let mut again = tab.request();
+    again.resume = yes.resume;
+    let events = tab.run(again).await.unwrap();
+    assert_eq!(tab.failed(), None);
+    // No room is free any more, so a second booking would show as a refusal and not as a room.
+    assert!(refused(&events).is_empty(), "nothing is tried, so nothing is refused");
+    assert!(!kinds(&events).iter().any(|kind| kind == "TOOL_CALL_START"), "{:?}", kinds(&events));
+    assert!(tab.calls().is_empty());
+    assert_eq!(server.booked().await, ["Room 1", "Room 2", "Room 3"]);
+    assert_eq!(tab.surface("desk").data()["bookings"][2]["line"], "Room 3 on 2027-02-03, for 5");
+    assert!(flat()
+        .contains("the same answer again leaves the person with the room on the screen, and without the invitation."));
 }
 
 #[tokio::test]

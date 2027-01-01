@@ -39,7 +39,10 @@ const QUESTIONS = {
   sending: 'Your answer is being sent.',
   /** Until the run that took the answer has ended. */
   sent: 'Your answer was sent.',
-  unsent: 'This did not work. You can send your answer again.',
+  /** The server refused the request before any run: nothing was done with the answer. Why, and what to do, is said beside it. */
+  untaken: 'Your answer was not taken.',
+  /** Every other failure: a network that failed, an answer that broke off, a run that failed. The agent may have the answer, and may have acted on it. */
+  unsure: 'It is not certain that your answer arrived. Look at the page before you send it again.',
   answered: 'This was answered already.',
   /** Stands above a question whose answer the server left out, because it does not know the question any more. */
   lost: 'This question is not open any more, so your answer did not count.',

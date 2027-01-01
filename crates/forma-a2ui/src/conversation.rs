@@ -76,9 +76,9 @@ use axum::response::IntoResponse;
 use axum::routing::{post, MethodRouter};
 use forma_ag_ui::types::{Interrupt, Message, ToolMessage, UserMessageContent};
 use forma_ag_ui::{
-    BoxFuture, DefaultTrustPolicy, Owner, Rejection, Run, RunEndpoint, RunError, RunRequest,
-    RunStream, SequenceError, StoreError, Stored, Thread, ThreadSink, ThreadSinkError, ThreadStore,
-    TrustedInput,
+    Answer, BoxFuture, DefaultTrustPolicy, Owner, Rejection, Run, RunEndpoint, RunError,
+    RunRequest, RunStream, SequenceError, StoreError, Stored, Thread, ThreadSink, ThreadSinkError,
+    ThreadStore, TrustedInput,
 };
 use forma_server::{PageResponse, RawHtml, RenderCtx, RenderError};
 use ring::digest::{digest, SHA256};
@@ -523,6 +523,20 @@ impl<C: Conversation> Turn<'_, C> {
         }
     }
 
+    /// The answers to what the agent asked, in the order in which it asked: those that the thread waited for, and
+    /// those of an earlier run that the page sends again, because it did not hear of that run. Each comes with the
+    /// question as this server kept it. Take what to do from there, and only the decision from the entry.
+    ///
+    /// That earlier run may have done what its answers allow, or a part of it, or nothing: it is stopped when the
+    /// page goes away. So look at your own state, which [`show`](Self::show) saved, and do what is missing. Where
+    /// the state cannot say it, keep the id of the question with what was done: an id is used once on a thread.
+    /// `turn.input.answers()` and `turn.input.repeated_answers()` have the two kinds apart.
+    #[must_use]
+    pub fn answers(&self) -> Vec<&Answer> {
+        let again = self.input.repeated_answers();
+        self.input.answers().iter().chain(again).collect()
+    }
+
     /// A press that was not taken: on something that this thread does not offer now, such as a button of a page
     /// that was open while the server started again. Do nothing of it. The conversation sends the screen as it is,
     /// tells the person, and says it in the log.
@@ -730,7 +744,7 @@ impl<C: Conversation> Turn<'_, C> {
     }
 
     /// Asks the person something. The run then ends with the questions, and the next request brings the answers:
-    /// `turn.input.answers()`. Until then the thread takes nothing else.
+    /// [`answers`](Self::answers). Until then the thread takes nothing else.
     pub fn ask(&mut self, questions: impl IntoIterator<Item = Interrupt>) {
         self.questions.extend(questions);
     }

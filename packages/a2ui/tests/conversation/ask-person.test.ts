@@ -3,7 +3,7 @@
 // from modules of its own, as tests/functions/late-file.test.ts does, and decides how that file comes: at once, later,
 // or not at all.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Answer, ScriptStep } from '../../../ag-ui/src/testing.js';
+import { cut, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import type { AskOptions as Options, Outcome } from '../../src/conversation.js';
 import { create, label, snapshot, type Fields } from '../bridge/support.js';
 
@@ -31,7 +31,7 @@ const reported: string[] = [];
  * A page whose agent is the script, with `askPerson` in the element of the question. `file` says how the forms come:
  * at once, after `arrive()`, or never because the page cannot get them.
  */
-async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?: Options, catalogsOf?: (all: Basic) => unknown[]) {
+async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?: Options, catalogsOf?: (all: Basic) => unknown[], more: { markup?: string; label?: string } = {}) {
   vi.resetModules();
   let arrive = (): void => {};
   const held = new Promise<void>(resolve => { arrive = resolve; });
@@ -51,7 +51,7 @@ async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?
   const { askPerson, conversation, tellPerson } = await import('../../src/conversation.js');
   const basic: Basic = await import('../../src/basic.js');
   const { scriptAgent } = await import('../../../ag-ui/src/testing.js');
-  document.body.innerHTML = MARKUP;
+  document.body.innerHTML = more.markup ?? MARKUP;
   const agent = scriptAgent(...answers);
   vi.stubGlobal('fetch', agent.fetch);
   vi.stubGlobal('reportError', (error: unknown) => { reported.push(String((error as Error).message ?? error)); });
@@ -60,7 +60,7 @@ async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?
   const told: Outcome[] = [];
   const say = tellPerson(document.querySelector('#notice')!);
   const catalogs = (catalogsOf?.(basic) ?? [basic.basicCatalog]) as Parameters<typeof conversation>[0]['catalogs'];
-  const talk = conversation({ url: '/agent', catalogs, place: document.querySelector('[data-forma-place]'), tell: outcome => { told.push(outcome); say(outcome); } });
+  const talk = conversation({ url: '/agent', catalogs, place: document.querySelector('[data-forma-place]'), ...(more.label !== undefined && { label: more.label }), tell: outcome => { told.push(outcome); say(outcome); } });
   const stop = askPerson(talk, question, options);
   /** Until every turn that the file's arrival takes is over. The test runner brings a module in several of them. */
   const settled = async (): Promise<void> => { for (let turn = 0; turn < 10; turn += 1) await new Promise(resolve => setImmediate(resolve)); };
@@ -83,6 +83,8 @@ async function open(file: 'there' | 'held' | 'gone', answers: Answer[], options?
     arrive: async (bare = false): Promise<void> => { isArriving = true; arrive(); await came(bare); },
     /** What the page says in the place of the forms, and the form's own sentence. */
     sentence: (): string => question.querySelector(':scope > [role=status]')?.textContent ?? '',
+    /** What `tellPerson` wrote beside the question. */
+    notice: (): string => document.querySelector('#notice')!.textContent ?? '',
     asked: (): string => question.querySelector('.a2ui-questions-text')?.textContent ?? '',
     presses: (): string[] => buttons().map(button => button.textContent ?? ''),
     press(words: string): void {
@@ -186,6 +188,25 @@ describe('any question of an agent, in one call', () => {
     await vi.waitFor(() => expect(page.frames()).toHaveLength(0));
     expect(page.answers()).toEqual([[{ interruptId: 'q1', status: 'cancelled' }]]);
     page.talk.dispose();
+  });
+
+  it('the form has the label of the conversation, which the server wrote into the place or the page gave, and nobody says it twice', async () => {
+    const DESK = MARKUP.replace('data-label="Assistant"', 'data-label="Front desk"');
+    const named = async (more: Parameters<typeof open>[4], options?: Options, questions = [YES]) => {
+      const page = await open('there', [asks(...questions)], options, undefined, more);
+      const says = [page.asked(), ...page.frames().map(frame => frame.getAttribute('aria-label'))];
+      page.talk.dispose();
+      vi.doUnmock(FORMS);
+      return says;
+    };
+    // As the guide has it: `askPerson(talk, element)`, and a label that only the server's `Setup` names.
+    expect(await named({ markup: DESK })).toEqual(['Front desk is waiting for your answer.', 'Front desk']);
+    expect(await named({ markup: DESK }, undefined, [YES, { id: 'q2', message: 'And the cellar?' }])).toEqual(['Front desk is waiting for your answer.', 'Front desk: question 1 of 2', 'Front desk: question 2 of 2']);
+    // The page's own label for the conversation goes before the server's, and one for the question alone before both.
+    expect(await named({ markup: DESK, label: 'Shelf' })).toEqual(['Shelf is waiting for your answer.', 'Shelf']);
+    expect(await named({ markup: DESK, label: 'Shelf' }, { label: 'A question' })).toEqual(['A question is waiting for your answer.', 'A question']);
+    // A place without a label, and a page that gives none: the word of the package.
+    expect(await named({ markup: MARKUP.replace(' data-label="Assistant"', '') })).toEqual(['Assistant is waiting for your answer.', 'Assistant']);
   });
 
   it('the label, the words of the forms and the words of the wait are what the page chooses', async () => {
@@ -448,4 +469,217 @@ describe('the focus and a form', () => {
     expect([page.presses(), document.activeElement === page.question]).toEqual([['Approve', 'Decline'], true]);
     page.talk.dispose();
   });
+});
+
+/** The sentences that an answer can end with. Beside the question: `tellPerson`. Above the form: the forms' own. */
+const SAYS = {
+  untaken: 'Your answer was not taken.',
+  unsure: 'It is not certain that your answer arrived. Look at the page before you send it again.',
+  reload: 'Load the page again',
+  look: 'Look at the page before you try again.',
+};
+
+describe('what stands beside the question and above the form after an answer, on one page', () => {
+  const refuse = (status: number, code?: string, headers: Record<string, string> = {}): Response =>
+    new Response(code === undefined ? null : JSON.stringify({ error: 'no', code }), { status, headers: { ...(code !== undefined && { 'Content-Type': 'application/json' }), ...headers } });
+  const redirected = (status = 200): Response => {
+    const response = new Response('<h1>A page</h1>', { status, headers: { 'Content-Type': 'text/html' } });
+    Object.defineProperty(response, 'redirected', { value: true });
+    return response;
+  };
+  const said = { type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' };
+  const failed = (code?: string): ScriptStep[] => steps({ type: 'RUN_ERROR', message: 'It failed.', ...(code && { code }) });
+  const refused = steps({ type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'NOT_ON_SUNDAYS' } });
+  const { untaken, unsure, reload, look } = SAYS;
+  /**
+   * Every way that an answer can end, with what the server does, what stands beside the question, and what stands above
+   * the form. `open` is whether the form is still there. No pair may say two things: that the answer was not taken
+   * stands only where nothing tells the person that the agent may have it, and "try again" only beside that.
+   */
+  const PAIRS: [name: string, reply: () => Answer, beside: string, above: string, open: boolean][] = [
+    ['the agent is done', () => EMPTY, '', '', false],
+    ['the agent got it and did not do it', () => refused, 'That was not done.', '', false],
+    ['the agent asks again', () => asks({ id: 'q2', message: 'And the cellar?' }), '', 'Assistant is waiting for your answer.', true],
+    // The server refused the request before any run: nothing was done with the answer.
+    ['400', () => refuse(400, 'MALFORMED_JSON'), `That cannot be done from this page right now.${reload}`, untaken, true],
+    ['401 without a body', () => refuse(401), 'You are signed out. Sign in to go on.', untaken, true],
+    ['401 NO_OWNER', () => refuse(401, 'NO_OWNER'), 'You are signed out. Sign in to go on.', untaken, true],
+    ['403 THREAD_NOT_YOURS', () => refuse(403, 'THREAD_NOT_YOURS'), `This page is out of date.${reload}`, untaken, true],
+    ['404', () => refuse(404), `That cannot be done from this page right now.${reload}`, untaken, true],
+    ['a route that has moved and is not there', () => redirected(404), `That cannot be done from this page right now.${reload}`, untaken, true],
+    ['a sign-in that answers 403 where the request was sent on to', () => redirected(403), 'You are signed out. Sign in to go on.', untaken, true],
+    ['408 BODY_TOO_SLOW', () => refuse(408, 'BODY_TOO_SLOW'), `The assistant did not get that. Try again.${reload}`, untaken, true],
+    ['409 THREAD_BUSY', () => refuse(409, 'THREAD_BUSY'), 'The assistant is still answering. Try again in a moment.', untaken, true],
+    ['409 THREAD_CHANGED', () => refuse(409, 'THREAD_CHANGED'), 'The assistant is still answering. Try again in a moment.', untaken, true],
+    ['422 A2UI_CATALOG_MISMATCH', () => refuse(422, 'A2UI_CATALOG_MISMATCH'), `This page is out of date.${reload}`, untaken, true],
+    ['429 with a time', () => refuse(429, 'TOO_MANY_REQUESTS', { 'Retry-After': '30' }), 'Not right now. Try again in 30 seconds.', untaken, true],
+    ['429 BUDGET_SPENT', () => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.', untaken, true],
+    // Another answer counted, or the time was over on the server's clock: the question is closed, and the form says which.
+    ['409 INTERRUPT_ANSWERED', () => refuse(409, 'INTERRUPT_ANSWERED'), `This question is not open any more.${reload}`, 'This was answered already.', false],
+    ['409 INTERRUPT_NOT_PENDING', () => refuse(409, 'INTERRUPT_NOT_PENDING'), `This question is not open any more.${reload}`, 'This was answered already.', false],
+    ['409 INTERRUPT_EXPIRED', () => refuse(409, 'INTERRUPT_EXPIRED'), `This question is not open any more.${reload}`, 'The time to answer this is over.', true],
+    // Everything else: the agent may have the answer, and may have acted on it. Nothing says that it did not, or to try again.
+    ['500', () => refuse(500), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['502 from a proxy, after the work', () => refuse(502), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['503 STORE_FAILED', () => refuse(503, 'STORE_FAILED'), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['503 with a time', () => refuse(503, undefined, { 'Retry-After': '30' }), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['500 STATE_UNREADABLE', () => refuse(500, 'STATE_UNREADABLE'), 'What was saved here cannot be read right now.', unsure, true],
+    ['a redirect to the page of a sign-in', () => redirected(), 'You are signed out. Sign in to go on.', unsure, true],
+    ['an answer that is no stream', () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['a connection that was never made', () => () => { throw new TypeError('Failed to fetch'); }, `The connection was lost. ${look}${reload}`, unsure, true],
+    ['a response that is cut before anything came', () => new Response('', { headers: { 'Content-Type': 'text/event-stream' } }), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['a run that is cut when it has begun', () => [cut], `The connection was lost. ${look}${reload}`, unsure, true],
+    ['a run that is cut in the middle of its words', () => steps(said, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm1', delta: 'Gym is paused.' }, cut as unknown as Fields), `The connection was lost. ${look}${reload}`, unsure, true],
+    ['a run that fails', () => failed(), `The assistant could not finish. ${look}${reload}`, unsure, true],
+    ['a run that fails with a code', () => failed('REPLY_FAILED'), `The assistant could not finish. ${look}${reload}`, unsure, true],
+  ];
+
+  it.each(PAIRS)('after %s, what stands beside the question and what stands above the form say one thing', async (_name, reply, beside, above, isOpen) => {
+    const page = await open('there', [asks(YES), reply()]);
+    await page.read();
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.told.at(-1)?.kind).not.toBe('sent'));
+    await vi.waitFor(() => expect([page.notice(), page.asked(), page.frames().length > 0]).toEqual([beside, above, isOpen]));
+    // No two of them say different things about whether the agent has the answer, or about what to do.
+    const both = `${page.notice()} ${page.asked()}`;
+    if (both.includes(untaken)) expect(both).not.toMatch(/not certain|Look at the page/);
+    if (both.includes(unsure)) expect(both).not.toMatch(/did not get|not taken|Try again|try again in|was not done/);
+    page.talk.dispose();
+  });
+
+  const lost = (): never => { throw new TypeError('Failed to fetch'); };
+  /** What is sent after an answer was sent once: each reply, what stands beside the question then, and above the form. */
+  const AGAIN: [name: string, sent: [reply: () => Answer, beside: string, above: string][]][] = [
+    ['a response that was lost, then a sign-in that has ended, then a limit', [
+      [() => lost, `The connection was lost. ${look}${reload}`, unsure],
+      [() => refuse(401), 'You are signed out. Sign in to go on.', unsure],
+      [() => refuse(429, 'TOO_MANY_REQUESTS', { 'Retry-After': '30' }), 'Not right now. Try again in 30 seconds.', unsure],
+      [() => EMPTY, '', ''],
+    ]],
+    ['a run that is cut when it has begun, and is still open on the server', [
+      [() => [cut], `The connection was lost. ${look}${reload}`, unsure],
+      [() => refuse(409, 'THREAD_BUSY'), 'The assistant is still answering. Try again in a moment.', unsure],
+    ]],
+    ['a run that failed, then a page that is out of date', [
+      [() => failed(), `The assistant could not finish. ${look}${reload}`, unsure],
+      [() => refuse(403, 'THREAD_NOT_YOURS'), `This page is out of date.${reload}`, unsure],
+    ]],
+    // Nothing was ever taken, until one that may have been.
+    ['two refusals, and then a server that is down', [
+      [() => refuse(401), 'You are signed out. Sign in to go on.', untaken],
+      [() => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.', untaken],
+      [() => refuse(502), `The connection was lost. ${look}${reload}`, unsure],
+    ]],
+    // It is said of one question. The next one has had no answer.
+    ['a response that was lost, and then the next question', [
+      [() => lost, `The connection was lost. ${look}${reload}`, unsure],
+      [() => asks({ id: 'q2', message: 'And the cellar?' }), '', 'Assistant is waiting for your answer.'],
+      [() => refuse(401), 'You are signed out. Sign in to go on.', untaken],
+    ]],
+  ];
+
+  it.each(AGAIN)('once the agent may have an answer, the form says so for as long as the question stands: %s', async (_name, sent) => {
+    const page = await open('there', [asks(YES), ...sent.map(([reply]) => reply())]);
+    for (const [at, [, beside, above]] of sent.entries()) {
+      await page.read();
+      page.press('Approve');
+      await vi.waitFor(() => expect([page.answers().length, page.told.at(-1)?.kind === 'sent', page.notice(), page.asked()]).toEqual([at + 1, false, beside, above]));
+    }
+    page.talk.dispose();
+  });
+
+  it('a run of the page that is no answer takes nothing back of what is not certain, and a question that it brings has had no answer', async () => {
+    const page = await open('there', [asks(YES), [cut], asks(YES), [cut], asks({ id: 'q2', message: 'And the cellar?' }), refuse(401)]);
+    await page.read();
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.asked()).toBe(unsure));
+    await page.talk.send({ paint: true });
+    await page.came();
+    expect([page.agent.requests.length, page.asked(), page.frames()[0]!.textContent?.includes('Clear the list?')]).toEqual([3, unsure, true]);
+    await page.read();
+    page.press('Approve');
+    await vi.waitFor(() => expect([page.agent.requests.length, page.asked()]).toEqual([4, unsure]));
+    await page.talk.send({ paint: true });
+    await page.came();
+    expect([page.agent.requests.length, page.asked(), page.frames()[0]!.textContent?.includes('And the cellar?')]).toEqual([5, 'Assistant is waiting for your answer.', true]);
+    await page.read();
+    page.press('Approve');
+    await vi.waitFor(() => expect(page.asked()).toBe(untaken));
+    page.talk.dispose();
+  });
+
+  it('without a network the person reads that the connection was lost and that it is not certain, with no button that would lose the page', async () => {
+    const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const page = await open('there', [asks(YES), () => { throw new TypeError('Failed to fetch'); }]);
+      await page.read();
+      page.press('Approve');
+      await vi.waitFor(() => expect([page.notice(), page.asked()]).toEqual([`The connection was lost. ${look}`, unsure]));
+      expect(page.told.at(-1)?.kind).toBe('cut');
+      online.mockReturnValue(true);
+      dispatchEvent(new Event('online'));
+      // The network is back. What was said is of the answer, and as true as before.
+      expect([page.notice(), page.asked(), page.presses()]).toEqual([`The connection was lost. ${look}`, unsure, ['Approve', 'Decline']]);
+      page.talk.dispose();
+    } finally {
+      online.mockRestore();
+    }
+  });
+
+  it('a press while another answer of the page is on its way is not sent, and the form says that the answer was not taken', async () => {
+    let begin!: () => void;
+    const waits = new Promise<void>(resolve => { begin = resolve; });
+    const page = await open('there', [asks(YES), async () => { await waits; return EMPTY; }]);
+    await page.read();
+    // The application answers by itself, and the person presses before that request has an answer.
+    const first = page.talk.answer([{ interruptId: 'q1', status: 'cancelled' }]);
+    page.press('Approve');
+    await vi.waitFor(() => expect([page.notice(), page.asked()]).toEqual(['The assistant is still answering. Try again in a moment.', untaken]));
+    begin();
+    expect((await first).kind).toBe('done');
+    expect(page.answers()).toEqual([[{ interruptId: 'q1', status: 'cancelled' }]]);
+    page.talk.dispose();
+  });
+
+  it('when the time of the only question ends, the sentence that is read out says so, and no longer that somebody is waited for', async () => {
+    const page = await open('there', [asks({ ...YES, expiresAt: new Date(Date.now() + 900).toISOString() })]);
+    const live = page.question.querySelector('.a2ui-questions-text')!;
+    expect([live.getAttribute('role'), page.asked(), page.presses()]).toEqual(['status', 'Assistant is waiting for your answer.', ['Approve', 'Decline']]);
+    await vi.waitFor(() => expect(page.presses()).toEqual(['Continue without an answer']), { timeout: 3_000 });
+    expect(page.asked()).toBe('The time to answer this is over.');
+    // A run of the page that brings the same question again writes nothing over it.
+    page.agent.answer(asks({ ...YES, expiresAt: new Date(Date.now() - 1).toISOString() }));
+    await page.talk.send({ paint: true });
+    await page.came();
+    expect([page.asked(), page.presses()]).toEqual(['The time to answer this is over.', ['Continue without an answer']]);
+    page.talk.dispose();
+  });
+
+  it('when the time of one of two questions ends, the other is still waited for', async () => {
+    const page = await open('there', [asks({ ...YES, expiresAt: new Date(Date.now() + 900).toISOString() }, { id: 'q2', message: 'And the cellar?' })]);
+    await vi.waitFor(() => expect(page.presses()).toEqual(['Continue without an answer', 'Approve', 'Decline']), { timeout: 3_000 });
+    expect(page.asked()).toBe('Assistant is waiting for your answer.');
+    page.talk.dispose();
+  });
+
+  it('when the time of one of two questions ends after an answer that is not certain, or while it is on its way, it is still said to be not certain', async () => {
+    for (const isDuring of [false, true]) {
+      let fail!: () => void;
+      const held = new Promise<Response>(resolve => { fail = () => resolve(refuse(500)); });
+      const page = await open('there', [asks({ ...YES, expiresAt: new Date(Date.now() + 2_500).toISOString() }, { id: 'q2', message: 'And the cellar?' }), () => held]);
+      const first = (): string[] => [...page.frames()[0]!.querySelectorAll('.a2ui-button')].map(button => button.textContent ?? '');
+      await page.read();
+      page.frames()[0]!.querySelector<HTMLButtonElement>('.a2ui-button')!.click();
+      await page.read();
+      page.press('Approve');
+      await vi.waitFor(() => expect(page.asked()).toBe('Your answer is being sent.'));
+      if (isDuring) await new Promise(resolve => setTimeout(resolve, 2_000));
+      fail();
+      await vi.waitFor(() => expect(page.asked()).toBe(unsure));
+      await vi.waitFor(() => expect(first()).toEqual(['Continue without an answer']), { timeout: 4_000 });
+      expect([page.asked(), page.notice()], String(isDuring)).toEqual([unsure, `The connection was lost. ${look}${reload}`]);
+      page.talk.dispose();
+      vi.doUnmock(FORMS);
+    }
+  }, 15_000);
 });

@@ -162,7 +162,7 @@ test('the form fits a narrow screen, and after a run that failed it stands again
   await expect(page.getByText('Send: this is sent when every question has its answer.')).toBeVisible();
   await settled(page);
   await page.getByRole('button', { name: 'Approve' }).click();
-  await expect(sentence(page)).toHaveText('This did not work. You can send your answer again.');
+  await expect(sentence(page)).toHaveText('It is not certain that your answer arrived. Look at the page before you send it again.');
   await settled(page);
   await page.getByRole('button', { name: 'Change' }).click();
   await expect(page.getByLabel('Name')).toHaveValue('Ada');

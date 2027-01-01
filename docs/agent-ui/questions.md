@@ -18,7 +18,9 @@ The screen lists the bookings of a person, each with a button **Cancel**. `reply
 ```rust
 async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     // The answer. What to cancel is what this server kept with the question, and only the yes is the page's.
-    if let Some(answer) = turn.input.answers().first() {
+    // It can come a second time, from a page that did not hear of the run which took it: a room that is
+    // gone is cancelled already, so nothing is done twice.
+    if let Some(answer) = turn.answers().into_iter().next().cloned() {
         let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
         if let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) {
             turn.state.bookings.retain(|booking| booking.room != room);
@@ -59,7 +61,7 @@ Rust on this page.
 | A double click | No question takes a press for half a second after it came, so the second click never answers it |
 | A page that is loaded again | Has the question again, with its buttons |
 | An id | Is used once on a thread. The id of the run is in it for that reason |
-| The same answer a second time | A page that did not hear of the run which took its answer sends it again. It is then in `turn.input.repeated_answers()`, and not in `answers()` a second time. What `show` saved says whether that run did its work |
+| The same answer a second time | A page that did not hear of the run which took its answer sends it again, as a person does after a run that failed. `turn.answers()` has it like the first one. That run may have done its work, or a part, or nothing, so `reply` looks at the state, which `show` saved, and does what is missing. `turn.input.answers()` and `turn.input.repeated_answers()` have the two kinds apart |
 
 ## A question with fields
 
@@ -90,7 +92,7 @@ fn which_room(&self, turn: &Turn<'_, Self>) -> Interrupt {
 ```
 
 `rfc3339` is of `forma_ag_ui`, and `time_to_answer` is ten minutes of your configuration. Press **Book a room**. The
-person sees a form in a frame with your label: the question, the fields **Day**,
+person sees a form in a frame with your label, the one of `Setup`: the question, the fields **Day**,
 **A note for the invitation (optional)** and **People**, and the buttons **Send** and **Decline**. The fields stand in
 the order of `properties`, which `serde_json` sorts by the alphabet. Its feature `preserve_order` keeps the order in
 which you wrote them.
@@ -115,7 +117,9 @@ outside. The person then gets the question with **Approve** and **Decline**, and
 | The person has pressed a button | `Your answer is being sent.` |
 | The agent works on the answer | `Your answer was sent.` The form is gone |
 | The agent is done | Nothing: what came of it is on the page. If it asks once more, the next question stands there |
-| The run failed | `This did not work. You can send your answer again.` The form is there again, with what was entered |
+| The server refused the request before any run, with a status from 400 to 499 | `Your answer was not taken.` The form is there again, with what was entered. Why, and what to do, is what `tellPerson` says beside it, such as that the person is signed out. After an answer that may have arrived, the sentence of the next row stays |
+| Anything else went wrong: the network failed, the answer broke off, or the run failed | `It is not certain that your answer arrived. Look at the page before you send it again.` The form is there again, with what was entered. The agent may have done what the answer allows, so [the same answer a second time](#the-answer-in-the-next-run) does nothing twice. The sentence stays for as long as the question is open, also when the server refuses the next try: the first one may have arrived |
+| The time of every question is over | `The time to answer this is over.` |
 
 ### A wrong entry
 
@@ -146,8 +150,13 @@ begins with them:
 
 ```rust
 // The answers: one for each question that was open, in the order in which they were asked.
-let answers = turn.input.answers().to_vec();
-if !answers.is_empty() {
+let answers: Vec<Answer> = turn.answers().into_iter().cloned().collect();
+if let Some(last) = answers.last().map(|answer| answer.interrupt.id.clone()) {
+    // A page that did not hear of the run which took its answers sends them again. What `show` saved says
+    // whether that run did its work: the question that was answered last.
+    if turn.state.answered == last {
+        return Ok(());
+    }
     let mut booked = None;
     for answer in &answers {
         match answer.interrupt.reason.as_str() {
@@ -155,6 +164,7 @@ if !answers.is_empty() {
             _ => booked = book(turn, answer).await?,
         }
     }
+    turn.state.answered = last;
     turn.show().await?;
     return match booked {
         Some(booking) => invite(turn, &booking).await,
@@ -164,12 +174,19 @@ if !answers.is_empty() {
 ```
 
 `book` is the function around the block above, and `cancel` and `invite` come below. What kind of question an answer
-belongs to is read from `answer.interrupt`, like everything else that decides what is done.
+belongs to is read from `answer.interrupt`, like everything else that decides what is done. `Answer` is of
+`forma_ag_ui`, and `answered` is a text in the state of the desk, beside its bookings. A second booking would take the
+next free room, so the state keeps which question was answered last: an id is used once on a thread.
+
+So nothing is done twice. What comes after `show` is not made up for: when the run breaks off between the booking and
+the invitation, the same answer again leaves the person with the room on the screen, and without the invitation. Where
+it must not be lost, keep in the state that it is still owed, and call `invite` in the branch that returns.
 
 ### A time that runs out
 
 A question with `expires_at` can be answered until then. Afterwards the form reads `The time to answer this is over.`
-and has one button, **Continue without an answer**, which sends a no. A yes or a no of `askYesOrNo` reads
+and has one button, **Continue without an answer**, which sends a no. The line above the form says the same, and a
+screen reader reads it out. A yes or a no of `askYesOrNo` reads
 `The time for this question is over.`, and only its no is left.
 
 The server holds to the time too. A yes that comes late is refused with the code `INTERRUPT_EXPIRED`, `reply` is not
@@ -179,7 +196,8 @@ called, and the question still waits for its no. A question without `expires_at`
 
 A second tab on the thread gets the question when it opens, and with whatever it sends next. The first answer counts.
 The other tab is refused with `INTERRUPT_ANSWERED`: its form goes, and the person reads
-`This question is not open any more.`
+`This question is not open any more.`, with the button that loads the page again. That tab still shows the screen
+from before the answer.
 
 ### Two questions at once
 
@@ -196,7 +214,8 @@ if turn.pressed("cancel_all").is_some() {
 ```
 
 Each question has a form of its own, named `Assistant: question 1 of 2` with your label in front. The form of a single
-question has your label alone. An answer can be changed until the last question has one, and then all go out in one
+question has your label alone. The label is the one of the conversation, and `askPerson(talk, element, { label })`
+gives the forms another. An answer can be changed until the last question has one, and then all go out in one
 request. A request that answers one of two is refused as a whole, and nothing of it runs. More than 32 questions at
 once can only be declined.
 

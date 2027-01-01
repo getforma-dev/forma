@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
 
 use forma_a2ui::basic::{self, Button, ButtonVariant, Column, List, Row, RowAlign, Text};
 use forma_a2ui::conversation::{Failed, Turn};
-use forma_a2ui::typed::{path, Accessibility, Event};
+use forma_a2ui::typed::{path, Accessibility, Event, Live};
 use forma_a2ui::{Catalog, Problem, Surface};
 use forma_ag_ui::rfc3339;
 use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
@@ -30,6 +30,8 @@ pub(crate) const ABOUT: &str = "You help a person look after their monthly subsc
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Plans {
     plans: Vec<Plan>,
+    /// The question that was answered last. Its answer can come a second time, and is then not acted on again.
+    answered: String,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -47,7 +49,8 @@ const REASONS: [&str; 3] = ["I am away", "It costs too much", "I do not use it"]
 impl Default for Plans {
     fn default() -> Self {
         let plans = [("Gym", 29_00), ("Films", 13_99), ("Music", 10_99), ("News", 8_00), ("Cloud storage", 2_99)];
-        Self { plans: plans.map(|(name, cents)| Plan { name: name.into(), cents, paused: String::new() }).into() }
+        let plans = plans.map(|(name, cents)| Plan { name: name.into(), cents, paused: String::new() }).into();
+        Self { plans, answered: String::new() }
     }
 }
 
@@ -79,10 +82,12 @@ pub(crate) fn screen(plans: &Plans, now: SystemTime, catalogs: &[Arc<Catalog>]) 
         json!({ "name": plan.name, "price": price, "pause": pause, "cancel": cancel })
     };
     let rows: Vec<Value> = plans.plans.iter().map(row).collect();
+    // The line that an answer changes. Whoever does not see the page hears each new one.
+    let sum = Text::new().text(format!("{} subscriptions, {} a month", rows.len(), month(plans, now)));
     let mut surface = Surface::new("plans", catalogs)?;
     surface
         .add("root", Column::new().children(["sum", "rows"]))?
-        .add("sum", Text::new().text(format!("{} subscriptions, {} a month", rows.len(), month(plans, now))))?
+        .add("sum", sum.accessibility(Accessibility::new().live(Live::Polite)))?
         .add("rows", List::new().children(path("/plans").each("row")))?
         .add("row", Row::new().children(["name", "price", "buttons"]).align(RowAlign::Center))?
         .add("name", Text::new().text(path("name")).weight(1))?
@@ -135,8 +140,11 @@ fn until_when(run: &str, name: &str, now: SystemTime, entered: (&str, Option<&st
 /// What the agent does with one request. An answer to what it asked before comes first.
 pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(), Failed> {
     let now = assistant.now();
-    // An answer that comes a second time, as from an older tab, is none of these: the page is shown the screen as it is.
-    if let Some(answer) = turn.input.answers().first().cloned() {
+    // An answer comes a second time when its page did not hear of the run which took it, as from an older tab. That
+    // run may have done its work or not. What it saved says which: when it did, nothing is said or done again, and the
+    // page is shown the screen as it is.
+    let answer = turn.answers().into_iter().next().cloned();
+    if let Some(answer) = answer.filter(|answer| turn.state.answered != answer.interrupt.id) {
         let name = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("name")?.as_str()).unwrap_or_default();
         let resolved = answer.entry.status == ResumeEntryStatus::Resolved;
         let words = match answer.interrupt.reason.as_str() {
@@ -162,6 +170,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
                 format!("{name} is paused until {until}.{why} You pay {} a month now.", month(&turn.state, now))
             }
         };
+        turn.state.answered.clone_from(&answer.interrupt.id);
         turn.show().await?;
         if resolved && turn.shown().surface("year").is_some() {
             turn.remove("year").await?; // its sums are those from before the answer
