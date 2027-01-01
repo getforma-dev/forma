@@ -608,7 +608,7 @@ What is refused, and what does not work:
 | `tailwind: true` with more than one input | Refused before anything is written. Tailwind reads one file: `@import` the others in it |
 | Tailwind's own words in an imported sheet, `@apply` and the like | Reach the browser as they are written, and do nothing there. Tailwind reads the one input of its `cssEntries` and no other sheet. Write plain CSS in a sheet that a page imports, or `@import` the sheet in Tailwind's input |
 | A sheet that only a separate `ssrEntryPoints` file imports | Refused before anything is written, with the two files. A page's sheet is what its `entryPoints` entry reaches, so import the sheet there too |
-| A picture or a font that is not there | Refused before anything is written: [the files that a sheet names](#the-files-that-a-style-sheet-names) |
+| A picture or a font that is not there | Refused before anything is written, where a page imports the sheet: [the files that a sheet names](#the-files-that-a-style-sheet-names) |
 | CSS modules (`*.module.css`) | Work in a page that the browser draws: the class names in the script and in the sheet are the same. What the server draws cannot use them: the compiler cannot read `styles.title`, and the build fails with `BUILD-207` in a page and `BUILD-610` in an island. In a production build the names are one or two letters, such as `.o`, and the build does not compare them with the other sheets of the page: no class in those should be that short |
 | CSS modules in two entries of one route | Refused when the two are bundled apart, because two of their classes can get the same short name. Set `codeSplitting: true` and leave both in the shared graph. Watch mode warns |
 | The entry of an owner of a navigation group | Cannot import a sheet itself: the compiler reads such an entry only for what it registers (`BUILD-611`). Import it in a component. The group has one sheet for all of its routes, `forma-navigation-<id>.page.<hash>.css` |
@@ -634,19 +634,22 @@ It holds for a sheet that a page imports, and for `cssEntries` with one input, w
 
 | | |
 |---|---|
-| Which addresses | Each relative one, also without a dot (`images/x.png`), in `url()` and in `image-set()`. It counts from the sheet that says it, also where that sheet came by `@import`. An address that a class of Tailwind has, as in `bg-[url(./x.png)]`, counts from the input |
+| Which addresses | Each relative one, also without a dot (`images/x.png`), in `url()` and in `image-set()`. It counts from the sheet that says it, also where that sheet came by `@import`. An address that a class of Tailwind has, as in `bg-[url(./x.png)]`, counts from the input. Tailwind takes such a class from any file that it reads, a README too |
 | Which stay word for word | `data:`, `https:`, `//host`, `/static/pin.png`, `#name` and `?x`. Nothing is fetched. An address that your server answers itself begins with a slash |
 | `?v=4.7.0`, `#iefix` and `?#iefix&v=4.7.0` | Are no part of the file's name, and stay behind the new one |
-| An address without a file | The build stops before anything is written. One message has them all, each with its sheet, its line and the path that was looked at |
-| What a sheet can bring | Pictures and fonts: `png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `apng`, `svg`, `ico`, `cur`, `bmp`, `woff2`, `woff`, `ttf`, `otf`, `eot`. Any other file is refused, because what a sheet names is public. A sheet in `node_modules` can name files in `node_modules` and no others, also not through a link. Your own sheets can name a file anywhere |
+| An address without a file, in a sheet that a page imports | The build stops before anything is written. One message has them all, each with its sheet, its line and the path that was looked at |
+| The same in `cssEntries`, and an `@import` there without a file | Stays as it is written, and the build goes on: your server may answer it. One warning has them all, also with what a browser will ask for. `url(../images/pin.png)` is `/images/pin.png` there. Written so, with the slash, the build says nothing of it |
+| What a sheet can bring | Pictures and fonts: `png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `apng`, `svg`, `ico`, `cur`, `bmp`, `woff2`, `woff`, `ttf`, `otf`, `eot`. Any other file is none, as if it were not there, because what a sheet names is public. A sheet in `node_modules` can name files in `node_modules` and no others, also not through a link. Your own sheets can name a file anywhere |
 | Two sheets, one file | One output. So have two paths to one file, and two files of one name and content |
 | In the manifest | Each is in `assets` with its digest, `immutable`. So it has the long cache, the service worker keeps it once the page has asked for it and checks it with its digest, and [retention](#retention-a-tab-opened-before-a-deploy) keeps it for open tabs. It is part of the deployment identity |
-| Size | The files are in no figure of a route, because a browser loads only what the page shows, and no page preloads them. The report has one line with their number and bytes. Their rows in `sw.js` are counted: about 60 B gzip for each file, in the JavaScript of every route that has any, also of one that does not import the sheet. So 500 flags cost each route about 30,000 B of its ceiling. A build that is over its ceiling (`BUILD-819`) names `sw.js` with its bytes and the number of its rows. Import the sheets that you use, as one weight of a font and not the family, or serve the files yourself and write their addresses with a slash |
+| Size | The files are in no figure of a route, because a browser loads only what the page shows, and no page preloads them. The report has one line with their number and bytes. Their rows in `sw.js` are counted: about 60 B gzip for each file, in the JavaScript of every route that has any, also of one that does not import the sheet. So 500 flags cost each route about 30,000 B of its ceiling. A build that is over its ceiling (`BUILD-819`) names `sw.js` with its bytes and the number of its rows. Import the sheets that you use, as one weight of a font and not the family, or serve the files yourself and write their addresses with a slash, for a sheet of a package in a copy of it. A build that 3.2 made can stop for this after the upgrade, because 3.2 brought no file of `cssEntries`. A limit of your own (`sizeBudgets`) is the other way |
 | Compressed copies | `svg`, `ttf` and `otf` have them. The others are compressed already |
-| Watch mode | A change of such a file is a new file and a new sheet, which the manifest then names. An address that leads nowhere is an error at its place, and the last good sheet stays. Watch mode makes the sheets of `cssEntries` once, at its start, and so their files too |
+| Watch mode | A change of such a file is a new file and a new sheet, which the manifest then names. An address that leads nowhere, in a sheet that a page imports, is an error at its place, and the last good sheet stays. Watch mode makes the sheets of `cssEntries` once, at its start, and so their files too |
 | `fontDir` | A font that it copies is not written twice: the sheet names the copy, which the pages preload. So `url(./inter.woff2)` and `url(/_assets/inter.woff2)` work as before |
-| `cssEntries` whose sheets name no file | Joined as they are, every byte as before. Where one names a file or has an `@import` of a file, the inputs are bundled as a page's sheet is, in their order |
-| `tailwind: true` | Tailwind leaves a relative address as the sheet says it and does not say whose it was. So where there is one, the build runs it again with `--map`, and once more to minify. Tailwind leaves `@import url(./x.css)` alone, which is refused: write `@import "./x.css"` |
+| `cssEntries` whose sheets name no file | Joined as they are, every byte as before, also where they have addresses without a file. Where a file answers an address or an `@import` in one of them, the inputs are bundled as a page's sheet is, in their order and whatever their endings are. An `@import` of another host is then at the top, where a browser follows it |
+| `@import` in `cssEntries` | Brings a sheet beside the one that says it, or of an installed package: a `.css` file, or one with the ending of an input |
+| `tailwind: true` | Tailwind leaves a relative address as the sheet says it and does not say whose it was. So where there is one, the build runs it again with `--map`, and once more to minify. A Tailwind that has no `--map` leaves such addresses as they are, with a warning |
+| `@import url(./x.css)` with `tailwind: true` | Brings nothing: write `@import "./x.css"`. Before `@import "tailwindcss"`, Tailwind leaves it in the sheet, a browser asks for `/_assets/x.css`, and the build warns. Behind it, Tailwind drops it with a warning of its own |
 | A picture in a script, `import logo from './logo.png'` | Is another thing, and fails as it did: `No loader is configured` |
 
 Verified by: `packages/build/tests/sheet-files.test.ts`, and in a browser by
@@ -656,8 +659,9 @@ Verified by: `packages/build/tests/sheet-files.test.ts`, and in a browser by
 
 Two layers of one page: the one that is named first loses, whatever its rules are. The sheets that a page imports are
 linked first, so the layer of a library is named before the application's, and then the application's reset wins over
-all of the library. The build warns with `BUILD-828`, once for each route and layer, and goes on. The warning names the
-layer, its sheet and the layers that win over it, and gives the lines to write:
+all of the library. The build warns with `BUILD-828` and goes on. There is one warning for each sheet,
+with all of its layers that lose and the routes where they do, as in `on /r0, /r1 and 11 more`. It names the layers that
+win over them, and gives the lines to write:
 
 | What imports the library | What the warning says to write |
 |---|---|
@@ -666,11 +670,12 @@ layer, its sheet and the layers that win over it, and gives the lines to write:
 
 | The layers | Their order in that line |
 |---|---|
-| A layer of the application has the name of a reset: `reset`, `base`, `normalize` or `preflight`, also as in `my-reset` | The library behind it, and before the others |
-| None has | The library first, which leaves the order as it is. Write it behind a layer that it should win over |
+| A layer of the application has the name of a reset: `reset`, `base`, `normalize` or `preflight`, also as in `my-reset` | The library behind it, and before the others. Its own layers stay in the order that it states |
+| None has | As it is. Write the library's layer behind one that it should win over |
 | The library's layer has no name | It can stand in no order, and the warning has no line. Import its sheet in one of your own, into a layer with a name: `@import "library.css" layer(library);` |
 
-A layer that is meant to lose to all the others is named first in that line, and the build is silent. It is silent
+A layer that is meant to lose to all the others is named first in that line, and the build is silent. The warning has
+that line too, with the library's other layers in the order that it states. It is silent
 too where no layer of the application comes after the library's, and where a sheet of the route states an order with
 the two and the browser follows it. An order that comes after the library's sheet is too late: the warning stays.
 

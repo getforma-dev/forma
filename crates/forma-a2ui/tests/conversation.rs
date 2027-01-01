@@ -25,7 +25,7 @@ use forma_a2ui::conversation::{
 use forma_a2ui::testing::SurfacePage;
 use forma_a2ui::{Catalog, Surface, Validator};
 use forma_ag_ui::testing::TestPage;
-use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool};
+use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, RunAgentInput, Tool};
 use forma_ag_ui::{
     BoxFuture, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, RunBudget,
     RunEndpoint, RunError, RunRequest, RunStream, SequenceError, StoreError, Stored, Thread,
@@ -1316,6 +1316,196 @@ async fn a_request_that_the_conversation_refuses_takes_nothing_from_the_ledger()
     // The very next run is asked for.
     say(&mut anns, "Tea").await;
     assert_eq!((asked(), seen()), (2, 2));
+}
+
+/// FORMA-664: a page that opens asks no model, so its ledger is not asked. What a request calls itself counts for
+/// nothing: one that says it only wants the screen, and brings more, is asked for as any other.
+#[tokio::test]
+async fn a_page_that_opens_takes_nothing_from_the_ledger_and_nothing_is_done_under_its_name() {
+    let (ledger, store) = (Counted::default(), Arc::new(MemoryThreadStore::new()));
+    let asked = || ledger.0.load(Ordering::SeqCst);
+    let endpoint = || {
+        let limits = Limits {
+            requests_per_minute: 10_000,
+            ..Limits::default()
+        };
+        RunEndpoint::new(Arc::clone(&store)).limits(limits)
+    };
+    let start = |endpoint| {
+        Server::start_behind(
+            Shop::default(),
+            endpoint,
+            &["orders"],
+            ORIGIN,
+            &[CATALOG],
+            None,
+        )
+        .expect("it starts")
+    };
+    let server = start(endpoint().budget(ledger.clone()));
+    let seen = || server.talk.app().seen.lock().unwrap().len();
+    let mut page = server.tab("ann", "week").await;
+    say(&mut page, "Milk").await;
+    assert_eq!((asked(), seen()), (1, 1));
+
+    // Each load of the page does both of its requests, and has the screen.
+    for _ in 0..3 {
+        let mut opened = server.tab("ann", "week").await;
+        opened.open().await.expect("it opens");
+        assert_eq!(rows(&opened), ["Milk"]);
+    }
+    assert_eq!((asked(), seen()), (1, 1), "a page that opened took one");
+
+    // The same page for a person whose ledger is empty, who cannot do anything else.
+    let spent = start(endpoint().budget(Empty));
+    let mut poor = spent.tab("ann", "week").await;
+    poor.open().await.expect("it opens");
+    assert_eq!(rows(&poor), ["Milk"]);
+    let more = poor.run(poor.saying("Tea")).await.unwrap_err();
+    assert_eq!((more.status, more.code.as_str()), (429, "BUDGET_SPENT"));
+
+    // What a request brings that says it only wants the screen. Each is sent where the ledger is empty.
+    let wants = |mut request: RunAgentInput| {
+        let props = request.forwarded_props.get_or_insert_with(|| json!({}));
+        props["forma"]["paint"] = json!({ "version": 1 });
+        request
+    };
+    poor.write("orders", "/draft", "Bread");
+    let press = wants(poor.pressing("orders", "add"));
+    let pressed_on = |member: &str, id: &str| {
+        let mut press = press.clone();
+        let props = press.forwarded_props.as_mut().expect("a press");
+        props["a2uiAction"]["userAction"][member] = json!(id);
+        press
+    };
+    let mut brought = vec![
+        (
+            "week",
+            "a press on another surface",
+            pressed_on("surfaceId", "plan"),
+        ),
+        (
+            "week",
+            "a press on what is gone",
+            pressed_on("sourceComponentId", "nobody"),
+        ),
+        ("week", "a press", press),
+        ("week", "words", wants(poor.saying("Tea"))),
+    ];
+    // An answer for the first time, and one that the thread has taken already.
+    for (thread, times) in [("asks", 1), ("asked", 2)] {
+        let mut page = server.tab("ann", thread).await;
+        say(&mut page, "clear the list").await;
+        let mut answer = wants(page.answering(&ResumeEntryStatus::Resolved, None));
+        if times == 2 {
+            page.run(answer.clone()).await.expect("a run");
+            answer.run_id = "again".to_owned();
+        }
+        brought.push((thread, "an answer", answer));
+    }
+    // The result of a tool of the page.
+    let id = server.talk.open(&visitor("ann"), "trip").await;
+    let router = Router::new().route("/agent", server.talk.agent());
+    let tab = TestPage::new(router, "/agent").header("x-visitor", "ann");
+    let mut tab = tab.on_thread(id.as_str()).naming_runs().tool("book");
+    tab.run(tab.saying("a seat")).await.expect("a run");
+    let result = wants(tab.returning(|_| Ok(json!("12A"))));
+    brought.push(("trip", "the result of a tool", result));
+
+    for (thread, what, request) in brought {
+        let before = json!(spent.stored("ann", thread).await);
+        let mut page = spent.tab("ann", thread).await;
+        let Err(refused) = page.run(request).await else {
+            panic!("{thread}: {what} was done for nothing");
+        };
+        assert_eq!(refused.code, "BUDGET_SPENT", "{thread}: {what}");
+        assert_eq!(json!(spent.stored("ann", thread).await), before);
+    }
+
+    // New words in front of a sentence that the thread has are no news at the end: they are dropped, and the page has
+    // its screen.
+    let mut hidden = wants(poor.request());
+    hidden
+        .messages
+        .retain(|message| matches!(message, forma_ag_ui::types::Message::User(_)));
+    assert_eq!(hidden.messages.len(), 1, "the page has the sentence");
+    let tea = json!({ "id": "tea", "role": "user", "content": "Tea" });
+    hidden
+        .messages
+        .insert(0, serde_json::from_value(tea).expect("a message"));
+    poor.run(hidden).await.expect("the screen");
+    let thread = spent.stored("ann", "week").await.expect("a thread");
+    assert!(!json!(thread).to_string().contains("Tea"));
+    assert_eq!(spent.talk.app().seen.lock().unwrap().len(), 0);
+}
+
+/// A ledger that has nothing left.
+struct Empty;
+
+impl RunBudget for Empty {
+    fn allow<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
+        Box::pin(async { false })
+    }
+}
+
+/// A store that another server writes to: so many saves find that the thread has changed.
+struct Contested {
+    threads: MemoryThreadStore,
+    changes: AtomicUsize,
+}
+
+impl ThreadStore for Contested {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.threads.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        let left = self.changes.load(Ordering::SeqCst);
+        if left > 0 {
+            self.changes.store(left - 1, Ordering::SeqCst);
+            return Box::pin(async { Err(StoreError::Conflict) });
+        }
+        self.threads.save(owner, id, over, thread)
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete_owner(owner)
+    }
+}
+
+/// D76: what `conversation` of the page does in `packages/a2ui/src/conversation/index.ts`, `MAX_CHANGES` included.
+#[tokio::test]
+async fn a_page_of_a_test_begins_again_where_the_thread_changed_and_gives_up_the_fifth_time() {
+    let store = Arc::new(Contested {
+        threads: MemoryThreadStore::new(),
+        changes: AtomicUsize::new(0),
+    });
+    let server = Server::start(Shop::default(), Arc::<Contested>::clone(&store));
+    let mut page = server.tab("ann", "week").await;
+    say(&mut page, "Milk").await;
+    let mut opened = server.tab("ann", "week").await;
+    store.changes.store(4, Ordering::SeqCst);
+    let events = opened.open().await.expect("the fifth time it opens");
+    let ends = kinds(&events).into_iter().filter(|it| it == "RUN_FINISHED");
+    assert_eq!((rows(&opened), ends.count()), (vec!["Milk".to_owned()], 2));
+    store.changes.store(5, Ordering::SeqCst);
+    let refused = opened.open().await.expect_err("it gives up");
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (409, "THREAD_CHANGED")
+    );
+    assert_eq!(store.changes.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test]

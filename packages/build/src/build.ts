@@ -39,7 +39,7 @@ import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
 import { cssModulesBundledApart, holdsCssModule, isPageSheet, pageSheet, pageSheetFile, sheetsOfServerEntryAlone } from './page-css.js';
 import { readCssEntries } from './css-entries.js';
 import { layerWarnings } from './layer-order.js';
-import { SHEET_FILE, SheetFiles, unansweredError, type Unanswered } from './sheet-files.js';
+import { leftWarning, SHEET_FILE, SheetFiles, unansweredError, type Unanswered } from './sheet-files.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
 import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutputFiles, symlinkedOutputProblem } from './output.js';
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
@@ -678,22 +678,24 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   // Verified by: packages/build/tests/catalog-views.test.ts > "the standard catalog by its name does nothing in a build without ssr, and the build says so"
   if (config.catalogs?.includes(BASIC_CATALOG) && !config.ssr) console.warn(`Warning: catalogs names '${BASIC_CATALOG}', which does nothing in a build without ssr: it brings the views of the Basic Catalog for a server that draws surfaces, and only a build with ssr writes for a server`);
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
-  // The pictures and fonts that sheets name (sheet-files.ts): all that are missing, of a page's sheets and of cssEntries, in one refusal.
-  const sheetFiles = new SheetFiles(config.fontDir, config.watch), unanswered: Unanswered[] = [];
+  // The pictures and fonts that sheets name (sheet-files.ts): all that are missing of the pages' sheets in one refusal, and all of cssEntries in one warning.
+  const sheetFiles = new SheetFiles(config.fontDir, config.watch), unanswered: Unanswered[] = [], left: Unanswered[] = [];
   const sourceGraphs = await assertNoServerFunctions(config, sharedOptions(config, sheetFiles.plugin(unanswered)), legacyImports);
-  const css = await readCssEntries(config, sheetFiles, unanswered);
   if (unanswered.length > 0) throw unansweredError(unanswered);
+  const begun = performance.now(), css = await readCssEntries(config, sheetFiles, left);
+  const styles: Styles = { css, files: sheetFiles, ms: performance.now() - begun };
   const unlinked = sourceGraphs ? sheetsOfServerEntryAlone(config, sourceGraphs) : [];
   if (unlinked.length > 0) throw new Error(`@getforma/build: a style sheet that no page would link\n  - ${unlinked.join('\n  - ')}`);
-  // What the config itself deprecates, each said once per build() call,
+  // What is known before anything is written, each said once per build() call,
   // production and watch alike, on the console and in BuildResult.warnings.
-  const deprecations = [...compatibilityWarnings];
-  if (legacyImports?.size) deprecations.push(
+  const early = [...compatibilityWarnings];
+  if (left.length > 0) early.push(leftWarning(left));
+  if (legacyImports?.size) early.push(
     `formaAlias is a 3.x migration bridge. Replace bare formajs imports with @getforma/core (preserving any subpath) in: ${[...legacyImports].sort().join(', ')}`,
   );
-  for (const line of deprecations) console.warn(`Warning: ${line}`);
-  const withDeprecations = (result: BuildResult): BuildResult =>
-    deprecations.length > 0 ? { ...result, warnings: [...result.warnings, ...deprecations] } : result;
+  for (const line of early) console.warn(`Warning: ${line}`);
+  const withEarly = (result: BuildResult): BuildResult =>
+    early.length > 0 ? { ...result, warnings: [...result.warnings, ...early] } : result;
   // The preview frame's runtime (FORMA-175), found from the core the bundles
   // import, read and checked before anything is written: no runtime
   // (BUILD-805), one forma-server would refuse (BUILD-806) or bundles that
@@ -702,8 +704,7 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   const frame = config.previewFrame === true
     ? await readFrameRuntime(config, sharedOptions(config, sheetFiles.plugin()), config.strict === true)
     : undefined;
-  const styles: Styles = { css, files: sheetFiles };
-  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, styles, frame, compiler, compatibility, undefined, catalogs));
+  if (config.watch) return withEarly(await buildInto(config, config.outputDir, styles, frame, compiler, compatibility, undefined, catalogs));
 
   const staging = createStagingDirectory(config.outputDir);
   let result: BuildResult;
@@ -715,11 +716,11 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   }
   // Throws with the previous output restored if the swap itself fails.
   replaceDirectory(staging, config.outputDir);
-  return withDeprecations(result);
+  return withEarly(result);
 }
 
-/** What is known of the styles before anything is written: each sheet of `cssEntries` by its outfile, and the files that sheets name. */
-interface Styles { css: ReadonlyMap<string, string>; files: SheetFiles }
+/** What is known of the styles before anything is written: each sheet of `cssEntries` by its outfile, the files that sheets name, and how long it took. */
+interface Styles { css: ReadonlyMap<string, string>; files: SheetFiles; ms: number }
 
 /**
  * The pipeline, writing into `config.outputDir`: the staging directory for a
@@ -728,15 +729,16 @@ interface Styles { css: ReadonlyMap<string, string>; files: SheetFiles }
  * the preview frame's runtime, already read and checked, when `previewFrame`
  * is on.
  */
-async function buildInto(config: BuildConfig, shownDir: string, { css, files: sheetFiles }: Styles, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease, catalogs?: Catalogs): Promise<BuildResult> {
+async function buildInto(config: BuildConfig, shownDir: string, { css, files: sheetFiles, ms }: Styles, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease, catalogs?: Catalogs): Promise<BuildResult> {
   const distDir = config.outputDir;
   const createdDir = !existsSync(distDir);
 
   // The production build's times, by phase (N7, FORMA-190): wall-clock
   // milliseconds from here to each mark, for the printed report and the
-  // result; the size-report.json file holds none.
+  // result; the size-report.json file holds none. The application's sheets
+  // are made already, and count as bundling.
   const phases: BuildTimes['phases'] = { bundle: 0, hash: 0, compress: 0, manifest: 0 };
-  let lap = performance.now();
+  let lap = performance.now() - ms;
   const mark = (phase: keyof BuildTimes['phases']): void => {
     const now = performance.now();
     phases[phase] = Math.round(now - lap);

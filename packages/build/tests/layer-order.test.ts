@@ -43,7 +43,7 @@ function project({ sheet = TAILWIND, isTailwind = true, script = "import 'lib/li
   };
   /** Does what the warning says, line by line. With `last`, it writes the line for a layer that is meant to lose. */
   const follow = (warning: string, last = false): void => {
-    const [, lowest = ''] = /write it first in that line:\n {6}(.+)$/.exec(warning) ?? [];
+    const [, lowest = ''] = /write (?:it|them) first in that line(?:, with what .+ in an order with)?:\n {6}(.+)$/.exec(warning) ?? [];
     const steps = [...warning.matchAll(/^ {3}(\S.*):\n {6}(.+)$/gm)].filter(([, where]) => !where!.startsWith('If '));
     expect(steps.length).toBeGreaterThan(0);
     for (const [, where = '', given = ''] of steps) {
@@ -172,15 +172,91 @@ it('finds the line that brings the sheet: a script of a package, a sheet of the 
   }
 });
 
-it('warns once for each route and layer, and the lines of two libraries are one order', async () => {
+it('warns once for each sheet, with its losing layers and the routes, and the lines of two libraries are one order', async () => {
   const app = project({ isTailwind: false, sheet: TAILWIND, script: "import 'lib/lib.css';\nimport 'lib/other.css';\n" });
+  app.write('node_modules/lib/lib.css', `${LIBRARY}@layer more { .more { color: red; } }\n`);
   app.write('node_modules/lib/other.css', '@layer other.deep { .other { color: red; } }\n');
-  const routes = { '/': { js: ['app'], css: ['main'] }, '/b': { js: ['app'], css: ['main'] }, '/without': { js: ['app'], css: [] } };
-  const warnings = await app.warned({ routes });
-  expect(warnings.map(warning => /on (\S+) the layer (\S+)/.exec(warning)!.slice(1).join(' '))).toEqual(['/ lib', '/ other', '/b lib', '/b other']);
-  for (const warning of warnings) expect(warning).toContain('@layer theme, base, lib, other, components, utilities;');
-  app.follow(warnings[0]!);
-  expect(await app.warned({ routes })).toEqual([]);
+  const same = { js: ['app'], css: ['main'] };
+  for (const [count, said] of [[1, '/r0'], [2, '/r0, /r1'], [3, '/r0, /r1 and 1 more'], [13, '/r0, /r1 and 11 more']] as const) {
+    const routes = { ...Object.fromEntries(Array.from({ length: count }, (_, i) => [`/r${i}`, same])), '/without': { js: ['app'], css: [] } };
+    const warnings = await app.warned({ routes });
+    expect(warnings.map(warning => warning.split('\n')[0])).toEqual([
+      `BUILD-828 warning: on ${said} the layers lib, more of node_modules/lib/lib.css lose to layers of the application: theme, base, components, utilities. The page's own sheet names them first, and of two layers the one that is named first loses, whatever its rules are.`,
+      `BUILD-828 warning: on ${said} the layer other of node_modules/lib/other.css loses to layers of the application: theme, base, components, utilities. The page's own sheet names it first, and of two layers the one that is named first loses, whatever its rules are.`,
+    ]);
+    for (const warning of warnings) expect(warning.split('      @layer theme, base, lib, more, other, components, utilities;\n')).toHaveLength(2);
+    expect(warnings[0]).toContain('If they are meant to lose to all of them, write them first in that line:\n      @layer lib, more, theme, base, other, components, utilities;');
+  }
+  const [warning] = await app.warned();
+  app.follow(warning!);
+  expect(await app.warned()).toEqual([]);
+  // Two routes with other sheets are two causes.
+  app.write('src/app.ts', "import 'lib/lib.css';\n");
+  const routes = { '/a': same, '/b': { js: ['app'], css: ['second'] } };
+  const cssEntries = [{ input: app.at('src/styles/main.css'), outfile: 'main.css' }, { input: app.write('src/second.css', '@layer app { .a { color: red; } }\n'), outfile: 'second.css' }];
+  expect((await app.warned({ routes, cssEntries })).map(each => /on (\S+) .+ application: (.+?)\./.exec(each)!.slice(1))).toEqual([['/a', 'theme, base, components, utilities'], ['/b', 'app']]);
+});
+
+it("keeps the library's own order, which its blocks may not have, and says so only where it is so", async () => {
+  // The reset of the library loses to its own parts, though its block comes last. Nothing is in `tokens` yet.
+  const library = '@layer reset-lib, tokens, parts;\n@layer parts { .b { border: 1px solid red; } }\n@layer reset-lib { button { border: 0; } }\n';
+  const withReset = project();
+  withReset.write('node_modules/lib/lib.css', library);
+  const [warning, ...more] = await withReset.warned();
+  expect(more).toEqual([]);
+  expect(warning).toContain('the layers reset-lib, parts of node_modules/lib/lib.css lose to');
+  withReset.follow(warning!);
+  expect(await withReset.warned()).toEqual([]);
+  expect(withReset.order()).toEqual(['properties', 'theme', 'base', 'reset-lib', 'tokens', 'parts', 'components', 'utilities']);
+
+  // Where the library is meant to lose, its order is the same one, in whichever way and file it says it.
+  const ways: [name: string, files: Record<string, string>, expected: string[]][] = [
+    ['one sheet', { 'lib.css': library }, ['reset-lib', 'tokens', 'parts']],
+    ['the empty one first', { 'lib.css': '@layer tokens, reset-lib, parts;\n@layer parts { .b { color: red; } }\n@layer reset-lib { .c { color: red; } }\n' }, ['tokens', 'reset-lib', 'parts']],
+    ['no statement of all', { 'lib.css': '@layer tokens;\n@layer reset-lib { .c { color: red; } }\n@layer parts { .b { color: red; } }\n' }, ['tokens', 'reset-lib', 'parts']],
+    ['a sheet for each layer', { 'lib.css': '@layer reset-lib, tokens;\n@layer tokens, parts;\n@import "./parts.css";\n@import "./reset.css";\n', 'parts.css': '@layer parts { .b { color: red; } }\n', 'reset.css': '@layer reset-lib { .c { color: red; } }\n' }, ['reset-lib', 'tokens', 'parts']],
+  ];
+  for (const [name, files, expected] of ways) {
+    const loses = project();
+    for (const [file, text] of Object.entries(files)) loses.write(`node_modules/lib/${file}`, text);
+    const [first] = await loses.warned();
+    expect(first, name).toContain(`:\n      @layer ${expected.join(', ')}, properties, theme, base, components, utilities;`);
+    loses.follow(first!, true);
+    expect(await loses.warned(), name).toEqual([]);
+    expect(loses.order(), name).toEqual([...expected, 'properties', 'theme', 'base', 'components', 'utilities']);
+  }
+
+  // Another library beside it stays where the first line has it.
+  const two = project({ script: "import 'lib/lib.css';\nimport 'other/other.css';\n" });
+  two.write('node_modules/lib/lib.css', library);
+  two.write('node_modules/other/package.json', '{"name":"other","version":"1.0.0"}');
+  two.write('node_modules/other/other.css', '@layer other { .o { color: red; } }\n');
+  const [ofLibrary, ofOther] = await two.warned();
+  expect(ofLibrary).toContain('   If they are meant to lose to all of them, write them first in that line, with what they are in an order with:\n      @layer reset-lib, tokens, parts, properties, theme, base, other, components, utilities;');
+  expect(ofOther).toContain('   If other is meant to lose to all of them, write it first in that line:\n      @layer other, properties, theme, base, reset-lib, tokens, parts, components, utilities;');
+
+  // Without a reset in the application the line leaves the order as it is, also where a layer of the application is before the library's.
+  const without = project({ isTailwind: false, sheet: '@layer first, app;\n@layer app { .a { color: red; } }\n@layer first { .a { color: blue; } }\n', script: "import './first.css';\nimport 'lib/lib.css';\n" });
+  without.write('src/first.css', '@layer first;\n');
+  without.write('node_modules/lib/lib.css', library);
+  const [kept] = await without.warned();
+  const before = without.order();
+  expect(before).toEqual(['first', 'reset-lib', 'tokens', 'parts', 'app']);
+  expect(kept).toContain(`      @layer ${before.join(', ')};\n`);
+  expect(kept).toContain('so this line leaves the order as it is. If one of them is meant to win over a layer, write it behind that one.');
+  without.follow(kept!);
+  expect(await without.warned()).toEqual([]);
+  expect(without.order()).toEqual(before);
+});
+
+it('says of each layer of a sheet what it loses to, where that is not the same, and of one without a name beside the others', async () => {
+  const app = project({ isTailwind: false, sheet: '@layer base { * { border: 0; } }\n@layer app { .a { color: red; } }\n', script: "import './mixed.css';\n" });
+  app.write('src/mixed.css', '@layer early { .e { color: red; } }\n@layer { .n { color: red; } }\n@layer base;\n@layer late { .l { color: red; } }\n');
+  const [warning, ...more] = await app.warned();
+  expect(more).toEqual([]);
+  expect(warning!.split('\n')[0]).toBe("BUILD-828 warning: on / the layer early and a layer without a name of src/mixed.css lose to layers of the application: base, app; the layer late loses to layers of the application: app. The page's own sheet names them first, and of two layers the one that is named first loses, whatever its rules are. "
+    + 'The one without a name has none to write into an order: a sheet of your own can import its sheet into a layer that has one, as in @import "library.css" layer(library);');
+  expect(warning).toContain('      @layer base, early, late, app;');
 });
 
 it('is silent exactly where the order is said and holds, and where nothing of the layer can lose', async () => {

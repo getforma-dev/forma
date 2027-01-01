@@ -5,6 +5,7 @@ mod support;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{FromRef, State};
 use axum::http::StatusCode;
@@ -13,8 +14,8 @@ use axum::routing::post;
 use axum::Router;
 use forma_ag_ui::types::Interrupt;
 use forma_ag_ui::{
-    BoxFuture, MemoryThreadStore, RunBudget, RunEndpoint, RunRequest, StoreError, Stored, Thread,
-    ThreadStore,
+    BoxFuture, Limits, MemoryThreadStore, Rejection, RunBudget, RunEndpoint, RunRequest, RunStream,
+    StoreError, Stored, Thread, ThreadStore,
 };
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -257,6 +258,98 @@ async fn a_request_for_the_thread_and_a_question_that_is_asked_once_more_take_no
     let done = server.run("ada", &answer).await;
     assert_eq!(done.last().unwrap()["type"], "RUN_FINISHED");
     assert_eq!((ledger.asked(), ledger.left(), server.runs()), (2, 98, 2));
+}
+
+/// A handler that opens every run without the ledger.
+async fn free(
+    State(Waits(_, go_on)): State<Waits>,
+    request: RunRequest<User>,
+) -> Result<RunStream, Rejection> {
+    let request = request.owning(|_, _| true)?.without_budget();
+    request
+        .respond(move |_, run| async move {
+            if let Some(go_on) = go_on {
+                go_on.acquire().await.unwrap().forget();
+            }
+            run.complete().await.unwrap();
+        })
+        .await
+}
+
+#[derive(Clone)]
+struct Waits(RunEndpoint, Option<Arc<Semaphore>>);
+
+impl FromRef<Waits> for RunEndpoint {
+    fn from_ref(waits: &Waits) -> Self {
+        waits.0.clone()
+    }
+}
+
+/// Sends requests to `free` behind this endpoint.
+fn to_free(
+    endpoint: RunEndpoint,
+    go_on: Option<Arc<Semaphore>>,
+) -> impl AsyncFn(Value) -> Response {
+    let router = Router::new()
+        .route("/agent", post(free))
+        .with_state(Waits(endpoint, go_on));
+    async move |input: Value| {
+        let request = request("ada", input.to_string());
+        router.clone().oneshot(request).await.unwrap()
+    }
+}
+
+#[tokio::test]
+async fn a_run_that_is_opened_without_the_ledger_takes_nothing_and_an_empty_ledger_does_not_stop_it(
+) {
+    let store = Arc::new(MemoryThreadStore::new());
+    for left in [100, 0] {
+        let ledger = Ledger::with(left);
+        let post = to_free(endpoint(&store, &ledger), None);
+        let ran = events(post(ask("t", "the screen")).await).await;
+        assert_eq!(ran.last().unwrap()["type"], "RUN_FINISHED");
+        assert_eq!((ledger.asked(), ledger.left()), (0, left));
+    }
+    // It is a run all the same, and is saved as one.
+    let kept = store.load("ada", "t").await.unwrap().unwrap().thread;
+    assert_eq!(kept.entries().len(), 2);
+    // One whose thread cannot be saved has taken nothing either.
+    let ledger = Ledger::with(100);
+    let store = ReadOnly(MemoryThreadStore::new());
+    let post = to_free(RunEndpoint::new(store).budget(ledger.clone()), None);
+    refused(post(ask("t", "the screen")).await, 503, "STORE_FAILED").await;
+    assert_eq!(ledger.asked(), 0);
+}
+
+#[tokio::test]
+async fn a_run_without_the_ledger_is_held_to_every_other_limit() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let limits = Limits {
+        requests_per_minute: 6,
+        runs_per_owner: 2,
+        ..Limits::default()
+    };
+    let ledger = Ledger::with(100);
+    let go_on = Arc::new(Semaphore::new(0));
+    let endpoint = endpoint(&store, &ledger).limits(limits);
+    let post = to_free(endpoint, Some(Arc::clone(&go_on)));
+    let one = post(ask("one", "")).await;
+    refused(post(ask("one", "")).await, 409, "THREAD_BUSY").await;
+    let other = post(ask("other", "")).await;
+    refused(post(ask("third", "")).await, 429, "TOO_MANY_RUNS").await;
+
+    // Both end. A response that costs nothing counts until its last event is handed to the connection, so that nobody
+    // collects responses that he does not read.
+    go_on.add_permits(2);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    refused(post(ask("third", "")).await, 429, "TOO_MANY_RUNS").await;
+    for response in [one, other] {
+        events(response).await;
+    }
+    go_on.add_permits(1);
+    events(post(ask("third", "")).await).await;
+    refused(post(ask("third", "")).await, 429, "TOO_MANY_REQUESTS").await;
+    assert_eq!(ledger.asked(), 0);
 }
 
 #[tokio::test]

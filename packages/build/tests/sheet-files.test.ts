@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { application, from } from './helpers/application';
+import { buildInChild } from './helpers/child-build';
 import { build } from './helpers/named-build';
 import { tailwind } from './helpers/tailwind';
 import { watching } from './helpers/watch';
@@ -130,24 +131,94 @@ ${'/*#'} sourceMappingURL=main.css.map */
     }
   });
 
-  it('that are not there stop the build with one message for all of them, and the output stays as it was', async () => {
+  it('that are not there stop the build of a page with one message for all of them, and the output stays as it was', async () => {
     const app = application();
-    tailwind(app);
-    app.write('src/page.css', '.a { color: red; }\n.b { background: url(./gone.png); }\n.c { background: url(./gone.png); }\n');
-    app.write('src/plain.css', '.d { background: url("../pictures/gone.png?v=1"); }\n');
+    app.write('src/page.css', '@import "./deep/deep.css";\n.a { color: red; }\n.b { background: url(./gone.png); }\n.c { background: url(./gone.png); }\n.d { background: url("../pictures/gone.png?v=1"); }\n');
     app.write('src/deep/deep.css', '\n\n.e { background: url(gone.woff2); }\n');
-    const config = page(app, "import './page.css';\n", {
-      cssEntries: [{ input: app.at('src/plain.css'), outfile: 'plain.css' }, { input: app.write('src/wind.css', '@import "./deep/deep.css";\n'), outfile: 'wind.css', tailwind: true }],
-    });
+    const config = page(app, "import './page.css';\n", { cssEntries: [{ input: app.write('src/plain.css', '.f { background: url(./also-gone.png); }\n'), outfile: 'plain.css' }] });
     app.write('dist/manifest.json', 'the build before');
     await expect(from(app.root, () => build(config))).rejects.toThrow(`@getforma/build: a style sheet names a file that the build cannot take
-  - src/page.css:2, 3  ./gone.png: there is no file src/gone.png
-  - src/plain.css:1  ../pictures/gone.png?v=1: there is no file pictures/gone.png
   - src/deep/deep.css:3  gone.woff2: there is no file src/deep/gone.woff2
+  - src/page.css:3, 4  ./gone.png: there is no file src/gone.png
+  - src/page.css:5  ../pictures/gone.png?v=1: there is no file pictures/gone.png
   A relative address is a file beside the sheet that says it. Correct the address, or put the file there. An address that your server answers itself begins with a slash, as in url(/static/pin.png).`);
     expect(readdirSync(app.dist)).toEqual(['manifest.json']);
     expect(app.text('manifest.json')).toBe('the build before');
   });
+
+  it('what built with 3.2 builds: what no file answers stays as it is written, and one warning says so', async () => {
+    const app = application();
+    app.write('src/pin.png', 'pin');
+    app.write('src/tokens.css', ':root { --x: 1; }\n.deep { background: url(../pictures/deep.png); }\n');
+    /** The sheet of the output, and the warnings about addresses, which the console has too. */
+    const made = async (inputs: Record<string, string>): Promise<{ css: string; said: string[] }> => {
+      const console_ = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const files = Object.entries(inputs).map(([file, text]) => app.write(file, text));
+      const { manifest, warnings } = await from(app.root, () => build(entries(app, files)));
+      const said = warnings.filter(warning => warning.startsWith('cssEntries'));
+      expect(console_.mock.calls.flat().filter(line => String(line).includes('cssEntries'))).toEqual(said.map(line => `Warning: ${line}`));
+      console_.mockRestore();
+      return { css: app.text(manifest.routes['/'].css[0]!), said };
+    };
+
+    // Nothing in it has a file: every byte as it was, comments too. The server of the application has the picture.
+    const served = '/* ours */\n@import "./gone.css";\n.b { background: url( ../images/pin.png ); }\n.c { background: url(../images/pin.png); }\n';
+    const first = await made({ 'src/a.css': served });
+    expect(first).toEqual({ css: served, said: [`cssEntries: the build has no file for these addresses, and leaves them as they are written
+  - src/a.css:2  ./gone.css: there is no file src/gone.css. A browser will ask for /_assets/gone.css
+  - src/a.css:3, 4  ../images/pin.png: there is no file images/pin.png. A browser will ask for /images/pin.png
+  Where your server answers what the browser asks for, write that in the sheet, with its slash in front, and the build says nothing of it. Where it does not, correct the address, or put the file there.`] });
+    // Written as the warning says, the build is silent.
+    const silent = served.replaceAll('../images/', '/images/').replace('./gone.css', '/_assets/gone.css');
+    expect(await made({ 'src/a.css': silent })).toEqual({ css: silent, said: [] });
+
+    // Beside addresses that a file answers, in the sheet and in one that it imports: those alone are others now.
+    const { css, said } = await made({
+      'src/a.css': '@import "./tokens.css";\n@import "gone/theme.css";\n.a { background: url(pin.png); }\n',
+      'src/b.css': '.b { background: url(../images/pin.png?v=1#x); }\n.c { background: image-set("gone.png" 1x); }\n',
+    });
+    for (const text of ['--x: 1', `.a{background:url(/_assets/${hashed('pin.png', 'pin')})}`, '"gone/theme.css"', 'url(../pictures/deep.png)', 'url(../images/pin.png?v=1#x)', 'url(gone.png) 1x']) expect(css).toContain(text);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.split('\n').slice(1, -1)).toEqual([
+      '  - src/a.css:2  gone/theme.css: there is no file src/gone/theme.css, and no installed package has it. A browser will ask for /_assets/gone/theme.css',
+      '  - src/b.css:1  ../images/pin.png?v=1#x: there is no file images/pin.png. A browser will ask for /images/pin.png?v=1#x',
+      '  - src/b.css:2  gone.png: there is no file src/gone.png. A browser will ask for /_assets/gone.png',
+      '  - src/tokens.css:2  ../pictures/deep.png: there is no file pictures/deep.png. A browser will ask for /pictures/deep.png',
+    ]);
+
+    // An input with any ending is a sheet, and may import another of its kind.
+    app.write('src/more.pcss', '.more { color: blue; }\n');
+    const other = await made({ 'src/a.pcss': '@import "./more.pcss";\n.a { background: url(./pin.png); }\n.b { background: image-set("pin.png" 1x); }\n', 'src/plain': '.c { background: url(./pin.png); }\n' });
+    expect(other.said).toEqual([]);
+    expect(other.css).toMatch(/^\.more\{color:#?\w+\}/);
+    expect(other.css.split(`/_assets/${hashed('pin.png', 'pin')}`)).toHaveLength(4);
+    // No other file is one: what is imported is published.
+    app.write('src/secret.env', 'KEY=1');
+    const secret = await made({ 'src/a.css': '@import "./secret.env";\n.a { background: url(pin.png); }\n' });
+    expect(secret.said[0]).toContain('src/a.css:1  ./secret.env: src/secret.env is no style sheet (.css). A browser will ask for /_assets/secret.env');
+    expect(secret.css).not.toContain('KEY');
+    expect(secret.css).toContain(hashed('pin.png', 'pin'));
+  });
+
+  it('have the bundler say what it finds in a sheet of cssEntries only where its output is what gets written', async () => {
+    const app = application();
+    app.write('src/pin.png', 'pin');
+    const old = '.a { *zoom: 1; }\n.b { background: url(./pin.png); }\n.c { background: url(./gone.png); }\n';
+    // The bundler writes to the console past this process, so the build runs in one of its own.
+    const said = async (css: string): Promise<string> => {
+      const { manifest, stderr } = await buildInChild(entries(app, app.write('src/old.css', css)), app.root, app.root);
+      expect(manifest).toBeDefined();
+      return stderr;
+    };
+    const left = await said(old.replace('./pin.png', './lost.png'));
+    expect(left.trim().split('\n').filter(line => !line.startsWith('Warning: BUILD-809 no Cargo.lock'))).toEqual([
+      'Warning: cssEntries: the build has no file for these addresses, and leaves them as they are written',
+      expect.stringContaining('src/old.css:2  ./lost.png'), expect.stringContaining('src/old.css:3  ./gone.png'), expect.stringContaining('  Where your server answers'),
+    ]);
+    const bundled = await said(old);
+    expect(bundled.split('[css-syntax-error]')).toHaveLength(2);
+    expect(bundled).toMatch(/Expected identifier but found "\*"[^]*src\/old\.css:1/);
+  }, 60_000);
 
   it('are pictures and fonts, and a package can name files of packages alone, also not through a link', async () => {
     const app = application();
@@ -156,10 +227,14 @@ ${'/*#'} sourceMappingURL=main.css.map */
     app.write('node_modules/other/icon.png', 'of a package');
     const refused = async (sheet: string, address: string, reason: string): Promise<void> => {
       app.write(sheet, `.a { background: url("${address}"); }\n`);
-      for (const config of [() => page(app, `import '../${sheet}';\n`), () => entries(app, app.at(sheet))]) {
-        await expect(from(app.root, () => build(config())), address).rejects.toThrow(`${sheet}:1  ${address}: ${reason}`);
-        expect(existsSync(app.dist), address).toBe(false);
-      }
+      await expect(from(app.root, () => build(page(app, `import '../${sheet}';\n`))), address).rejects.toThrow(`${sheet}:1  ${address}: ${reason}`);
+      expect(existsSync(app.dist), address).toBe(false);
+      // In cssEntries it is left as it is, and brings nothing.
+      const { manifest, warnings } = await from(app.root, () => build(entries(app, app.at(sheet))));
+      expect(warnings.join('\n'), address).toContain(`${sheet}:1  ${address}: ${reason}. A browser will ask for /`);
+      expect(app.text(manifest.routes['/'].css[0]!), address).toBe(readFileSync(app.at(sheet), 'utf8'));
+      expect(brought(app), address).toEqual([]);
+      rmSync(app.dist, { recursive: true });
     };
     const kinds = 'is neither a picture nor a font (png, jpg, jpeg, gif, webp, avif, svg, ico, cur, apng, bmp, woff2, woff, ttf, otf, eot)';
     await refused('src/own.css', '../.env', `.env ${kinds}`);
@@ -267,6 +342,27 @@ ${'/*#'} sourceMappingURL=main.css.map */
     await expect(build(config(app))).rejects.toThrow(/BUILD-819 .*, the largest parts \(estimated\) sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B, /);
   }, 60_000);
 
+  it('of cssEntries can take a route over its limit where 3.2 brought none, and both ways out that the README names build', async () => {
+    const app = application();
+    vi.stubEnv('FORMA_SIZE_POLICY', 'application');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const sheet = (folder: string): string => Array.from({ length: 200 }, (_, i) => `.f${i} { background: url(${folder}/f/${i}.svg); }\n`).join('');
+    for (let i = 0; i < 200; i++) app.write(`f/${i}.svg`, `<svg id="${i}"/>`);
+    const made = (css: string, javascript: { warning?: number; error: number | null }) => build({ ...entries(app, app.write('src/flags.css', css)), sizeBudgets: { version: 1, defaults: { javascript } } });
+
+    await expect(made(sheet('..'), { error: 9000 })).rejects.toThrow(/BUILD-819 .* sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B/);
+    // The server answers the same addresses as with 3.2, and the sheet is as it is written.
+    const slashes = await made(sheet(''), { error: 9000 });
+    expect(app.text(slashes.manifest.routes['/'].css[0]!)).toBe(sheet(''));
+    expect(slashes.warnings.filter(warning => warning.startsWith('cssEntries'))).toEqual([]);
+    expect(app.text('sw.js')).not.toContain('.svg');
+    expect(brought(app)).toEqual([]);
+    const { sizes } = await made(sheet('..'), { warning: 9000, error: null });
+    expect(sizes[0]!.javascript.gzip).toBeGreaterThan(9000);
+    expect(brought(app)).toHaveLength(200);
+  }, 60_000);
+
   it('have one name whatever the case of an address, and it is the name of the file that is there', async () => {
     const app = application();
     // One file where the system ignores case, and two with one content where it does not.
@@ -284,7 +380,8 @@ ${'/*#'} sourceMappingURL=main.css.map */
     }
     // A copy that is found by its name alone is found by that name exactly, on every system.
     const sheet = app.write('src/styles/other.css', '@font-face { font-family: a; src: url(INTER.woff2); }\n');
-    await expect(build({ ...entries(app, sheet), fontDir: app.at('src/fonts') })).rejects.toThrow('INTER.woff2: there is no file');
+    const { warnings } = await build({ ...entries(app, sheet), fontDir: app.at('src/fonts') });
+    expect(warnings.join('\n')).toContain('INTER.woff2: there is no file');
   });
 
   it('leave every address that is not relative as it is, beside one that is', async () => {
@@ -377,15 +474,47 @@ describe('Tailwind and the files that a sheet names', () => {
     expect(runs()).toEqual(['--minify']);
   });
 
-  it('that writes no map is refused, with what to install, and so is an import that it leaves', async () => {
+  it('leaves the sheet as Tailwind made it where no file answers, and says where an address comes from that no sheet has', async () => {
+    const app = application();
+    // As it makes a rule of the class `bg-[url(./hero.png)]` that it finds in a README.
+    tailwind(app, '.from-a-text { background: url(./hero.png); }');
+    app.write('src/a.png', 'a');
+    const made = async (rules: string): Promise<{ css: string; said: string[] }> => {
+      const { manifest, warnings } = await from(app.root, () => build(entries(app, app.write('src/main.css', rules), { tailwind: true })));
+      return { css: app.text(manifest.routes['/'].css[0]!), said: warnings.filter(warning => warning.startsWith('cssEntries')) };
+    };
+    const lines = ({ said }: { said: string[] }): string[] => { expect(said).toHaveLength(1); return said[0]!.split('\n').slice(1, -1); };
+    const none = await made('@import "tailwindcss";\n.b { background: url(../images/b.png); }\n');
+    expect(none.css).toBe('.from-a-text{ background: url(./hero.png); }.b{ background: url(../images/b.png); }');
+    expect(lines(none)).toEqual([
+      '  - src/main.css  ./hero.png: there is no file src/hero.png, and no sheet has this address. Tailwind made it of a class, such as bg-[url(./hero.png)], in one of the files that it reads, a text too: search them for the address. A browser will ask for /_assets/hero.png',
+      '  - src/main.css:2  ../images/b.png: there is no file images/b.png. A browser will ask for /images/b.png',
+    ]);
+    // Beside one that has a file.
+    const some = await made('@import "tailwindcss";\n.a { background: url(./a.png); }\n');
+    expect(some.css).toBe(`.from-a-text{ background: url(./hero.png); }.a{ background: url("/_assets/${hashed('a.png', 'a')}"); }`);
+    expect(lines(some)).toHaveLength(1);
+    // An import that it leaves.
+    const left = await made('@import url(./other.css);\n');
+    expect(left.css).toBe('@import url(./other.css);');
+    expect(lines(left)).toEqual(['  - src/main.css:1  ./other.css: Tailwind leaves an @import with url() as it is. Write it as a string, @import "./other.css". A browser will ask for /_assets/other.css']);
+    // An older one writes no map, or refuses the option.
+    const cli = app.at('node_modules/@tailwindcss/cli/cli.mjs'), now = readFileSync(cli, 'utf8');
+    for (const older of [now.replaceAll("'--map'", "'--none'"), `if (process.argv.includes('--map')) process.exit(1);\n${now}`]) {
+      writeFileSync(cli, older);
+      const { css, said } = await made('.a { background: url(./a.png); }\n');
+      expect(css).toBe('.a{ background: url(./a.png); }');
+      expect(lines({ said })).toEqual(['  - src/main.css:1  ./a.png: the installed @tailwindcss/cli does not say which sheet has it. Install one that has the option --map. A browser will ask for /_assets/a.png']);
+    }
+  });
+
+  it('counts in the time of the phase `bundle`, as all the sheets of cssEntries do', async () => {
     const app = application();
     tailwind(app);
-    app.write('src/a.png', 'a');
-    const config = (rules: string): BuildConfig => entries(app, app.write('src/main.css', rules), { tailwind: true });
-    await expect(from(app.root, () => build(config('@import url(./other.css);\n')))).rejects.toThrow('src/main.css:1  ./other.css: Tailwind leaves an @import with url() as it is. Write it as a string, @import "./other.css"');
     const cli = app.at('node_modules/@tailwindcss/cli/cli.mjs');
-    writeFileSync(cli, readFileSync(cli, 'utf8').replaceAll("'--map'", "'--none'"));
-    await expect(from(app.root, () => build(config('.a { background: url(./a.png); }\n')))).rejects.toThrow(/main\.css names files beside a sheet, and the installed @tailwindcss\/cli does not say which sheet\. Install one that has the option --map$/);
-    expect(existsSync(app.dist)).toBe(false);
+    writeFileSync(cli, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);\n${readFileSync(cli, 'utf8')}`);
+    const { sizeReport } = await from(app.root, () => build(entries(app, app.write('src/main.css', '.a { color: red; }\n'), { tailwind: true })));
+    expect(sizeReport!.times.phases.bundle).toBeGreaterThan(1_500);
+    expect(sizeReport!.times.totalMs).toBeGreaterThan(1_500);
   });
 });

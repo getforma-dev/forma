@@ -1398,7 +1398,7 @@ BUILD-827 navigationGroups: requires production SSR without watch or codeSplitti
 
 **Fix.** Write the lines that the warning gives: an `@layer` statement with the order of all the layers, which has to come before the sheet of the library. It is a small `layers.css` that the page imports before the library, or the first line of your own sheet where that one imports it. Where the layer is meant to lose to all of them, name it first in that statement. A layer without a name can stand in no order: import its sheet into a layer that has one, as in `@import "library.css" layer(library);`.
 
-**Build result.** Nonfatal: the build goes on. One warning for each route and layer.
+**Build result.** Nonfatal: the build goes on. One warning for each sheet, with all of its layers that lose and the routes where they do.
 
 [Layer order tests](../../build/tests/layer-order.test.ts).
 

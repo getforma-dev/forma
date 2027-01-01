@@ -205,10 +205,12 @@ impl RunBudget for Ledger {
 ```
 
 `Ledger` is yours, over your own counts or prices. When it says no, no run starts, the page gets `BUDGET_SPENT`, and
-the person reads `No more can be asked for now.` It is asked at the moment when a run is about to start, so a request
-that is refused takes nothing: a thread of somebody else, a page of another release, a state that cannot be read. A run
-takes one however it ends. What it really cost is known where it does the work. The limits and the ledger are set with
-the rest of the `Setup`:
+the person reads `No more can be asked for now.` A page that is loaded takes nothing: it asks no model, and a person
+who has nothing left still has their screen. The ledger is asked at the moment when a run is about to start, so a
+request that is refused before that takes nothing either: a thread of somebody else, a page of another release, a state
+that cannot be read. A press or a sentence that it allowed has taken one however the run ends, also when the thread
+could not be saved in that moment and no run started. What it really cost is known where it does the work. The limits
+and the ledger are set with the rest of the `Setup`:
 
 ```rust
 /// What a server in the open sets beside the usual: its own origin, what one person may ask, who is asked before a
