@@ -79,8 +79,9 @@ and has to come after it. There are two ways, and one of them is for both sheets
 
 With Tailwind 4 the first way needs one more import before the two, a file that says the order of the layers. Without
 it Tailwind's reset wins over both sheets: tables, fields and buttons lose their lines and their padding, and the build
-does not say so. [How it looks](look.md#beside-tailwind) has that line, and what to do on a page with a reset of its
-own. `data.css` has one name of its own, `--a2ui-color-success` for good news, beside `--a2ui-color-error` for bad.
+warns with the line to write. [How it looks](look.md#beside-tailwind) has it too, and what to do on a page with a
+reset of its own. `data.css` has one name of its own, `--a2ui-color-success` for good news, beside
+`--a2ui-color-error` for bad.
 
 **The page.** Its script names the catalog beside the first one:
 

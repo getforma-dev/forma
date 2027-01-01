@@ -30,7 +30,7 @@ export interface BuildEntry {
 }
 
 export interface CssEntry {
-  /** A CSS file, or several to join in their order. With `tailwind`, one file. */
+  /** A CSS file, or several to join in their order. With `tailwind`, one file. A relative `url()` in them brings its picture or font. */
   input: string | string[];
   /**
    * Output file path (relative to outputDir). Not `<entry>.page.css`, which is the name of the sheet that an entry
@@ -55,7 +55,7 @@ export interface RouteMapping {
    * it first, in the order of `js`, and these after it.
    */
   css: string[];
-  /** Font file names for this route (optional, defaults to all fonts in outputDir) */
+  /** Font file names for this route (optional, defaults to those that `fontDir` copies) */
   fonts?: string[];
   /**
    * Declare the route a canvas (N2, FORMA-190): a page that hosts many modules

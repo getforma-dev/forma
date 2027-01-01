@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- FORMA-655: new code **BUILD-828**, a warning of `@getforma/build`: a cascade layer of a sheet that a page imports loses to the layers of the application. No compiled output changes.
 - FORMA-617: the BUILD-611 text says how a page without an island gets a script: `@getforma/build` accepts entries with `ssr: false` after the page's own. The product of an SSR entry says `hasPlace` when the page has an element with `data-forma-place`. No compiled output changes.
 - FORMA-459: the BUILD-819 text names the size allowance that `@getforma/build` gives a route that bundles an agent UI package: up to 68,500 B more, for that code only. No other code, message or compiled output changes.
 - FORMA-501: **BUILD-827**'s catalogue text names one more cause that `@getforma/build` refuses: an owner of a navigation group marked `isolated`.

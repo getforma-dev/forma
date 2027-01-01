@@ -33,12 +33,13 @@ import {
 } from 'node:fs';
 import { join, extname, basename, dirname, sep, resolve } from 'node:path';
 import { brotliCompressSync, gzipSync, constants } from 'node:zlib';
-import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { BASIC_CATALOG, catalogProblems, writeCatalogs, type Catalogs } from './catalogs.js';
 import { APP_NAME, serviceWorkerSource } from './service-worker.js';
 import { mergeGraphs, splitGraph, type SplitGraph } from './split-graph.js';
 import { cssModulesBundledApart, holdsCssModule, isPageSheet, pageSheet, pageSheetFile, sheetsOfServerEntryAlone } from './page-css.js';
+import { readCssEntries } from './css-entries.js';
+import { layerWarnings } from './layer-order.js';
+import { SHEET_FILE, SheetFiles, unansweredError, type Unanswered } from './sheet-files.js';
 import { entryProducts, browserEntries, type EntryProduct, type EntryProducts } from './entry-products.js';
 import { createStagingDirectory, replaceDirectory, writeFileAtomic, publishOutputFiles, symlinkedOutputProblem } from './output.js';
 import { computeIdentity, DEV_IDENTITY, identityBanner, type IdentityFile } from './identity.js';
@@ -115,71 +116,6 @@ function contentHash(filePath: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// CSS Generation
-// ---------------------------------------------------------------------------
-
-/**
- * Locate the consuming project's installed @tailwindcss/cli entry script,
- * resolving from the current working directory. Returns null if the package
- * is not installed locally.
- */
-function resolveTailwindCli(): string | null {
-  try {
-    const projectRequire = createRequire(join(process.cwd(), 'package.json'));
-    const pkgPath = projectRequire.resolve('@tailwindcss/cli/package.json');
-    const pkg = JSON.parse(readFileSync(pkgPath, 'utf8')) as {
-      bin?: string | Record<string, string>;
-    };
-    const bin = typeof pkg.bin === 'string' ? pkg.bin : pkg.bin?.tailwindcss;
-    if (!bin) return null;
-    const cliPath = join(dirname(pkgPath), bin);
-    return existsSync(cliPath) ? cliPath : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Run @tailwindcss/cli on an input file. Requires the locally installed CLI
- * script executed with the current Node binary — no shell on any platform,
- * so paths with spaces survive and nothing is exposed to shell injection.
- * Missing tools fail locally; a build never downloads an executable (N11).
- */
-function runTailwind(input: string, outPath: string): void {
-  const args = ['-i', input, '-o', outPath, '--minify'];
-
-  const cli = resolveTailwindCli();
-  if (cli) {
-    execFileSync(process.execPath, [cli, ...args], { stdio: 'inherit' });
-    return;
-  }
-
-  throw new Error('Install @tailwindcss/cli locally as a development dependency before building CSS. Forma never fetches build tools.');
-}
-
-function generateCss(
-  config: BuildConfig,
-): void {
-  if (!config.cssEntries || config.cssEntries.length === 0) return;
-
-  for (const entry of config.cssEntries) {
-    const inputs = Array.isArray(entry.input) ? entry.input : [entry.input];
-    const outPath = join(config.outputDir, entry.outfile);
-
-    // One input: validateConfig refuses more, which Tailwind would not read.
-    if (entry.tailwind && inputs.length > 0) {
-      runTailwind(inputs[0], outPath);
-    } else {
-      // Concatenate all input CSS files
-      const cssConcat = inputs
-        .map((f) => readFileSync(f, 'utf8'))
-        .join('\n');
-      writeFileSync(outPath, cssConcat);
-    }
-  }
-}
-
-// ---------------------------------------------------------------------------
 // Font Copying
 // ---------------------------------------------------------------------------
 
@@ -243,7 +179,8 @@ function hashAssets(
  * preview frame's runtime, which forma-server inlines (FORMA-175).
  */
 function compressAssets(distDir: string, skip: ReadonlySet<string> = new Set()): number {
-  const COMPRESSIBLE_EXTS = new Set(['.js', '.css']);
+  // The last three are files that a sheet names. Every other picture or font is compressed already, or nearly so.
+  const COMPRESSIBLE_EXTS = new Set(['.js', '.css', '.svg', '.ttf', '.otf']);
   let compressCount = 0;
 
   for (const file of readdirSync(distDir)) {
@@ -557,8 +494,9 @@ function workerSourceFor(
   config: BuildConfig,
   manifest: Pick<AssetManifest, 'app' | 'build' | 'assets'>,
   excludedFiles: string[] = [],
+  sheetFiles: string[] = [],
 ): string {
-  return serviceWorkerSource({ ...manifest, development: config.watch === true, excludedFiles });
+  return serviceWorkerSource({ ...manifest, development: config.watch === true, excludedFiles, sheetFiles });
 }
 
 function generateServiceWorker(config: BuildConfig, source: string): void {
@@ -619,9 +557,9 @@ function identityOptions(config: BuildConfig, identity?: string): Pick<esbuild.B
  * of which core the bundles import (preview-frame.ts) bundles each entry in
  * memory with these same options, so its answer is the bundles'.
  */
-function sharedOptions(config: BuildConfig, compatibility?: () => void, identity?: string): Partial<esbuild.BuildOptions> {
+function sharedOptions(config: BuildConfig, sheetFiles: esbuild.Plugin, compatibility?: () => void, identity?: string): Partial<esbuild.BuildOptions> {
   return {
-    plugins: [serverDirectiveGuard(), ...(compatibility ? [compatibilityGuard(process.cwd(), compatibility)] : [])],
+    plugins: [sheetFiles, serverDirectiveGuard(), ...(compatibility ? [compatibilityGuard(process.cwd(), compatibility)] : [])],
     bundle: true,
     format: 'esm',
     target: 'es2022',
@@ -740,7 +678,11 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   // Verified by: packages/build/tests/catalog-views.test.ts > "the standard catalog by its name does nothing in a build without ssr, and the build says so"
   if (config.catalogs?.includes(BASIC_CATALOG) && !config.ssr) console.warn(`Warning: catalogs names '${BASIC_CATALOG}', which does nothing in a build without ssr: it brings the views of the Basic Catalog for a server that draws surfaces, and only a build with ssr writes for a server`);
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
-  const sourceGraphs = await assertNoServerFunctions(config, sharedOptions(config), legacyImports);
+  // The pictures and fonts that sheets name (sheet-files.ts): all that are missing, of a page's sheets and of cssEntries, in one refusal.
+  const sheetFiles = new SheetFiles(config.fontDir, config.watch), unanswered: Unanswered[] = [];
+  const sourceGraphs = await assertNoServerFunctions(config, sharedOptions(config, sheetFiles.plugin(unanswered)), legacyImports);
+  const css = await readCssEntries(config, sheetFiles, unanswered);
+  if (unanswered.length > 0) throw unansweredError(unanswered);
   const unlinked = sourceGraphs ? sheetsOfServerEntryAlone(config, sourceGraphs) : [];
   if (unlinked.length > 0) throw new Error(`@getforma/build: a style sheet that no page would link\n  - ${unlinked.join('\n  - ')}`);
   // What the config itself deprecates, each said once per build() call,
@@ -758,14 +700,15 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   // import cores with different runtimes (BUILD-807) leave the previous
   // output as it was, in watch mode too. Off, nothing is read.
   const frame = config.previewFrame === true
-    ? await readFrameRuntime(config, sharedOptions(config), config.strict === true)
+    ? await readFrameRuntime(config, sharedOptions(config, sheetFiles.plugin()), config.strict === true)
     : undefined;
-  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, frame, compiler, compatibility, undefined, catalogs));
+  const styles: Styles = { css, files: sheetFiles };
+  if (config.watch) return withDeprecations(await buildInto(config, config.outputDir, styles, frame, compiler, compatibility, undefined, catalogs));
 
   const staging = createStagingDirectory(config.outputDir);
   let result: BuildResult;
   try {
-    result = await buildInto({ ...config, outputDir: staging }, config.outputDir, frame, compiler, compatibility, previous, catalogs);
+    result = await buildInto({ ...config, outputDir: staging }, config.outputDir, styles, frame, compiler, compatibility, previous, catalogs);
   } catch (err) {
     rmSync(staging, { recursive: true, force: true });
     throw err;
@@ -775,6 +718,9 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   return withDeprecations(result);
 }
 
+/** What is known of the styles before anything is written: each sheet of `cssEntries` by its outfile, and the files that sheets name. */
+interface Styles { css: ReadonlyMap<string, string>; files: SheetFiles }
+
 /**
  * The pipeline, writing into `config.outputDir`: the staging directory for a
  * production build, the output itself in watch mode. `shownDir` is the
@@ -782,7 +728,7 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
  * the preview frame's runtime, already read and checked, when `previewFrame`
  * is on.
  */
-async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease, catalogs?: Catalogs): Promise<BuildResult> {
+async function buildInto(config: BuildConfig, shownDir: string, { css, files: sheetFiles }: Styles, frame: FrameRuntime | undefined, compiler: typeof import('@getforma/compiler') | undefined, compatibility: () => void, previous?: PreviousRelease, catalogs?: Catalogs): Promise<BuildResult> {
   const distDir = config.outputDir;
   const createdDir = !existsSync(distDir);
 
@@ -802,8 +748,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
   mkdirSync(distDir, { recursive: true });
 
   try {
-    // ── CSS generation ────────────────────────────────────────────────
-    generateCss(config);
+    // ── The application's sheets, and the files that sheets name ──────
+    for (const [outfile, text] of css) writeFileSync(join(distDir, outfile), text);
+    sheetFiles.writeTo(distDir);
 
     // ── Font copying ──────────────────────────────────────────────────
     copyFonts(config);
@@ -845,7 +792,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     // ── esbuild shared config ─────────────────────────────────────────
     // Without the deployment identity: the first pass bundles with these, and
     // `shared` below (the same options plus the identity) is what is built.
-    const base = sharedOptions(config, compatibility);
+    const base = sharedOptions(config, sheetFiles.plugin(), compatibility);
 
     // ── Lazy-load SSR plugin only when needed ─────────────────────────
     let formaSsrPlugin: SsrPluginFactory | undefined;
@@ -1049,7 +996,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         identity = '0'.repeat(16);
       }
     }
-    const shared = sharedOptions(config, compatibility, identity);
+    const shared = sharedOptions(config, sheetFiles.plugin(), compatibility, identity);
 
     // ── Build entries ─────────────────────────────────────────────────
     if (config.watch) {
@@ -1061,7 +1008,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       const firstManifest = new Promise<ReturnType<typeof generateManifest>>(resolve => { ready = resolve; });
       const writeDevManifest = (): ReturnType<typeof generateManifest> | undefined => {
         let result: ReturnType<typeof generateManifest>;
-        try { result = generateManifest(config, { ...graph?.assets, ...irAssets, ...frameAssets }, graph?.staticDependencies, graph?.files, products, undefined, undefined, documents.keys(), views); }
+        try { result = generateManifest(config, { ...graph?.assets, ...irAssets, ...frameAssets }, graph?.staticDependencies, graph?.files, products, undefined, undefined, documents.keys(), views, sheetFiles.files); }
         catch (error) {
           if (!(error as Error).message.startsWith('BUILD-817')) throw error;
           console.warn(`Dev manifest not published: ${(error as Error).message}; waiting for valid output`);
@@ -1089,6 +1036,14 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       // Each entry whose sheet holds a CSS module, with the bundle it is in (page-css.ts).
       const cssModuleKeys = new Map<string, string>();
       let cssModulesApart = '';
+      // Said when it begins and when it changes, as the one above.
+      let layersSaid = '';
+      const warnOfLayers = (manifest: AssetManifest): string[] => {
+        const found = layerWarnings(config, manifest, [...coreGraphs.values()], distDir), said = found.join('\n');
+        if (said && said !== layersSaid) console.warn(said);
+        layersSaid = said;
+        return found;
+      };
       const publishWatch=(result:esbuild.BuildResult,key:string,entries:readonly BuildEntry[])=>{
         if(result.errors.length||!result.metafile)return false;
         let classified: ReturnType<typeof classify>;
@@ -1105,13 +1060,15 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
           const logical=basename(file.path),name=logical.slice(0,-3)+'.'+createHash('sha256').update(file.contents).digest('hex')+'.ir';
           nextIr[logical]=name;return {path:join(distDir,name),contents:file.contents};
         });
+        const sheetText=outputs.filter(file=>file.path.endsWith('.css')).map(file=>Buffer.from(file.contents).toString()).join('');
+        for(const name of sheetFiles.namedIn(sheetText))outputs.push({path:join(distDir,name),contents:sheetFiles.files.get(name)!});
         let accepted:ReturnType<typeof generateManifest>|undefined,text='';
         try {
           // Data filenames are generation identities. Never replace accepted
           // bytes under a previous URL, even in the unlikely event of a hash collision.
           for(const file of outputs)if(existsSync(file.path)&&!readFileSync(file.path).equals(file.contents))throw new Error(`generation filename collision: ${file.path}`);
           publishOutputFiles(outputs,()=>{
-            try {accepted=generateManifest(config,{...combined.assets,...nextIr,...frameAssets},combined.staticDependencies,combined.files,combinedProducts,undefined,undefined,documents.keys(),views);}
+            try {accepted=generateManifest(config,{...combined.assets,...nextIr,...frameAssets},combined.staticDependencies,combined.files,combinedProducts,undefined,undefined,documents.keys(),views,sheetFiles.files);}
             catch(error){
               if(!lastManifest&&(error as Error).message.startsWith('BUILD-817'))return [];
               throw error;
@@ -1140,6 +1097,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
         const apart = cssModulesBundledApart(config.routes, cssModuleKeys).join('\n');
         if (apart && apart !== cssModulesApart) console.warn(`Warning: ${apart}`);
         cssModulesApart = apart;
+        if (accepted) warnOfLayers(accepted.manifest);
         for(const file of result.outputFiles??[])if(file.path.endsWith('.ir'))console.log(`   IR rewritten: ${basename(file.path)} in ${Math.round(performance.now()-cycleStarted)} ms`);
         if(accepted){lastManifest=text;ready(accepted);}
         return true;
@@ -1210,6 +1168,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
       // readable for requests already holding an earlier manifest/HTML response.
       const { manifest, warnings } = writeDevManifest() ?? await firstManifest;
       warnOfPlaces(config, manifest, products, warnings);
+      warnings.push(...warnOfLayers(manifest));
       console.log(`\nDev manifest written: ${shownDir}/manifest.json`);
 
       // Generate a dev service worker so /sw.js doesn't 404
@@ -1339,8 +1298,9 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     mark('compress');
 
     // ── Manifest generation ───────────────────────────────────────────
-    const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained, documents.keys(), views);
+    const { manifest, warnings, classes } = generateManifest(config, assets, graph?.staticDependencies, graph?.files, products, identity, retained, documents.keys(), views, sheetFiles.files);
     warnOfPlaces(config, manifest, products, warnings);
+    for (const warning of layerWarnings(config, manifest, metafiles, distDir)) { warnings.push(warning); console.warn(warning); }
     if (duplicateCore) warnings.push(`${duplicateCore.code}: ${duplicateCore.message}`);
     mark('manifest');
 
@@ -1353,12 +1313,14 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     // swapped in, so the previous output stays as it was (L-21).
     // Verified by: packages/build/tests/route-size.test.ts > "fails the build with BUILD-819 when a route's Forma code is over the ceiling, leaving no output"
     // Verified by: packages/build/tests/route-size.test.ts > "fails the build with BUILD-819 when a route's JavaScript is over 75 KiB, unless the route is declared a canvas, and a canvas is held to 365 KiB"
-    const workerSource = workerSourceFor(config, manifest, frameFile ? [frameFile] : []);
+    const listed = [...sheetFiles.files.keys(), ...[...retained].filter(file => SHEET_FILE.test(file))];
+    const workerSource = workerSourceFor(config, manifest, frameFile ? [frameFile] : [], listed);
     const worker = workerSize(workerSource);
     const sizes = routeSizes(manifest.routes, metafiles, assets, distDir, {
       classes,
       canvases: new Set(Object.entries(config.routes).filter(([, mapping]) => mapping.canvas === true).map(([route]) => route)),
       worker,
+      sheetFiles,
     });
     applySizeBudgets(sizes, config.sizeBudgets, sizePolicyFromEnvironment(process.env.FORMA_SIZE_POLICY));
     const budgetWarnings = sizeBudgetWarnings(sizes);
@@ -1375,7 +1337,7 @@ async function buildInto(config: BuildConfig, shownDir: string, frame: FrameRunt
     };
     console.log(`\n${formatSizeReport(sizeReport).join('\n')}`);
     for (const notice of developmentNotices(metafiles)) console.log(`\n   ${notice}`);
-    const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets));
+    const overCeiling = routeSizeFailure(sizes, size => routeParts(size, metafiles, assets, listed.length));
     // Retain measurements outside the staged product even if publication is refused.
     mkdirSync(dirname(config.sizeReportJson!), { recursive: true });
     writeFileAtomic(config.sizeReportJson!, serializeSizeReport(sizeReport));

@@ -156,14 +156,15 @@ And the list in `admin/build.ts`:
 +  cssEntries: [{ input: ['src/layers.css', 'node_modules/@getforma/a2ui/dist/basic.css', 'src/app.css'], outfile: 'app.css' }],
 ```
 
-The build joins the files as they are and follows no `@import`, so the reset itself stands in one of them.
+The build joins the files in their order, and a reset that is a file of its own stands in this list too.
 `basic.css` matches only what the package draws: a surface, and the questions and the status that the package can put
 beside one. It changes nothing else of your page.
 
 ### Beside Tailwind
 
 Tailwind 4 has its reset in a layer, `base`. Unless the order is said first, that layer wins over all of `basic.css`:
-fields and buttons have no edge and no padding, headings have the size of the text, and the build does not say so.
+fields and buttons have no edge and no padding, and headings have the size of the text. For a page that imports
+`basic.css` the build warns of that with `BUILD-828`, and gives the lines for your files.
 With `tailwind: true` the build reads one file. Begin that file with
 `@layer properties, theme, base, a2ui, components, utilities;`, then `@import "tailwindcss";` and
 `@import "@getforma/a2ui/basic.css";`. A page that imports `basic.css` in its script puts that first line, and
