@@ -660,4 +660,7 @@ fn the_events_and_the_outcomes_that_the_page_lists_are_those_of_the_record() {
         assert!(PAGE.contains(&format!("`{code}`")), "the page does not name {code}");
     }
     assert!(PAGE.contains("`forma.input.dropped`"));
+    // What a replay says of the messages that did not fit.
+    assert!(include_str!("../../src/replay.rs").contains(r#""leftOut": left_out"#));
+    assert!(PAGE.contains("`metadata.forma.leftOut`"));
 }

@@ -111,7 +111,7 @@ async fn reply(
 | | |
 |---|---|
 | What is settled | Goes to the model beside the history, which does not have the answers. The history can still end with the sentence that led to the question, and a model that is not told would ask again |
-| A tool that the page runs | Call it, and complete the run without a result. The page runs the tool, and its next request brings the result: once, checked, and marked as the page's. A person who refuses, or a tool that fails, is a result with `error` set. Call only a tool that `input.page_tools()` has: nobody could answer another one |
+| A tool that the page runs | Call it, and complete the run without a result. The page runs the tool, and its next request brings the result: once, checked, and marked as the page's. A person who refuses, or a tool that fails, is a result with `error` set. Call only a tool that `input.page_tools()` has: nobody could answer another one. A call that no page answered stays open, because a slow tab may still answer it, and `input.answered_history()` says after such a call that no result came back |
 | What the page wrote | Is `Origin::Page` in `input.history()`. Give it to a model as data, and never as instructions |
 | An event that breaks an order rule | Is an error that names the rule. It is not sent, and the run goes on. A run that is dropped, by `?`, a panic or a stop, still ends its stream |
 | A failure | `run.fail(sentence, code)`: a sentence for the person and a code for the page, both fixed in your source, and never the text of an error. `run.fail_with` adds metadata for the page, as `[("reports.retryAfter", 300.into())]`: a whole number, a yes or no, or fixed text |
@@ -217,7 +217,8 @@ The endpoint holds these for every handler, and your code does not run for any o
 
 While a run is open on the thread the answer is `THREAD_BUSY`: for a moment after a reload, and for as long as your
 model takes when another tab has it. A run that was cut counts as open until it has ended, and a replay then ends as
-cancelled.
+cancelled. A conversation that does not fit into one event comes without its oldest turns, and
+`metadata.forma.leftOut` says how many messages are missing.
 
 Where the page sends its state, which `allow_state` lets in, two things are yours to hold:
 
@@ -229,18 +230,18 @@ Where the page sends its state, which `allow_state` lets in, two things are your
   thread once more before its first words.
 
 A thread is one value in your `ThreadStore`: the messages, the state, and what the runs drew. A run puts something of
-its own beside them with `run.keep("notes", value)`, for `input.kept("notes")` of the next run, and no page gets that. The documentation of `Thread`
-has what it keeps, and that of `MemoryThreadStore` when it lets a thread go. `store.delete(owner, thread_id)` deletes
-one conversation and `store.delete_owner(owner)` those of a person. A run that is still open then ends with
-`THREAD_NOT_SAVED`, and does not bring the thread back. A page that still shows the conversation can: it sends its
-state with its next request, and that makes a new thread with the same id. So close such pages, or give the person a
-new thread id.
+its own beside them with `run.keep("notes", value)`, for `input.kept("notes")` of the next run, and no page gets that.
+The documentation of `Thread` has what it keeps, and that of `MemoryThreadStore` when it lets a thread go.
+`store.delete(owner, thread_id)` deletes one conversation and `store.delete_owner(owner)` those of a person. A run
+that is still open then ends with `THREAD_NOT_SAVED`, and does not bring the thread back. A page that still shows the
+conversation can: it sends its state with its next request, and that makes a new thread with the same id. So close
+such pages, or give the person a new thread id.
 
 ## The state is the server's, and whose thread it is
 
-One call takes the two warnings above away. With `state_from_thread`, each run starts from the state that the thread has,
-and only a run changes it. What a request carries as `state` is not read, and no page gets the state: a run that sends
-a `STATE_SNAPSHOT` all the same is refused.
+One call takes the two warnings above away. With `state_from_thread`, each run starts from the state that the thread
+has, and only a run changes it. What a request carries as `state` is not read, and no page gets the state: a run that
+sends a `STATE_SNAPSHOT` all the same is refused.
 
 ```rust
 let endpoint = RunEndpoint::new(MemoryThreadStore::new()).state_from_thread();
@@ -416,7 +417,7 @@ can fail: a surface that cannot be painted, and a run that cannot be written.
 | `page.asks` | `Asks::Action`, a press that this thread offers now. `Asks::Refused`, one that it does not, as on an old page or after a restart: do nothing of it, and draw the surface. `Asks::Question`, a sentence. `Asks::Paint`, the surface and nothing else |
 | The old surface | Is made from the state that the page names, so the server needs no copy of what it sent. Without one, `show` paints in full. So it does for a page that missed a run, or a second tab, whose `page.shown` is `None` |
 | Keep before you send | A page that loses the connection still shows the old surface. When the new one is kept first, a button that it does not have any more cannot be used twice |
-| `surfaces.remove`, `remove_again` | `remove` takes a surface off the page. A full paint of the others does not, so a removal that a lost connection swallowed is sent again at the start of each run, until the page says that it has everything |
+| `surfaces.remove`, `remove_again` | `remove` takes a surface off the page. A full paint of the others does not, so a removal that a lost connection swallowed is sent again at the start of each run, until the page says that it has everything. Another tab keeps the surface until its next run, and longer after a run without words: say something in a run that takes a surface away |
 | Another layout in a new release | An open page gets the changes of the data and keeps the earlier layout. To bring it the new one, put a number into the state that you raise with the layout, and pass no `old` for a state with another number |
 
 [`surface_server.rs`](../../crates/forma-a2ui/examples/surface_server.rs) is a whole server of this kind, with a
@@ -460,8 +461,8 @@ and not one that goes by the words. [Testing](testing.md) has the tests of a con
 
 ## A press, returned data, and a function
 
-`PageSurfaces` does these three for a run. A server that sends its messages another way holds them itself. A
-`Validator` is what one page shows:
+`PageSurfaces` holds a page, its presses and the data that it returns for a run. A server that sends its messages
+another way holds them itself. A `Validator` is what one page shows:
 
 ```rust
 /// Holds what one page shows, for a server that sends its messages by another way than `PageSurfaces`.
