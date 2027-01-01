@@ -2,7 +2,7 @@
  * FORMA-655: the pictures and fonts that a style sheet names by a relative address come with the sheet, whether a page
  * imports it or `cssEntries` names it. Every case runs the real build.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -46,6 +46,8 @@ const page = (app: Application, script: string, extra: Partial<BuildConfig> = {}
 });
 const entries = (app: Application, input: string | string[], extra: object = {}): BuildConfig =>
   page(app, 'document.title = "map";\n', { cssEntries: [{ input, outfile: 'main.css', ...extra }], routes: { '/': { js: ['app'], css: ['main'] } } });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('the files that a sheet names', () => {
   it('come with the sheet of a package, in a page, in cssEntries and through Tailwind', async () => {
@@ -251,6 +253,8 @@ ${'/*#'} sourceMappingURL=main.css.map */
       app.write('src/flags.css', Array.from({ length: count }, (_, i) => `.f${i} { background: url(./f/${i}.svg); }\n`).join(''));
       for (let i = 0; i < count; i++) app.write(`src/f/${i}.svg`, `<svg id="${i}"/>`);
     };
+    // A limit of its own is what an application may set. This repository's own policy, which CI sets, does not listen to one.
+    vi.stubEnv('FORMA_SIZE_POLICY', 'application');
     const config = (app: Application): BuildConfig => page(app, "import './flags.css';\n", { sizeBudgets: { version: 1, routes: { '/': { javascript: { error: 9000 } } } } });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     sheet(1);
