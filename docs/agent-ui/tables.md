@@ -256,6 +256,8 @@ what was pressed. So while your server answers, and when it does not, the rows a
 
 ## A figure, with the number before
 
+A `Table` has no line for a sum. Place the sum as a `Figure`, as the takings here:
+
 ```rust
 /// The two figures of the week: the loaves with those of the week before, and the takings.
 fn figures(bakery: &Bakery) -> Result<[Figure; 2], DatasetError> {

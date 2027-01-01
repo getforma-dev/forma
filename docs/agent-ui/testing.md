@@ -94,7 +94,7 @@ component as an agent would. [`goal.test.ts`](../../e2e/agent-ui/guides/componen
 |---|---|
 | `drawSurface(catalogs, surface)` | One whole surface. The first catalog is the one that a component means when it names none |
 | `screen.element(id)` | What a person sees of one component. Of several with one id: `element('row', { index: 1 })` |
-| `screen.write(path, value)`, `screen.send(...messages)` | The agent changes the data, or speaks again. Both wait until the page is ready |
+| `screen.write(path, value)`, `screen.send(...messages)` | The agent changes the data, or speaks again. Both wait until the page is ready. A message names its surface by `screen.processor.surfaceIds()[0]` |
 | `screen.data(path)`, `screen.actions()` | What the page holds, and what it would tell the agent, the oldest first |
 | `screen.reports()`, `screen.dispose()` | What the page reported. And what takes the surface away at the end of a test |
 | `screen.tree()` | Every component with what became of it, also those that wait or failed |
@@ -215,7 +215,7 @@ it('the page waits for an agent that thinks, and not for one that is gone', asyn
 | `[]`, `...message('m1', 'The drill ', 'is yours.')` | A run with nothing in it: its start and its end are added. And a whole message of the agent, in two pieces |
 | `painted(...)`, which is `paint(messages)` of `@getforma/a2ui/testing` | The event that carries a screen, as the server sends it |
 | `refused('ALREADY_OUT')` of `@getforma/a2ui/testing` | The event that `turn.refuse("ALREADY_OUT")` of your agent sends, in a run that comes to its end. The outcome is `refused` with that code, and the person reads the sentence that you gave the code in `codes` |
-| `pause(20_000)` | Nothing for twenty seconds. It waits with `setTimeout`, so the clock of the test moves it |
+| `pause(20_000)` | Nothing for twenty seconds. It waits with `setTimeout`, so the clock of the test moves it. One of 30 seconds and more ends in `cut`, as any silence does. A real server sends a sign of life, so put a small message between two pauses |
 | `cut` | The end of the connection, in the middle of the run |
 | `hang` | Nothing any more, on a connection that stays open. After 30 seconds of silence the page gives it up, and the outcome is `cut` |
 | `refuse(409, 'THREAD_BUSY')` or `request => [...]`, in place of a list | A refusal, as the server writes it. Or an answer that is made of the request |
@@ -345,7 +345,7 @@ async fn a_second_tab_cannot_borrow_what_the_first_one_has() {
 | `page.write(surface, path, value)` | The person types or chooses: the data at a path changes |
 | `page.pressing(surface, component)` | The request of a press, with its context worked out from the data |
 | `page.raising("shelf", "tool", "borrow", "/tools/1")` | The same for one in a row of a list, or with several actions: the surface, the component, the setting of the action, and the path of the row. Outside of a list the path is `/` |
-| `page.saying(words)`, `page.run(request)` | The request of a sentence. And what sends a request: it gives the events of the answer, or the refusal with its status and code |
+| `page.saying(words)`, `page.run(request)` | The request of a sentence. And what sends a request: it gives the events of the answer, or the refusal with its status and code. A person who leaves in the middle is a `page.run(..)` that is dropped: put it into `tokio::select!` beside what the agent has come to |
 | `page.open()` | What the script of a page does when it opens: it asks for its thread, and then for the screen |
 | `page.surface(id)`, `page.last_words()` | The components and the data of a surface, and what the agent said last |
 | `page.answering(&ResumeEntryStatus::Resolved, Some(&json!({ "day": "2027-02-03" })))` | The request that answers every open question in the same way: a yes with what a form would send, a yes to the message alone with `None`, and a no with `&ResumeEntryStatus::Cancelled` and `None`. `page.questions()` has what is open |

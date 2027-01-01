@@ -332,7 +332,8 @@ Before somebody from outside signs in:
 - Work that costs or changes something runs on a task of its own and logs its own errors, and a payment has a key.
 - What cannot be undone is asked first.
 - The endpoint has limits that fit your people, and a budget if a request costs money.
-- A call that can hang has a time limit, and work of more than five minutes has a task of its own.
+- A call that can hang has a time limit, and work of more than five minutes has a task of its own,
+  whose result goes [into your records](conversation.md#a-lost-connection).
 - The policy of the page is as `forma-server` sends it. `media_origins` names no host that you do not run or trust.
 - No `GET` of your application changes anything.
 - `onOpenUrl` is set where a screen shows what must not leave.
