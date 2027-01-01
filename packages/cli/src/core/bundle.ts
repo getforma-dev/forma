@@ -37,6 +37,12 @@
 // The options are those of the build's first pass, and nothing else: its
 // `alias` for `formajs` too, where build.ts gives a `formaAlias`.
 //
+// What the build writes comes from its second step, which minifies: esbuild has
+// "production" for process.env.NODE_ENV there, and drops more branches. So where
+// the clean pass took a style sheet, or a file of the app has such a branch, that
+// bundle is made too, once and with the same things left out (BB-302): CHECK-104
+// is about what is written. What this one refuses is not noted.
+//
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
 // leaves any other import of a computed name as it is. So no place in the file
@@ -170,9 +176,14 @@ export interface PageBundle {
   errors: BundleError[];
   /** The files of the clean pass with their imports; null when no pass was clean. */
   inputs: BundleInput[] | null;
-  /** With `inputs`: for each entry the style sheets that its script brings along, which esbuild writes to one beside it. */
-  sheets?: string[][];
-  /** The files of the app's own that esbuild loaded in any pass, by real path. */
+  /**
+   * With `inputs`, and only where a style sheet may come of it: what the build's
+   * second step makes of the pages, which alone is written. It minifies, so
+   * process.env.NODE_ENV is "production" there. Its files, and for each entry the
+   * style sheets that go to one beside its script.
+   */
+  second?: { inputs: BundleInput[]; sheets: string[][] };
+  /** The files of the app's own that esbuild loaded in any pass or in the second step, by real path. */
   own: string[];
   /** The files outside the app root that were not read, by real path. */
   outside: string[];
@@ -445,9 +456,8 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     return add(standIns, about?.name !== undefined && NO_EXPORT.test(text) && loaded.has(subject) ? subject : file);
   };
 
-  for (; ; pass++) {
-    stood = new Map();
-    editedBefore = new Set(edited.keys());
+  /** The bundle of the pages without what was left out so far, as the build's first step makes it, or its second. */
+  const bundle = (minify: boolean) => {
     const names = [...new Set([...external.values()].flatMap((set) => [...set]))];
     const plugin = {
       name: 'forma-check-bundle',
@@ -458,10 +468,10 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
         api.onLoad({ filter: /.*/, namespace: 'file' }, (args) => load(args.path, args.with));
       },
     };
-    const end = await runBuild(
+    return runBuild(
       esbuild,
       {
-        // The options of the build's first pass, and nothing else.
+        // The build's own options, and nothing else.
         absWorkingDir: npmDir,
         entryPoints: request.entries.map((file, i) => ({ in: file, out: `entry-${i}` })),
         bundle: true,
@@ -474,7 +484,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
         jsx: 'transform',
         jsxFactory: 'h',
         jsxFragment: 'Fragment',
-        minify: false,
+        minify,
         sourcemap: false,
         logLevel: 'silent',
         ...(typeof request.formajs === 'string' ? { alias: { formajs: request.formajs } } : {}),
@@ -484,6 +494,17 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       Math.max(1, ends - Date.now()),
       help.lateError,
     );
+  };
+  /** Whether the second step may take a style sheet for a file: it is one, or it is the app's and has a branch by NODE_ENV, the one thing by which that step takes what the first does not. */
+  const sheetOf = (file: string): boolean => {
+    const read = own.has(file) && readRegular(file, SOURCE_FILE_CAP);
+    return /\.css$/i.test(file) || (read && read.ok && read.text.includes('NODE_ENV'));
+  };
+
+  for (; ; pass++) {
+    stood = new Map();
+    editedBefore = new Set(edited.keys());
+    const end = await bundle(false);
     const found = (inputs: BundleInput[] | null, lost?: Lost): PageBundle => ({ kind: 'bundle', errors, inputs, own: [...own], outside: [...outside], unread: [...unread.values()], replaced: [...standIns], passes: pass, ...(lost ? { lost } : {}) });
     if (end.kind === 'stalled' || end.kind === 'service' || end.kind === 'machine') {
       const lost: Lost = { why: end.kind, ...(end.kind !== 'stalled' && end.errno !== undefined ? { errno: end.errno } : {}), ...(end.kind === 'stalled' ? { ms: budget } : {}) };
@@ -492,18 +513,17 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     }
     if (end.kind === 'built') {
       const inputs = inputsOf(end.result, npmDir);
-      return inputs === null ? { kind: 'none', why: 'stand-in' } : { ...found(inputs), sheets: request.entries.map((_, i) => sheetsOf(end.result, npmDir, i)) };
+      if (inputs === null) return { kind: 'none', why: 'stand-in' };
+      const second = [...loaded].some(sheetOf) ? await bundle(true) : null;
+      if (second?.kind !== 'built') return found(inputs);
+      const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
+      const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)));
+      return { ...found(inputs), second: { inputs: inputsOf(second.result, npmDir)!, sheets } };
     }
     // Every error is noted, whatever the first of them leaves out.
     const fresh = end.messages.map(note).some(Boolean);
     if (!fresh || pass === MAX_PASSES || Date.now() >= ends) return found(null);
   }
-}
-
-/** The style sheets in what the build writes beside the script of an entry, by real path. */
-function sheetsOf(result: unknown, npmDir: string, entry: number): string[] {
-  const { outputs } = (result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
-  return Object.keys(outputs?.[`${NEVER}/entry-${entry}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name));
 }
 
 /** The files of a build's metafile with their imports, by real path; null when the build gave none. */

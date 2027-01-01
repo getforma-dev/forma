@@ -59,10 +59,11 @@
 // answer with no other finding says nothing about pages nobody read, and
 // forma verify build runs the real build.
 //
-// CHECK-104 (BB-297): a style sheet that a page imports, from what the bundle
-// writes beside each entry. @getforma/build 3.2 links only those of cssEntries:
-// an error where the imported one replaces one of them, or stops the build, and
-// else a note. forma verify gives the error too, after a build that passed.
+// CHECK-104 (BB-297): a style sheet that a page imports, from what the build's
+// second step writes beside each entry (BB-302). @getforma/build 3.2 links only
+// those of cssEntries: an error where the imported one replaces one of them, or
+// stops the build, and else a note. forma verify gives the error too, after a
+// build that passed.
 
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -1613,18 +1614,19 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
 export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle): RawDiagnostic[] {
   const found = new Map<string, RawDiagnostic>();
   const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
-  if (!made || bundled.kind !== 'bundle' || !bundled.inputs) return [];
+  if (!made || bundled.kind !== 'bundle' || !bundled.second) return [];
+  const { inputs, sheets } = bundled.second;
   const own = new Set(bundled.own);
   for (const [i, { page, file: entry, server }] of entries.entries()) {
-    const written: Array<string | null> = bundled.sheets?.[i] ?? [];
+    const written: Array<string | null> = sheets[i];
     // The client of a navigation group is of no page.
     const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
     const lost = made.find(([outfile]) => outfile === `${page}.css`);
     // Where the page imports all that the lost one is made of, its rules are there.
     if (server || (!stops && lost?.slice(1).every((file) => written.includes(file))) || bundled.errors.some((e) => written.includes(e.file))) continue;
     const error = stops ? 'into a navigation group: the build stops (BUILD-827)' : lost && `that replaces ${projectText(`${page}.css`)} of cssEntries`;
-    const reach = reaches(bundled.inputs, [realOrNull(entry) ?? entry], own);
-    for (const { file, imports } of bundled.inputs) {
+    const reach = reaches(inputs, [realOrNull(entry) ?? entry], own);
+    for (const { file, imports } of inputs) {
       if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
       for (const { file: to, original } of imports) {
         // The sheet itself, or that of a package whose script imports one: each import of that package.
