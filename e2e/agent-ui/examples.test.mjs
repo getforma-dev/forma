@@ -838,7 +838,8 @@ test('the assistant takes a model the way the starter does, and has it write the
   for (const name of ['Take a break', 'Tidy up']) {
     const answered = tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
     await tab.page.locator('[data-a2ui-surface="year"]').getByRole('button', { name }).click();
-    await (await answered).finished();
+    // The run of the press asks nothing: a form would only be drawn a moment after it.
+    assert.doesNotMatch(await (await answered).text(), /interrupt/i, name);
     await tab.over();
     assert.equal(await tab.question(), '', name);
   }
