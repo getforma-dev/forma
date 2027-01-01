@@ -284,8 +284,8 @@ test('every excerpt of the README stands in a file of the starter, and a person 
   // The commands: the two that `before` ran, and the one for a model, whose feature and variable the manifest and the code have.
   assert.deepEqual(blocks().filter(({ language }) => language === 'bash').map(({ text }) => text.trim()), ['cd admin && npm ci && npm run build && cd ..\ncargo run', 'ANTHROPIC_API_KEY=your-key cargo run --features model']);
   assert.match(readFileSync(join(STARTER, 'Cargo.toml'), 'utf8'), /^model = \[/m);
-  for (const named of ['tracing::warn!("{why}")', 'ANTHROPIC_MODEL', 'ANTHROPIC_BASE_URL']) {
-    assert(readme().includes(named) && readFileSync(join(STARTER, 'src/model.rs'), 'utf8').includes(named), named);
+  for (const [named, file] of [['tracing::warn!("{failure}")', 'src/main.rs'], ['ANTHROPIC_MODEL', 'src/model.rs'], ['ANTHROPIC_BASE_URL', 'src/model.rs']]) {
+    assert(readme().includes(named) && readFileSync(join(STARTER, file), 'utf8').includes(named), named);
   }
   // Each file that the README's table names is there, and each source file is in the table.
   const named = [...readme().matchAll(/`((?:src|admin)\/[\w./]+\.\w+)`/g)].map(([, file]) => file);
@@ -377,7 +377,7 @@ test('with the feature and a key, a model draws the screen: the request is the o
   await person.over();
   await page.getByRole('button', { name: 'Round up' }).click();
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'Caf\u00e9 for two \u2014 32.00 each');
-  assert.match(last(model.requests.at(-1).body), /The person pressed "round_up" with \{\}\./);
+  assert.match(last(model.requests.at(-1).body), /The person pressed "round_up"\./);
   assert.match(last(model.requests.at(-1).body), /31\.00 each/, 'the kit says what is on the surface');
 
   // A wrong answer is sent back, and the right one is drawn. Nothing of the wrong one was on the page.

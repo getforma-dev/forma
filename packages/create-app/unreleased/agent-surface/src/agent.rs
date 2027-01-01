@@ -107,6 +107,19 @@ pub async fn reply(turn: &mut Turn<'_, Agent>) -> Result<(), Failed> {
     }
 }
 
+/// With a model in place of the rules: it draws the surface `answer` from what was said in this thread, with a press
+/// as one more sentence.
+#[cfg(feature = "model")]
+pub async fn ask(turn: &mut Turn<'_, Agent>, model: &crate::model::Model) -> Result<(), Failed> {
+    let asked = turn.asked();
+    if asked.is_empty() {
+        return Ok(()); // nothing was said or pressed
+    }
+    // `.with_data(..)` gives the model records of yours. It can show them, and is told no value.
+    let drawing = forma_a2ui::agent::Drawing::new("answer", asked);
+    turn.draw(&model.kit, &model.api, &drawing).await
+}
+
 /// The rules for a sentence: a number before "%" or "percent" is the tip, one after "for" or "between" or before
 /// "people" is how many share, and any other number is the bill. Gives the bill that was told, and nothing when there
 /// is no number, or one that these rules cannot read, such as "1,200": a guess would be a wrong sum.

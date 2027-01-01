@@ -70,6 +70,12 @@ impl Conversation for Assistant {
     fn failed(&self, failure: &Failure<'_>) {
         tracing::warn!("{failure}");
     }
+
+    /// What each request to the model cost, also when the person leaves in the middle of an answer.
+    #[cfg(feature = "model")]
+    fn attempted(&self, attempt: &forma_a2ui::agent::Attempt) {
+        tracing::info!("{attempt}");
+    }
 }
 
 #[derive(Clone)]

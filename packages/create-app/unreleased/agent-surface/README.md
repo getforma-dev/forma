@@ -70,7 +70,7 @@ writes, has a wrong answer corrected, and draws nothing that is not valid. The k
 sent in one header, to that address alone, and never logged or stored. Without the feature nothing of this is compiled.
 
 When the API does not answer, the page says only that the assistant could not finish. The reason is in the log of the
-server, by the line `tracing::warn!("{why}")` in `src/model.rs`.
+server, by the line `tracing::warn!("{failure}")` in `src/main.rs`.
 
 ## Before it leaves your machine
 

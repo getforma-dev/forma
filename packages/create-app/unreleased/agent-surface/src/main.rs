@@ -70,8 +70,7 @@ impl Conversation for Agent {
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         #[cfg(feature = "model")]
         if let Some(model) = &self.model {
-            // `drawing.with_data(..)` gives the model records of yours. It can show them, and is told no value.
-            return model.draw(turn, "answer", |drawing| drawing).await;
+            return agent::ask(turn, model).await;
         }
         agent::reply(turn).await
     }
@@ -79,6 +78,10 @@ impl Conversation for Agent {
     /// Whatever the conversation could not do, with a code and without a word of a person.
     fn failed(&self, failure: &Failure<'_>) {
         tracing::warn!("{failure}");
+    }
+    #[cfg(feature = "model")]
+    fn attempted(&self, attempt: &forma_a2ui::agent::Attempt) {
+        tracing::info!("{attempt}"); // what a request to the model cost, also when the person leaves in the middle
     }
 }
 
@@ -136,10 +139,8 @@ async fn main() {
     let port = port.unwrap_or_else(|_| stop("FORMA_PORT must be a number from 0 to 65535"));
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await;
     let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
-    let origin = listener.local_addr().map(|address| format!("http://{address}"));
+    let origin = listener.local_addr().map(|address| format!("http://{address}").trim_end_matches(":80").to_owned());
     let origin = origin.unwrap_or_else(|error| stop(error));
-    // As a browser writes it, which `Setup::origin` asks for: without the port that `http` has by itself.
-    let origin = origin.strip_suffix(":80").unwrap_or(&origin).to_owned();
 
     // The conversation, made once. A view that is missing, or a place that the page does not have, stops the server.
     let setup = Setup {
