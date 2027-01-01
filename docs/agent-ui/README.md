@@ -93,11 +93,11 @@ at least one request to it, and up to three when what it draws has to be correct
 | [Screens](screens.md) | How do I build a screen in Rust, send only what changed, and read what a person did? |
 | `components`, coming | How do I add a component of my own, and give a catalog a version? |
 | [Tables and figures](tables.md) | How do I show tables and figures from my own records? |
-| `models`, coming | How do I let a model draw, and what is it told? |
-| `questions`, coming | How does an agent ask before it acts, and how does the page run a tool for it? |
+| [A model draws the screen](models.md) | How do I let a model draw, and what is it told? |
+| [Questions, and tools of the page](questions.md) | How does an agent ask before it acts, and how does the page run a tool for it? |
 | [The first response](first-response.md) | How does the screen get into the first HTML, and how does the page take it over? |
 | `look`, coming | How do I make it look like my application, and how does it sound to a person who does not see the page? |
-| `security`, coming | What can an agent not do to my page, and what does my server still have to do? |
+| [Security](security.md) | What can an agent not do to my page, and what does my server still have to do? |
 | `testing`, coming | How do I test all of this without a model and without a key? |
 | `troubleshooting`, coming | What does this code mean, and what do I do about it? |
 

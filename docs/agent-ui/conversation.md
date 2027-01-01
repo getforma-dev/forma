@@ -568,13 +568,15 @@ A press while there is no network at all does not leave the page. The outcome is
 - **Give the endpoint a budget** if a request costs you money, as with a model: `RunEndpoint` takes one.
 - **Read `failed`.** It is the one place where the conversation says what went wrong.
 
-The guide on security is still to come, and [the index](README.md#the-guides) will link it. Until then
-[the threat model](../design/agent-ui/SECURITY.md) has every rule with its test.
+[The guide on security](security.md) goes through this list with its code, and ends with a checklist.
+[The threat model](../design/agent-ui/SECURITY.md) has every rule with its test.
 
 ## Where to go from here
 
 - [Screens](screens.md) is the next guide: every component of the standard, a list, and a form with its rules.
-- [The index](README.md#the-guides) lists the guides that are written, and those that are coming.
+- [A model draws the screen](models.md), [Questions, and tools of the page](questions.md) and
+  [Security](security.md) go on with what this page began. [The index](README.md#the-guides) lists every guide with
+  its question.
 - [The assistant example](../../examples/agent-ui/assistant/README.md) is a whole application with a question and a
   second screen, and a table of what a person sees after a reload in each moment.
 - The tables of every option are in the READMEs for now:

@@ -9,7 +9,10 @@
 mod conversation;
 mod first_response;
 mod kit;
+mod models;
+mod questions;
 mod screens;
+mod security;
 mod tables;
 
 /// A guide with its module, both as text.
@@ -23,7 +26,10 @@ macro_rules! guide {
 const GUIDES: &[(&str, &str, &str)] = &[
     guide!("conversation.md", "conversation.rs"),
     guide!("first-response.md", "first_response.rs"),
+    guide!("models.md", "models.rs"),
+    guide!("questions.md", "questions.rs"),
     guide!("screens.md", "screens.rs"),
+    guide!("security.md", "security.rs"),
     guide!("tables.md", "tables.rs"),
 ];
 

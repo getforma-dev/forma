@@ -2,7 +2,9 @@
 // is held by a test, and its TypeScript compiles against the built packages. `agent-ui-guides.mjs` says which test
 // holds which block. A new guide is a new file, and this file needs no line for it.
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import ts from 'typescript';
@@ -287,4 +289,145 @@ test('what the quickstart says of how long a person waits is what the recordings
   assert.deepEqual([models, waits.size], ['three', 3]);
   const catalogs = new Map(JSON.parse(read('evals/agent-ui/requests.json')).map(({ id, catalog }) => [id, catalog]));
   assert.deepEqual([others, new Set(runs.map(({ request }) => catalogs.get(request)))], ['one', new Set(['basic', 'workshop'])], 'the catalog of the starter is the Basic Catalog');
+});
+
+test('what the guide on models says of how well a model draws is what the recordings and the evaluation hold', () => {
+  const lines = file => read(`evals/agent-ui/recording/${file}`).trim().split('\n').map(line => JSON.parse(line));
+  const text = guide('models.md');
+  const flat = text.replaceAll(/\s+/g, ' ');
+  const report = read('evals/agent-ui/README.md');
+  const section = text.split('## How well it works')[1].split('\n## ')[0];
+  const row = name => {
+    const [, ...cells] = new RegExp(`^\\| ${name} \\| ([^|]+) \\| ([^|]+) \\|$`, 'm').exec(section) ?? [];
+    assert.equal(cells.length, 2, `the table has the row "${name}"`);
+    return cells.map(cell => cell.trim());
+  };
+  // What the recordings say by themselves: the drawings, the first answers, and the repairs.
+  const rounds = [[...lines('open.jsonl'), ...lines('held.jsonl')], [...lines('data-open.jsonl'), ...lines('data-held.jsonl')]];
+  const count = of => rounds.map(runs => String(runs.filter(of).length));
+  assert.deepEqual(row('Drawings'), count(() => true));
+  assert.deepEqual(row('The first answer was valid'), count(({ outcomes }) => outcomes[0] === 'valid'));
+  assert.deepEqual(row('Valid after the repairs'), count(({ outcomes }) => outcomes.at(-1) === 'valid'));
+  const [basic] = rounds;
+  const repaired = basic.filter(({ calls }) => calls.length > 1);
+  assert.deepEqual([repaired.length, Math.max(...repaired.map(({ calls }) => calls.length))], [3, 2]);
+  assert.match(flat, new RegExp(`three of ${basic.length} drawings needed a repair, and one repair was enough each time`));
+  // The date and the models are those of the recordings' report.
+  const [, day] = /^Recorded on ([\d-]+), with the kit/m.exec(report);
+  assert(section.includes(`Measured on ${day} with three models`), day);
+  assert(flat.includes(`In our recordings of ${day} a provider counted`), day);
+  const models = [...new Set(basic.map(({ model }) => model))];
+  assert.equal(models.length, 3);
+  for (const model of models) assert(section.includes(`\`${model}\``), model);
+  // The runs with two catalogs say when they began: the day after, by the same models. Forty requests and ten.
+  const [, both] = rounds;
+  const after = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  assert.deepEqual([...new Set(both.map(({ began }) => new Date(began * 1000).toISOString().slice(0, 10)))], [after]);
+  assert.deepEqual([...new Set(both.map(({ model }) => model))].sort(), [...models].sort());
+  assert(section.replaceAll(/\s+/g, ' ').includes('and for two catalogs on the day after'));
+  const requests = rounds.map(runs => new Set(runs.map(({ request }) => request)).size);
+  assert.deepEqual(requests, [40, 10]);
+  assert(section.replaceAll(/\s+/g, ' ').includes('The requests were written first, forty and ten,'));
+  assert.deepEqual(rounds.map((runs, at) => runs.length / requests[at]), [5, 10]);
+  assert(section.replaceAll(/\s+/g, ' ').includes('drawn five or ten times'));
+  // What a person found is read by the crate's tests from each screen. The report has the count, and the guide takes it from there.
+  const owed = [...report.matchAll(/^\| 4 \| A person finds everything that the request is owed \| [^|]+ \| (\d+) of (\d+) ([^|]*) \| Met \|$/gm)];
+  assert.deepEqual(owed.map(([, , runs]) => runs), rounds.map(runs => String(runs.length)));
+  const found = owed.map(([, count]) => count);
+  const [, strict] = /By a stricter reading of `\w+` it is (\d+)/.exec(owed[1][3]);
+  assert.deepEqual(row('The person found everything that the request was owed'), [found[0], `${found[1]}, and ${strict} by a stricter reading of one request`]);
+  assert.deepEqual(row('An answer that the checks refused reached a page'), ['None', 'None']);
+  // No second of the report is in this guide: the quickstart has those, with their test.
+  assert.doesNotMatch(text, /\bseconds? (at|until)\b|\d seconds/);
+
+  // What a request carries, in tokens as the provider of the recordings counted them.
+  const told = report.split('What a model is told for a new screen of the Basic Catalog')[1].split('\n\n')[1];
+  const now = name => new RegExp(`^\\| ${name} \\| [^|]+ \\| ([^|]+) \\|$`, 'm').exec(told)[1].trim().replace('About', 'about');
+  const [, rules, instructions, tool] = /counted (about [\d,]+) tokens for the rules, ([\d,]+) for the text of the Basic Catalog, and (about [\d,]+) for the tool/.exec(flat);
+  assert.deepEqual([rules, instructions, tool], [now("The kit's rules"), now("The catalog's instructions"), now('The schema of the tool')]);
+  const [, more] = /\| What a second catalog costs \| ([\d,]+) tokens/.exec(report);
+  assert(flat.includes(`| What it costs | ${more} tokens more in each request than the Basic Catalog alone, in our recordings |`), more);
+});
+
+test('the sentences that the guides on models, on questions and on security quote are what the built packages write', async () => {
+  const { tellPerson } = await import('@getforma/a2ui/conversation');
+  const flat = name => guide(name).replaceAll(/\s+/g, ' ');
+  const element = { written: [], replaceChildren(...nodes) { this.written = nodes; }, scrollIntoView() {}, get firstChild() { return null; }, childNodes: [] };
+  const before = ['document', 'navigator'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]);
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { createElement: () => ({}) } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+  try {
+    const reads = outcome => { element.written = []; tellPerson(element)(outcome); return element.written[0] ?? ''; };
+    // Each guide quotes what a person reads after an outcome, in backticks.
+    const told = [
+      ['models.md', { kind: 'failed', result: { status: 'failed' } }],
+      ['models.md', { kind: 'done', code: 'NOT_FINISHED' }],
+      ['questions.md', { kind: 'asked' }],
+      ['questions.md', { kind: 'failed', status: 409, code: 'INTERRUPT_ANSWERED' }],
+      ['security.md', { kind: 'failed', status: 429, code: 'BUDGET_SPENT' }],
+    ];
+    for (const [name, outcome] of told) {
+      const sentence = reads(outcome);
+      assert(sentence.length > 10 && flat(name).includes(`\`${sentence}\``), `${name} quotes what a person reads after ${JSON.stringify(outcome)}: ${sentence}`);
+    }
+    // A code of an application has the sentence that the page gives it, and until then the one for every refusal.
+    assert.equal(reads({ kind: 'refused', code: 'BOOKING_NOT_VALID' }), reads({ kind: 'refused' }));
+  } finally {
+    for (const [name, had] of before) {
+      if (had) Object.defineProperty(globalThis, name, had);
+      else delete globalThis[name];
+    }
+  }
+
+  // The words of the forms and of the two ways of asking, as the built package has them.
+  const built = folder => readdirSync(join(ROOT, folder)).filter(file => file.endsWith('.js')).map(file => read(`${folder}/${file}`)).join('\n');
+  const [a2ui, agUi] = [built('packages/a2ui/dist'), built('packages/ag-ui/dist')];
+  const questions = flat('questions.md');
+  const quoted = words => { assert(questions.includes(`\`${words}\``) || questions.includes(`**${words}**`), `questions.md quotes: ${words}`); return words; };
+  for (const words of ['Please answer this.', 'The time to answer this is over.', 'Continue without an answer', 'More was asked for than can be shown here. Your answer goes without it.', 'The time for this question is over.', 'The assistant asks for a yes.', 'Approve', 'Decline', 'Send']) {
+    assert(a2ui.includes(`"${quoted(words)}"`), `the package writes: ${words}`);
+  }
+  // Two sentences have a place for a number or a name in them.
+  for (const [template, values] of [['Please enter {limit} or less.', { limit: 12 }], ['{label}: question {number} of {all}', { label: 'Assistant', number: 1, all: 2 }], ['{label} (optional)', { label: 'A note for the invitation' }]]) {
+    assert(a2ui.includes(`"${template}"`), template);
+    quoted(template.replaceAll(/\{(\w+)\}/g, (_, name) => values[name]));
+  }
+  assert(agUi.includes(`"${quoted('the person did not allow it')}"`));
+  // The rounds of a page's tools, and the limit of the build that a page with a form and a tool passes.
+  const [, rounds] = /\bMAX_ROUNDS = (\d+);/.exec(a2ui);
+  assert(a2ui.includes('code: "TOOL_ROUNDS"') && questions.includes('`TOOL_ROUNDS`'));
+  assert.equal({ 8: 'eight' }[rounds], /stopped after (\w+) rounds/.exec(questions)[1]);
+  const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
+  assert(questions.includes(`${Number(ceiling.replaceAll('_', '')).toLocaleString('en-US')} bytes`), ceiling);
+});
+
+test('the page of the guide on questions is over the limit of the build, by as much as the guide says, and builds with the line that it gives', { timeout: 120_000 }, () => {
+  const text = guide('questions.md');
+  const [, line] = /^`(sizeBudgets: .+,)`$/m.exec(text);
+  const [, says] = /The page of this guide has about ([\d,]+)\./.exec(text.replaceAll(/\s+/g, ' '));
+  const app = realpathSync(mkdtempSync(join(tmpdir(), 'forma-guide-')));
+  try {
+    // The starter, with the script of the guide in place of its own.
+    cpSync(join(ROOT, STARTER, 'admin'), app, { recursive: true });
+    for (const [file, code] of scriptsOf(text)) writeFileSync(join(app, 'src', file), code);
+    mkdirSync(join(app, 'node_modules/@getforma'), { recursive: true });
+    for (const name of ['a2ui', 'ag-ui', 'build', 'core']) symlinkSync(join(ROOT, 'packages', name), join(app, 'node_modules/@getforma', name), 'junction');
+    const script = readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms');
+    const end = '\n});';
+    assert.equal(script.split(end).length, 2, 'one call of build, which ends the file');
+    const build = more => {
+      writeFileSync(join(app, 'build.ts'), script.replace(end, `\n  ${more}${end}`));
+      const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
+      return { status, said: stdout + stderr };
+    };
+    const over = build('');
+    assert.notEqual(over.status, 0);
+    const [, size] = /BUILD-819 [^\n]*agent UI code ([\d,]+) B against/.exec(over.said) ?? assert.fail(over.said);
+    const [measured, written] = [size, says].map(number => Number(number.replaceAll(',', '')));
+    assert(Math.abs(measured - written) <= 300, `the guide says about ${written} bytes, and it is ${measured}`);
+    const raised = build(line);
+    assert.equal(raised.status, 0, raised.said);
+  } finally {
+    rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
 });

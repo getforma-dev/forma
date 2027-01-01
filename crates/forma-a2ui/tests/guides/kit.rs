@@ -1,8 +1,10 @@
 //! What the modules of the guides share: a page as `@getforma/build` writes it, a person, and a server that is
 //! started as an application starts it. The page is `fixtures/served-page`, whose markup has the place `orders`.
 
+use std::cell::RefCell;
 use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use axum::extract::{FromRequestParts, Request};
 use axum::http::request::Parts;
@@ -18,6 +20,27 @@ use forma_server::{assets, load_ir_modules, PageHandle};
 use rust_embed::Embed;
 use serde_json::{json, Value};
 use tower::ServiceExt;
+
+thread_local! {
+    /// What the code of a guide has written to its log. A test and its server run on one thread.
+    static LOGGED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Keeps a line of the log for the test.
+pub(crate) fn log(line: String) {
+    LOGGED.with_borrow_mut(|lines| lines.push(line));
+}
+
+/// The lines of the log since the last call.
+pub(crate) fn logged() -> Vec<String> {
+    LOGGED.take()
+}
+
+/// Stands for the logger of an application. A module takes it in under the name that its guide calls.
+macro_rules! log_line {
+    ($($words:tt)*) => { $crate::kit::log(format!($($words)*)) };
+}
+pub(crate) use log_line as eprintln;
 
 #[derive(Embed)]
 #[folder = "tests/fixtures/served-page/"]
@@ -111,11 +134,7 @@ impl<C: Conversation<Owner = You>> Server<C> {
         let id = self.talk.open(&You, name).await;
         let page = TestPage::new(router, "/agent").on_thread(id.as_str()).naming_runs();
         let mut tab = SurfacePage::new(page, self.talk.catalogs().to_vec());
-        // What a page does when it opens: it asks for its thread, and then for the screen as it is.
-        tab.reload().await.expect("the thread");
-        let mut paint = tab.request();
-        paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-        tab.run(paint).await.expect("the screen");
+        open(&mut tab).await;
         tab
     }
 
@@ -126,6 +145,24 @@ impl<C: Conversation<Owner = You>> Server<C> {
         let thread = stored.expect("the store works").expect("a thread").thread;
         thread.state().cloned().unwrap_or(Value::Null)
     }
+}
+
+/// What a page does when it opens: it asks for its thread, and then for the screen as it is. Where a page has just left,
+/// the run of that one is over first: until then the thread is busy.
+pub(crate) async fn open(tab: &mut SurfacePage) {
+    for _ in 0..1_000 {
+        match tab.reload().await {
+            Err(refused) if refused.code == "THREAD_BUSY" => tokio::time::sleep(Duration::from_millis(5)).await,
+            thread => {
+                thread.expect("the thread");
+                let mut paint = tab.request();
+                paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
+                tab.run(paint).await.expect("the screen");
+                return;
+            }
+        }
+    }
+    panic!("a run of this thread does not end");
 }
 
 /// The codes with which a run told the person that something was not done.

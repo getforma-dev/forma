@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
 import { startModel } from './model-server.mjs';
@@ -345,6 +346,7 @@ test('with the feature and a key, a model draws the screen: the request is the o
     if (/line ends/.test(words)) return { input: changed('with other line ends'), crlf: true };
     if (/wait a moment/.test(words)) return { input: changed('after a moment') };
     if (/^fine \d+$/.test(words)) return { input: changed(words) };
+    if (/stop halfway/.test(words)) return { input: changed('half'), failWith: 'silence' };
     return { input: drawn('Caf\u00e9 for two \u2014 31.00 each') };
   } });
   const server = await serve(withModel, { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: model.origin });
@@ -438,7 +440,15 @@ test('with the feature and a key, a model draws the screen: the request is the o
     assert(!JSON.stringify(body).includes('nothing of this arrives'));
     for (const block of body.messages.flatMap(({ content }) => content)) assert.notEqual(block.text?.trim(), '');
   }
+
+  // A person who leaves in the middle of an answer ends the run. What the answer had cost by then is in the log all the same.
+  const left = /unfinished, 1200 tokens in, \? out/;
+  await person.say('stop halfway');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'half');
+  assert.doesNotMatch(server.output(), left, 'the run is still open');
   await person.context.close();
+  for (const end = Date.now() + 10_000; !left.test(server.output()) && Date.now() < end;) await sleep(50);
+  assert.match(server.output(), left);
   await server.stop();
 
   // A key that the API does not take: the person is told, and the log has the reason without the key.
