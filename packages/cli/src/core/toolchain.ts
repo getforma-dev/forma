@@ -3,7 +3,8 @@
 // each resolved under the app's node_modules with realpath containment.
 //
 // The shell door runs one command per process, so it resolves each package
-// when the command needs it (freshToolchain). The MCP door keeps one
+// when the command needs it (freshToolchain; runToolchain for a run that
+// builds more than once). The MCP door keeps one
 // sessionToolchain for the server's life: each package is resolved once, and
 // every later call reuses the loaded module (and, through types.ts, the warm
 // TypeScript builder program). Only a successful load is kept: a package that
@@ -79,6 +80,28 @@ export const freshToolchain: Toolchain = Object.freeze({
   reactiveReads: compilerReportsReactiveReads,
   typescript: loadTypeScript,
 });
+
+/**
+ * freshToolchain for one run on the calling thread, whose esbuild serves the
+ * compiler layer and then the bundle of the pages (bundle.ts): it is loaded
+ * once, and its service is stopped once, when close() ends the run. Stopped in
+ * between, it would be started a second time. A call that gives it up
+ * (abandon) still stops it at once.
+ */
+export function runToolchain(): Toolchain & { close(): Promise<void> } {
+  let loading: Promise<LoadedEsbuild> | null = null;
+  return {
+    ...freshToolchain,
+    async esbuild(npmDir, at) {
+      const loaded = await (loading ??= loadEsbuild(npmDir, at));
+      return { ...loaded, stop: () => undefined, abandon: () => loaded.stop?.() };
+    },
+    async close() {
+      const loaded = await loading?.catch(() => null);
+      await loaded?.stop?.();
+    },
+  };
+}
 
 /** The shell door's toolchain for a run that is the process: freshToolchain, with the bundles and TypeScript in workers that close() ends. */
 export function workerToolchain(): Toolchain & { close(): Promise<void> } {

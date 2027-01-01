@@ -1,12 +1,13 @@
-// What the tests of the lint's walk share (BB-249, BB-253, BB-257, BB-258): an
-// app beside other folders of its repository, what the real esbuild makes of its
-// home page, called as the app's build calls it, and check's answer at both doors.
+// What the tests of the files that the lint reads share (BB-249, BB-253, BB-257,
+// BB-258, FORMA-586): an app beside other folders of its repository, with the
+// real esbuild installed, what the first pass of the app's build makes of its
+// pages, and check's answer at both doors.
 
 import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll } from 'vitest';
 import type { CheckData } from '../src/core/render.js';
-import { BUILD_TS, makeCheckApp } from './check-fixtures.js';
+import { BUILD_TS, installRealEsbuild, makeCheckApp } from './check-fixtures.js';
 import { tempDir, write } from './fixtures.js';
 import { call, connect } from './mcp-client.js';
 import { forma } from './scaffold-app.js';
@@ -28,9 +29,16 @@ export interface Given {
   ssr?: boolean;
 }
 
-/** An app at <temp>/apps/shop whose home page (admin/src/home/app.tsx) holds `home`. Returns its root. */
+/**
+ * An app at <temp>/apps/shop whose home page (admin/src/home/app.tsx) holds
+ * `home`. Its esbuild is the real one, which bundles the pages for check
+ * (FORMA-586); its compiler is the stand-in. Returns its root.
+ */
 export function lintApp(home: string, { files = {}, links = {}, ssr = false }: Given = {}): string {
   const root = makeCheckApp(path.join(tempDir(), 'apps', 'shop'), { home, about: '' }, ssr ? BUILD_TS : BUILD_TS.replace('ssr: true', 'ssr: false'));
+  installRealEsbuild(path.join(root, 'admin'));
+  // The repository's own install, above the app: a file outside the app root finds core there, as the app's files find it in admin/.
+  write(path.join(root, '..', '..', 'node_modules', '@getforma', 'core', 'index.js'), 'module.exports = {};\n');
   const at = (name: string) => path.join(root, 'admin', ...name.split('/'));
   for (const [name, text] of Object.entries(files)) write(at(name), text);
   for (const [name, target] of Object.entries(links)) {
@@ -40,11 +48,18 @@ export function lintApp(home: string, { files = {}, links = {}, ssr = false }: G
   return root;
 }
 
-/** The files that esbuild bundles with the home page, by their path from admin/, or its errors. */
+const PAGES = ['src/home/app.tsx', 'src/about/app.tsx'];
+
+/**
+ * The first pass of the app's build (@getforma/build 3.2 assertNoServerFunctions,
+ * with sharedOptions): one bundle of every entry, with the installed packages.
+ * The files that esbuild bundles with the pages, by their path from admin/
+ * (but the pages themselves and the stand-in of a Forma package), or its errors.
+ */
 export async function build(root: string): Promise<{ files: string[] } | { errors: string[] }> {
   try {
-    const { metafile } = await esbuild.build({ entryPoints: ['src/home/app.tsx'], absWorkingDir: path.join(root, 'admin'), bundle: true, write: false, metafile: true, outdir: 'out', format: 'esm', target: 'es2022', jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment', minify: true, external: ['@getforma/core'], logLevel: 'silent' });
-    return { files: Object.keys(metafile.inputs).filter((file) => file !== 'src/home/app.tsx').sort() };
+    const { metafile } = await esbuild.build({ entryPoints: Object.fromEntries(PAGES.map((entry, i) => [`entry-${i}`, entry])), absWorkingDir: path.join(root, 'admin'), bundle: true, write: false, metafile: true, outdir: 'dist', format: 'esm', target: 'es2022', jsx: 'transform', jsxFactory: 'h', jsxFragment: 'Fragment', minify: false, sourcemap: false, logLevel: 'silent' });
+    return { files: Object.keys(metafile.inputs).filter((file) => !PAGES.includes(file) && !/(?:^|\/)node_modules\/@getforma\//.test(file)).sort() };
   } catch (err) {
     return { errors: (err as { errors: Array<{ text: string }> }).errors.map((e) => e.text).sort() };
   }

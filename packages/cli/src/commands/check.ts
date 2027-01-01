@@ -2,10 +2,13 @@
 // never runs app code. Three layers, run and reported in this order:
 // - compiler: the app's SSR entries, read from build.ts without running it,
 //   through the app's own compiler and esbuild (D36);
-// - lint: CHECK-101 (a mutable getter read once, BUILD-304's rule, D44) on
-//   every entry and the modules it imports, CHECK-102 (a mounted SSR page
-//   missing from ssrEntryPoints) and CHECK-103 (entries that are not a plain
-//   literal, so the pages were not found statically, D62b), src/core/lint.ts;
+// - lint: what the app's build refuses of any page, CHECK-001, found by making
+//   the build's first pass in memory with the app's own esbuild, one bundle of
+//   every entry with the installed packages (src/core/bundle.ts); CHECK-101 (a
+//   mutable getter read once, BUILD-304's rule, D44) on every file of the app
+//   that this bundle took; CHECK-102 (a mounted SSR page missing from
+//   ssrEntryPoints) and CHECK-103 (entries that are not a plain literal, so the
+//   pages were not found statically, D62b), src/core/lint.ts;
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
 //   long-lived process (src/core/types.ts); --no-types skips it;
 // - log, with --log <file|->: a captured server log's BIND, LOAD, RENDER,
@@ -25,11 +28,12 @@ import { findingExplainDoc } from './explain.js';
 import { z } from 'zod';
 import { EXIT } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
+import { bundlePages, type BundleRequest } from '../core/bundle.js';
 import {
   BUNDLE_FAILURE,
+  catalogueOf,
   checkEntries,
   checkEntriesWith,
-  CLI_CATALOGUE,
   compilerInstalled,
   MAX_STALLED_ENTRIES,
   missingEntry,
@@ -48,7 +52,7 @@ import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { LINT_CATALOGUE, lintLayer, type LintLayer } from '../core/lint.js';
+import { bundleEntries, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type LintLayer, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -59,6 +63,7 @@ import {
   leaveLaunchFolder,
   PATH_DENIED_REASON,
   type Project,
+  type RunsIn,
 } from '../core/project.js';
 import {
   checkText,
@@ -82,7 +87,7 @@ import {
   type RawDiagnostic,
 } from '../core/render.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
-import { freshToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
+import { freshToolchain, runToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { outsideRoot, TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
 import { assertVersionsMatch, babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS } from '../core/versions.js';
 
@@ -117,6 +122,10 @@ interface CompilerLayer {
   info: string[];
   diagnostics: RawDiagnostic[];
   catalogue: CatalogueLookup;
+  /** The pages that it left out: a file that their build reads is not a regular file or is over the cap, or their bundle did not finish. */
+  skipped: Set<string>;
+  /** The pages whose files it looked at for such a file, and found none. */
+  guarded: Set<string>;
 }
 
 /**
@@ -133,7 +142,8 @@ function deniedEntry(page: string, file: string): RawDiagnostic {
 /** Runs the compiler layer, or says in one info line why it is n/a (D15: never suggests installing). `cwd` is where forma runs, for the line of a refusal. */
 export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain, cwd: string = project.npmDir): Promise<CompilerLayer> {
   const at = { project, cwd };
-  const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: (c) => CLI_CATALOGUE[c] ?? null };
+  // The CLI's own rows, with the fix of the rule that a message names: the lint layer's CHECK-001 has them where this layer is n/a.
+  const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: catalogueOf(new Map()), skipped: new Set(), guarded: new Set() };
   const config = readBuildConfig(project);
   if (!config) {
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
@@ -208,8 +218,10 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     if (bound !== null) layer.info.push(guardBoundInfo(entry.page, bound));
     if (unreadable !== null) {
       layer.info.push(skippedPageInfo(entry.page, unreadable.file, ODD_REASON[unreadable.why], ctx));
+      layer.skipped.add(entry.page);
       continue;
     }
+    layer.guarded.add(entry.page);
     entries.push(entry);
   }
   if (entries.length === 0 && failed.length === 0) {
@@ -242,11 +254,13 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
       at,
       onStalled: (page, ms, errno) => {
         stalled++;
+        layer.skipped.add(page);
         // A stall with the process out of file handles is the machine's state (D66f), in BB-031's line.
         layer.info.push(errno !== undefined ? machinePageInfo(page, errno) : ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
       },
       onMachine: (page, errno) => {
         stalled++;
+        layer.skipped.add(page);
         layer.info.push(machinePageInfo(page, errno));
       },
     };
@@ -279,12 +293,48 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   return layer;
 }
 
+/**
+ * The bundle of the pages for the lint layer (bundle.ts): the build's first
+ * pass over every entry that the check may read, in the toolchain's worker,
+ * else on this thread. `compiler` is the compiler layer's, for the pages that
+ * it left out. Where esbuild is not installed it is not asked, and the layer
+ * says so; installed and not loading is the refusal that it is for a
+ * server-rendered page. `deadlineMs` is the tests' own.
+ */
+export async function pagesBundle(
+  project: Project,
+  config: BuildConfig,
+  ctx: PathContext,
+  toolchain: Toolchain,
+  compiler: Pick<CompilerLayer, 'skipped' | 'guarded'> = { skipped: new Set(), guarded: new Set() },
+  at?: RunsIn,
+  deadlineMs?: number,
+): Promise<PagesBundle> {
+  const { entries, info } = bundleEntries(project, config, ctx, compiler);
+  if (entries.length === 0) return { entries, info, bundled: { kind: 'bundle', errors: [], inputs: [], own: [], outside: [], unread: [], replaced: [], passes: 0 } };
+  if (!existsSync(path.join(project.npmDir, 'node_modules', 'esbuild', 'package.json'))) return { entries, info, bundled: { kind: 'none', why: 'not-installed' } };
+  const request: BundleRequest = {
+    npmDir: project.npmDir,
+    root: project.root,
+    entries: entries.map(({ file }) => file),
+    ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
+    ...(deadlineMs !== undefined ? { deadlineMs } : {}),
+  };
+  if (toolchain.worker?.bundle) return { entries, info, bundled: await toolchain.worker.bundle(request, at) };
+  const esbuild = await toolchain.esbuild(project.npmDir, at);
+  try {
+    return { entries, info, bundled: await bundlePages(esbuild, request) };
+  } finally {
+    await esbuild.stop?.();
+  }
+}
+
 /** How many unparsed files of one run esbuild is asked about; the ones past it get the 'not checked' line unasked. */
 const MAX_TRANSFORM_ASKS = 20;
 
 /** The installed esbuild's verdict on one file: through the toolchain's worker, else on this thread. */
 async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string, deadlineMs?: number): Promise<TransformVerdict> {
-  if (toolchain.worker) return toolchain.worker.transform(npmDir, file);
+  if (toolchain.worker?.transform) return toolchain.worker.transform(npmDir, file);
   let esbuild;
   try {
     esbuild = await toolchain.esbuild(npmDir);
@@ -301,6 +351,7 @@ async function askEsbuild(toolchain: Toolchain, npmDir: string, file: string, de
 }
 
 /**
+ * Nothing calls this any more (FORMA-586): onceOnly gives these files their lines.
  * The files of browser pages that forma's parser could not read (BB-073,
  * D68c), each answered: CHECK-001 at the file when the installed esbuild's
  * own transform rejects it too (the app's build fails the same way, D62b),
@@ -421,8 +472,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
     // The MCP door passes its session's toolchain, resolved once (step 5.2).
     // A run that is the process builds, and runs TypeScript, in workers of its
     // own (BB-068, BB-153), ended with the run; a caller that embeds the
-    // command runs both on its thread.
-    const own = ctx.toolchain === undefined && ctx.ownsProcess ? workerToolchain() : null;
+    // command runs both on its thread, with one esbuild service for the run.
+    const own = ctx.toolchain !== undefined ? null : ctx.ownsProcess ? workerToolchain() : runToolchain();
     const toolchain = ctx.toolchain ?? own ?? freshToolchain;
     let data: CheckData;
     try {
@@ -440,18 +491,23 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const config = readBuildConfig(project);
       const lint = lintLayer(project, config, pathCtx, {
         compilerReportsReactiveReads: config ? await toolchain.reactiveReads(project.npmDir) : null,
+        ...(config ? { bundle: await pagesBundle(project, config, pathCtx, toolchain, compiler, { project, cwd: ctx.cwd }) } : {}),
       });
       const types = args.noTypes
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
-      // After the layers that may report the same file (an SSR page's CHECK-001, a TS syntax error).
-      await unparsedFiles(lint, new Set([...compiler.diagnostics, ...types.diagnostics].map((d) => d.file)), project.npmDir, pathCtx, toolchain);
+      // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
+      onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
       const rows = new Map<string, CatalogueEntry>((bundle?.diagnostics.codes ?? []).map((r) => [r.code, r]));
       const catalogue: CatalogueLookup = (code, message, file) =>
-        compiler.catalogue(code, message) ?? LINT_CATALOGUE[code] ?? (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file) : null) ?? (log ? withMessageFix(rows.get(code) ?? null, code, message) : null);
+        compiler.catalogue(code, message) ??
+        LINT_CATALOGUE[code] ??
+        (TS_CODE.test(code) ? typesCatalogue(code, message, project.mode, file) : null) ??
+        // The server's codes of a log, and the build's own code that the lint layer reports where no compiler is installed.
+        (log || code === SERVER_FUNCTION ? withMessageFix(rows.get(code) ?? null, code, message) : null);
       data = renderCheck({
         versions: report.versions,
         layers: { compiler: compiler.state, lint: lint.state, types: types.state, ...(log ? { log: 'ran' as const } : {}) },

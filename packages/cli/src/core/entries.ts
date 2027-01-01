@@ -4,7 +4,7 @@
 //
 // What is read: the `build({...})` call (the one imported from
 // @getforma/build; of several, see pickCall), its `ssr`, `entryPoints`, `ssrEntryPoints`,
-// `navigationGroups` and `routes`, and a literal `outputDir` and
+// `navigationGroups` and `routes`, and a literal `outputDir`, `formaAlias` and
 // `diagnosticsJson`. Values may be literals, top-level `const` bindings to
 // literals, and spreads; a conditional (`...(isSsr ? { ssrEntryPoints: {...} }
 // : {})`, minimal's shape) is read as the branch that makes pages
@@ -60,6 +60,10 @@ export interface BuildConfig {
   embeddedOutput?: string;
   /** With outputUnknown, when only a call that is given the options makes it so (givenAt): the literal outputDir they are written with, if any. */
   handed?: { outputDir?: string };
+  /** `formaAlias` when it is a literal string: what the build resolves a bare `formajs` import to (its 3.x migration bridge). */
+  formaAlias?: string;
+  /** Set when build.ts gives a `formaAlias` that was not read: where `formajs` leads is not known. */
+  formaAliasUnknown?: true;
   /** `diagnosticsJson` when it is a literal string: where the build writes its diagnostics report. */
   diagnosticsJson?: string;
   /** With diagnosticsJson unread, the files it may be: each literal string in its value. */
@@ -575,6 +579,9 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   // Not a literal: the commands fall back to a guess, and say so (BB-033).
   else if (value.outputDir !== undefined) config.unread.push('outputDir');
   if (!known(value, 'outputDir') || value.outputDir === UNKNOWN) config.outputUnknown = true;
+  // What the build's esbuild is given for a bare `formajs` import: check's bundle of the pages gives it the same (bundle.ts).
+  if (typeof value.formaAlias === 'string' && known(value, 'formaAlias')) config.formaAlias = value.formaAlias;
+  else if (value.formaAlias !== undefined || dropped('formaAlias')) config.formaAliasUnknown = true;
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 

@@ -95,10 +95,12 @@ export interface LoadedEsbuild {
 
 /** A finding that is not a compiler code: the entry could not be bundled at all. */
 export const BUNDLE_FAILURE = 'CHECK-001';
+/** What a CHECK-001 says after esbuild's words of a module of Node.js that was not resolved. */
+export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
-    why: 'esbuild or the compiler stopped on this entry before it produced its native page (a syntax error, a missing import or file, a build.ts that the build refuses, or an uncoded compiler failure), so no other finding for the page is known yet.',
+    why: "The app's build stops here. esbuild or the compiler refused a page's entry, or something that the page imports: a syntax error, an import or a file that is not there, a name that the other file does not export, a file type or a package that cannot be bundled for a browser, a build.ts that the build refuses, or an uncoded compiler failure. Other findings of the same file may be hidden behind it.",
     fix: 'Fix the error the message names; forma verify build reports the same failure from the real build.',
   },
 });
@@ -221,6 +223,22 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     message: 'owner outlet must be',
     fix: `The outlet in the layout's page file is exactly <div data-forma-outlet="main"></div>, with no other attribute, no children and not inside an island; put a class on an element around it.`,
   },
+  {
+    // What the bundle of the pages refuses (bundle.ts): esbuild's words, or forma's own after them.
+    code: BUNDLE_FAILURE,
+    message: 'No loader is configured for',
+    fix: "The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only. A package's style sheet can be copied into the app without the rules that name pictures or fonts, or with them as data: URLs.",
+  },
+  {
+    code: BUNDLE_FAILURE,
+    message: NODE_ONLY,
+    fix: 'A page runs in a browser, which has no module of Node.js: use another package, or do this work in the Rust server.',
+  },
+  ...['/jsx-runtime"', '/jsx-dev-runtime"'].map((message) => ({
+    code: BUNDLE_FAILURE,
+    message,
+    fix: `Forma's JSX needs "jsx": "react" (or "preserve") with "jsxFactory": "h" and "jsxFragmentFactory": "Fragment" in tsconfig.json: another "jsx" setting makes the build look for a JSX runtime package.`,
+  })),
 ];
 
 /** `entry` with the fix line of the rule its finding's message names first (MESSAGE_FIXES). */

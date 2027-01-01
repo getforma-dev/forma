@@ -564,27 +564,32 @@ snippet, except in the shell's text form, which prints all of it.
 
 - `compiler`: each server-rendered entry through the app's own compiler and
   esbuild (`write:false`);
-- `lint` (`src/core/lint.ts`): `CHECK-101`, a signal or memo that can change
-  read once as a JSX child or non-event attribute (the rule of the 3.3
-  compiler's `BUILD-304`, skipped when the installed compiler has it), on every
-  entry and the modules it imports, by a relative path, an alias of
-  `tsconfig.json` or the name of a package that npm links from inside the app
-  (`src/core/app-imports.ts`; an import that the build drops, such as one whose
-  names are used only as types, is not followed; a module, a folder or a linked
-  package outside the app root is named in an info line, not read, and so is an
-  import that leads to no file); `CHECK-102` (a note), a mounted SSR page
+- `lint` (`src/core/lint.ts`): what the app's build refuses of any page,
+  `CHECK-001` in esbuild's words. The check makes the first pass of the build
+  itself, in memory: one bundle of every entry of `build.ts` with the app's own
+  esbuild, installed packages included (`src/core/bundle.ts`). It finds a file
+  or an import that is not there, a file type with no loader (`.svg`), a name
+  that another file or a package does not export, syntax that the build does
+  not take (JSX or types in a `.js` file, JSON with a comment or a trailing
+  comma, also in a `package.json` that the build reads), and a package that
+  cannot be bundled for a browser, which is one finding at the app's import of
+  it. A package that is not installed is no finding. A module, a folder or a
+  linked package outside the app root is not read, and an info line names it.
+  `BUILD-808` for a `'use server'` directive. `CHECK-101`, a signal or memo
+  that can change read once as a JSX child or non-event attribute (the rule of
+  the 3.3 compiler's `BUILD-304`, skipped when the installed compiler has it),
+  on every file of the app that this bundle took. Where there is no bundle
+  (esbuild is not installed, or did not answer), one info line says that the
+  imports were not checked, and the layer finds the files for `CHECK-101` by
+  its own walk, which judges nothing (`src/core/app-imports.ts`: a relative
+  path, an alias of `tsconfig.json` or the name of a package that npm links
+  from inside the app; an import that the build drops is not followed);
+  `CHECK-102` (a note), a mounted SSR page
   missing from `ssrEntryPoints`; `CHECK-103` at the parser location when `build.ts` has a syntax error (exit 2), or a note for a valid `build.ts` whose
   entries are not a plain literal, or that has no `entryPoints`, so the check
   could not find the pages without running it and points to `forma verify build`;
-  `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports a file that the build will open and that is not there: a browser
-  page's entry, a relative import in its modules, or (a note) a navigation
-  group's client; and an import that the build keeps of a file that esbuild has no
-  loader for (`.svg`), wherever the file is and however the import is written, in
-  esbuild's words; and a file of the app that a browser page's build loads and
-  that the installed esbuild refuses by the loader of its extension: a syntax
-  error, JSX or types in a `.js` file, or JSON with a comment or a trailing
-  comma, which a `package.json` that the build of any page reads may not hold
-  either;
+  `CHECK-001` when a declared page entry is a directory or its path goes through a dangling link or link loop. An entry outside the app root keeps the containment skip. The same code reports an entry that `build.ts` declares and that is not there: a browser
+  page's entry, or (a note) a navigation group's client;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>` at file:line:col,
   warm on a second call in the same process; `--no-types` skips it. It uses

@@ -82,7 +82,7 @@ export interface CompilerWorker {
   /** The bundle of the pages, as bundlePages (bundle.ts); a worker that stalled or died is why there is none. `at` is for the line of a refusal. Absent on a worker that a test made before it was there. */
   bundle?(request: BundleRequest, at?: RunsIn): Promise<Bundled>;
   /** What the installed esbuild's transform says of one source file, as transformVerdict (BB-073); 'unknown' when the worker could not say. Nothing asks it any more. */
-  transform(npmDir: string, file: string): Promise<TransformVerdict>;
+  transform?(npmDir: string, file: string): Promise<TransformVerdict>;
   /** Ends the session: the worker stops its esbuild service and goes, once no call holds it. */
   close(): Promise<void>;
 }
