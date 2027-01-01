@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -27,8 +27,9 @@ use forma_a2ui::{Catalog, Surface, Validator};
 use forma_ag_ui::testing::TestPage;
 use forma_ag_ui::types::{Event, Interrupt, ResumeEntryStatus, Tool};
 use forma_ag_ui::{
-    BoxFuture, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, RunEndpoint,
-    RunError, RunRequest, RunStream, SequenceError, StoreError, Stored, Thread, ThreadStore,
+    BoxFuture, DefaultTrustPolicy, Limits, MemoryThreadStore, Owner, Rejection, RunBudget,
+    RunEndpoint, RunError, RunRequest, RunStream, SequenceError, StoreError, Stored, Thread,
+    ThreadStore,
 };
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, PageHandle, RenderCtx};
@@ -634,6 +635,23 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         catalogs: &[&str],
         messages: Option<&str>,
     ) -> Result<Self, StartError> {
+        // More requests in a minute than a person makes: a test makes them in a moment.
+        let endpoint = RunEndpoint::new(store).limits(Limits {
+            requests_per_minute: 10_000,
+            ..Limits::default()
+        });
+        Self::start_behind(app, endpoint, places, origin, catalogs, messages)
+    }
+
+    /// The same, behind an endpoint of the test's own: one with a ledger, say.
+    fn start_behind(
+        app: C,
+        endpoint: RunEndpoint,
+        places: &[&'static str],
+        origin: &str,
+        catalogs: &[&str],
+        messages: Option<&str>,
+    ) -> Result<Self, StartError> {
         let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
         // A catalog beside the one of the fixture has no component here, and so no view: the build lists it with none.
@@ -653,11 +671,7 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             path: "/orders",
             label: "Assistant",
             locale: "en",
-            // More requests in a minute than a person makes: a test makes them in a moment.
-            endpoint: RunEndpoint::new(store).limits(Limits {
-                requests_per_minute: 10_000,
-                ..Limits::default()
-            }),
+            endpoint,
             options: Options {
                 // What else a page may send: the result of the one tool that it runs.
                 policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
@@ -1212,6 +1226,96 @@ async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_
         (422, "A2UI_CATALOG_MISMATCH")
     );
     assert_eq!(server.talk.app().log(), Vec::<String>::new());
+}
+
+/// A ledger that says yes, and counts how often it was asked.
+#[derive(Clone, Default)]
+struct Counted(Arc<AtomicUsize>);
+
+impl RunBudget for Counted {
+    fn allow<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, bool> {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async { true })
+    }
+}
+
+/// FORMA-664: the five refusals of a conversation come before the ledger is asked.
+#[tokio::test]
+async fn a_request_that_the_conversation_refuses_takes_nothing_from_the_ledger() {
+    let ledger = Counted::default();
+    let asked = || ledger.0.load(Ordering::SeqCst);
+    let store = Arc::new(MemoryThreadStore::new());
+    let endpoint = RunEndpoint::new(Arc::clone(&store)).budget(ledger.clone());
+    let (v1, v2) = (club("v1"), club("v2"));
+    let catalogs = [CATALOG, v2.as_str()];
+    let server = Server::start_behind(
+        Shop::default(),
+        endpoint,
+        &["orders"],
+        ORIGIN,
+        &catalogs,
+        None,
+    )
+    .expect("it starts");
+    let standard = || Arc::clone(&server.catalog);
+    let router = Router::new().route("/agent", server.talk.agent());
+
+    // A run is asked for once.
+    let mut anns = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v2)])
+        .await;
+    say(&mut anns, "Milk").await;
+    assert_eq!(asked(), 1);
+    let seen = || server.talk.app().seen.lock().unwrap().len();
+    let kept = json!(server.stored("ann", "week").await);
+
+    // 1. The thread of somebody else: the page that ann left open, under the sign-in of bob.
+    let id = ThreadId::of(&visitor("ann"), "week");
+    let left = TestPage::new(router.clone(), "/agent").header("x-visitor", "bob");
+    let mut left = SurfacePage::new(left.on_thread(id.as_str()), vec![standard()]);
+    // 2. A thread that no server made.
+    let made_up = ThreadId::of(&visitor("ann"), "made-up");
+    let stray = TestPage::new(router.clone(), "/agent").header("x-visitor", "ann");
+    let mut stray = SurfacePage::new(stray.on_thread(made_up.as_str()), vec![standard()]);
+    // 3. A state that this release cannot read.
+    let other = server.talk.open(&visitor("ann"), "other").await;
+    let stored = store.load("ann", other.as_str()).await.unwrap().unwrap();
+    let mut thread = json!(stored.thread);
+    thread["state"] = json!({ "items": 5 });
+    let thread: Thread = serde_json::from_value(thread).unwrap();
+    let over = Some(stored.revision);
+    store
+        .save("ann", other.as_str(), over, &thread)
+        .await
+        .unwrap();
+    let mut unreadable = server.tab("ann", "other").await;
+    // 4. A page without a catalog in common, and 5. a page of another release.
+    let mut alone = server.tab_of("ann", "week", vec![catalog(&v1)]).await;
+    let mut old = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v1)])
+        .await;
+
+    let refusals = [
+        (&mut left, 403, "THREAD_NOT_YOURS"),
+        (&mut stray, 403, "THREAD_NOT_YOURS"),
+        (&mut unreadable, 500, "STATE_UNREADABLE"),
+        (&mut alone, 422, "A2UI_CATALOG_MISMATCH"),
+        (&mut old, 422, "A2UI_CATALOG_MISMATCH"),
+    ];
+    for (nth, (page, status, code)) in refusals.into_iter().enumerate() {
+        let refused = page.run(page.saying("Tea")).await.unwrap_err();
+        assert_eq!((refused.status, refused.code.as_str()), (status, code));
+        assert_eq!(
+            (asked(), seen()),
+            (1, 1),
+            "refusal {} took one from the ledger, or ran",
+            nth + 1
+        );
+    }
+    assert_eq!(json!(server.stored("ann", "week").await), kept);
+    // The very next run is asked for.
+    say(&mut anns, "Tea").await;
+    assert_eq!((asked(), seen()), (2, 2));
 }
 
 #[tokio::test]
@@ -1987,6 +2091,10 @@ impl Conversation for Notes {
                 .unwrap()
                 .push(format!("{}: {note}", turn.owner.0));
             turn.entered.set("orders", "draft", json!(""));
+        }
+        if turn.said() == Some("keep too much") {
+            // One value more than a thread keeps under one name.
+            turn.run.keep("notes.index", json!(vec![0; 400_000]));
         }
         turn.show().await
     }
@@ -3255,6 +3363,218 @@ async fn what_a_person_typed_into_a_surface_of_a_model_survives_a_run_that_faile
         add(&mut tab, "Jam").await;
         assert_eq!(title(&tab), "Tuesday: stew");
         assert_eq!(tab.surface("plan").data(), other.surface("plan").data());
+    }
+}
+
+/// FORMA-666: a second tab that is sent the thread at the head of its run, and one that asks for the thread, keep what
+/// a person typed into a surface that the thread still has as the tab has it. A page that is loaded again is a new
+/// page. `packages/a2ui/e2e/second-tab.spec.ts` has the same in a browser.
+#[tokio::test]
+async fn a_second_tab_with_a_field_half_filled_in_keeps_it_when_the_thread_comes_with_the_same_surface(
+) {
+    let server = shop();
+    let app = server.talk.app();
+    *app.answers.lock().unwrap() = vec![plan_with_a_note()];
+    let mut first = server.tab("ann", "week").await;
+    say(&mut first, "plan").await;
+    let mut second = server.tab("ann", "week").await;
+    second.reload().await.unwrap();
+    let note = |tab: &SurfacePage| tab.surface("plan").data()["note"].clone();
+    // The plan does not return its data, so only the page has what is typed into it.
+    assert!(!second.surface("plan").sends_data_model());
+    second.write("plan", "/note", "half a sen");
+
+    // The first tab says something, so the thread has words that the second one lacks.
+    say(&mut first, "Milk").await;
+    let carries_the_plan = |events: &[Event]| {
+        let sent = json!(events);
+        let snapshots = sent.as_array().unwrap().iter();
+        let mut activities = snapshots
+            .filter(|event| event["type"] == "MESSAGES_SNAPSHOT")
+            .flat_map(|event| event["messages"].as_array().unwrap().clone());
+        activities.any(|message| message["id"] == "a2ui-surface-plan")
+    };
+    // Its next run begins with the thread, and the plan is in it as it was.
+    let events = say(&mut second, "Tea").await;
+    assert!(carries_the_plan(&events), "{:?}", kinds(&events));
+    assert_eq!(rows(&second), ["Milk", "Tea"]);
+    assert_eq!(note(&second), "half a sen");
+    assert_eq!(title(&second), "Monday: soup");
+
+    // It asks for its thread alone, as a page does that stayed open.
+    say(&mut first, "Jam").await;
+    let mut replay = second.request();
+    replay.forwarded_props = Some(json!({ "forma": { "replay": { "version": 1 } } }));
+    let events = second.run(replay).await.unwrap();
+    assert!(carries_the_plan(&events), "{:?}", kinds(&events));
+    assert_eq!(rows(&second), ["Milk", "Tea", "Jam"]);
+    assert_eq!(note(&second), "half a sen");
+
+    // The other tab has the plan drawn anew: that plan comes, and what was typed into the old one goes with it.
+    *app.answers.lock().unwrap() = vec![new_plan(false)];
+    say(&mut first, "plan").await;
+    say(&mut second, "Salt").await;
+    assert_eq!(title(&second), "Tuesday: stew");
+    assert_eq!(second.surface("plan").data(), first.surface("plan").data());
+
+    // A page that is loaded again is a new page, with nothing that anybody typed.
+    second.write("orders", "/draft", "half a wo");
+    second.reload().await.unwrap();
+    assert_eq!(second.surface("orders").data()["draft"], "");
+    assert_eq!(app.log(), Vec::<String>::new());
+}
+
+/// FORMA-664: what a run keeps under one name has a cap, and a conversation ends such a run as any that failed.
+#[tokio::test]
+async fn a_run_that_keeps_more_under_one_name_than_a_thread_keeps_ends_with_its_code_and_the_log_names_the_name(
+) {
+    let server = Server::start(Notes::default(), Arc::new(MemoryThreadStore::new()));
+    let mut ann = server.tab("ann", "notes").await;
+    paint(&mut ann).await;
+    add(&mut ann, "Tea").await;
+    let before = server.stored("ann", "notes").await.unwrap();
+
+    let events = say(&mut ann, "keep too much").await;
+    assert_eq!(run_error(&events).as_deref(), Some("KEPT_TOO_LARGE"));
+    assert_eq!(ann.failed(), Some("KEPT_TOO_LARGE"));
+    // Nothing of that run went to the page, and the log says which name it was.
+    assert_eq!(kinds(&events)[1..], ["RUN_ERROR"], "{:?}", kinds(&events));
+    let log = std::mem::take(&mut *server.talk.app().log.lock().unwrap());
+    let [line] = &log[..] else {
+        panic!("one line, and not {log:?}")
+    };
+    assert!(
+        line.starts_with("REPLY_FAILED in the thread notes.") && line.contains("`notes.index`"),
+        "{line}"
+    );
+    // The thread has the words that the page brought, and of the run nothing: no name, and the offers as they were.
+    let after = server.stored("ann", "notes").await.unwrap();
+    assert_eq!(after.kept("notes.index"), None);
+    assert_eq!(after.kept("forma.a2ui"), before.kept("forma.a2ui"));
+    assert!(after.is_cut());
+    // The next run has the page and the thread at one again.
+    let events = say(&mut ann, "hello").await;
+    assert_eq!(run_error(&events), None);
+    assert_eq!(rows(&ann), ["ann: Tea"]);
+    assert!(!server.stored("ann", "notes").await.unwrap().is_cut());
+}
+
+/// A kiosk that sends an order once it was allowed, and keeps its own record of what it sent, by the id of the
+/// question.
+#[derive(Default)]
+struct Kiosk {
+    sent: Mutex<Vec<String>>,
+    /// What `turn.answers()` gave to each reply: the id of the question, and whether the thread waited for the answer.
+    answers: Mutex<Vec<String>>,
+    /// The run fails before the order is sent, or after it, and in both cases before `show`.
+    fails: Mutex<Option<&'static str>>,
+}
+
+impl Conversation for Kiosk {
+    type Owner = Visitor;
+    type State = ();
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let sent = self.sent.lock().unwrap().clone();
+        let draft = showing.entered.text("orders", "draft");
+        Ok(list_surface(&sent, draft, showing.catalogs)?.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        if turn.said() == Some("order") {
+            turn.ask([Interrupt {
+                id: format!("{}/order", turn.input.run_id()),
+                reason: "approval".to_owned(),
+                message: Some("Send the order?".to_owned()),
+                ..Interrupt::default()
+            }]);
+        }
+        let waited_for = turn.input.answers().len();
+        let fails = *self.fails.lock().unwrap();
+        let answers: Vec<_> = turn.answers().into_iter().cloned().collect();
+        for (at, answer) in answers.iter().enumerate() {
+            let id = answer.interrupt.id.clone();
+            let kind = if at < waited_for { "first" } else { "again" };
+            self.answers.lock().unwrap().push(format!("{kind} {id}"));
+            if answer.entry.status != ResumeEntryStatus::Resolved {
+                continue;
+            }
+            if fails == Some("before") {
+                return Err(Failed::other("the shop does not answer"));
+            }
+            // The thread cannot say whether the order went out. The record of the application can.
+            let mut sent = self.sent.lock().unwrap();
+            if !sent.contains(&id) {
+                sent.push(id);
+            }
+            drop(sent);
+            if fails == Some("after") {
+                return Err(Failed::other("the printer has no paper"));
+            }
+        }
+        turn.show().await
+    }
+
+    fn failed(&self, _: &Failure<'_>) {}
+}
+
+/// FORMA-666, D83: an answer is taken when its run begins, also when that run fails before anything was shown. The
+/// page sends it again, `Turn::answers` gives it again with the question as the server kept it, and the application
+/// looks at its own record.
+#[tokio::test]
+async fn an_answer_is_taken_by_a_run_that_fails_before_show_and_the_same_answer_again_is_in_answers(
+) {
+    for fails in ["before", "after"] {
+        let server = Server::start(Kiosk::default(), Arc::new(MemoryThreadStore::new()));
+        let app = server.talk.app();
+        let mut tab = server.tab("ann", "kiosk").await;
+        paint(&mut tab).await;
+        tab.write("orders", "/draft", "half a wo");
+        say(&mut tab, "order").await;
+        let [question] = tab.questions() else {
+            panic!("one question")
+        };
+        let id = question.id.clone();
+        let yes = tab.answering(&ResumeEntryStatus::Resolved, None);
+
+        // The run that takes the yes fails before `show`: before the order went out, or after it.
+        *app.fails.lock().unwrap() = Some(fails);
+        let events = tab.run(yes.clone()).await.unwrap();
+        assert_eq!(run_error(&events).as_deref(), Some("REPLY_FAILED"));
+        assert_eq!(tab.failed(), Some("REPLY_FAILED"));
+        let done = usize::from(fails == "after");
+        assert_eq!(app.sent.lock().unwrap().len(), done, "{fails}");
+        // The thread took the answer all the same: it asks nothing any more.
+        let thread = server.stored("ann", "kiosk").await.unwrap();
+        assert!(thread.interrupts().is_empty(), "{fails}");
+        // The page has what it had: the question, and what the person typed.
+        assert_eq!(tab.questions().len(), 1);
+        assert_eq!(tab.surface("orders").data()["draft"], "half a wo");
+
+        // The person sends the same answer again. The thread does not wait for it, and `answers()` has it, with the
+        // question as the server kept it.
+        *app.fails.lock().unwrap() = None;
+        let again = tab.answering(&ResumeEntryStatus::Resolved, None);
+        assert_eq!(again.resume, yes.resume);
+        let events = tab.run(again).await.unwrap();
+        assert_eq!(run_error(&events), None, "{fails}");
+        assert_eq!(
+            *app.answers.lock().unwrap(),
+            [format!("first {id}"), format!("again {id}")],
+            "{fails}"
+        );
+        // The order went out once, whichever run sent it, and the page shows it.
+        assert_eq!(*app.sent.lock().unwrap(), [id.clone()], "{fails}");
+        assert_eq!(rows(&tab), [id.clone()]);
+        assert!(tab.questions().is_empty());
+        assert_eq!(tab.surface("orders").data()["draft"], "half a wo");
+
+        // A tab that never heard of either run sends it a third time, and nothing goes out twice.
+        let mut late = tab.request();
+        late.resume.clone_from(&yes.resume);
+        tab.run(late).await.unwrap();
+        assert_eq!(*app.sent.lock().unwrap(), [id], "{fails}");
+        assert_eq!(app.answers.lock().unwrap().len(), 3);
     }
 }
 
