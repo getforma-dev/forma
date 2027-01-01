@@ -301,10 +301,11 @@ failure or an exhausted recovery journal stops automatic recovery visibly.
 The journal knows three kinds of causes. The reader's act in a document starts
 the count anew and needs no storage: a trusted click, and a return to the tab
 after the router's first second. Back and Forward (a pop onto an entry that a
-router wrote, and persisted pageshow) get their document however often an
-address was there before, but each takes one of the 32 places. Everything else
-gets one automatic document GET for each address and reason. A page whose
-reload was refused stays empty with its message until it is refreshed.
+router wrote, and persisted pageshow) and the first view of a document that
+started hidden get their document however often an address was there before,
+but each takes one of the 32 places. Everything else gets one automatic
+document GET for each address and reason. A page whose reload was refused stays
+empty with its message until it is refreshed.
 
 Document GET boundaries include unsupported routes/profile/adapter switches,
 unknown history positions, build/policy/assets/context mismatch, 401/403, invalid
