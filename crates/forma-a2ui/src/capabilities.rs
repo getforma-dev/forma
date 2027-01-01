@@ -124,8 +124,8 @@ impl ServedCatalogs {
     /// another release than the server, and cannot draw what the server draws with that catalog. A page that does not
     /// name the catalog in any version is none: it may have been built without it.
     ///
-    /// The error names the catalog as the page has it and as this server does, both of which the server knows: its own
-    /// ids, and of the page's only the version.
+    /// The error names the ids that this server draws with and, of what the page wrote, only a version that is short.
+    /// The list is the page's and may be as long as a request, so it is read once for each catalog of the server.
     #[cfg(feature = "conversation")]
     pub(crate) fn other_release(
         &self,
@@ -136,18 +136,22 @@ impl ServedCatalogs {
         let open = self.older.iter().filter(|(_, until)| now < *until);
         let served = self.current.iter().chain(open.map(|(catalog, _)| catalog));
         let served: Vec<&str> = served.map(|catalog| catalog.id()).collect();
-        named.iter().find_map(|id| {
-            let (name, version) = name_of(id)?;
-            let same = |other: &&&str| name_of(other).is_some_and(|(its, _)| its == name);
+        served.iter().find_map(|id| {
+            let (name, _) = name_of(id)?;
+            let same = |id: &&&str| version_of(id, name).is_some();
             let own: Vec<&str> = served.iter().filter(same).copied().collect();
-            if own.is_empty() || named.iter().any(|id| own.contains(id)) {
+            if named.iter().any(|id| own.contains(id)) {
                 return None;
             }
+            let version = match named.iter().find_map(|id| version_of(id, name))? {
+                short if short.len() <= 16 => format!("the version {short:?}"),
+                _ => "another version".to_owned(),
+            };
             Some(CapabilitiesError {
                 code: ErrorCode::CatalogNotFound,
                 path: format!("/{PROTOCOL_VERSION}/supportedCatalogIds"),
                 message: format!(
-                    "the page has the version {version:?} of a catalog, and this server draws with {}. The page is of another release, and was told to load again",
+                    "the page has {version} of a catalog, and this server draws with {}. The page is of another release, and was told to load again",
                     quoted(&own)
                 ),
             })
@@ -198,6 +202,13 @@ fn name_of(id: &str) -> Option<((&str, &str), &str)> {
         end = slash;
     }
     None
+}
+
+/// The version in an id, if it is one of the catalog with this name.
+#[cfg(feature = "conversation")]
+fn version_of<'a>(id: &'a str, name: (&str, &str)) -> Option<&'a str> {
+    let (its, version) = name_of(id)?;
+    (its == name).then_some(version)
 }
 
 fn quoted(ids: &[&str]) -> String {
@@ -311,7 +322,73 @@ impl std::error::Error for CapabilitiesError {}
 
 #[cfg(all(test, feature = "conversation"))]
 mod tests {
-    use super::name_of;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant, SystemTime};
+
+    use serde_json::{json, Value};
+
+    use super::{name_of, ServedCatalogs};
+    use crate::catalog::Catalog;
+
+    fn club(version: &str) -> String {
+        format!("https://example.com/catalogs/club/{version}/catalog.json")
+    }
+
+    fn served(ids: &[String]) -> ServedCatalogs {
+        let catalog = |id: &String| {
+            let document = json!({ "protocolVersion": "1.0", "catalogId": id, "components": {} });
+            Arc::new(Catalog::from_json(&document).expect("a catalog"))
+        };
+        ServedCatalogs::new(ids.iter().map(catalog).collect())
+    }
+
+    fn naming(ids: &[String]) -> Value {
+        json!({ "1.0": { "supportedCatalogIds": ids } })
+    }
+
+    /// A page writes the list, and nothing but the size of a request bounds it. To compare each of its ids with all
+    /// others takes half a minute here, and one pass a part of a second.
+    #[test]
+    fn a_page_that_names_a_catalog_in_very_many_versions_is_read_in_one_pass() {
+        let server = served(&["https://example.com/basic.json".to_owned(), club("v0")]);
+        let mut ids: Vec<String> = (1..=40_000).map(|n| club(&format!("v{n}"))).collect();
+        let began = Instant::now();
+        let other = server.other_release(Some(&naming(&ids)), SystemTime::now());
+        assert!(
+            other.is_some(),
+            "the page has every version but that of the server"
+        );
+        // The one that both have stands last.
+        ids.push(club("v0"));
+        let both = server.other_release(Some(&naming(&ids)), SystemTime::now());
+        assert_eq!(both, None);
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            began.elapsed()
+        );
+    }
+
+    /// Of what a page writes, a log gets a version that is short, and no more.
+    #[test]
+    fn a_version_of_any_length_stays_out_of_the_error_and_a_short_one_is_named() {
+        let server = served(&[club("v2")]);
+        let says = |version: &str| {
+            let page = naming(&[club(version)]);
+            let other = server.other_release(Some(&page), SystemTime::now());
+            other.expect("another release").message
+        };
+        assert!(says("v1").starts_with("the page has the version \"v1\" of a catalog, and "));
+        assert!(says("v2026_12_24_1530").contains("the version \"v2026_12_24_1530\""));
+        let long = says(&format!("v{}", "1".repeat(500_000)));
+        assert!(long.starts_with("the page has another version of a catalog, and this server"));
+        assert!(
+            long.contains(&club("v2")) && long.len() < 300,
+            "{}",
+            long.len()
+        );
+        assert!(says("v2026_12_24_15301").starts_with("the page has another version"));
+    }
 
     /// What the build takes as the version of an id, and no more: `packages/a2ui/tests/build/published.test.ts`.
     #[test]
