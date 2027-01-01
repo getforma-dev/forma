@@ -16,7 +16,7 @@
 //
 // The CLI's own codes are explained from the tables that ship with it, not
 // from the tag-sourced bundle (D50): CLI-001 to CLI-019 and CLI-021 from codes.ts (meaning,
-// exit status, next line), CHECK-101 to CHECK-103 from the lint catalogue,
+// exit status, next line), CHECK-101 to CHECK-104 from the lint catalogue,
 // VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
 // explain entry itself (`forma explain <code>`, no file). A TypeScript code
 // (TS2322) stays unknown: TypeScript owns it, and the next line says so.
@@ -164,7 +164,8 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
   if (lint && code.startsWith('CHECK-')) {
     const how = code === 'CHECK-103'
       ? 'A syntax failure is an error (exit 2). For valid dynamic entries, forma check lists it as a note (exit 0, D45).'
-      : code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).' : 'forma check lists it as a note (exit 0, D45).';
+      : code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).'
+      : code === 'CHECK-104' ? 'Those two are errors (exit 2), else it is a note (exit 0).' : 'forma check lists it as a note (exit 0, D45).';
     return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
   }
   // CHECK-001 (BB-054): the compiler layer's own code, in the catalogue check and verify print it from.

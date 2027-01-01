@@ -86,6 +86,8 @@ export const MAX_PASSES = 8;
 /** The most of one file of an installed package that esbuild is let to read. */
 export const PACKAGE_FILE_CAP = 64 * 1024 * 1024;
 
+/** The folder that the bundle's outputs are named in. */
+const NEVER = 'forma-check-never-written';
 /** The name that the stand-in re-exports from: no package has it, and the bundle marks it external. */
 const LEFT_OUT = 'forma-left-out';
 const STAND_IN = `export * from '${LEFT_OUT}'; export { default } from '${LEFT_OUT}';`;
@@ -168,6 +170,8 @@ export interface PageBundle {
   errors: BundleError[];
   /** The files of the clean pass with their imports; null when no pass was clean. */
   inputs: BundleInput[] | null;
+  /** With `inputs`: for each entry the style sheets that its script brings along, which esbuild writes to one beside it. */
+  sheets?: string[][];
   /** The files of the app's own that esbuild loaded in any pass, by real path. */
   own: string[];
   /** The files outside the app root that were not read, by real path. */
@@ -464,7 +468,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
         write: false,
         metafile: true,
         // write:false, so nothing lands here.
-        outdir: path.join(npmDir, 'forma-check-never-written'),
+        outdir: path.join(npmDir, NEVER),
         format: 'esm',
         target: 'es2022',
         jsx: 'transform',
@@ -488,12 +492,18 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     }
     if (end.kind === 'built') {
       const inputs = inputsOf(end.result, npmDir);
-      return inputs === null ? { kind: 'none', why: 'stand-in' } : found(inputs);
+      return inputs === null ? { kind: 'none', why: 'stand-in' } : { ...found(inputs), sheets: request.entries.map((_, i) => sheetsOf(end.result, npmDir, i)) };
     }
     // Every error is noted, whatever the first of them leaves out.
     const fresh = end.messages.map(note).some(Boolean);
     if (!fresh || pass === MAX_PASSES || Date.now() >= ends) return found(null);
   }
+}
+
+/** The style sheets in what the build writes beside the script of an entry, by real path. */
+function sheetsOf(result: unknown, npmDir: string, entry: number): string[] {
+  const { outputs } = (result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
+  return Object.keys(outputs?.[`${NEVER}/entry-${entry}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name));
 }
 
 /** The files of a build's metafile with their imports, by real path; null when the build gave none. */

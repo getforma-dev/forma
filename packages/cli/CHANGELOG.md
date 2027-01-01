@@ -40,6 +40,13 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - A file of the app in a folder beside `admin/` that imports a package which
   `admin/node_modules` holds is `CHECK-001` at that import. esbuild does not find
   the package from there, so the build stops, and the check said "no findings".
+- A style sheet that a page imports is `CHECK-104`. `@getforma/build` 3.2 links
+  only the style sheets of `cssEntries`, and writes an imported one to
+  `<page>.css`. In an app from the dashboard template that is the name of the
+  app's own style sheet, so `import 'uplot/dist/uPlot.min.css'` replaced it, and
+  both `forma check` and `forma verify` said that all was well. It is an error in
+  both now, with what to write instead. Elsewhere it is a note: no route links
+  the style sheet.
 - The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]

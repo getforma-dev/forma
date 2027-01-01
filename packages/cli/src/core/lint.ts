@@ -63,7 +63,7 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
-import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, NOT_REACHED, SERVER_ROOT } from './compiler.js';
+import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, NOT_REACHED, SERVER_ROOT, SHEET_FIX } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
@@ -91,6 +91,8 @@ export const SERVER_FUNCTION = 'BUILD-808';
 const SERVER_FUNCTION_MESSAGE = 'Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
 export const PAGES_NOT_FOUND = 'CHECK-103';
+/** A style sheet that a page imports (BB-297). */
+export const IMPORTED_SHEET = 'CHECK-104';
 
 export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [REACTIVE_READ]: {
@@ -107,6 +109,11 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
     title: 'Pages not found without running build.ts',
     why: 'forma check reads build.ts without running it, to find the pages it checks. If parsing fails, the build configuration has a syntax error. When it parses but uses dynamic entries or its build() call has no entryPoints, the check could not find those pages statically.',
     fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to check every page, or write entryPoints as a literal array of { entry, outfile } objects with string values.',
+  },
+  [IMPORTED_SHEET]: {
+    title: 'A page imports a style sheet',
+    why: '@getforma/build 3.2 links only the style sheets of cssEntries. Those that a page imports go into <page>.css: no route links it, and it replaces the one that cssEntries makes with that name, as in the dashboard template. In a navigation group the build stops.',
+    fix: `${SHEET_FIX} Write a CSS module's classes as plain ones. Where a package's script imports the sheet, give the app's own another outfile.`,
   },
 });
 
@@ -929,11 +936,12 @@ export interface UnparsedFile {
   column: number;
 }
 
-/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered. */
+/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered; `server`: the file is that of ssrEntryPoints alone. */
 export interface PageFile {
   page: string;
   file: string;
   browser: boolean;
+  server?: boolean;
 }
 
 /** The bundle of the pages (bundle.ts), as check hands it to the layer. */
@@ -1180,7 +1188,7 @@ function declaredFiles(project: Project, config: BuildConfig, ctx: PathContext, 
       const browser = !(ssrBuild && e.ssr);
       if (browser && !existsSync(file)) found.diagnostics.push(missingEntry('lint', e.page, file));
       else if (browser && !listed(file)) found.diagnostics.push({ ...missingEntry('lint', e.page, file), message: `build.ts names this entry, but ${OTHER_FORM}` });
-      else found.files.push({ page: e.page, file, browser });
+      else found.files.push({ page: e.page, file, browser, server: file !== own[0] });
     }
   }
   return found;
@@ -1478,6 +1486,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     // One line for one file: not one that the compiler layer has named.
     for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
 
+    for (const d of importedSheets(config, bundle)) add(d);
+
     // The files of the app's own that the bundle took.
     for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
       const analysis = readAnalysis(file);
@@ -1566,6 +1576,42 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   }
   layer.state = 'ran';
   return layer;
+}
+
+/**
+ * CHECK-104: the imports by which the app's scripts lead to a style sheet, one
+ * finding for each, by what @getforma/build 3.2.0 was seen to do in each mode.
+ * It writes the sheets of a page to <page>.css, which no route links: an error
+ * where that is an outfile of cssEntries, whose sheet is then lost, or where the
+ * page is in a navigation group, at which the build stops; else a note. Not for
+ * a sheet that cssEntries makes too, and not while one of them has a CHECK-001.
+ */
+export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle): RawDiagnostic[] {
+  const found = new Map<string, RawDiagnostic>();
+  const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
+  if (!made || bundled.kind !== 'bundle' || !bundled.inputs) return [];
+  const own = new Set(bundled.own);
+  for (const [i, { page, file: entry, server }] of entries.entries()) {
+    const written: Array<string | null> = bundled.sheets?.[i] ?? [];
+    // The client of a navigation group is of no page.
+    const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
+    const lost = made.find(([outfile]) => outfile === `${page}.css`);
+    // Where the page imports all that the lost one is made of, its rules are there.
+    if (server || (!stops && lost?.slice(1).every((file) => written.includes(file))) || bundled.errors.some((e) => written.includes(e.file))) continue;
+    const error = stops ? 'into a navigation group: the build stops (BUILD-827)' : lost && `that replaces ${projectText(`${page}.css`)} of cssEntries`;
+    const reach = reaches(bundled.inputs, [realOrNull(entry) ?? entry], own);
+    for (const { file, imports } of bundled.inputs) {
+      if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
+      for (const { file: to, original } of imports) {
+        // The sheet itself, or that of a package whose script imports one: each import of that package.
+        const sheet = written.find((name) => name === to || (!own.has(to) && reach.get(name!)?.from?.original === original));
+        const key = `${file}\0${original}`;
+        if (!sheet || (!error && (found.has(key) || made.flat().includes(sheet)))) continue;
+        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings a style sheet ${error ?? 'that no route links'}` });
+      }
+    }
+  }
+  return [...found.values()];
 }
 
 /** Why esbuild gave no answer, for the line below. */
