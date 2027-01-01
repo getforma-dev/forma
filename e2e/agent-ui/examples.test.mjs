@@ -52,23 +52,35 @@ async function visitor(server, { scripts = true } = {}) {
     page.on('pageerror', error => problems.push(error.message));
     // A request that the server answers with "later" is in the console of a browser, and is no fault of the page.
     page.on('console', message => { if (message.type() === 'error' && !/status of 409/.test(message.text())) problems.push(message.text()); });
-    let asked = 0;
-    const isAsked = request => new URL(request.url()).pathname === '/agent';
-    page.on('request', request => { if (isAsked(request)) asked += 1; });
-    for (const end of ['requestfinished', 'requestfailed']) page.on(end, request => { if (isAsked(request)) asked -= 1; });
+    /** The requests to the agent that have not ended. With a page end those that it made, and nothing says so. */
+    const asked = new Set();
+    page.on('request', request => { if (new URL(request.url()).pathname === '/agent') asked.add(request); });
+    for (const end of ['requestfinished', 'requestfailed']) page.on(end, request => asked.delete(request));
+    page.on('framenavigated', () => asked.clear());
     const response = await page.goto(server.origin);
     if (scripts) await page.waitForSelector('.talk button:enabled');
     const text = id => page.locator(id).textContent();
+    /**
+     * Waits for the end of the answer. What a test waits for may be on the page before, and a page sends nothing until
+     * then. A page opens with two requests, one after the other, so there has to be none for a moment.
+     */
+    const over = async () => {
+      for (let quiet = 0, waited = 0; quiet < 50; waited += 10) {
+        assert(waited < 30_000, 'the answer has not ended');
+        await new Promise(done => setTimeout(done, 10));
+        quiet = asked.size === 0 ? quiet + 10 : 0;
+      }
+    };
     return {
-      page, response,
-      say: async words => { await page.locator('#words').fill(words); await page.keyboard.press('Enter'); },
+      page, response, over,
+      say: async words => { await over(); await page.locator('#words').fill(words); await page.keyboard.press('Enter'); },
       said: () => page.locator('#said li').allTextContents(),
       /** Presses a button of the question. It takes no press before it has stood for half a second, which nobody can read it in. */
-      press: async name => { await page.waitForTimeout(600); await page.getByRole('button', { name }).click(); },
-      /** Waits for the end of the answer. What a test waits for may be on the page before, and a page sends nothing until then. */
-      over: async () => { while (asked > 0) await new Promise(done => setTimeout(done, 10)); },
-      /** Waits until this many things were said. */
-      heard: count => page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count),
+      press: async name => { await over(); await page.waitForTimeout(600); await page.getByRole('button', { name }).click(); },
+      /** Waits until this many things were said, and to their end: the line of an answer is there before its words. */
+      heard: async count => { await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count); await over(); },
+      /** Waits until the field is empty. The page empties it when the answer has ended, and the words of the answer are there before that. */
+      taken: () => page.waitForFunction(() => document.querySelector('#words').value === ''),
       notice: () => text('#notice'), question: () => text('#question'), working: () => text('#working'),
       /** Waits until an element of the page says this. */
       says: (id, words) => page.waitForFunction(([id, words]) => document.querySelector(id).textContent === words, [id, words]),
@@ -124,6 +136,7 @@ test('the assistant: with scripts off the first response shows the subscriptions
   assert.equal(await question.isVisible(), false);
   assert.deepEqual(await tab.said(), ['Films stays.']);
   assert.equal((await tab.lines('plans'))[0], '5 subscriptions, 64.97 a month');
+  await tab.over();
   await tab.page.getByRole('button', { name: 'Cancel Films', exact: true }).click();
   await tab.press('Yes, cancel it');
   await tab.heard(2);
@@ -202,11 +215,11 @@ test('the assistant: a sentence in a tab that did not know of the question stays
   assert.deepEqual([await silent.page.locator('#words').inputValue(), await silent.said()], ['hello', []]);
   await silent.press('No, keep it');
   await silent.heard(1);
-  await silent.over();
   assert.deepEqual([await silent.said(), await silent.notice()], [['Gym stays.'], '']);
   await silent.page.locator('#words').press('Enter');
   await silent.heard(3);
-  assert.deepEqual([(await silent.said()).slice(1).map(words => words.slice(0, 16)), await silent.page.locator('#words').inputValue()], [['hello', 'I can cancel a s'], '']);
+  await silent.taken();
+  assert.deepEqual((await silent.said()).slice(1).map(words => words.slice(0, 16)), ['hello', 'I can cancel a s']);
 
   // Another client than this package's sends the words with the answer, as the standard has it.
   await silent.say('cancel the films');
@@ -268,6 +281,7 @@ test('the assistant: a second screen is written piece by piece while the first s
   await first.reload();
   await first.page.waitForFunction(lines => document.querySelectorAll('[data-a2ui-surface="year"] [data-a2ui-id]:not(:has([data-a2ui-id]))').length === lines, YEAR.length);
   assert.deepEqual(await first.lines('year'), YEAR);
+  await first.over();
   await first.page.getByRole('button', { name: 'Done' }).click();
   await first.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
   assert.deepEqual(await first.lines('plans'), rows);
@@ -289,7 +303,8 @@ test('the assistant: a second screen is written piece by piece while the first s
     } else await tab.reload();
     await tab.heard(1);
     await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
-    assert.deepEqual([await tab.said(), await tab.notice(), await tab.lines('plans')], [['what does a year cost'], 'The assistant did not finish its last answer. Ask again.', rows], leave);
+    await tab.says('#notice', 'The assistant did not finish its last answer. Ask again.');
+    assert.deepEqual([await tab.said(), await tab.lines('plans')], [['what does a year cost'], rows], leave);
     // The steps that were meant for the run that ended are taken by nobody: the next run has its own.
     await tab.say('what does a year cost');
     await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"] [data-a2ui-id="title"]') !== null);
@@ -326,7 +341,8 @@ test('the assistant: while the agent takes long the page that asked says that it
   server.step();
   await Promise.all([first.heard(2), second.heard(2)]);
   for (const tab of [first, second]) assert.deepEqual(await tab.said(), ['check the prices', 'No price has changed this month.']);
-  assert.deepEqual([await first.working(), await first.page.locator('#words').inputValue()], ['', '']);
+  await first.taken();
+  assert.equal(await first.working(), '');
   await second.says('#notice', '');
   assert.deepEqual(await second.page.evaluate(() => globalThis.shown), []);
   assert.equal(await first.notice(), '');
@@ -380,7 +396,6 @@ test('the board: figures and a table from the store are in the first response, a
   await page.waitForFunction(() => document.querySelectorAll('[data-a2ui-id="stations"] tbody tr').length === 20);
   assert.match(await page.locator('[data-a2ui-id="stations"]').innerText(), /20 of 36 rows/);
 
-  await tab.over();
   await tab.say('which stations are empty');
   await tab.heard(2);
   await tab.says('#working', '');
@@ -388,7 +403,6 @@ test('the board: figures and a table from the store are in the first response, a
   assert.equal((await tab.said())[1], `${first} has the fewest bicycles of the 36 stations. The table is in that order now.`);
   // A number is written by the page, in the person's language: beside it stands what the server wrote, which is hidden then.
   assert.equal(await page.locator('[data-a2ui-id="stations"] tbody tr').first().locator('td').nth(1).locator('.a2ui-number').textContent(), '0');
-  await tab.over();
   await tab.say('what about mill lane');
   await tab.heard(4);
   assert.equal((await tab.said())[3], 'Mill Lane has had 53 rides today, and has 7 bicycles and 11 free docks now.');
@@ -445,7 +459,8 @@ test('of both examples the build has no complaint of its own, the page sends its
     assert.equal(await page.locator('#words').inputValue(), 'hello there', example);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => document.querySelectorAll('#said li').length === 2);
-    assert.equal(await page.locator('#words').inputValue(), '', example);
+    // It empties the field when the answer has ended, after its words.
+    await page.waitForFunction(() => document.querySelector('#words').value === '');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'words', `${example}: the focus stays in the field`);
     await context.close();
     await server.stop();
@@ -515,13 +530,10 @@ test('the assistant takes a model the way the starter does, and has it write the
 
   // Later in the thread the model reads what was said, also a name and a sum in a sentence of the assistant. What is
   // placed for it is still a shape.
-  await tab.over();
   await tab.say('cancel the gym');
   await tab.says('#question', QUESTION);
-  await tab.over();
   await tab.press('Yes, cancel it');
   await tab.heard(3);
-  await tab.over();
   await tab.say('what does a year cost');
   await tab.page.waitForSelector('[data-a2ui-surface="year"]');
   await tab.over();
