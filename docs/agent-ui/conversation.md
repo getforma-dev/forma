@@ -17,7 +17,8 @@ You write two things. On the server, one trait: `Conversation`, of the crate `fo
 | It holds | The thread, the order of saving and sending, the end of each run, and whose thread a request may touch | The requests, one at a time, what the server drew, and what a person typed |
 
 A **thread** is one conversation of one person, as the server keeps it. A **run** is one request with its answer.
-A **surface** is one screen of the agent, in a frame of its own.
+A **surface** is one frame of the agent on the page, with the components in it. The **screen** is all the surfaces
+that `screen` makes from the state, and most often that is one.
 
 The starter of the quickstart is built the same way: its trait is in `src/main.rs`, its agent in `src/agent.rs`, and
 its call in `admin/src/assistant.ts`. Read this page with those three files open.
@@ -239,9 +240,8 @@ Mind the slash of a path. `path("/draft")` begins at the top of the data. `path(
 the row that the component stands in, and `each("thing")` draws the component `thing` once for each row.
 
 A `Text` reads Markdown, also in what a person typed: `1. Socks` becomes a numbered list, and `# Hat` a heading. HTML
-in it stays text. `plainText` turns the Markdown off for a page, and
-[Components](components.md#a-part-of-the-basic-catalog-in-your-own-way) has the line. The first HTML has it all the
-same, until the page has drawn such a screen anew.
+in it stays text. `plainText` turns the Markdown off for a page, and `plain` in the `Options` of the `Setup` does it
+for the first HTML: [Components](components.md#a-part-of-the-basic-catalog-in-your-own-way) has both lines.
 
 `screen` of the trait calls the function, with what the person has typed so far:
 
@@ -331,6 +331,8 @@ changed, and any other page gets all of it.
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
 | `turn.write(..)`, `turn.written(..)`, `turn.remove(..)` | A second screen, written while the run is open |
+| `turn.asked()`, `turn.draw(..)` | What was said, for a model, and the screen that it draws: [A model draws the screen](models.md) |
+| `turn.call(..)`, `turn.result(..)` | A tool that the page runs, and what it gave: [Questions](questions.md#a-tool-of-the-page) |
 | `turn.owner`, `turn.thread()` | Who asks, and the name of the thread |
 
 Three things follow from "the run ends when `reply` returns". A state that was changed and never shown is not saved
@@ -437,7 +439,7 @@ if turn.pressed("done").is_some() {
 
 Such a surface is the thread's, and not the screen's: nothing can make it again from the state. So it is not in the
 first HTML of a page that is loaded later. That page asks for its thread, and the surface comes back whole, after
-the first one. A second screen that has to be in the first HTML is part of `screen`: `Screen::from(a).and(b)`.
+the first one. A second surface that has to be in the first HTML is part of the screen: `Screen::from(a).and(b)`.
 
 The whole agent is one file,
 [`conversation.rs`](../../crates/forma-a2ui/tests/guides/conversation.rs), where tests run every line of Rust on
@@ -480,16 +482,9 @@ answer that the page could not read to its end, as when the page is older than y
 runs its tools is gone: the agent may have done what it was asked. In a `tell` of your own you know both by
 `outcome.result.failure.kind`, which is neither `http` nor `network`.
 
-With [tools of the page](questions.md), a sentence of a person can take several requests. Once a tool has been called,
-the outcome is that of the request which carried its results, and it has `outcome.afterTool`. The agent got the
-person's words with the request before, and may have acted on them. So after a tool nobody is told to try again, or that
-nothing was done. In place of each such sentence the person reads the one above, that the assistant could not finish,
-with its button: after `busy`, `refused` and `failed`, whatever the code and the status, without a network, and after
-`NOT_FINISHED`. An example is a result that is more than the server takes. So it is when an agent is stopped after eight
-rounds, which gives `failed` with the code `TOOL_ROUNDS`, and no `outcome.result`. What holds all the same is said as
-in the table: after `cut` and `asked`, to a person who is signed out, and after `THREAD_NOT_YOURS`,
-`A2UI_CATALOG_MISMATCH`, `BUDGET_SPENT` and `STATE_UNREADABLE`. Your own sentences in `codes` are said as you wrote
-them. In a `tell` of your own, do the same where `outcome.afterTool` is there.
+With [tools of the page](questions.md#a-tool-of-the-page) a sentence can take several requests. Once a tool has run,
+nobody is told to try again, because the agent may have acted already:
+[What a person is told after a tool](questions.md#what-a-person-is-told-after-a-tool) has which sentences change.
 
 The button stands only where loading the page can help. While the browser says that it has no network, no sentence has
 it: the page would be gone, with what was typed. The page never loads itself again.
@@ -607,20 +602,9 @@ export function openPacking(panel: Element, threadId: string, token: string) {
 
 ## Before it stands in the open internet
 
-- **Sign people in.** `type Owner` is what your sign-in extracts from a request. With the starter's `You`, every
-  visitor shares one thread.
-- **Keep the threads somewhere.** `MemoryThreadStore` loses them when the server stops. Write a `ThreadStore` over
-  your database, and let old threads expire.
-- **Name your public origin**, in `Setup`, from your configuration and never from a request, as a browser writes
-  it: `https://shop.example`, with no path. A request from another site is refused before its body is read.
-- **Decide who may do what, in `reply`.** A press says what a person wants, and not that they may.
-- **Bound what a person sends**: the length of a name, the range of a number.
-- **Ask before what cannot be undone.**
-- **Give the endpoint a budget** if a request costs you money, as with a model: `RunEndpoint` takes one.
-- **Read `failed`.** It is the one place where the conversation says what went wrong.
-
-[The guide on security](security.md) goes through this list with its code, and ends with a checklist.
-[The threat model](../design/agent-ui/SECURITY.md) has every rule with its test.
+Sign people in, keep the threads in a store that outlives the server, and decide in `reply` who may do what.
+[The checklist](security.md#the-checklist) has all of it, with the code above it, and
+[the threat model](../design/agent-ui/SECURITY.md) has every rule with its test.
 
 ## Where to go from here
 

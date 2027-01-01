@@ -274,7 +274,6 @@ A drawing does not hold up other requests: it runs where such work may run, a fe
   page without `conversation`, and every reason for which a page refuses what a server drew.
 - [The design of server rendering](../design/agent-ui/SSR.md) has what the first HTML holds, element by element, and
   what it costs.
-- [The index](README.md#the-guides) lists the guides. What the policy refuses, and what your server still has to do,
-  are questions for the one on security.
+- [Security](security.md) has what the policy refuses, and what your server still has to do.
 - [`first_response.rs`](../../crates/forma-a2ui/tests/guides/first_response.rs) is the whole agent of this page,
   where tests run every line of Rust on it.

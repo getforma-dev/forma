@@ -3,10 +3,10 @@
 **Experimental, and not published yet.** The names on this page may still change. The [quickstart](quickstart.md)
 has how to build the packages from a clone.
 
-A screen is a list of components and the data that they show. This page builds one from its smallest form to a whole
-one: the desk of an evening school, with a form for who comes and a hundred classes to take a place in. At the end you
-know the components that the standard brings, how a field and a press come back to your agent, and what travels when
-one number on a long screen changes.
+A surface is a list of components and the data that they show, and a screen is one surface or several. This page builds
+a screen from its smallest form to a whole one: the desk of an evening school, with a form for who comes and a hundred
+classes to take a place in. At the end you know the components that the standard brings, how a field and a press come
+back to your agent, and what travels when one number on a long screen changes.
 
 You have read [A conversation](conversation.md): `screen` of your trait gives the surfaces, and `reply` answers a
 request. Here each surface is a function, and those functions are what this page is about.
@@ -29,12 +29,12 @@ fn classes(count: usize, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Probl
 your trait hands it on with `Ok(surface.into())`. A person sees a heading and a line under it, in a frame with the
 label of your `Setup`.
 
-Three things make a screen.
+Three things make a surface.
 
 - **Every component has an id**, which is its name on this surface, written as a name in Rust: `take_label`.
 - **One of them is `root`.** The page draws from there.
 - **A component names what stands in it, by id**: the `children` of a `Column`, the `child` of a `Button`. Nothing is
-  nested in the code. The screen is a flat list, and the ids make the tree.
+  nested in the code. The surface is a flat list, and the ids make the tree.
 
 A `Text` reads Markdown, and that is how a line becomes a heading: the catalog has no other setting for one. Your
 page has its `h1` already, so begin at `##`.

@@ -47,7 +47,7 @@ export const ask = (question: string) => client.run({
 | `finished` | The agent said so, in the last run of the response. `store.outcome()` tells a cancelled or interrupted run from a complete one |
 | `failed` | The agent reported an error. `failure` has the `message`, the `code` and the `metadata` of its `RUN_ERROR` |
 | `rejected` | The request failed, or the stream broke the standard or passed a cap. `failure.kind` says which |
-| `truncated` | The stream was cut or went silent. What came before the cut is still there |
+| `truncated` | The stream was cut, or the page gave it up: after 30 seconds with nothing, or after five minutes in all. `failure.limit` then names which. What came before the cut is still there |
 | `aborted` | `stop()`, `dispose()`, or the page went away |
 
 After an HTTP error `failure` has its `status`, the `message` and `code` of its body, and `retryAfter`: the seconds
@@ -207,7 +207,7 @@ await run(); // the first paint
 | `{ action }` | What a person pressed, from `processor.onAction` |
 | `{ paint: true }` | The surface of the state as it is, and no run of the agent |
 | `{ replay: true }` | The thread as the server has it, and no run of the agent: for [a page that was loaded again](#what-the-page-remembers) |
-| `{ paint: true, shows: now }`, with `{ state: earlier }` as the second argument | Undo: draw the state that I send, the page shows this other one |
+| `{ paint: true, shows: now }`, with `{ state: earlier }` as the second argument | Undo: the page sends an earlier state to be drawn, and says which one it shows now |
 
 | | |
 |---|---|
@@ -375,49 +375,22 @@ because the same answers may go out again. While a question is open the client s
 request for the thread (`replay`). A press, Undo and Back come to nothing then: `run` gives the status `rejected`.
 So `page.ts` shows the question in place of the press.
 
-### What a form is made of
+### What goes out
 
-The forms are drawn with a catalog that has Column, Row, Text, Button, TextField, ChoicePicker and DateTimeInput,
-each with what draws it. The Basic Catalog has them, and so has one of yours with parts replaced. `askPerson` takes
-the first such catalog of the conversation, or the one that you name as `{ catalog }`.
+The forms are those of `askPerson`, and [What a form is made of](questions.md#what-a-form-is-made-of) has the part of
+JSON Schema that they take, field by field. Here `catalog` names what they are drawn with.
 
 | The interrupt | The form | What goes out |
 |---|---|---|
 | No `responseSchema` | The message, "Approve" and "Decline" | `resolved` without a payload, or `cancelled` |
-| A schema in the table below | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
+| A schema that the forms take | The message, an input for each property, "Send" and "Decline" | `resolved` with an object that fits the schema, or `cancelled` |
 | Any other schema | The message, a sentence that more was asked for than can be shown, "Approve" and "Decline" | `resolved` **without a payload**, or `cancelled` |
-| No `message`, and no `title` or `description` in a schema of the table below, or only one that repeats the name of its property, such as `Approved` for `approved` | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
+| No `message`, and no `title` or `description` in a schema that the forms take, or only one that repeats the name of its property, such as `Approved` for `approved` | The `reason`, a sentence that the question could not be shown, and "Decline". A `reason` such as `tool_call` tells nobody what they agree to | `cancelled` |
 | Its time is over | The message, and "Continue without an answer" | `cancelled`. Nothing else may go out before it. The time does not count for an answer that a run already had |
 
-| In the schema | Input |
-|---|---|
-| The whole: `type: "object"` with at most 50 `properties`. Also `required`, `title`, `description`, `$schema`, and `additionalProperties` if it is `true` or `false` | The form |
-| `type: "string"`, with `minLength`, `maxLength` | A text field, with several lines if `maxLength` is over 200 or the default has lines |
-| `type: "string"` with `format`: `email`, `date` or `date-time` | A text field that takes an address, a date, a date with a time. A time goes out with the zone of the computer that it was entered on |
-| `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
-| `type: "boolean"` | Yes or No, and neither until the person picks one |
-| `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
-| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list. With nothing picked it goes out as `[]` if it is `required`, and not at all if it is not |
-| `anyOf` of one of these and `{ "type": "null" }`, in either order | That input, which may be left empty. What is empty goes out as `null` if the property is `required`, and not at all if it is not |
-| Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
-
-- **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so.
-  That holds for `pattern`, any other `anyOf`, `$ref`, an object in the object, a list of free text, a name or a
-  text of more than 1,000 characters, and two names or two options that look the same. Letters of two scripts that
-  look alike, such as the Latin and the Cyrillic a, are not taken for the same.
-- What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
-- Several questions are answered together, as the standard asks. All forms together hold 10,000 inputs and options,
-  and a question that finds no room is one without fields.
-- After a run that failed the form stands again with what was entered. If the server does not know the question any
-  more, as after a restart, the form says that the answer did not count. It then has no button, and leaves with the
-  next run.
-- With `askPerson` the forms are a file of their own, which the page asks for when the first question is open. While
-  it is on its way for more than half a second, the place says that the assistant has a question. When it does not
-  come, the place says that the question cannot be shown, with a button that loads the page again, and nothing is
-  answered for the person. Its `options` are `catalog`, `label` and `messages` as for `renderSurfaces`, and
-  `words: { coming, missing, reload }` for those two sentences and the button.
-- With `askPerson` the place is never `:empty`: a sentence for a screen reader stands in it before it has words. For
-  a box that is there only with a question write `#question:has(button)`, and do not hide the place.
+After a run that failed the form stands again with what was entered. If the server does not know the question any
+more, as after a restart, the form says that the answer did not count. It then has no button, and leaves with the
+next run.
 
 A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If
 that is not enough, it does not do the thing, and says so.
@@ -593,7 +566,9 @@ export const say = async (content: string) =>
 export const tryAgain = async () => goOn(sent ? await run(sent) : { status: 'finished' });
 ```
 
-What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure.message` and "Try again".
+What `say` gives back is a `RunResult`. If its `status` is not `finished`, show `failure?.message`, or a sentence of
+your own that the connection was lost, and "Try again": a stream that was cut, or that you stopped, may have no
+`failure`.
 
 ## What the page remembers
 
@@ -719,8 +694,8 @@ export const takeAway = inspect({ processor, views, client, options });
 
 [Components of your own](components.md) declares a catalog, and the Forma build writes its five files. Without that
 build, a script of Node does the same whenever the declaration changes: `writeCatalog(declared, folder)` of
-`@getforma/a2ui/build`, with the default export of `catalog.ts` and the folder that it stands in. `forma catalog
-build` of `@getforma/cli` calls the same.
+`@getforma/a2ui/build`, with the default export of `catalog.ts` and the folder that it stands in. `forma catalog build`
+of `@getforma/cli` calls the same.
 
 A component can also be written against the layer below a view, as an `impl` of `createCatalog` or of
 `createBasicCatalog`, which is how `plainText` is made. Two members of its `context` are for such a one:

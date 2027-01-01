@@ -49,8 +49,8 @@ surface.data("/app/depots", table.placed())?;
 of `forma_a2ui::typed`, and `Surface` is of `forma_a2ui` itself. `catalogs` is made from the document
 `forma_a2ui::data::CATALOG`, as
 [Three places for a second catalog](../../docs/agent-ui/tables.md#three-places-for-a-second-catalog) has it, and
-`records` is what your query returned. The page then shows this, and a server that draws the first HTML writes the
-same table with scripts off:
+`records` is what your query returned. The page then shows this. With scripts off the same rows are there, each
+number as the data holds it and its unit in the heading:
 
 | Depot | Share | Parcels |
 |---|---:|---:|
@@ -79,8 +79,8 @@ draws with this catalog and is told no number.
 ## Before the first release
 
 It is not on npm yet. Until it is, the packages are built and packed from a clone of the repository:
-[the quickstart has the lines](../../docs/agent-ui/quickstart.md#before-the-first-release), also for an application of
-your own.
+[the quickstart has the lines](../../docs/agent-ui/quickstart.md#before-the-first-release), and what to add to them
+for this package.
 
 ## License, and the rest
 

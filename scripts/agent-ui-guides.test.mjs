@@ -104,6 +104,10 @@ test('outside of the index no guide calls one that is written still to come', ()
     .flatMap(sentence => written.filter(name => new RegExp(`\\b${name.replace('-', '[- ]')}\\b`, 'i').test(sentence.replaceAll(/\]\([^)]*\)/g, ']'))));
   const written = PLANNED.filter(name => guides().has(`${name}.md`));
   for (const [name, text] of guides()) if (name !== 'README.md') assert.deepEqual(late(text, written), [], `${name}: these are written, so link them`);
+  // And when every guide of the plan is written, none says that some are still to come, with or without a name.
+  const promises = text => proseOf(text).replaceAll(/\s+/g, ' ').match(/[^.]*\b(still to come|are coming|not written yet)\b[^.]*\./g) ?? [];
+  if (written.length === PLANNED.length) for (const [name, text] of guides()) assert.deepEqual(promises(text), [], `${name}: every guide is written`);
+  assert.equal(promises('See [the index](README.md) of all guides, with the ones that are still to come.').length, 1);
   assert.deepEqual(late('[The index](README.md) lists those that are coming: screens,\nmodels and the rest. Tables are here.', ['screens', 'tables']), ['screens']);
 });
 
@@ -272,22 +276,26 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'failed' } }), [stopped, true]);
     assert(table.includes('They read the same after an\nanswer that the page could not read to its end'));
     assert.deepEqual(reads({ kind: 'failed', result: { status: 'rejected', failure: { kind: 'internal' } } }), [stopped, true], 'an answer that the page could not read to its end');
-    // With tools of the page an outcome speaks of the request with the results, and says so by its mark. Nobody is told to try again then.
+    // With tools of the page an outcome speaks of the request with the results, and says so by its mark. Nobody is told
+    // to try again then. This guide says so in one sentence, and the one on questions has which sentences change.
     const [, most] = /\bMAX_ROUNDS = (\d+);/.exec(read('packages/a2ui/src/conversation/index.ts'));
-    for (const [name, where] of [['conversation.md', table]]) {
-      const after = where.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
-      for (const words of ['the outcome is that of the request which carried its results', '`outcome.afterTool`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'to try again']) assert(after.includes(words), `${name}: ${words}`);
-      assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(after)[1], name);
-      assert(!/exception|Nothing in an outcome says/.test(where), `${name} has no exception for the tools of a page any more`);
-    }
+    const sentence = table.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
+    for (const words of ['nobody is told to try again', '(questions.md#what-a-person-is-told-after-a-tool)']) assert(sentence.includes(words), `conversation.md: ${words}`);
+    assert(!/exception|Nothing in an outcome says|afterTool/.test(table), 'conversation.md has no exception for the tools of a page, and says the rule once');
+    const toldAfter = sectionOf(guide('questions.md'), 'what-a-person-is-told-after-a-tool').trimEnd().replaceAll(/[ \t]*\n(?!\n|\|)/g, ' ');
+    for (const words of ['the outcome is that of the request which carried its results', '`outcome.afterTool`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'to try again']) assert(toldAfter.includes(words), `questions.md: ${words}`);
+    assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(toldAfter)[1], 'questions.md');
+    // Its table has two rows: the outcomes whose sentence is replaced, with that sentence, and what holds all the same.
+    const [changed, same] = toldAfter.split('\n').filter(line => /^\| `/.test(line)).map(line => line.slice(2, -2).split(' | '));
+    assert.deepEqual([changed[1], same[1]], [`\`${stopped}\`, with the button that loads the page again`, 'What they read without a tool']);
     for (const outcome of [{ kind: 'failed' }, { kind: 'failed', status: 503 }, { kind: 'busy' }, { kind: 'busy', result: { status: 'rejected', failure: { kind: 'http', retryAfter: 30 } } }, { kind: 'failed', code: 'TOOL_ROUNDS' }]) {
       assert.deepEqual(reads({ ...outcome, afterTool: true }), [stopped, true], `after a tool: ${JSON.stringify(outcome)}`);
       assert.notDeepEqual(reads(outcome), [stopped, true], `before any tool: ${JSON.stringify(outcome)}`);
     }
     // So it is for every row of the table, but for what holds whatever ran before, which the guide names by its codes.
-    const holds = /What holds all the same is said as in the table: (.*?)\. Your own/.exec(table.replaceAll(/\s+/g, ' '))[1];
+    const [holds, own] = same[0].split(', and a code that has your own sentence in ');
     const held = [...holds.matchAll(/`(\w+)`/g)].map(([, name]) => name);
-    assert(holds.includes('a person who is signed out'));
+    assert(holds.includes('a person who is signed out') && own === '`codes`');
     const isHeld = ({ kind, code = '' }) => held.includes(kind) || held.includes(code) || code === 'NO_OWNER';
     let replaced = 0;
     const after = rows.map(([, kind, code, , from]) => ({ kind, ...(code && { code }), ...((statuses.get(code) ?? from) && { status: Number(statuses.get(code) ?? from) }) }));
@@ -427,6 +435,12 @@ test('the lines of the quickstart for an application of your own pack the archiv
     const [, app] = /^mkdir -p ([\w-]+)\/vendor$/.exec(lines[0]);
     assert.equal(lines.at(-1), `cd ../${app}`, 'the install is run in the application');
     assert.deepEqual([...install.matchAll(/ \.\/vendor\/(\S+)/g)].map(([, file]) => file).sort(), readdirSync(join(outside, app, 'vendor')).sort());
+    // The third package: what the text says to add to the line that packs writes the archive that it says to install.
+    const said = sectionOf(guide('quickstart.md'), 'before-the-first-release').replaceAll(/\s+/g, ' ');
+    const [, add, third] = /`@getforma\/a2ui-data` is a third: add `(-w packages\/[\w-]+)` to the line that packs, and `\.\/vendor\/([\w.-]+)` to the line that installs/.exec(said) ?? [];
+    assert(add, 'the text says what to add for the third package');
+    execFileSync('npm', ['pack', '--pack-destination', join(outside, app, 'vendor'), ...add.split(' ')], { cwd: join(outside, 'forma'), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    assert.deepEqual(readdirSync(join(outside, app, 'vendor')).filter(file => !install.includes(file)), [third]);
   } finally {
     rmSync(outside, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
@@ -839,7 +853,7 @@ test('the guide on the look: its names, its numbers and its sentences are those 
   // A field has the background and the text colour of the surface.
   says('| A field, and the text in it | The background of the surface, and its text colour |');
   assert(sheet.includes('--_a2ui-input: var(--a2ui-color-input, var(--_a2ui-bg));'));
-  // The layer, the classes, and that it has no rule for print.
+  // The layer and the classes.
   assert.match(sheet, /@layer a2ui\s*\{/);
   // One class the stylesheet leaves alone, as the guide says of it: the renderer writes the line that is only heard, and hides it itself.
   const HEARD = 'a2ui-surface-news';
