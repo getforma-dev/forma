@@ -1396,7 +1396,7 @@ BUILD-827 navigationGroups: requires production SSR without watch or codeSplitti
 
 **Why.** A sheet that a page imports has rules in a cascade layer, and it is linked before the application's sheets, so the layer is named first. Of two layers the one that is named first loses, so each layer of the application wins over it, a reset too: a library's buttons lose their edges and their space. No sheet of the route states an order that has the layer together with one of the application's and that the browser follows.
 
-**Fix.** Write the lines that the warning gives: an `@layer` statement with the order of all the layers, which has to come before the sheet of the library. With `tailwind: true` it is the first line of the one file that Tailwind reads, which then imports the library's sheet; otherwise it is a small `layers.css` that the page imports first. Where the layer is meant to lose to all of them, name it first in that statement.
+**Fix.** Write the lines that the warning gives: an `@layer` statement with the order of all the layers, which has to come before the sheet of the library. It is a small `layers.css` that the page imports before the library, or the first line of your own sheet where that one imports it. Where the layer is meant to lose to all of them, name it first in that statement. A layer without a name can stand in no order: import its sheet into a layer that has one, as in `@import "library.css" layer(library);`.
 
 **Build result.** Nonfatal: the build goes on. One warning for each route and layer.
 
@@ -1415,12 +1415,10 @@ import 'lib/lib.css';
 
 ```text
 BUILD-828 warning: on / the layer lib of node_modules/lib/lib.css loses to layers of the application: theme, base, components, utilities. The page's own sheet names it first, and of two layers the one that is named first loses, whatever its rules are.
-   To say the order, write as the first line of src/styles/main.css:
+   To say the order, write into src/layers.css:
       @layer properties, theme, base, lib, components, utilities;
-   and behind its last @import:
-      @import "lib/lib.css";
-   Then take this line out of src/app.ts:
-      import 'lib/lib.css';
+   and in src/app.ts, before the line that imports 'lib/lib.css':
+      import './layers.css';
    If lib is meant to lose to all of them, write it first in that line:
       @layer lib, properties, theme, base, components, utilities;
 ```

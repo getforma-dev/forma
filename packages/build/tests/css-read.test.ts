@@ -27,7 +27,7 @@ it('reads @layer in every form: a statement, a block, nested, without a name, an
     @layer { .z { color: red } @layer no { .z { color: red } } }
     @media print { @layer i.j { @layer no, no2; .x { color: red } } }
     @LAYER k; @layer l { } @layer m { @layer no { } } .n { color: revert-layer } @layer a { @media print { .x { color: red } } }
-  `)).toEqual({ named: ['a', 'b', 'e', 'g', 'i', 'k', 'l', 'm'], filled: ['e', 'g', 'i', 'a'], orders: [['a', 'b'], ['k']] });
+  `)).toEqual({ named: ['a', 'b', 'e', '', 'g', 'i', 'k', 'l', 'm'], filled: ['e', '', 'g', 'i', 'a'], orders: [['a', 'b'], ['k']] });
   // Minified, as the sheets are that the build reads.
   expect(layersIn('@layer properties{@supports (color:red){*{--x:0}}}@layer theme{:root{--y:1}}@layer components;@layer utilities{.a{color:red}}'))
     .toEqual({ named: ['properties', 'theme', 'components', 'utilities'], filled: ['properties', 'theme', 'utilities'], orders: [['components']] });

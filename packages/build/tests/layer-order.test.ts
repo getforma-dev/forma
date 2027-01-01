@@ -44,16 +44,14 @@ function project({ sheet = TAILWIND, isTailwind = true, script = "import 'lib/li
   /** Does what the warning says, line by line. With `last`, it writes the line for a layer that is meant to lose. */
   const follow = (warning: string, last = false): void => {
     const [, lowest = ''] = /write it first in that line:\n {6}(.+)$/.exec(warning) ?? [];
-    const steps = [...warning.matchAll(/^ {3}(\S.*):\n {6}(.+)$/gm)].slice(0, -1);
+    const steps = [...warning.matchAll(/^ {3}(\S.*):\n {6}(.+)$/gm)].filter(([, where]) => !where!.startsWith('If '));
     expect(steps.length).toBeGreaterThan(0);
     for (const [, where = '', given = ''] of steps) {
       const line = last && given.startsWith('@layer') ? lowest : given;
       const [file = ''] = /src\/[\w./]+/.exec(where) ?? [];
-      const text = (name = file): string => (existsSync(app.at(name)) ? readFileSync(app.at(name), 'utf8') : '');
+      const text = (): string => readFileSync(app.at(file), 'utf8');
       if (/write as the first line/.test(where)) app.write(file, `${line}\n${text()}`);
-      else if (/behind its last @import/.test(where)) app.write('src/styles/main.css', text('src/styles/main.css').replace(/((?:^@import .*\n)+)/m, `$1${line}\n`));
-      else if (/take this line out/.test(where)) { expect(text()).toContain(line); app.write(file, text().replace(`${line}\n`, '')); }
-      else if (/write into/.test(where)) app.write(file, `${line}\n`);
+      else if (/write into/.test(where)) { expect(existsSync(app.at(file))).toBe(false); app.write(file, `${line}\n`); }
       else {
         const [, specifier] = /before the line that imports '(.+)'/.exec(where) ?? [];
         expect(text()).toContain(`import '${specifier}';`);
@@ -69,12 +67,10 @@ it('says which layer of which sheet loses, to what, and the lines for an applica
   const [warning, ...more] = await app.warned();
   expect(more).toEqual([]);
   expect(warning).toBe(`BUILD-828 warning: on / the layer lib of node_modules/lib/lib.css loses to layers of the application: theme, base, components, utilities. The page's own sheet names it first, and of two layers the one that is named first loses, whatever its rules are.
-   To say the order, write as the first line of src/styles/main.css:
+   To say the order, write into src/layers.css:
       @layer properties, theme, base, lib, components, utilities;
-   and behind its last @import:
-      @import "lib/lib.css";
-   Then take this line out of src/app.ts:
-      import 'lib/lib.css';
+   and in src/app.ts, before the line that imports 'lib/lib.css':
+      import './layers.css';
    If lib is meant to lose to all of them, write it first in that line:
       @layer lib, properties, theme, base, components, utilities;`);
   app.follow(warning!);
@@ -99,6 +95,56 @@ it('gives the lines for a layers.css where the application has no Tailwind, and 
   }
 });
 
+it('turns no order round where no layer has the name of a reset: the line keeps the order, and says how to have the other', async () => {
+  const app = project({ isTailwind: false, sheet: '@layer utilities { .p-4 { padding: 1rem; } }\n' });
+  const before = async (): Promise<string[]> => { await app.warned(); return app.order(); };
+  expect(await before()).toEqual(['lib', 'utilities']);
+  const [warning] = await app.warned();
+  expect(warning!.split('\n').slice(1).join('\n')).toBe(`   To say the order, write into src/layers.css:
+      @layer lib, utilities;
+   and in src/app.ts, before the line that imports 'lib/lib.css':
+      import './layers.css';
+   No layer of the application has the name of a reset, so this line leaves the order as it is. If lib is meant to win over a layer, write it behind that one.`);
+  app.follow(warning!);
+  expect(await app.warned()).toEqual([]);
+  expect(app.order()).toEqual(['lib', 'utilities']);
+  app.write('src/layers.css', '@layer utilities, lib;\n');
+  expect(await app.warned()).toEqual([]);
+  expect(app.order()).toEqual(['utilities', 'lib']);
+});
+
+it('says to write the line first where there is a layers.css already, so that it counts', async () => {
+  const app = project({ isTailwind: false, sheet: '@layer base { * { border: 0; } }\n@layer app { .a { color: red; } }\n', script: "import './layers.css';\nimport 'lib/lib.css';\n" });
+  app.write('src/layers.css', '@layer lib;\n');
+  const [warning] = await app.warned();
+  expect(warning).toContain('   To say the order, write as the first line of src/layers.css:\n      @layer base, lib, app;\n');
+  app.follow(warning!);
+  expect(readFileSync(app.at('src/layers.css'), 'utf8')).toBe('@layer base, lib, app;\n@layer lib;\n');
+  expect(await app.warned()).toEqual([]);
+  expect(app.order()).toEqual(['base', 'lib', 'app']);
+});
+
+it('says of a layer without a name that it loses and is in no order, and with a name it has the lines', async () => {
+  for (const [file, text] of [['node_modules/lib/lib.css', '@layer { .lib { color: red; } }\n'], ['src/vendor.css', '@import "lib/plain.css" layer;\n']] as const) {
+    const app = project({ isTailwind: false, sheet: TAILWIND, script: `import '${file.startsWith('src') ? './vendor.css' : 'lib/lib.css'}';\n` });
+    app.write('node_modules/lib/plain.css', '.lib { color: red; }\n');
+    app.write(file, text);
+    expect(await app.warned()).toEqual([`BUILD-828 warning: on / a layer without a name of ${file} loses to layers of the application: theme, base, components, utilities. The page's own sheet names it first, and of two layers the one that is named first loses, whatever its rules are. `
+      + 'It has no name to write into an order: a sheet of your own can import its sheet into a layer that has one, as in @import "library.css" layer(library);']);
+    // What the warning says, and then the lines for the name.
+    app.write('src/own.css', `@import "${file.startsWith('src') ? 'lib/plain.css' : 'lib/lib.css'}" layer(library);\n`);
+    app.write('src/app.ts', "import './own.css';\n");
+    const [named] = await app.warned();
+    app.follow(named!);
+    expect(await app.warned()).toEqual([]);
+    expect(app.order()).toEqual(['theme', 'base', 'library', 'components', 'utilities']);
+    // A layer that is named before it loses to it.
+    app.write('src/layers.css', '@layer theme, base;\n');
+    app.write('src/app.ts', `import './layers.css';\nimport '${file.startsWith('src') ? './vendor.css' : 'lib/lib.css'}';\n`);
+    expect(await app.warned()).toEqual([]);
+  }
+});
+
 it('finds the line that brings the sheet: a script of a package, a sheet of the application, the way of import(), and a sheet of its own', async () => {
   const cases: [files: Record<string, string>, says: string[], order: string[]][] = [
     // A package whose script imports its sheet: Tailwind could not read it, so the order is a sheet of the page.
@@ -107,9 +153,9 @@ it('finds the line that brings the sheet: a script of a package, a sheet of the 
     [{ 'src/vendor.css': '@import "lib/lib.css";\n', 'src/app.ts': "import './vendor.css';\n" },
       ['of node_modules/lib/lib.css', 'write as the first line of src/vendor.css:'], ['properties', 'theme', 'base', 'lib', 'components', 'utilities']],
     [{ 'src/vendor.css': '@import "lib/plain.css" layer(vendor.lib);\n', 'node_modules/lib/plain.css': '.lib { color: red; }\n', 'src/app.ts': "import './vendor.css';\n" },
-      ['the layer vendor of src/vendor.css', '@import "../vendor.css";'], ['properties', 'theme', 'base', 'vendor', 'components', 'utilities']],
+      ['the layer vendor of src/vendor.css', "and in src/app.ts, before the line that imports './vendor.css':"], ['properties', 'theme', 'base', 'vendor', 'components', 'utilities']],
     [{ 'src/app.ts': "export const open = () => import('./later');\n", 'src/later.ts': "import 'lib/lib.css';\nexport const later = 1;\n" },
-      ['Then take this line out of src/later.ts:'], ['properties', 'theme', 'base', 'lib', 'components', 'utilities']],
+      ["and in src/later.ts, before the line that imports 'lib/lib.css':"], ['properties', 'theme', 'base', 'lib', 'components', 'utilities']],
     // A layer that the application has too: linked first, its components would lose to Tailwind's reset.
     [{ 'src/card.css': '@layer components { .card { border: 1px solid; } }\n', 'src/app.ts': "import './card.css';\n" },
       ['the layer components of src/card.css loses to layers of the application: theme, base, utilities.'], ['properties', 'theme', 'base', 'components', 'utilities']],

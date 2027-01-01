@@ -111,7 +111,7 @@ export function withAddresses(css: string, replace: (address: Address) => string
   return text + css.slice(last);
 }
 
-/** The layers of a sheet by their first names: `a.b`, and a layer `b` inside of `a`, are of `a`. A layer without a name has none. */
+/** The layers of a sheet by their first names: `a.b`, and a layer `b` inside of `a`, are of `a`. The name of one without a name is ''. */
 export interface Layers {
   /** In the order in which they are first named. */
   named: string[];
@@ -133,14 +133,14 @@ export function layersIn(css: string): Layers {
   for (const token of tokens(css)) {
     const { type, value } = token;
     const inside = blocks.at(-1);
-    if (inside && rule !== 'layer' && type !== 'at' && value !== '}') filled.add(inside);
+    if (inside !== undefined && rule !== 'layer' && type !== 'at' && value !== '}') filled.add(inside);
     if (type === 'at') { rule = value; prelude = []; }
     else if (type !== 'mark' || !/[{};]/.test(value)) { if (rule !== undefined) prelude.push(token); }
     else {
       if (value === '{') {
         const [layer = ''] = rule === 'layer' ? names() : [];
         blocks.push(inside ?? (rule === 'layer' ? layer : undefined));
-        if (rule === 'layer' && inside === undefined && layer) named.add(layer);
+        if (rule === 'layer' && inside === undefined) named.add(layer);
       } else if (rule === 'layer' && inside === undefined) {
         const order = names();
         order.forEach(name => named.add(name));
@@ -156,11 +156,11 @@ export function layersIn(css: string): Layers {
   return { named: [...named], filled: [...filled], orders };
 }
 
-/** The first name of the layer that `@import "x.css" layer(a.b)` puts a sheet into. */
+/** The first name of the layer that `@import "x.css" layer(a.b)` puts a sheet into, and '' for `layer` alone. */
 function importedInto(prelude: readonly Token[]): string | undefined {
   let depth = 0;
   for (const [i, { type, value }] of prelude.entries()) {
-    if (type === 'word' && depth === 0 && value.toLowerCase() === 'layer' && prelude[i + 1]?.value === '(') return prelude[i + 2]?.value;
+    if (type === 'word' && depth === 0 && value.toLowerCase() === 'layer') return prelude[i + 1]?.value === '(' ? prelude[i + 2]?.value : '';
     if (type === 'mark') depth += value === '(' ? 1 : value === ')' ? -1 : 0;
   }
   return undefined;
