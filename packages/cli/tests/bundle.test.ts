@@ -349,6 +349,62 @@ describe('FORMA-586: a file that is left out for its mistake keeps its imports',
   });
 });
 
+describe('FORMA-642: the stand-in of a file keeps each import in the form that the file has it', () => {
+  /** A package that gives a require() one file, and an import another one, which needs Node.js. */
+  const DUAL = {
+    'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { import: './i.mjs', require: './r.cjs' } }),
+    'node_modules/dual/i.mjs': "import fs from 'node:fs';\nexport const where = fs;\n",
+    'node_modules/dual/r.cjs': "exports.where = 'r';\n",
+  };
+  const CONSTANT = 'Cannot assign to "q" because it is a constant';
+  /** Where the imports of a file lead in the clean pass. */
+  const leadsTo = (given: App, found: PageBundle, file: string) => found.inputs!.find((input) => input.file === given.at(file))!.imports.filter((to) => !to.external).map((to) => from(given.admin, to.file));
+
+  it('a require() stays a require(): the package gives it the same file as before', async () => {
+    const given = app({ ...DUAL, 'src/main.tsx': "import './part.js';\n", 'src/part.js': "const dual = require('dual');\nconst q = 1;\nq = 2;\nmodule.exports = dual;\n" });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/part.js', 3, CONSTANT]]);
+    expect(leadsTo(given, found, 'src/part.js')).toEqual(['node_modules/dual/r.cjs']);
+  });
+
+  it('one name by a require() and by an import: both are kept', async () => {
+    const given = app({ ...DUAL, 'src/main.tsx': "import './part.js';\n", 'src/part.js': "import { where } from 'dual';\nconst q = require('dual');\nq = where;\n" });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([['node_modules/dual/i.mjs', 1, 'Could not resolve "node:fs"'], ['src/part.js', 3, CONSTANT]]);
+    expect(leadsTo(given, found, 'src/part.js')).toEqual(['node_modules/dual/i.mjs', 'node_modules/dual/r.cjs']);
+  });
+
+  // esbuild makes a file with no exports of its own a CommonJS module where anything loads it by a call: no name is missing in it then.
+  it.each(['require', 'import'])('%s() of a file whose names another file imports: no name is missing in it, as in the build', async (call) => {
+    const given = app({ 'src/main.tsx': "import './part.js';\nimport { b } from './data.json';\nconsole.log(b);\n", 'src/part.js': `const q = 1;\nq = 2;\n${call}('./data.json');\n`, 'src/data.json': '{ "a": 1 }\n' });
+    expect(said(given, await bundled(given))).toEqual([['src/part.js', 2, CONSTANT]]);
+  });
+
+  it('an import() of a module with a top-level await does not become a part of the file: another file may still require() it', async () => {
+    const given = app({ 'src/main.tsx': "import './user.cjs';\n", 'src/user.cjs': "module.exports = require('./part.js');\n", 'src/part.js': "const q = 1;\nq = 2;\nexport const later = () => import('./waits.js');\n", 'src/waits.js': 'await 0;\n' });
+    expect(said(given, await bundled(given))).toEqual([['src/part.js', 2, CONSTANT]]);
+  });
+
+  it('a require() that esbuild refuses in the stand-in as in the file (a top-level await): one error, a clean last pass, and what is behind it is judged', async () => {
+    const given = app({
+      // The file that requires the refused one is not to blame.
+      'src/main.tsx': "import './first.cjs';\n",
+      'src/first.cjs': "module.exports = require('./user.cjs');\n",
+      'src/user.cjs': "module.exports = [require('./waits.js'), require('./next.js')];\n",
+      'src/waits.js': "import { wrong } from './plain.js';\nawait wrong;\n",
+      'src/next.js': "import { nope } from './plain.js';\nconsole.log(nope);\n",
+      'src/plain.js': 'export const plain = 1;\n',
+    });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([
+      ['src/next.js', 1, 'No matching export in "src/plain.js" for import "nope"'],
+      ['src/user.cjs', 1, 'This require call is not allowed because the imported file "src/waits.js" contains a top-level await'],
+      ['src/waits.js', 1, 'No matching export in "src/plain.js" for import "wrong"'],
+    ]);
+    expect(leadsTo(given, found, 'src/user.cjs')).toEqual(['src/waits.js', 'src/next.js']);
+  });
+});
+
 const NODE_MODULES = ['fs', 'os', 'path', 'net', 'tls', 'http', 'https', 'zlib', 'util', 'url', 'dns', 'vm', 'tty', 'dgram', 'cluster', 'crypto', 'stream', 'events', 'assert', 'child_process'];
 /** A page that imports a package whose file is one line of 3 MB, as a minified bundle is, with twenty modules of Node.js in it. */
 const ONE_LINE = {

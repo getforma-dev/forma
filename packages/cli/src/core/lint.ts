@@ -62,7 +62,7 @@ import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
-import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type Lost, type Reach } from './bundle.js';
+import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
 import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -152,6 +152,8 @@ interface RequiredImport {
   attributes?: boolean;
   /** The code handles its failure. */
   handled?: boolean;
+  /** The call that loads it; absent: a statement. */
+  call?: KeptImport['call'];
   /** The file uses none of its names as a value: the build drops it, unless tsconfig.json keeps it (BB-249). */
   unused?: Unused;
 }
@@ -660,7 +662,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
     imports.push(value);
     wrote({ value, loc: arg.loc });
-    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, handled: scope.failureHandled(call) });
+    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, handled: scope.failureHandled(call), call: call.callee?.name === 'require' ? 'require' : 'import' });
   };
   const must = (source: Node, more: Partial<RequiredImport>) => {
     if (source.loc) required.push({ specifier: source.value, ...more });
@@ -761,19 +763,19 @@ function analyzeCached(file: string): FileAnalysis | null {
 }
 
 /**
- * The imports that the build keeps of a file of the app's own, as they are
- * written: what the bundle of the pages gives the stand-in of a file that it
- * leaves out for a mistake, so that what the file imports stays in the graph
- * (bundle.ts). Not an import that the build drops or may drop (unused in
- * TypeScript, in a branch that is not taken), and not one with attributes,
- * which choose a loader that the stand-in does not write. Null where this
- * parser could not read the file.
+ * The imports that the build keeps of a file of the app's own, each once in
+ * each form that the file has it: what the bundle of the pages gives the
+ * stand-in of a file that it leaves out for a mistake, so that what the file
+ * imports stays in the graph (bundle.ts). Not an import that the build drops
+ * or may drop (unused in TypeScript, in a branch that is not taken), and not
+ * one with attributes, which choose a loader that the stand-in does not write.
+ * Null where this parser could not read the file.
  */
-export function keptImports(file: string): string[] | null {
+export function keptImports(file: string): KeptImport[] | null {
   const analysis = analyzeCached(file);
   if (analysis === null || (analysis.parseError && !analysis.widened)) return null;
-  const plain = new Set((analysis.required ?? []).filter((at) => at.unused === undefined && !at.attributes).map((at) => at.specifier));
-  return [...new Set(analysis.imports.filter((specifier) => plain.has(specifier)))];
+  const plain = (analysis.required ?? []).filter((at) => at.unused === undefined && !at.attributes);
+  return [...new Map(plain.map(({ specifier, call }) => [`${call} ${specifier}`, { specifier, call }])).values()];
 }
 
 /** Whether the build finds a file at `p`; a path that may not be looked at counts as one, unless `sure` asks for a file that is there. */

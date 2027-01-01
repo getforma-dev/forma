@@ -41,7 +41,10 @@
 // The stand-in of a file of the app's own that an error replaced keeps the
 // file's imports (`export * as … from`, which esbuild never drops; a style
 // sheet's @import), so that what lies below it stays in the graph and is
-// judged.
+// judged. A require() and an import() stay what they are: a package may give a
+// require() another file, and a file that a call loads is a CommonJS module,
+// in which no name is missing. An import that esbuild refuses in the stand-in
+// as it did in the file is kept in another form, or else left out.
 //
 // An error that a stand-in makes is check's own, and is never noted: one that
 // is placed in a stand-in, or that says of a stand-in that it lacks a name or
@@ -103,12 +106,18 @@ export interface BundleRequest {
   deadlineMs?: number;
 }
 
+/** An import that the build keeps of a file: as it is written, and the call that loads it, where it is no statement. */
+export interface KeptImport {
+  specifier: string;
+  call?: 'require' | 'import';
+}
+
 /** What the engine asks of the thread that it runs on. */
 export interface BundleHelp {
   /** EntryBounds' lateError. */
   lateError?: () => Promise<unknown>;
-  /** The imports that the build keeps of a file of the app's own, as they are written (lint.ts keptImports); null where the file was not read. Absent: none. */
-  importsOf?: (file: string) => string[] | null;
+  /** The imports that the build keeps of a file of the app's own (lint.ts keptImports); null where the file was not read. Absent: none. */
+  importsOf?: (file: string) => KeptImport[] | null;
 }
 
 /** One error of esbuild's, as plain data: its words and its place, and no line of the source. */
@@ -241,6 +250,17 @@ function cssImports(file: string): string[] {
   return read.ok ? [...read.text.replace(CSS_COMMENT, ' ').matchAll(CSS_IMPORT)].map((m) => m[1] ?? m[2] ?? m[3]) : [];
 }
 
+/**
+ * The lines by which the stand-in of a script may keep an import: one in the
+ * form that the file has it, and for a require() an import(), since esbuild
+ * refuses a require() of a module with a top-level await.
+ */
+function keepingLines({ specifier, call }: KeptImport, i: number): string[] {
+  const name = JSON.stringify(specifier);
+  if (call === undefined) return [`export * as forma_left_out_${i} from ${name};`];
+  return [...(call === 'require' ? [`require(${name});`] : []), `import(${name});`];
+}
+
 type Loaded = { contents: string; loader: string } | undefined;
 
 interface BuildApi {
@@ -270,20 +290,27 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   /** What a stand-in needs to be for what imports it: the names of a CSS module's, and a file that a style sheet uses as a URL. */
   const classes = new Map<string, Set<string>>();
   const asUrl = new Set<string>();
-  /** The files that this pass gave a stand-in for. */
-  let stood = new Set<string>();
+  /** The lines of a stand-in that esbuild refused: the next one does without them. */
+  const refused = new Map<string, Set<string>>();
+  /** The files that this pass gave a stand-in for, with the lines that keep their imports. */
+  let stood = new Map<string, string[]>();
 
+  /** The lines by which the stand-in of a file keeps its imports: for each the first that esbuild has not refused. */
+  const keeping = (file: string, sheet: boolean): string[] => {
+    const ways = sheet ? cssImports(file).map((name) => [`@import ${JSON.stringify(name)};`]) : (help.importsOf?.(file) ?? []).map(keepingLines);
+    return ways.flatMap((way) => way.find((line) => !refused.get(file)?.has(line)) ?? []);
+  };
   /** The stand-in of a file; with `kept`, one that keeps the file's imports. */
   const standIn = (file: string, kept = false): Loaded => {
-    stood.add(file);
+    const sheet = path.extname(file).toLowerCase() === '.css';
+    const lines = kept && !asUrl.has(file) ? keeping(file, sheet) : [];
+    stood.set(file, lines);
     if (asUrl.has(file)) return { contents: '', loader: 'empty' };
-    if (path.extname(file).toLowerCase() === '.css') {
-      const imports = kept ? cssImports(file).map((name) => `@import ${JSON.stringify(name)};`) : [];
+    if (sheet) {
       const names = [...(classes.get(file) ?? [])].map((name) => `.${cssName(name)}{}`);
-      return { contents: [...imports, ...names].join('\n'), loader: /\.module\.css$/i.test(file) ? 'local-css' : 'css' };
+      return { contents: [...lines, ...names].join('\n'), loader: /\.module\.css$/i.test(file) ? 'local-css' : 'css' };
     }
-    const imports = kept ? (help.importsOf?.(file) ?? []) : [];
-    return { contents: `${imports.map((name, i) => `export * as forma_left_out_${i} from ${JSON.stringify(name)};\n`).join('')}${STAND_IN}`, loader: 'js' };
+    return { contents: [...lines, STAND_IN].join('\n'), loader: 'js' };
   };
   const load = (file: string): Loaded => {
     loaded.add(file);
@@ -350,13 +377,18 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     }
     const loader = noLoaderFor(text);
     if (loader !== null) return loader.ext !== '' && add(empty, loader.ext);
-    if (stood.has(file)) return false;
+    const lines = stood.get(file);
+    if (lines !== undefined) {
+      const line = String(m.location?.lineText ?? '');
+      if (!refused.has(file)) refused.set(file, new Set());
+      return lines.includes(line) && add(refused.get(file)!, line);
+    }
     // A name that a file lacks: that file, where it is one of the bundle's. Anything else: the file that the error is placed in.
     return add(standIns, about?.name !== undefined && NO_EXPORT.test(text) && loaded.has(subject) ? subject : file);
   };
 
   for (let pass = 1; ; pass++) {
-    stood = new Set();
+    stood = new Map();
     const names = [...new Set([...external.values()].flatMap((set) => [...set]))];
     const plugin = {
       name: 'forma-check-bundle',

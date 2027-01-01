@@ -449,6 +449,43 @@ describe('FORMA-586, the review: one line for one file that was not read', () =>
   });
 });
 
+describe('FORMA-642: one mistake is one finding, whatever the file with the mistake imports', () => {
+  /** [what, the files, what the repair changes, the finding]: home imports ./part.js or ./part.css, which has the mistake. */
+  const CASES: Array<[string, Record<string, string>, Record<string, string>, [string, number, string]]> = [
+    [
+      'a package by require(), which gives an import another file, one that needs Node.js',
+      {
+        'src/home/part.js': "const dual = require('dual');\nconst q = 1;\nq = 2;\nmodule.exports = dual;\n",
+        'node_modules/dual/package.json': JSON.stringify({ name: 'dual', version: '1.0.0', exports: { import: './i.mjs', require: './r.cjs' } }),
+        'node_modules/dual/i.mjs': "import fs from 'node:fs';\nexport const where = fs;\n",
+        'node_modules/dual/r.cjs': "exports.where = 'r';\n",
+      },
+      { 'src/home/part.js': "const dual = require('dual');\nconst q = 1;\nmodule.exports = [dual, q];\n" },
+      ['part.js', 3, 'Cannot assign to "q" because it is a constant'],
+    ],
+    [
+      'JSON by require(), of which another file imports a name',
+      { 'src/home/part.js': "import './names';\nconst q = 1;\nq = 2;\nrequire('./data.json');\n", 'src/home/names.ts': "import { b } from './data.json';\nconsole.log(b);\n", 'src/home/data.json': '{ "a": 1 }\n' },
+      { 'src/home/part.js': "import './names';\nrequire('./data.json');\n" },
+      ['part.js', 3, 'Cannot assign to "q" because it is a constant'],
+    ],
+  ];
+
+  it.each(CASES)('%s', async (_what, files, repair, [file, line, message]) => {
+    const home = `import './${file}';\n`;
+    const root = lintApp(home, { files });
+    expect(await build(root)).toEqual({ errors: [message] });
+    for (const [, door] of DOORS) {
+      const r = await check(root, door);
+      expect(r.found.map(([code, at, row, , text]) => [code, at, row, text])).toEqual([['CHECK-001', `admin/src/home/${file}`, line, message.replace('"src/', '"admin/src/')]]);
+      expect(r.data.info.filter((text) => NOT_BUNDLED.test(text))).toEqual([]);
+    }
+    const repaired = lintApp(home, { files: { ...files, ...repair } });
+    expect(await build(repaired)).toEqual({ files: expect.any(Array) });
+    expect((await check(repaired)).data).toMatchObject({ ok: true, total: 0 });
+  });
+});
+
 describe('FORMA-586: no bundle', () => {
   const layerOf = async (root: string, esbuild: LoadedEsbuild | null, deadlineMs?: number): Promise<LintLayer> => {
     const project = findProject(root);
