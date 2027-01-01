@@ -41,7 +41,7 @@ export function createRouter(input: RouterOptions): Router {
   const [pendingValue, setPending] = createSignal<string | undefined>(undefined);
   const [mutation, setMutation] = createSignal<'idle' | 'submitting' | 'revalidating' | 'uncertain'>('idle');
   const location = () => snapshot(value());
-  let closed = false, invalid = false, initialized = false, committing = false, generation = 0, mutationGeneration = 0;
+  let closed = false, invalid = false, initialized = false, committing = false, acted = false, generation = 0, mutationGeneration = 0;
   const open = () => !closed && !invalid;
   let active: AbortController | undefined, action: AbortController | undefined, transmitted = false;
   let intended: Intent | undefined;
@@ -126,18 +126,28 @@ export function createRouter(input: RouterOptions): Router {
   function recover(url: URL, reason: string, replace = false): NavigationResult {
     if (closed) return { kind: 'cancelled', reason: 'disposed' };
     // One bounded journal of opaque reason/route hashes. No private search/form data is stored.
+    // It is there against loops. What the reader did in this Document is none: it starts the
+    // journal anew and needs no storage. What a page does by itself is counted.
     const hash = (text: string) => { let n = 2166136261; for (let i = 0; i < text.length; i++) n = Math.imul(n ^ text.charCodeAt(i), 16777619); return (n >>> 0).toString(36); };
     const identity = hash(url.pathname) + ':' + hash(reason);
     try {
       const key = 'forma-router:recovery';
-      const raw = win.sessionStorage.getItem(key);
-      if (raw && raw.length > 4096) throw new Error();
-      const stored = raw ? JSON.parse(raw) : { build: recoveryKey, entries: [] };
-      if (!stored || typeof stored !== 'object' || typeof stored.build !== 'string' || !Array.isArray(stored.entries)) throw new Error();
-      const journal: unknown[] = stored.build === recoveryKey ? stored.entries : [];
-      if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || journal.includes(identity)) throw new Error();
+      let journal: unknown[] = [];
+      const raw = acted ? '' : win.sessionStorage.getItem(key);
+      if (raw) {
+        // Anything but a journal of this shape, up to 4096 characters, refuses like a full one.
+        const stored = raw.length > 4096 || JSON.parse(raw);
+        if (typeof stored?.build !== 'string' || !Array.isArray(stored.entries)) throw 0;
+        if (stored.build === recoveryKey) journal = stored.entries;
+      }
+      if (journal.length >= 32 || !journal.every(x => typeof x === 'string' && /^[a-z0-9:]{1,32}$/.test(x)) || journal.includes(identity)) throw 0;
       win.sessionStorage.setItem(key, JSON.stringify({ build: recoveryKey, entries: [...journal, identity] }));
-    } catch { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; }
+    } catch { if (!acted) { announce('Recovery stopped. Refresh this page'); return { kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }; } }
+    // A recovery loads a document by GET. The document's own address with a fragment would be a
+    // move inside it, and reload() repeats a POST: the address steps aside first (the same
+    // path, one more "?"), and the GET takes its place in the same history entry.
+    const here = win.location.href.split('#')[0];
+    if (url.href.startsWith(here + '#')) try { history.replaceState(history.state, '', here + '?'); replace = true; } catch { /* The GET is still asked for. */ }
     replace ? win.location.replace(url.href) : win.location.assign(url.href);
     return { kind: 'document-navigation', reason };
   }
@@ -414,10 +424,16 @@ export function createRouter(input: RouterOptions): Router {
   }
   function pop() {
     if (repair) { const pending = repair; repair = undefined; entryOf(history.state)?.key === pending.target.key ? pending.resolve() : pending.reject(); return; }
+    // Back or Forward lands on an entry that a router wrote. A move inside the page by a
+    // script (location.hash) fires popstate too, on a new entry without state: that is counted.
+    acted ||= !!entryOf(history.state);
     void run(win.location.href, { pop: true });
   }
   function foreground() {
     if (!open() || doc.visibilityState === 'hidden') return;
+    // A return to the tab is the reader's, but not in a Document's first second:
+    // some embedded browsers report visible at each load.
+    acted ||= win.performance.now() >= 1000;
     if (!options.checkContext) { if (activeAdapter.kind === 'native') contextChanged('ROUTER_CONTEXT_CHECK'); return; }
     const controller = new AbortController(), previous = contextCheck; contextCheck = controller;
     const epoch = cancel(); previous?.abort();
@@ -431,10 +447,12 @@ export function createRouter(input: RouterOptions): Router {
     }).catch(() => { if (contextCheck === controller) contextChanged('ROUTER_CONTEXT_CHECK'); }).finally(() => { win.clearTimeout(timer); if (contextCheck === controller) contextCheck = undefined; if (contextBarrier === check) contextBarrier = undefined; });
     contextBarrier = check;
   }
-  function pageShow(event: PageTransitionEvent) { if (event.persisted) contextChanged('ROUTER_BFCACHE'); }
+  function pageShow(event: PageTransitionEvent) { if (event.persisted) { acted = true; contextChanged('ROUTER_BFCACHE'); } }
+  function act(event: Event) { acted ||= event.isTrusted; }
   let channel: BroadcastChannel | undefined;
   if (options.contextChannel && typeof win.BroadcastChannel === 'function') { channel = new win.BroadcastChannel(options.contextChannel); channel.onmessage = () => contextChanged('ROUTER_CONTEXT_CHANGE'); }
-  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow]];
+  const listeners: [EventTarget, string, (event: any) => void, boolean?][] = [[doc, 'click', click], [doc, 'submit', formEvent], [doc, 'visibilitychange', foreground], [win, 'popstate', pop], [win, 'pageshow', pageShow],
+    [doc, 'click', act, true], [doc, 'pointerdown', act, true], [doc, 'keydown', act, true]];
   for (const [target, type, listener, capture] of listeners) target.addEventListener(type, listener, capture);
   scroll.set(current.key, [win.scrollX, win.scrollY]);
   return {
