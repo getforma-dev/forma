@@ -877,11 +877,20 @@ test('the assistant takes a model the way the starter does, and has it write the
   // A press counts from the surface that has its button. What a model's screen raises under a name of the first
   // screen asks nothing and changes nothing, whatever stands on the button.
   for (const name of ['Take a break', 'Tidy up']) {
+    // Read here, and then given to the page: a browser does not keep the body of an answer that the page reads as it comes.
+    let answer = '';
+    await tab.page.route('**/agent', async route => {
+      const response = await route.fetch();
+      answer = await response.text();
+      await route.fulfill({ response, body: answer });
+    }, { times: 1 });
     const answered = tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
     await tab.page.locator('[data-a2ui-surface="year"]').getByRole('button', { name }).click();
-    // The run of the press asks nothing: a form would only be drawn a moment after it.
-    assert.doesNotMatch(await (await answered).text(), /interrupt/i, name);
+    await answered;
     await tab.over();
+    // The run of the press asks nothing: a form would only be drawn a moment after it.
+    assert.match(answer, /RUN_FINISHED/, name);
+    assert.doesNotMatch(answer, /interrupt/i, name);
     assert.equal(await tab.question(), '', name);
   }
   assert.deepEqual(await tab.lines('plans'), rows);
@@ -960,7 +969,7 @@ test('the board with a model draws with both catalogs under the question, from w
   // A press counts from the board alone: a heading of the model's table does not sort the board, and asks no model.
   const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
   await answer.getByRole('button', { name: 'Bicycles' }).click();
-  await (await answered).finished();
+  await answered;
   await tab.over();
   assert.deepEqual(await tab.lines('board'), board, 'a press under the board leaves the board as it is');
   assert.equal(model.requests.length, 1);
