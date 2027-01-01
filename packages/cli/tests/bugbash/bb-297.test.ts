@@ -149,6 +149,14 @@ describe('BB-297: what the build does in each mode', () => {
   ])('cssEntries that are not written out, %s: what becomes of the sheet is not known, and nothing is said', async (_what, options) => {
     expect((await check(app("import '../extra.css';\n", options))).data).toMatchObject({ ok: true, total: 0 });
   });
+
+  it.each(['cssEntries', 'codeSplitting'])('the same where options that are not read may replace %s', async (key) => {
+    const root = app("import '../extra.css';\n", '');
+    const file = path.join(root, 'admin/build.ts');
+    const [before, after] = key === 'cssEntries' ? [own('home.css'), ''] : ['codeSplitting: false,', own('home.css')];
+    write(file, readFileSync(file, 'utf8').replace('entryPoints:', `${before}\n  ...JSON.parse(process.env.MORE ?? '{}'),\n  ${after}\n  entryPoints:`));
+    expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+  });
 });
 
 describe('BB-297: forma verify does not say done over it', () => {

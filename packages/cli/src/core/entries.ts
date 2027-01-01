@@ -592,9 +592,8 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
-  const sheets = value.cssEntries ?? [];
-  const made = Array.isArray(sheets) && known(value, 'cssEntries') && known(value, 'codeSplitting') ? sheets.map((e) => (isObject(e) && !OPEN.has(e) ? [value.codeSplitting ? '' : e.outfile, e.input, e.tailwind ? '' : []].flat() : [null])) : [[null]];
-  if (made.flat().every((v) => typeof v === 'string')) config.cssEntries = made as string[][];
+  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e) => (isObject(e) && !OPEN.has(e) ? [value.codeSplitting ? '' : e.outfile, e.input, e.tailwind ? '' : []].flat() : [null]));
+  if (known(value, 'cssEntries') && known(value, 'codeSplitting') && made.flat().every((v) => typeof v === 'string')) config.cssEntries = made as string[][];
 
   const routes = value.routes;
   if (isObject(routes)) {
