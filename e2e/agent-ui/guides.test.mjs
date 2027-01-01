@@ -416,7 +416,7 @@ test('the model of the quickstart: the command as it stands, what is sent with i
   await page.waitForFunction(() => document.querySelector('#working').textContent === '');
   await page.getByRole('button', { name: 'Round up' }).click();
   await person.shows('title', 'Ana pays 19.00');
-  assert(last(model.requests.at(-1).body).includes(says('The person pressed "round_up" with {}.')));
+  assert(last(model.requests.at(-1).body).includes(says('The person pressed "round_up".')));
   assert.match(last(model.requests.at(-1).body), /Ana pays 18\.50/, 'what is on the screen now');
 
   // When the API does not answer, the person reads the sentence of the guide, and the reason is in the log alone.

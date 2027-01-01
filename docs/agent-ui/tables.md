@@ -24,7 +24,7 @@ struct Bread {
 /// The screen of the week: one table.
 fn week(breads: &[Bread], catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
     let columns = [Column::text("bread", "Bread"), Column::number("sold", "Sold")];
-    let table = Dataset::from_records(columns, breads).map_err(Failed::other)?;
+    let table = Dataset::from_records(columns, breads)?;
     let mut surface = Surface::new("week", catalogs)?;
     surface
         .add("root", Table::new().title("Bread this week").data(path("/app/breads")))?
@@ -98,7 +98,8 @@ export const talk = conversation({
 A press on a heading or on the button for more rows goes to the agent like every press, so the page needs no line
 for the table.
 
-Until the first release `@getforma/a2ui-data` is not among the archives that the quickstart makes. The
+The starter of the quickstart has the package already: it is among its `archives`, and installed in `admin`. For an
+application of your own, the
 [README of the package](../../packages/a2ui-data/README.md#use-it-before-the-first-release) has the lines that pack
 it from your clone.
 
@@ -184,8 +185,8 @@ there are more.
 ```rust
 /// The screen of the week: two figures side by side, and the table under them.
 fn week(bakery: &Bakery, view: &View, catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
-    let [sold, taken] = figures(bakery).map_err(Failed::other)?;
-    let breads = table(&bakery.breads, view).map_err(Failed::other)?;
+    let [sold, taken] = figures(bakery)?;
+    let breads = table(&bakery.breads, view)?;
     // A press on a heading writes `/view`, and the event `sort_rows` brings what stands there.
     let sorted = data::Table::new()
         .title("Bread this week")
@@ -216,8 +217,8 @@ name of the other catalog beside each `data::Table` and `data::Figure`. `reply` 
 async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     if let Some(press) = turn.pressed("sort_rows") {
         // The key is what the page sent. Only a column of the table is taken.
-        let named = press.context.get("by").and_then(Value::as_str);
-        let by = COLUMNS.into_iter().find(|key| Some(*key) == named);
+        let named = press.text("by");
+        let by = COLUMNS.into_iter().find(|key| *key == named);
         let descending = press.context.get("descending") == Some(&json!(true));
         if let Some(by) = by {
             turn.state.by = by.to_owned();
@@ -315,7 +316,6 @@ page mixes two languages. Your headings, your units and your `period` are yours 
 - **Sorting in the page.** Every press on a heading is a request to your server, also for a table of five rows, and
   without scripts nothing sorts.
 - **The first HTML does not say that a table is cut**, as said above.
-- **`screen` cannot take a `DatasetError` with `?`.** It needs `.map_err(Failed::other)`, as the blocks above have it.
 
 ## Where to go from here
 

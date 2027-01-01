@@ -37,7 +37,7 @@ mod smallest {
     /// The screen of the week: one table.
     fn week(breads: &[Bread], catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
         let columns = [Column::text("bread", "Bread"), Column::number("sold", "Sold")];
-        let table = Dataset::from_records(columns, breads).map_err(Failed::other)?;
+        let table = Dataset::from_records(columns, breads)?;
         let mut surface = Surface::new("week", catalogs)?;
         surface
             .add("root", Table::new().title("Bread this week").data(path("/app/breads")))?
@@ -128,8 +128,8 @@ fn figures(bakery: &Bakery) -> Result<[Figure; 2], DatasetError> {
 
 /// The screen of the week: two figures side by side, and the table under them.
 fn week(bakery: &Bakery, view: &View, catalogs: &[Arc<Catalog>]) -> Result<Surface, Failed> {
-    let [sold, taken] = figures(bakery).map_err(Failed::other)?;
-    let breads = table(&bakery.breads, view).map_err(Failed::other)?;
+    let [sold, taken] = figures(bakery)?;
+    let breads = table(&bakery.breads, view)?;
     // A press on a heading writes `/view`, and the event `sort_rows` brings what stands there.
     let sorted = data::Table::new()
         .title("Bread this week")
@@ -166,8 +166,8 @@ impl Conversation for Bakery {
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         if let Some(press) = turn.pressed("sort_rows") {
             // The key is what the page sent. Only a column of the table is taken.
-            let named = press.context.get("by").and_then(Value::as_str);
-            let by = COLUMNS.into_iter().find(|key| Some(*key) == named);
+            let named = press.text("by");
+            let by = COLUMNS.into_iter().find(|key| *key == named);
             let descending = press.context.get("descending") == Some(&json!(true));
             if let Some(by) = by {
                 turn.state.by = by.to_owned();
@@ -449,7 +449,7 @@ impl Conversation for Wrong {
     async fn screen(&self, _: &Showing<'_, Self>) -> Result<Screen, Failed> {
         let columns = [dataset::Column::text("bread", "Bread"), dataset::Column::number("sold", "Sold")];
         let records = [json!({ "bread": "Rye", "sold": 412 }), json!({ "bread": "Wheat", "sold": "a secret" })];
-        Dataset::from_records(columns, records).map_err(Failed::other)?;
+        Dataset::from_records(columns, records)?;
         Ok(Screen::empty())
     }
 

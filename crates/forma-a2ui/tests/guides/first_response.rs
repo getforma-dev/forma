@@ -91,7 +91,7 @@ impl Conversation for Host {
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
-        let typed = turn.pressed("add").and_then(|add| add.context.get("name")?.as_str().map(str::to_owned));
+        let typed = turn.pressed("add").map(|add| add.text("name").to_owned());
         let name: String = typed.unwrap_or_default().trim().chars().take(LONGEST).collect();
         if name.is_empty() {
             return Ok(());

@@ -18,7 +18,7 @@ mod smallest {
 
     use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
     use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
-    use serde_json::{json, Value};
+    use serde_json::json;
 
     use super::{desk, Desk};
 
@@ -43,7 +43,7 @@ mod smallest {
             }
             if let Some(press) = turn.pressed("cancel") {
                 // The room is what the page sent. One that is not booked, or not any more, is not asked about.
-                let room = press.context.get("room").and_then(Value::as_str).unwrap_or_default().to_owned();
+                let room = press.text("room");
                 if turn.state.bookings.iter().any(|booking| booking.room == room) {
                     // The run ends with the question, and the next request brings the answer.
                     turn.ask([Interrupt {
@@ -243,15 +243,12 @@ struct Copied {
 
 /// Has the page copy the invitation. The run ends with the call, and the next request brings what the tool gave.
 async fn invite(turn: &mut Turn<'_, Clerk>, booking: &Booking) -> Result<(), Failed> {
-    // Only a tool that this page offers: nobody could answer another one.
-    if !turn.input.page_tools().iter().any(|tool| tool.name == "copy_invitation") {
+    let text = format!("{} on {}, for {} people.", booking.room, booking.day, booking.people);
+    // Only a tool that this page offers is called: nobody could answer another one.
+    if !turn.call("copy_invitation", &json!({ "text": text })).await? {
         return turn.say(format!("{} is booked.", booking.room)).await;
     }
-    let call = format!("{}/invite", turn.input.run_id());
-    let text = format!("{} on {}, for {} people.", booking.room, booking.day, booking.people);
-    turn.run.tool_call_start(call.clone(), "copy_invitation").await?;
-    turn.run.tool_call_args(call.clone(), json!({ "text": text }).to_string()).await?;
-    Ok(turn.run.tool_call_end(call).await?)
+    Ok(())
 }
 
 impl Conversation for Clerk {
@@ -280,7 +277,7 @@ impl Conversation for Clerk {
             };
         }
         // What the tool of the page gave back, or why it did not run.
-        if let Some(result) = turn.input.results().first() {
+        if let Some(result) = turn.result("copy_invitation") {
             let copied = result.error.is_none();
             let words = if copied { "The invitation is on your clipboard." } else { "The invitation was not copied." };
             return turn.say(words).await;
@@ -294,9 +291,9 @@ impl Conversation for Clerk {
         }
         if let Some(press) = turn.pressed("cancel") {
             // The room is what the page sent. One that is not booked, or not any more, is not asked about.
-            let room = press.context.get("room").and_then(Value::as_str).unwrap_or_default().to_owned();
+            let room = press.text("room");
             if let Some(at) = turn.state.bookings.iter().position(|booking| booking.room == room) {
-                turn.ask([Self::whether_to_cancel(turn, at, &room)]);
+                turn.ask([Self::whether_to_cancel(turn, at, room)]);
             }
         }
         if turn.pressed("book").is_some() {

@@ -205,7 +205,7 @@ model too.
 | The key | In one header, to one address: the API's own, or the one that `ANTHROPIC_BASE_URL` names. A redirect is not followed |
 | What the application is for | The sentence `ABOUT` in `src/agent.rs`, with the description of the components |
 | What was said in this conversation | The sentences of the person, and those of the agent |
-| A press | As a sentence: `The person pressed "round_up" with {}.` |
+| A press | As a sentence: `The person pressed "round_up".`, with what the model itself wrote into the button |
 | What is on the screen now | So that the model can change it |
 
 The key is never logged, never stored, and never sent to a page. Nothing of another person's conversation is in a

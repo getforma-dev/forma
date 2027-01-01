@@ -128,7 +128,7 @@ if let Some(press) = turn.pressed("refund") {
         return Ok(());
     }
     // The page sent the id. The order, its amount and whether it is still open are in your records.
-    let id = press.context.get("order").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let id = press.text("order").to_owned();
     // On a task of its own. When the page leaves, this run stops at its next `await`, and the payment does not.
     let shop = Arc::clone(&self.shop);
     let paying = tokio::spawn(async move {

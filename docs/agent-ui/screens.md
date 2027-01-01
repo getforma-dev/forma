@@ -99,7 +99,7 @@ fn classes(school: &[Class], desk: &Desk, catalogs: &[Arc<Catalog>]) -> Result<S
     surface
         .add("root", Column::new().children(["title", "rows"]))?
         .add("title", Text::new().text(format!("## {} classes this term", rows.len())))?
-        .add("rows", List::new().children(path("/classes").each("class")))?
+        .add("rows", List::new().children(path("/classes").each("class").key("id")))?
         .add("class", Row::new().children(["name", "starts", "price", "places", "take"]).align(RowAlign::Center))?
         .add("name", Text::new().text(path("title")).weight(1))?
         .add("starts", Text::new().text(starts))?
@@ -156,6 +156,7 @@ fn left(desk: &Desk, class: &Class) -> u64 {
 |---|---|
 | `.data("/classes", json!(rows))` | Writes the rows into the data of the surface, at that place |
 | `path("/classes").each("class")` | The component `class` is drawn once for each row there. It is written once, and the hundred rows are data |
+| `.key("id")` | What tells a row from the others. The page then keeps what a person is doing in a row when the list changes its order. Without it rows are matched by their place |
 | `path("title")`, without a slash | Read from the row that the component stands in. `path("/classes")`, with one, begins at the top of the data |
 | `.weight(1)` | The name takes the room that the others leave |
 
@@ -397,7 +398,7 @@ rows. For the list, this goes over the line:
 {"updateDataModel":{"path":"/classes/41/left","surfaceId":"classes","value":10},"version":"1.0"}
 ```
 
-That is 96 bytes, where the whole list is 9,863 bytes. The row on the page keeps its elements, and one text in it
+That is 96 bytes, where the whole list is 9,937 bytes. The row on the page keeps its elements, and one text in it
 changes.
 
 A request names one surface: the one that the person used. Only that one is sent as changes. Every other surface of
@@ -433,9 +434,6 @@ the properties for colours and space.
 
 ## What does not work yet
 
-- **A builder has no setting for the key of a row.** Rows are matched by their place. Where a list changes its
-  order while a person types in a row, write that one `List` as JSON:
-  [the lines](../../crates/forma-a2ui/README.md#build-a-surface-and-send-only-what-changed).
 - **As said above**: only the surface that was used is sent as changes, a date, an amount and a plural are not in the
   first HTML, and no rule of a field is held by the server unless `reply` does it.
 

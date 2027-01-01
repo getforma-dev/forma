@@ -27,7 +27,7 @@ async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     }
     if let Some(press) = turn.pressed("cancel") {
         // The room is what the page sent. One that is not booked, or not any more, is not asked about.
-        let room = press.context.get("room").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let room = press.text("room");
         if turn.state.bookings.iter().any(|booking| booking.room == room) {
             // The run ends with the question, and the next request brings the answer.
             turn.ask([Interrupt {
@@ -298,20 +298,17 @@ options: Options {
 from above stands in [`questions.rs`](../../crates/forma-a2ui/tests/guides/questions.rs). A result for a call that the
 server never made, a second result, and one that does not read as `Copied` are not taken.
 
-The agent calls the tool with three lines on the run, and only when this page offers it:
+The agent calls the tool in one line. `turn.call` sends nothing, and says so, when this page does not offer it:
 
 ```rust
 /// Has the page copy the invitation. The run ends with the call, and the next request brings what the tool gave.
 async fn invite(turn: &mut Turn<'_, Clerk>, booking: &Booking) -> Result<(), Failed> {
-    // Only a tool that this page offers: nobody could answer another one.
-    if !turn.input.page_tools().iter().any(|tool| tool.name == "copy_invitation") {
+    let text = format!("{} on {}, for {} people.", booking.room, booking.day, booking.people);
+    // Only a tool that this page offers is called: nobody could answer another one.
+    if !turn.call("copy_invitation", &json!({ "text": text })).await? {
         return turn.say(format!("{} is booked.", booking.room)).await;
     }
-    let call = format!("{}/invite", turn.input.run_id());
-    let text = format!("{} on {}, for {} people.", booking.room, booking.day, booking.people);
-    turn.run.tool_call_start(call.clone(), "copy_invitation").await?;
-    turn.run.tool_call_args(call.clone(), json!({ "text": text }).to_string()).await?;
-    Ok(turn.run.tool_call_end(call).await?)
+    Ok(())
 }
 ```
 
@@ -319,7 +316,7 @@ The result comes with the next request, which the page sends by itself. In `repl
 
 ```rust
 // What the tool of the page gave back, or why it did not run.
-if let Some(result) = turn.input.results().first() {
+if let Some(result) = turn.result("copy_invitation") {
     let copied = result.error.is_none();
     let words = if copied { "The invitation is on your clipboard." } else { "The invitation was not copied." };
     return turn.say(words).await;
@@ -414,7 +411,6 @@ event, how to keep the words where you must, and a record in a database.
 ## What does not work yet
 
 - **A page with `askPerson` and a tool is over the default limit of the build**, as said above (FORMA-637).
-- **A tool call is three lines on `turn.run`**, and not one on the turn.
 - **The forms take a part of JSON Schema.** No `pattern`, no object in an object, no list of free text.
 - **The consent of a tool is yours to draw.** The package has a registry and no dialog.
 - **A question does not end by itself.** After its time it still waits for the no of a page.

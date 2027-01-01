@@ -162,7 +162,8 @@ pub trait Conversation: Send + Sync + Sized + 'static {
     /// another release, a screen that cannot be made or drawn, a state or a surface that is too large, a state that
     /// does not read back, a press that was refused, a state that was changed and never shown, an `entered` that was
     /// set for nothing, a `reply` that gave an error. What the conversation writes itself holds no state and no word of a
-    /// person. An error of yours, in [`Failed::Other`], is there in its own words.
+    /// person. An error of yours, in [`Failed::Other`], is there in its own words, and so is that of your model's
+    /// provider, in [`Failed::Model`].
     ///
     /// Two things are not said here. A panic is in the output of the process, and the page hears that the run broke
     /// off. And a store that never answers has not failed: give it a timeout of its own.
@@ -425,8 +426,8 @@ impl std::error::Error for Failed {}
 
 /// One request to the agent, with its run open. [`Conversation::reply`] gets it.
 ///
-/// Its members are public. An application that needs more than the methods here, such as a tool call or a step,
-/// writes `turn.run` itself, and loses nothing else.
+/// Its members are public. An application that needs more than the methods here, such as a step, writes `turn.run`
+/// itself, and loses nothing else.
 #[allow(missing_debug_implementations)] // the state is the application's, and need not print
 pub struct Turn<'a, C: Conversation> {
     /// Who asks.

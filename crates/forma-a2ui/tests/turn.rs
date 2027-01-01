@@ -733,6 +733,29 @@ async fn two_surfaces_with_the_same_button_are_told_apart_by_who_wrote_them() {
     );
 }
 
+/// A list of the application's plants, each with a button that brings something that the model wrote out and
+/// something from the row.
+const WATERED: &str = r#"{"components": [
+  {"id": "root", "component": "List", "children": {"componentId": "done", "path": "/app/plants"}},
+  {"id": "done", "component": "Button", "child": "label", "action": {"event": {"name": "watered", "context": {"how": "today", "name": {"@path": "name"}}}}},
+  {"id": "label", "component": "Text", "text": "Watered"}
+]}"#;
+
+#[tokio::test]
+async fn the_sentence_that_the_readme_gives_for_a_press_is_the_one_that_a_model_is_told() {
+    let server = Server::start(Desk::new([WATERED]));
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw")).await.unwrap();
+    let says = pressed(&server, &mut tab, "done", "/app/plants/0").await;
+    let sentence = r#"The person pressed "watered" with {"how":"today"}. It also brought "name", from the application's data, which you are not shown."#;
+    assert_eq!(says, format!("user: {sentence}"));
+    let readme = include_str!("../README.md");
+    assert!(
+        readme.contains(&format!("`{sentence}`")),
+        "the README quotes the sentence"
+    );
+}
+
 #[tokio::test]
 async fn asked_is_what_was_said_in_the_thread_in_order_and_nothing_when_nothing_is_asked() {
     let server = Server::start(Desk::new([SAME]).with_desk());
