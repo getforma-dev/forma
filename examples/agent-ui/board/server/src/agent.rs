@@ -190,12 +190,15 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Board>, board: &Board) -> Result<(
         return answer(turn, store, model).await;
     }
     let mut answer = None;
-    if let Some(press) = turn.pressed("sort_rows") {
+    // A press counts from the board alone. With a model the answer under it is a model's, and a table there raises
+    // the same two names.
+    let pressed = |what: &str| turn.pressed(what).filter(|press| press.surface_id == "board");
+    if let Some(press) = pressed("sort_rows") {
         if let Some(by) = press.context.get("by").and_then(column) {
             let descending = press.context.get("descending") == Some(&json!(true));
             store.look(owner, |view| (view.by, view.descending) = (by, descending));
         }
-    } else if turn.pressed("more_rows").is_some() {
+    } else if pressed("more_rows").is_some() {
         store.look(owner, |view| view.rows = (view.rows + 10).min(store.stations.len()));
     } else if let Some((_, by, descending, has)) = ASKED.into_iter().find(|(word, ..)| said.contains(word)) {
         store.look(owner, |view| (view.by, view.descending) = (by, descending));

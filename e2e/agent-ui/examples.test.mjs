@@ -806,7 +806,12 @@ const told = () => model.requests.at(-1).body.messages.flatMap(({ content }) => 
 
 test('the assistant takes a model the way the starter does, and has it write the second screen: the application places the names and the sums, and the model is told their shape and no value, beside what was said in the thread', { timeout: 900_000 }, async () => {
   const drawn = JSON.stringify({ components: [
-    { id: 'root', component: 'Column', children: ['title', 'lines', 'all', 'close'] },
+    { id: 'root', component: 'Column', children: ['rest', 'tidy', 'title', 'lines', 'all', 'close'] },
+    // Two buttons that raise names of the application's own screen, with a subscription that is there.
+    { id: 'rest', component: 'Button', child: 'rest_label', action: { event: { name: 'pause', context: { name: 'Gym' } } } },
+    { id: 'rest_label', component: 'Text', text: 'Take a break' },
+    { id: 'tidy', component: 'Button', child: 'tidy_label', action: { event: { name: 'cancel', context: { name: 'Gym' } } } },
+    { id: 'tidy_label', component: 'Text', text: 'Tidy up' },
     { id: 'title', component: 'Text', text: 'Written by the stand-in' },
     { id: 'lines', component: 'List', children: { path: '/app/subscriptions', componentId: 'line' } },
     { id: 'line', component: 'Row', children: ['name', 'year'] },
@@ -823,11 +828,21 @@ test('the assistant takes a model the way the starter does, and has it write the
   await tab.say('what does a year cost');
   await tab.says('#working', 'The assistant is working on it.');
   await tab.over();
-  assert.deepEqual(await tab.lines('year'), ['Written by the stand-in', 'Gym', '348.00', 'Films', '167.88', 'Music', '131.88', 'News', '96.00', 'Cloud storage', '35.88', '779.64', 'Done']);
+  assert.deepEqual(await tab.lines('year'), ['Take a break', 'Tidy up', 'Written by the stand-in', 'Gym', '348.00', 'Films', '167.88', 'Music', '131.88', 'News', '96.00', 'Cloud storage', '35.88', '779.64', 'Done']);
   assert.deepEqual(await tab.lines('plans'), rows, 'the first screen stays');
   assert.match(model.requests[0].body.system, /subscriptions/);
   assert.match(told().join('\n'), /subscriptions/);
   for (const kept of ['Gym', 'Cloud storage', '348.00', '779.64']) assert(!JSON.stringify(model.requests[0].body).includes(kept), kept);
+  // A press counts from the surface that has its button. What a model's screen raises under a name of the first
+  // screen asks nothing and changes nothing, whatever stands on the button.
+  for (const name of ['Take a break', 'Tidy up']) {
+    const answered = tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
+    await tab.page.locator('[data-a2ui-surface="year"]').getByRole('button', { name }).click();
+    await (await answered).finished();
+    await tab.over();
+    assert.equal(await tab.question(), '', name);
+  }
+  assert.deepEqual(await tab.lines('plans'), rows);
   await tab.page.getByRole('button', { name: 'Done' }).click();
   await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
   assert.equal(model.requests.length, 1, 'the press is the application\'s own');
@@ -856,9 +871,14 @@ test('the board with a model draws with both catalogs under the question, from w
   const wrong = JSON.stringify({ components: [{ id: 'root', component: 'Table', title: 'Mine', data: { columns: [{ key: 'station', label: 'Station' }], rows: 'all of them' } }] });
   let isWrong = false;
   let held; // what the model waits for before it says anything
+  // Its table has headings to sort by, which raise the name that the board's own table raises.
+  const right = JSON.parse(BOARD_ANSWER);
+  const order = { by: { '@path': '/by' }, descending: { '@path': '/down' } };
+  Object.assign(right.components.at(-1), { sortBy: order.by, descending: order.descending, sort: { event: { name: 'sort_rows', context: order } } });
+  const sortable = JSON.stringify({ ...right, dataModel: { by: '', down: false } });
   const server = await serveWithModel('board', async () => {
     await held;
-    return { input: isWrong ? wrong : BOARD_ANSWER };
+    return { input: isWrong ? wrong : sortable };
   });
   const person = await visitor(server);
   const tab = await person.open();
@@ -895,6 +915,13 @@ test('the board with a model draws with both catalogs under the question, from w
   assert.deepEqual(fewest.map(([, bikes]) => bikes), fewest.map(([, bikes]) => bikes).sort((one, other) => one - other));
   assert.deepEqual(await tab.lines('board'), board, 'the board stays as it is');
   assert.deepEqual(await tab.said(), ['where do I take bicycles first']);
+  // A press counts from the board alone: a heading of the model's table does not sort the board, and asks no model.
+  const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
+  await answer.getByRole('button', { name: 'Bicycles' }).click();
+  await (await answered).finished();
+  await tab.over();
+  assert.deepEqual(await tab.lines('board'), board, 'a press under the board leaves the board as it is');
+  assert.equal(model.requests.length, 1);
 
   // What the model was told: both catalogs, what was asked, and one line for each thing that was placed.
   const [{ body }] = model.requests;
