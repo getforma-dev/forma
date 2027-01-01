@@ -40,6 +40,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   file is not the app's to edit, and names what helps: `"skipLibCheck": true` in
   `tsconfig.json`, or another version of the package. It said to fix the file in
   `node_modules`.
+- Where `package.json` overrides `@babel/traverse` for every package, the line of
+  `CLI-001` for a Babel that the compiler misreads is npm's scoped override. npm
+  refused the install command that stood there, and the same line came back.
 - The published package no longer holds this change log. The README links it.
 
 ## [3.2.6]

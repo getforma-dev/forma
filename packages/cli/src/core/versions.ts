@@ -842,7 +842,7 @@ export function babelMisread(project: Project, again?: string): { message: strin
   if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
   const pnpm = babel.pnpm || isFile(path.join(project.npmDir, 'pnpm-lock.yaml'));
   const pkg = readJson(path.join(project.npmDir, 'package.json'));
-  const declared = ['dependencies', 'devDependencies'].some((field) => {
+  const declared = ['dependencies', 'devDependencies', 'overrides'].some((field) => {
     const deps = pkg?.[field];
     return deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@babel/traverse');
   });
