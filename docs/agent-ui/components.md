@@ -259,9 +259,12 @@ Take a rule where one fits. A function is for what no rule can say, such as a su
 page. The server does not run it, and writes the value in the brackets of `inPage`. So the bar is empty in the first
 HTML until the script of the page has run.
 
-The view itself works nothing out. The server draws it too, and runs no script of yours, so a view reads settings
-and no more: `hidden={() => !props.give}` stops the build with `BUILD-610`. What is worked out is a rule or a
-function of `derive`, and what is there or not is a `createShow`.
+The view itself works nothing out. The server draws it too, and runs no script of yours, so a view reads settings and no
+more: `hidden={() => !props.give}` stops the build with `BUILD-610`. What is worked out is a rule or a function of
+`derive`, and what is there or not is a `createShow`. A `createShow` takes an action or a yes or no. So for a text that
+may be missing, such as a setting `thanks`, work the yes or no out: `thanked: inPage(false)` under `derive`,
+`thanked: ({ thanks }) => !!thanks` in the view, and `createShow(() => props.thanked, ...)`. With `() => props.thanks`
+in its place the build stops with `BUILD-615`.
 
 ## A component inside another
 
@@ -339,9 +342,10 @@ tests run the Rust of this page.
 
 ## What a model reads
 
-A model is told of your catalog with the text that the build wrote, `generated/instructions.md`. The kit takes it
-beside the document, with `with_catalog`, as in [a model draws the
-screen](models.md#a-second-catalog-a-table-from-your-records). This is all that the text says of the component:
+A model is told of your catalog with the text that the build wrote, `generated/instructions.md`. The kit takes it beside
+the document, with `with_catalog`, as in
+[a model draws the screen](models.md#a-second-catalog-a-table-from-your-records). This is all that the text says of the
+component:
 
 ```text
 // How far a collection is: what came in, of what is needed. One for each thing that is collected for.
@@ -383,12 +387,12 @@ const path: IconDerive['path'] = ({ name, svgPath }) => svgPath ?? (name === 'ho
 export const basic = createBasicCatalog({ components: { Text: { impl: plainText }, Icon: { later: { path } } } });
 ```
 
-`plainText` shows a text as it is written, where the Text of the package reads Markdown. Tell the server the same,
-with `plain: &["Text"]` in the `Options` of its `Setup`, as [the first
-response](first-response.md#what-both-sides-have-to-say-the-same) has it. Without that it writes headings into the
-first HTML, and the page draws the surface again without them. A whole component of your own in place of one of the 18
-is written against the layer below: [a catalog without the Forma
-build](by-hand-page.md#a-catalog-without-the-forma-build).
+`plainText` shows a text as it is written, where the Text of the package reads Markdown. Tell the server the same, with
+`plain: &["Text"]` in the `Options` of its `Setup`, as
+[the first response](first-response.md#what-both-sides-have-to-say-the-same) has it. Without that it writes headings
+into the first HTML, and the page draws the surface again without them. A whole component of your own in place of one of
+the 18 is written against the layer below:
+[a catalog without the Forma build](by-hand-page.md#a-catalog-without-the-forma-build).
 
 ## Versions of a catalog
 

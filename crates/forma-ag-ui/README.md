@@ -119,7 +119,8 @@ write the history that your agent reads.
 ## Before the first release
 
 Nothing is on crates.io yet, so depend on a commit that you name, as above.
-[The quickstart](../../docs/agent-ui/quickstart.md#before-the-first-release) has a whole application built that way.
+[The quickstart](../../docs/agent-ui/quickstart.md#before-the-first-release) has the lines for a clone beside your
+application, which name each crate by its path.
 
 ## License, and security
 

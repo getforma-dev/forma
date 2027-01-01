@@ -136,7 +136,9 @@ mod smallest {
         async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
             let asked = turn.asked(); // what was said in this thread
             if asked.is_empty() {
-                return Ok(()); // nothing was said or pressed, or the press was refused
+                // Nothing was said or pressed, or the press was refused. An agent that also asks a question or calls a
+                // tool of the page reads the answer and the result above this line: they come without words.
+                return Ok(());
             }
             turn.draw(&self.kit, &self.model, &Drawing::new("answer", asked)).await
         }

@@ -32,8 +32,8 @@ const { status, failure } = await client.run({
 ```
 
 `draw` is yours, and so are `threadId` and `question`. It is called with the messages of both sides while the answer
-arrives, piece by piece. `status` is `finished` when the agent said so, and any other status has a `failure` that says
-why: the request failed, the stream was cut, or the agent reported an error.
+arrives, piece by piece. `status` is `finished` when the agent said so. After `failed` and `rejected`, `failure` says
+why. `truncated` is a stream that was cut, and `aborted` one that you stopped: these may have no `failure`.
 
 ## What it exports
 

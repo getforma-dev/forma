@@ -118,7 +118,7 @@ async fn reply(
 | A failure | `run.fail(sentence, code)`: a sentence for the person and a code for the page, both fixed in your source, and never the text of an error. `run.fail_with` adds metadata for the page, as `[("reports.retryAfter", 300.into())]`: a whole number, a yes or no, or fixed text |
 | A run that sends very much | Ends before a page gives its response up. The write that would go past the bound is an error, and the page hears `RUN_TOO_LARGE`. [The caps](../design/agent-ui/SECURITY.md#6-caps) have the numbers |
 | What belongs to a request | The run is written on a task of its own. A `tokio::task_local!` that your middleware has set is not there, and neither is the current span of `tracing`. Take what you need out before `respond`, and move it into the closure |
-| Time | Nothing bounds how long a run takes, and the thread is busy until it ends. Put a `tokio::time::timeout` around what may hang, and end with `run.fail` |
+| Time | The server does not bound how long a run takes, and a page gives up after five minutes. The thread is busy until the run ends. Put a `tokio::time::timeout` around what may hang, and end with `run.fail` |
 | A page that leaves | The future that writes the run is dropped at its next `await`. So work that writes needs a task of its own, as [What a press may do](security.md#what-a-press-may-do) has it. Such a task gives the run its steps, which `run.step_start` and `run.step_finish` send |
 
 ## What counts of a request
@@ -136,8 +136,9 @@ What you do not allow is not taken. `DefaultTrustPolicy::new()` starts strict, a
 | Answers in `resume` | Taken once, for the questions of the thread's last run. An answer to an older question is refused, and one to a question that the thread does not know is dropped |
 
 The custom event `forma.input.dropped` names what was dropped, and never its content. A refusal is an HTTP error with
-`{"error": "…", "code": "…"}`, and never a stream. [The index](README.md#the-guides) lists the page that explains each
-code. Behind a proxy that changes the `Host` header, name your public origin with `RunEndpoint::allow_origin`.
+`{"error": "…", "code": "…"}`, and never a stream.
+[Troubleshooting](troubleshooting.md#a-request-that-the-server-refuses) explains each code. Behind a proxy that changes
+the `Host` header, name your public origin with `RunEndpoint::allow_origin`.
 [What it may cost](security.md#what-it-may-cost) has the limits and the budget, which are set on the endpoint.
 
 ## An approval

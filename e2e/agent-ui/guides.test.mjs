@@ -153,12 +153,12 @@ after(async () => {
 });
 
 test('the commands of the quickstart, in an empty folder outside of the repository, end in the page that it describes', { timeout: 1_800_000 }, async () => {
-  assert.equal(commands.length, 5, 'the clone, the starter, the archives for an application of your own, the first run, and the model');
-  const [clone, take, , run] = commands;
+  assert.equal(commands.length, 6, 'the clone, the starter, the archives and the crates for an application of your own, the first run, and the model');
+  const [clone, take, , , run] = commands;
 
   // The clone is not run: this tree stands in for what it makes. Its lines are held to the tree. The archives for an
-  // application of your own are packed by scripts/agent-ui-guides.test.mjs.
-  assert.deepEqual(commands.map(({ attributes }) => Object.keys(attributes)), [['not-run'], [], ['not-run'], [], []]);
+  // application of your own are packed by scripts/agent-ui-guides.test.mjs, and its crates are added by the test below.
+  assert.deepEqual(commands.map(({ attributes }) => Object.keys(attributes)), [['not-run'], [], ['not-run'], [], [], []]);
   const [first, ...rest] = clone.code.trim().split('\n');
   const { repository } = JSON.parse(readFileSync(join(ROOT, 'packages/a2ui/package.json'), 'utf8'));
   assert.equal(first, `git clone ${repository.url.replace(/^git\+/, '')}`);
@@ -256,6 +256,44 @@ test('the commands of the quickstart, in an empty folder outside of the reposito
   }
 });
 
+test('the lines of the quickstart that add the crates to an application of your own: the server of the starter builds with them, from the clone and without its patch file', { timeout: 1_800_000 }, async () => {
+  assert(app, 'the first test has taken the starter, and linked the clone');
+  const { code } = commands[3];
+  const lines = code.trim().split('\n');
+  // An application beside the clone: what the starter is, without the four crates in its manifest and without the
+  // file that points them at the archives. The page is the one that the first test built.
+  const [, application] = /^mkdir -p ([\w-]+)\/vendor$/m.exec(commands[2].code);
+  const own = join(outside, application);
+  const manifest = readFileSync(join(app, 'Cargo.toml'), 'utf8');
+  const named = [...manifest.matchAll(/^(forma-[\w-]+) = (.+)$/gm)].map(([, crate, as]) => [crate, [...(/features = \[([^\]]*)\]/.exec(as)?.[1] ?? '').matchAll(/"([\w-]+)"/g)].map(([, feature]) => feature)]);
+  assert.equal(named.length, 4);
+  try {
+    mkdirSync(own);
+    // The feature for a model names one of them, and is not built here. Under its own name, so that its binary is
+    // not the one that the tests around this one run.
+    const [, starter] = /^name = "([\w-]+)"$/m.exec(manifest);
+    writeFileSync(join(own, 'Cargo.toml'), manifest.replaceAll(/^forma-[\w-]+ = .+\n/gm, '').replace(', "forma-a2ui/agent"', '').replace(`name = "${starter}"`, `name = "${application}"`));
+    for (const part of ['Cargo.lock', 'src', 'admin/dist']) cpSync(join(app, part), join(own, part), { recursive: true });
+    assert(!existsSync(join(own, '.cargo')));
+    // Before the lines the server does not build: it names crates that its manifest does not have.
+    assert.match(shell('cargo build', own, { fails: true }), /forma_a2ui|forma_server/);
+    shell(code, own);
+    // Each line adds one crate of the clone by its path, with the features that the starter names for it.
+    const added = readFileSync(join(own, 'Cargo.toml'), 'utf8');
+    assert.deepEqual(lines.map(line => /^cargo add --path \.\.\/forma\/crates\/([\w-]+)(?: --features ([\w,-]+))?$/.exec(line)?.slice(1)).map(([crate, features]) => [crate, features?.split(',') ?? []]).sort(), named.sort());
+    for (const [crate] of named) assert.match(added, new RegExp(`^${crate} = \\{ .*path = "\\.\\./forma/crates/${crate}"`, 'm'), crate);
+    const built = await timed('an application of your own', () => shell('cargo build', own));
+    assert.match(built, /Compiling forma-a2ui v[\d.]+ \((?!.*\/archives\/).*\/forma\/crates\/forma-a2ui\)/, 'the crate of the clone, and not the one of the archives');
+    assert.match(built, /Finished/);
+    says('its `.cargo/config.toml` points each crate at `archives/crates`');
+    assert.match(readFileSync(join(app, '.cargo/config.toml'), 'utf8'), /^\[patch\.crates-io\]\n(forma-[\w-]+ = \{ path = ".*\/archives\/crates\/forma-[\w-]+" \}\n)+$/);
+    says('its `Cargo.toml` has the versions of the first release');
+    for (const [crate] of named) assert.match(manifest, new RegExp(`^${crate} = (\\{ version = )?"=[\\d.]+"`, 'm'), crate);
+  } finally {
+    rmSync(own, { recursive: true, force: true });
+  }
+});
+
 test('the five changes of the quickstart, in its order and each as its own edit, show what the guide says', { timeout: 1_800_000 }, async () => {
   assert(server, 'the test above has started the application');
   // Five changes, numbered, each with one diff under its heading.
@@ -289,7 +327,7 @@ test('the five changes of the quickstart, in its order and each as its own edit,
   assert.deepEqual([await person.text('[data-a2ui-id="each"]'), await person.text('[data-a2ui-id="hint"]')], ['24.15 each', 'Rounded up to a cent.']);
   await person.context.close();
   // And a setting that the component does not have stops the build, with the words of the guide.
-  says('`Text::new().colour("red")` stops the build: the compiler finds no method named `colour`');
+  says('`Text::new().colour("red")` stops the build, because there is no method named `colour`');
   const agent = join(app, 'src/agent.rs');
   const source = readFileSync(agent, 'utf8');
   const hint = 'Text::new().text("Rounded up to a cent.")';
@@ -544,6 +582,38 @@ test("the component of 'components.md', built up as the guide builds it: each st
   assert.equal(view.split('<div class="goal">').length, 2);
   writeFileSync(join(folder, club, 'Goal.tsx'), view.replace('<div class="goal">', `<div class="goal" ${computed}>`));
   await assert.rejects(build({ app: 'club', outputDir: join(into, 'refused'), ssr: true, catalogs: [join(folder, club, 'catalog.ts')], entryPoints: [], routes: {} }), /BUILD-610/);
+
+  // A text that may be missing, in the words of the guide: the yes or no that `derive` works out builds, and the text
+  // itself as the condition stops the build with the code that the guide names.
+  const [, setting, rule, works, shown, wrong] = /such as a setting `(\w+)`, work the yes or no out: `(\w+: inPage\(false\))` under `derive`, `(\w+: [^`]+)` in the view, and `createShow\((\(\) => props\.\w+), \.\.\.\)`\. With `(\(\) => props\.\w+)` in its place the build stops with `BUILD-615`/.exec(flat(text));
+  assert.equal(wrong, `() => props.${setting}`);
+  const once = (code, from, to) => { assert.equal(code.split(from).length, 2, from); return code.replace(from, to); };
+  const optional = join(folder, 'optional');
+  const written = async condition => {
+    const declaration = once(once(files.get(`${club}catalog.ts`), '    note: [', `    ${setting}: [optional(string), 'A line of thanks.'],\n    note: [`), 'filled: inPage(0) }', `filled: inPage(0), ${rule} }`);
+    const view = once(once(files.get(`${club}Goal.tsx`), '      {props.note}\n', `      {createShow(${condition}, () => <p class="goal-thanks">{() => props.${setting}}</p> as HTMLElement)}\n      {props.note}\n`), '\n};\nexport const on', `\n  ${works},\n};\nexport const on`);
+    mkdirSync(optional, { recursive: true });
+    writeFileSync(join(optional, 'catalog.ts'), declaration);
+    writeFileSync(join(optional, 'Goal.tsx'), view);
+    const { default: declared } = await import(`${pathToFileURL(join(optional, 'catalog.ts')).href}?step=${steps += 1}`);
+    writeCatalog(declared, optional);
+    return build({ app: 'club', outputDir: join(into, `optional-${steps}`), ssr: true, catalogs: [join(optional, 'catalog.ts')], entryPoints: [], routes: {} });
+  };
+  const built = await written(shown);
+  assert.deepEqual(Object.keys(built.manifest.catalogs[catalogId].views), ['Goal']);
+  assert.match(readFileSync(join(optional, 'generated/types.ts'), 'utf8'), new RegExp(`\\n {2}${rule.split(':')[0]}: boolean;`));
+  const refusal = await written(wrong).then(() => assert.fail('a text was taken as a condition'), ({ message }) => flat(message));
+  assert.match(refusal, /BUILD-615/);
+  // And each comparison that the message of that code names stops the build too, as troubleshooting.md says of them.
+  // They are read from the message, so one that it names later is tried as well.
+  const row = guide('troubleshooting.md').split('\n').find(line => line.startsWith('| `BUILD-615` |'));
+  assert(row.includes('The comparisons that the message names do not help in a view of a catalog: each stops the build with `BUILD-610`.'));
+  const [, advice] = /Compare explicitly so the condition is a boolean: (.+?) Or mark the component browserOnly/.exec(refusal);
+  const compared = [...advice.matchAll(/`([^`]+)`/g)].map(([, form]) => (form === '!!x' ? `() => !!props.${setting}` : form.replace(/\w+\(\)(?= )/, `props.${setting}`)));
+  assert.deepEqual(compared, [`${wrong} > 0`, `${wrong} !== ''`, `${wrong} !== null`, `() => !!props.${setting}`]);
+  for (const condition of compared) await assert.rejects(written(condition), /BUILD-610/, condition);
+  // What else the message offers, the row offers too.
+  assert(row.includes('Or declare the component with `browserOnly: true`'));
 });
 
 test("the component of 'components.md' and the test of 'testing.md' in the application of the quickstart: what a person sees after each step, and what refuses a mistake", { timeout: 1_800_000 }, async () => {

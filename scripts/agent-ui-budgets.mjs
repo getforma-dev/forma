@@ -14,7 +14,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CEILING_GZIP, RATCHETS, ROOT, measureEntries } from './agent-ui-size.mjs';
+import { CEILING_GZIP, RATCHETS, ROOT, bundle, measure, measureEntries } from './agent-ui-size.mjs';
 
 export const PAGE = 'docs/design/agent-ui/BUDGETS.md';
 export const NUMBERS = 'packages/a2ui/e2e/budgets.json';
@@ -87,6 +87,30 @@ const INPUTS = [
   ['Events that the inspector keeps, in development only', 'packages/a2ui/src/inspector/log.ts', 'MAX_EVENTS', '', 'packages/a2ui/tests/inspector/recording.test.ts', 'keeps the last ten thousand of each, and still begins where the first kept one found the page'],
 ];
 
+/**
+ * The two lines of `@getforma/ag-ui` for a page that goes without `conversation`. Each is read from its test: the number,
+ * and the names that the test has a page export, which are measured here as the test measures them.
+ */
+const AG_UI = 'packages/ag-ui/tests/size.test.ts';
+const AG_UI_LINES = [
+  ['A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()`', 'text(), steps() and activities() together stay under the line of the byte plan'],
+  ['What the tools and a registry add to a page with `text()`, `activities()`, `snapshots()` and `interrupts()`, before the first call of a tool', 'what a page with tools and a registry carries from the start stays under its line'],
+];
+export async function agUiLines(text = read(AG_UI)) {
+  const [, draws] = /const DRAWS = '([^']+)';/.exec(text) ?? [];
+  assert(draws, `${AG_UI} has no DRAWS`);
+  const size = async names => measure((await bundle(`export { createAgUiClient, ${names} } from ${JSON.stringify(resolve(ROOT, 'packages/ag-ui/src/index.ts'))};`)).loaded).gzip;
+  return Promise.all(AG_UI_LINES.map(async ([what, title]) => {
+    const [body] = text.split(`it('${title}'`)[1]?.split('\n  it(') ?? [];
+    const line = /toBeLessThanOrEqual\(([\d_]+)\)/.exec(body ?? '')?.[1];
+    const pages = [...(body ?? '').matchAll(/page\(`([^`]+)`\)/g)].map(([, names]) => names.replace('${DRAWS}', draws));
+    assert(line && [1, 2].includes(pages.length), `${AG_UI} > "${title}" has a line and one page, or two to compare`);
+    const sizes = await Promise.all(pages.map(size));
+    // One page is its size. Of two, the line is for what the second has more than the first.
+    return [what, bytes(Number(line.replaceAll('_', ''))), bytes(sizes.at(-1) - (sizes.length > 1 ? sizes[0] : 0)), test(AG_UI, title)];
+  }));
+}
+
 /** The size report of the route of `e2e/agent-ui/served-page`, a list with an assistant, from its own build. */
 function routeToday() {
   const folder = resolve(ROOT, 'e2e/agent-ui/served-page'), out = `out/budgets-${process.pid}`;
@@ -121,6 +145,7 @@ export async function tables() {
     bytes: table(['What a page loads, gzip', 'Budget', 'Today', 'Held by'], [
       ['Both packages with every component', bytes(CEILING_GZIP), bytes(total.gzip), sizes],
       ...Object.entries(added).map(([entry, { gzip, allowance }]) => [`What \`${entry}\` adds to that`, bytes(allowance), bytes(gzip), sizes]),
+      ...await agUiLines(),
       [`Each of the ${Object.keys(entries).length} entries by itself, raw, gzip and brotli`, `Its line in \`${RATCHETS}\``, 'The same line', sizes],
     ]),
     route: routeTable(routeToday()),

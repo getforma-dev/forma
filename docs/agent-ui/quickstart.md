@@ -52,15 +52,29 @@ cd ../my-app
 npm install @getforma/core ./vendor/getforma-ag-ui-0.1.0.tgz ./vendor/getforma-a2ui-0.1.0.tgz
 ```
 
-`@getforma/a2ui` and `@getforma/ag-ui` are two, `@getforma/a2ui-data` is a third for tables and figures, and
-`@getforma/core` 3.2 or later stands beside them. A page that a server draws, and a catalog of your own, need
-`catalogs` in the build, which the released `@getforma/build` does not have: install the archives of the build and of
-the compiler too, from the same commit. They are `-w packages/build -w packages/compiler` in the line that packs, and
-go in with `npm install --save-dev`. Whoever took the starter has all of them in `archives/npm` already.
+`@getforma/core` 3.2 or later stands beside the two packages. For tables and figures, `@getforma/a2ui-data` is a third:
+add `-w packages/a2ui-data` to the line that packs, and `./vendor/getforma-a2ui-data-0.1.0.tgz` to the line that
+installs. A page that a server draws, and a catalog of your own, need `catalogs` in the build, which the released
+`@getforma/build` does not have: install the archives of the build and of the compiler too, from the same commit. They
+are `-w packages/build -w packages/compiler` in the line that packs, and go in with `npm install --save-dev`. Whoever
+took the starter has all of them in `archives/npm` already.
 
 npm cannot install one folder of a git repository, so a git address does not work here. Whoever wants
 `@getforma/ag-ui` alone packs that one: `npm ci` needs the whole repository, and `npm run build -w packages/ag-ui` is
 enough of a build.
+
+The crates come from the clone too, by their path. In the folder of your application, which has a `Cargo.toml`:
+
+```bash
+cargo add --path ../forma/crates/forma-a2ui --features basic,conversation
+cargo add --path ../forma/crates/forma-ag-ui --features axum
+cargo add --path ../forma/crates/forma-server
+cargo add --path ../forma/crates/forma-ir
+```
+
+Without a clone beside it, write `git = "https://github.com/getforma-dev/forma"` and `rev` with a commit in place of
+each `path`, the same commit for all four. The starter does neither: its `Cargo.toml` has the versions of the first
+release, and its `.cargo/config.toml` points each crate at `archives/crates`.
 
 With the first release this section becomes one command of `create-app`, `archives` goes, and Node 22 or later is
 enough.
@@ -151,7 +165,7 @@ In `src/agent.rs` again, name a new component in the list of `root`, and add its
 `Rounded up to a cent.` now stands under `24.15 each`. The list of `root` says what is on the screen and in which
 order. A component that no list names is a mistake, and the server then draws nothing of the screen. The 18
 components of the standard's Basic Catalog are in `forma_a2ui::basic`. A setting that one does not have does not
-compile: `Text::new().colour("red")` stops the build: the compiler finds no method named `colour`.
+compile: `Text::new().colour("red")` stops the build, because there is no method named `colour`.
 
 ### 4. A colour
 
@@ -226,7 +240,7 @@ model too.
 | The key | In one header, to one address: the API's own, or the one that `ANTHROPIC_BASE_URL` names. A redirect is not followed |
 | What the application is for | The sentence `ABOUT` in `src/agent.rs`, with the description of the components |
 | What was said in this conversation | The sentences of the person, and those of the agent |
-| A press | As a sentence: `The person pressed "round_up".`, with what the model itself wrote into the button |
+| A press | As a sentence: `The person pressed "round_up".`, with what the model wrote into the button and what the person typed into the fields that the button names |
 | What is on the screen now | So that the model can change it |
 
 The key is never logged, never stored, and never sent to a page. Nothing of another person's conversation is in a
@@ -243,7 +257,7 @@ and no page gets it.
 - **The conversations are in memory**, and are gone when the server stops.
 - **With a model, whoever reaches the page spends your key.**
 
-[A conversation](conversation.md#before-it-stands-in-the-open-internet) has the whole list.
+[The checklist](security.md#the-checklist) is the whole list.
 
 ## Where to go from here
 
@@ -251,4 +265,4 @@ and no page gets it.
   in a second tab, and when the connection is lost.
 - [Two larger examples](../../examples/README.md): an assistant that asks before it acts, and a board with tables
   and figures.
-- [The index](README.md#the-guides) of all guides, with the ones that are still to come.
+- [The index](README.md#the-guides) has all guides.

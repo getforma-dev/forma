@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import test from 'node:test';
-import { NUMBERS, PAGE, RUNS, budgetOf, numberIn, routeTable, spreadOf, tableIn, tables, withTables } from './agent-ui-budgets.mjs';
+import { NUMBERS, PAGE, RUNS, agUiLines, budgetOf, numberIn, routeTable, spreadOf, tableIn, tables, withTables } from './agent-ui-budgets.mjs';
 import { ROOT } from './agent-ui-size.mjs';
 
 const read = path => readFileSync(resolve(ROOT, path), 'utf8').replaceAll('\r\n', '\n');
@@ -35,6 +35,23 @@ test('the tables of the page are what the script prints', async () => {
   const other = (name, from, to) => { assert.ok(all[name].includes(from), from); return differences(name, all[name].replace(from, to), all[name]).length; };
   assert.equal(other('bytes', '68,500 B', '68,501 B'), 1);
   assert.equal(other('writes', '| 51 |', '| 50 |'), 1);
+  // The two lines of `@getforma/ag-ui` for a page without `conversation`: each row has the number that its test holds,
+  // and a test that lost its line is an error and no empty cell.
+  const held = read('packages/ag-ui/tests/size.test.ts');
+  const lines = await agUiLines();
+  assert.equal(lines.length, 2);
+  for (const [what, budget, , test] of lines) {
+    const [, title] = /> "(.+)"$/.exec(test);
+    const [, line] = /toBeLessThanOrEqual\(([\d_]+)\)/.exec(held.split(`it('${title}'`)[1].split('\n  it(')[0]);
+    assert.equal(budget, `${Number(line.replaceAll('_', '')).toLocaleString('en-US')} B`, what);
+    // And it names the page that is measured: every function with which that one is made, but for what only reads them.
+    const [, names] = /page\(`([^`]+)`\)/.exec(held.split(`it('${title}'`)[1]);
+    const made = names.replace('${DRAWS}', /const DRAWS = '([^']+)';/.exec(held)[1]).split(', ').filter(name => !name.startsWith('select'));
+    assert.deepEqual([...what.matchAll(/`(\w+)\(\)`/g)].map(([, name]) => name).sort(), made.sort(), what);
+    assert.ok(tableIn(page, 'bytes').includes(`| ${what} | ${budget} |`), what);
+    assert.equal(other('bytes', `| ${what} | ${budget} |`, `| ${what} | 1 B |`), 1);
+  }
+  await assert.rejects(agUiLines(held.replace('toBeLessThanOrEqual(9_900)', 'toBeLessThan(9_901)')), /has a line and one page, or two to compare/);
   assert.equal(other('inputs', '2,097,152 B', '2,097,153 B'), 1);
   const [, today] = /\| 68,500 B \| ([\d,]+) B \|/.exec(all.bytes), size = Number(today.replaceAll(',', ''));
   const sized = bytes => other('bytes', `| ${today} B |`, `| ${bytes.toLocaleString('en-US')} B |`);

@@ -3,7 +3,7 @@
 **Experimental, and not published yet.** The names on this page may still change. The [quickstart](quickstart.md)
 has how to build the packages from a clone.
 
-Whatever goes wrong between a person and your agent has a code, and this page has a row for each. The rows stand in
+Most of what goes wrong between a person and your agent has a code, and this page has a row for each. The rows stand in
 the order in which you meet them: when you build, when the server starts, when a page opens, when a request is
 refused, when a run ends badly, and in your log. Find a code with the search of your browser.
 
@@ -24,7 +24,8 @@ row has a code that is gone.
 | `BUILD-809` | `catalogs` of the build names a catalog, and the package that brings it is not installed where the build looks: `@getforma/a2ui`, or the package that is named | Install the package in the application, or take the name out of `catalogs`. Until the first release the packages come from a clone: the [quickstart](quickstart.md#before-the-first-release) has the lines |
 | `BUILD-602` | The file of a view cannot be read, or does not export its component as a function | Correct the file, and export the component from it as a function with the name of the component. A component that draws itself, as an `impl`, needs `browserOnly: true` in `catalog.ts` |
 | `BUILD-606` | The compiler made no module of a view, so a server could not draw the component | Read what the compiler printed above it, for the view that the line names |
-| `BUILD-610` | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). Or declare the component with `browserOnly: true` |
+| `BUILD-610` | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
+| `BUILD-615` | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The comparisons that the message names do not help in a view of a catalog: each stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
 | `BUILD-819` | A route loads more script than a page may. With an agent that is most often the whole of the agent UI code in one file | Build with `codeSplitting: true`, and name the script of the page as an entry of its own with `ssr: false`. What few visits need is then a file that a page asks for when it needs it |
 | `FORMA_E_CATALOG_PUBLISHED` | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
 
@@ -167,7 +168,7 @@ did not get the request.
 |---|---|---|
 | `http` | The server answered with something else than an event stream. Its status and its code say why. | Find the code in the sections above |
 | `network` | The request did not reach the server, or was not allowed to: the address must be on the page's own origin. | Serve the agent from the origin of the page. Without a network the person reads that, and that what they typed is still there |
-| `timeout` | Nothing came for longer than the page waits. | Send something while the agent works, such as a step or an activity. `limits` of the client sets how long the page waits |
+| `timeout` | Nothing came for longer than the page waits. | `failure.limit` names which wait is over: `idleTimeoutMs`, 30 seconds with nothing, or `responseTimeoutMs`, five minutes for the whole answer. A server with `forma-ag-ui` sends a sign of life by itself, so after a silence look at a proxy that buffers. Work of more than five minutes belongs on a task of its own. `limits` sets both times |
 | `limit` | The stream is larger than the page reads. "limit" names the cap, which createAgUiClient takes under limits. | Send less in one run, or raise the cap that it names. No cap can be removed |
 | `malformed` | An event, or the request, is not what the standard describes. The message names the place. | A server with `forma-ag-ui` does not cause it. Look at a proxy that rewrites or buffers the stream |
 | `protocol` | The events came in an order that the standard does not allow. "rule" names it, and the last event before the end is the one before the fault. | The same. By hand, open and close each message, step and tool call in its order |

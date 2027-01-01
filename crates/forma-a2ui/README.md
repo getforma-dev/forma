@@ -100,8 +100,9 @@ a checkout:
 ## Before the first release
 
 Nothing is on crates.io yet, so depend on a commit that you name, as above, and take `forma-ag-ui`, `forma-server` and
-`forma-ir` from the same one. [The quickstart](../../docs/agent-ui/quickstart.md#before-the-first-release) has a
-whole application built that way.
+`forma-ir` from the same one. [The quickstart](../../docs/agent-ui/quickstart.md#before-the-first-release) has the
+lines for a clone beside your application, which name each crate by its path. Its own application is built a third
+way: from crates that were packed out of the clone.
 
 ## License, and security
 

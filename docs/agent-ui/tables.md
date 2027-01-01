@@ -67,7 +67,7 @@ let catalogs = &[basic::CATALOG, data::CATALOG];
 
 | In `build.ts` | What it does |
 |---|---|
-| `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs, such as `@getforma/a2ui-data/views.json`, to the server, which draws the first HTML with them |
+| `catalogs: ['@getforma/a2ui/basic', '@getforma/a2ui-data'],` | Brings the compiled views of both catalogs, such as `@getforma/a2ui-data/views.json`, to the server, which draws the first HTML with them. Beside a catalog of your own the list is `['src/catalogs/club/catalog.ts', '@getforma/a2ui-data']` |
 
 **The look.** `data.css` is the look of the two components. It reads the same properties of your page as `basic.css`,
 and has to come after it. There are two ways, and one of them is for both sheets:
@@ -111,8 +111,8 @@ A press on a heading or on the button for more rows goes to the agent like every
 for the table.
 
 The starter of the quickstart has the package already: it is among its `archives`, and installed in `admin`. For an
-application of your own, [the quickstart](quickstart.md#before-the-first-release) has the lines that install it from
-your clone.
+application of your own, [the quickstart](quickstart.md#before-the-first-release) has the lines that install from
+your clone, and what to add to them for this package.
 
 ## Columns, units, and a cell that is empty
 
@@ -151,8 +151,8 @@ A `Bread` now has four members: `bread`, `sold`, `takings`, which is an `Option`
 | `as_of`, `source` | When the numbers were read, and where they are from, in a few words. Both stand under the table |
 
 A record that does not fit is refused, with its place and without its words, so the sentence can go into a log:
-`record 1: its "sold" is a text, and the column takes a number`. It is a `DatasetError`. `Failed::other` makes the
-error of `screen` of it, as in the first block, and your log has the sentence.
+`record 1: its "sold" is a text, and the column takes a number`. It is a `DatasetError`. The `?` of the first block
+makes the error of `screen` of it, and your log has the sentence.
 
 ## An order and a share, of all the records
 
@@ -314,8 +314,9 @@ places the same object. This is the table of the bakery with three of its column
 A figure is `{ "value": 2898, "previous": 2750, "period": "the week before", "good": "up" }`, with `unit`, `text` and
 `asOf` as above. Beside a `text` the number before is left out of the sentence, because it has no such words.
 
-A component is written as `{"id": "root", "component": "Table", "title": "Bread this week", "data": {"@path":
-"/app/breads"}}`, and in a surface of the Basic Catalog it names its own catalog as `"@catalogId"`, with the id
+A component is written as
+`{"id": "root", "component": "Table", "title": "Bread this week", "data": {"@path": "/app/breads"}}`, and in a surface
+of the Basic Catalog it names its own catalog as `"@catalogId"`, with the id
 `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. The document at that address is
 `@getforma/a2ui-data/catalog.json`. The builders of the crate write the id, and so does the kit for a model. Both
 components take a `weight`, their share of a Row.
@@ -368,7 +369,7 @@ page mixes two languages. Your headings, your units and your `period` are yours 
   records are in a store that all visitors share and a thread remembers nothing.
 - [How it looks](look.md#the-names) has the names that both stylesheets read, and
   [the design of the catalog](../design/agent-ui/DATA-CATALOG.md) says why it has these two components.
-- [The index](README.md#the-guides) lists the guides. How a model draws with both catalogs and is told no number is a
-  question for the one on models.
+- [A model draws the screen](models.md#a-second-catalog-a-table-from-your-records) has how a model draws with both
+  catalogs and is told no number.
 - [`tables.rs`](../../crates/forma-a2ui/tests/guides/tables.rs) is the whole agent of this page, where tests run
   every line of Rust on it.

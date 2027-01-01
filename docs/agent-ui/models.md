@@ -66,7 +66,9 @@ Then `reply` has the model draw. The agent keeps the kit and the provider, as `k
 async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     let asked = turn.asked(); // what was said in this thread
     if asked.is_empty() {
-        return Ok(()); // nothing was said or pressed, or the press was refused
+        // Nothing was said or pressed, or the press was refused. An agent that also asks a question or calls a
+        // tool of the page reads the answer and the result above this line: they come without words.
+        return Ok(());
     }
     turn.draw(&self.kit, &self.model, &Drawing::new("answer", asked)).await
 }
@@ -186,20 +188,24 @@ components that are there. The model sends only what changes:
 The model has to know what was said before. `turn.asked()` makes the messages of a `Drawing` from the thread: each
 sentence of the person and of the agent, and a press as one more sentence.
 
-**A press tells the model what the model wrote and what the person typed, and names the rest.** An entry of the
-context that the model wrote out, or bound to its own data or to a field of the Basic Catalog, is told with its value.
-One that reads your records under `/app`, in any way, is named and not told: `The person pressed "watered". It also
-brought "name", from the application's data, which you are not shown.` So a record that you placed for the page does
-not reach your provider by a press. A component of your own catalog is held to the same: it writes what you have it
-write, such as the key of a row, into a path that the model chose, so an entry that reads the part of the data where
-such a component is bound is named too, and with it what a person typed into a field of your own catalog. It stays so
-when the model takes the component away, because what it wrote is still in the page. On a page that missed a run only
-what the model wrote out is told, because the page may show an older screen. The model reads that the press `also
-brought "name" from a page that may show an older screen`, and that it is to ask the person to send it again, and the
-second press is told. On a surface of your own screen only a text is told that a person typed into a field which you
-always wrote as `""`. A choice is named, because its options are your words. One yes or no a press does tell: a model
-may give a button a rule in `@checks` that reads a record, and that the person could press it says that the rule held.
-What `reply` wants the model to know beyond that, it says in a `Message::User` of its own.
+**A press tells the model what the model wrote and what the person typed, and names the rest.** An entry of the context
+that the model wrote out, or bound to its own data or to a field of the Basic Catalog, is told with its value. One that
+reads your records under `/app`, in any way, is named and not told:
+`The person pressed "watered". It also brought "name", from the application's data, which you are not shown.` So a
+record that you placed for the page does not reach your provider by a press. When the server cannot tell where a value
+came from, it names it and does not tell it. Three cases of that you will meet:
+
+- **A component of your own catalog** writes what you have it write, such as the key of a row, into a path that the
+  model chose. So an entry that reads there is named, and with it what a person typed into a field of your own catalog.
+  It stays so when the model takes the component away, because what it wrote is still in the page.
+- **A page that missed a run** may show an older screen. Only what the model wrote out is told, and the model reads that
+  it is to ask the person to send it again.
+- **A screen of your own** tells only what a person typed into a text field that you always wrote as `""`. A choice is
+  named, because its options are your words.
+
+One yes or no a press does tell: a model may give a button a rule in `@checks` that reads a record, and that the person
+could press it says that the rule held. The documentation of `Turn::asked` has each case. What `reply` wants the model
+to know beyond that, it says in a `Message::User` of its own.
 
 **A button that a model wrote can raise any name, with any context, behind any label.** The checks hold the screen to
 the catalog, and not to the truth. So `reply` decides by the name and the context of a press, never by what the button
@@ -278,9 +284,9 @@ fn kit_with_tables() -> Result<ModelKit, Box<dyn Error>> {
 }
 ```
 
-The records go in as a `Dataset`, which `table_of` makes of them with a heading and a kind for each column
-([Tables and figures](tables.md#columns-units-and-a-cell-that-is-empty) has how), and with one sentence of yours
-that says what it is:
+The records go in as a `Dataset`, which `table_of`, a function of this example, makes of them with a heading and a kind
+for each column ([Tables and figures](tables.md#columns-units-and-a-cell-that-is-empty) has how), and with one sentence
+of yours that says what it is:
 
 ```rust
 /// The drawing for a kit with tables: the plants as a table, with one sentence that says what it is.
@@ -381,7 +387,8 @@ The answers are recorded, so you can run it again with no key.
 
 - **The kit draws, and nothing else.** A model that also calls functions of your own needs a loop of yours around it.
 - **Pictures and files of a person are left out** by `turn.asked()`: it takes what was said in words.
-- **Nothing bounds how long your provider takes.** Put a time limit into your client.
+- **The server does not bound how long your provider takes**, and a page gives up after five minutes. Put a shorter
+  time limit into your client.
 - **No shorter notation than JSON**: the evaluation says why.
 
 ## Where to go from here

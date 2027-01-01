@@ -97,17 +97,14 @@ which you wrote them.
 
 | In the schema | The field |
 |---|---|
-| `type: "string"`, with `minLength`, `maxLength` | A text field, with several lines when `maxLength` is over 200 |
-| `format`: `email`, `date`, `date-time` | A field for an address, a date, a date with a time |
-| `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
-| `type: "boolean"` | Yes or No, and neither until the person picks one |
-| `enum`, or an `array` of one | One of a list, or several |
-| `title`, `description`, `default` | The label, a line below the field, what stands there from the start |
+| `type: "string"`, with `maxLength` | A text field |
+| `format: "date"` | A field for a date |
+| `type: "integer"`, with `minimum`, `maximum` | A number field |
 
 [The assistant example](../../examples/agent-ui/assistant/README.md) asks with such a form in a whole application, and
-asks once more for a day that it cannot take. The forms take this part of JSON Schema, and
-[What a form is made of](by-hand-page.md#what-a-form-is-made-of) has every row. One keyword outside of
-it puts the whole schema outside. The person then gets the question with **Approve** and **Decline**, and reads
+asks once more for a day that it cannot take. The forms take a part of JSON Schema, and
+[What a form is made of](#what-a-form-is-made-of) has every row of it. One keyword outside of it puts the whole schema
+outside. The person then gets the question with **Approve** and **Decline**, and reads
 `More was asked for than can be shown here. Your answer goes without it.`
 
 ### While the answer is on its way
@@ -270,7 +267,7 @@ askPerson(talk, main.querySelector('#question')!);
 | What it may return | Text, or anything that is JSON. All results that wait may have 1 MiB together. For more, return an address or a part |
 | A tool that throws | The page hears the error through `reportError`, and the agent only that the tool failed |
 | The person says no | The tool does not run, and the agent hears `the person did not allow it` |
-| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS`. After a tool, every outcome has `afterTool`, and a person is never told to try again, or that nothing was done: the agent may have acted already |
+| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS` |
 
 The server has a description of its own of each tool that a page may answer, and a type that the result has to
 read as:
@@ -338,6 +335,19 @@ if let Some(result) = turn.result("copy_invitation") {
 
 The room is booked before the tool is called, and `turn.show()` has saved it. So it stays booked whatever becomes of
 the tool: a no, a page that was closed, a clipboard that the browser did not give.
+
+### What a person is told after a tool
+
+Once a tool has been called, the outcome is that of the request which carried its results, and it has
+`outcome.afterTool`. The agent got the person's words with the request before, and may have acted on them. So nobody
+is told to try again, or that nothing was done, and some of
+[the sentences of an outcome](conversation.md#what-became-of-it-the-outcomes) change. In a `tell` of your own, do the
+same where `outcome.afterTool` is there.
+
+| The outcome after a tool | What the person reads |
+|---|---|
+| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and `NOT_FINISHED`. So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code `TOOL_ROUNDS`, and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again, but not while there is no network |
+| `cut` and `asked`, a person who is signed out, `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`, `BUDGET_SPENT` and `STATE_UNREADABLE`, and a code that has your own sentence in `codes` | What they read without a tool |
 
 ## The record: who approved what
 
@@ -415,9 +425,41 @@ run.ended          success
 [The record, and where it goes](by-hand-server.md#the-record-and-where-it-goes) has every event, how to keep the
 words where you must, and a record in a database.
 
+## What a form is made of
+
+The forms are drawn with a catalog that has Column, Row, Text, Button, TextField, ChoicePicker and DateTimeInput,
+each with what draws it. The Basic Catalog has them, and so has one of yours with parts replaced. `askPerson` takes
+the first such catalog of the conversation, or the one that you name as `{ catalog }`.
+
+| In the schema | Input |
+|---|---|
+| The whole: `type: "object"` with at most 50 `properties`. Also `required`, `title`, `description`, `$schema`, and `additionalProperties` if it is `true` or `false` | The form |
+| `type: "string"`, with `minLength`, `maxLength` | A text field, with several lines if `maxLength` is over 200 or the default has lines |
+| `type: "string"` with `format`: `email`, `date` or `date-time` | A text field that takes an address, a date, a date with a time. A time goes out with the zone of the computer that it was entered on |
+| `type: "number"` or `"integer"`, with `minimum`, `maximum` | A number field |
+| `type: "boolean"` | Yes or No, and neither until the person picks one |
+| `enum` of texts, numbers, `true` and `false`, or `oneOf` with nothing but `const` and `title` in each. At most 50 | One of a list |
+| `type: "array"` whose `items` are such a list, with or without `uniqueItems` | Several of a list. With nothing picked it goes out as `[]` if it is `required`, and not at all if it is not |
+| `anyOf` of one of these and `{ "type": "null" }`, in either order | That input, which may be left empty. What is empty goes out as `null` if the property is `required`, and not at all if it is not |
+| Each of them: `title`, `description`, `default` | The label, or else the name; a line below the input; what is there from the start. A default that does not fit is left out |
+
+- **Everything else is outside**, a keyword that is not known too, and one thing outside makes the whole schema so.
+  That holds for `pattern`, any other `anyOf`, `$ref`, an object in the object, a list of free text, a name or a
+  text of more than 1,000 characters, and two names or two options that look the same. Letters of two scripts that
+  look alike, such as the Latin and the Cyrillic a, are not taken for the same.
+- What a person leaves empty is not in the payload. Do not put the default in its place: they may have taken it out.
+- All forms together hold 10,000 inputs and options, and a question that finds no room is one without fields.
+- The forms are a file of their own, which the page asks for when the first question is open. While it is on its way
+  for more than half a second, the place says that the assistant has a question. When it does not come, the place
+  says that the question cannot be shown, with a button that loads the page again, and nothing is answered for the
+  person. The `options` of `askPerson` are `catalog`, `label` and `messages`, and `words: { coming, missing, reload }`
+  for those two sentences and the button.
+- The place is never `:empty`: a sentence for a screen reader stands in it before it has words. For a box that is
+  there only with a question write `#question:has(button)`, and do not hide the place.
+
 ## What does not work yet
 
-- **The forms take a part of JSON Schema.** No `pattern`, no object in an object, no list of free text.
+- **The forms take a part of JSON Schema**: [what a form is made of](#what-a-form-is-made-of).
 - **The consent of a tool is yours to draw.** The package has a registry and no dialog.
 - **A question does not end by itself.** After its time it still waits for the no of a page.
 
