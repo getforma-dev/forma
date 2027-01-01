@@ -121,14 +121,6 @@ fn stop(why: impl Display) -> ! {
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt::init();
-    if Assets::get("manifest.json").is_none() {
-        stop("The page is not built yet. Run: cd admin && npm ci && npm run build");
-    }
-    // The page, as for every forma-server application. What is wrong with it stops the server here.
-    let manifest = assets::load_manifest::<Assets>().unwrap_or_else(|error| stop(error));
-    let pages = load_ir_modules::<Assets>(&manifest).unwrap_or_else(|errors| stop(&errors[0]));
-    let page = pages.bind::<Home>("app").unwrap_or_else(|errors| stop(&errors[0]));
-    pages.finalize().unwrap_or_else(|errors| stop(&errors[0]));
     sw::configure(sw::ServiceWorker::off()).unwrap_or_else(|error| stop(error));
 
     // Loopback only. FORMA_PORT picks the port, and 0 asks the system for a free one.
@@ -136,10 +128,32 @@ async fn main() {
     let port = port.unwrap_or_else(|_| stop("FORMA_PORT must be a number from 0 to 65535"));
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port)).await;
     let listener = listener.unwrap_or_else(|error| stop(format!("Port {port}: {error}")));
-    let origin = listener.local_addr().map(|address| format!("http://{address}"));
-    let origin = origin.unwrap_or_else(|error| stop(error));
+    let origin = format!("http://{}", listener.local_addr().unwrap_or_else(|error| stop(error)));
 
-    // The conversation, made once. A view that is missing, or a place that the page does not have, stops the server.
+    let app = app(&origin);
+    let routes = Router::new()
+        .route("/", get(home))
+        .route("/agent", app.talk.agent())
+        .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/sw.js", get(sw::serve_sw::<Assets>))
+        .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
+        .with_state(app)
+        .layer(from_fn_with_state(origin.clone(), known_host));
+    // Printed only while this process owns the port.
+    println!("FORMA_LISTENING {origin}");
+    axum::serve(listener, routes).await.unwrap_or_else(|error| stop(error));
+}
+
+/// The page and its conversation, for the address that the page has: for `main`, and for a test. What is wrong with the
+/// page, such as a view or a place that is missing, stops the server here.
+fn app(origin: &str) -> App {
+    if Assets::get("manifest.json").is_none() {
+        stop("The page is not built yet. Run: cd admin && npm ci && npm run build");
+    }
+    let manifest = assets::load_manifest::<Assets>().unwrap_or_else(|error| stop(error));
+    let pages = load_ir_modules::<Assets>(&manifest).unwrap_or_else(|errors| stop(&errors[0]));
+    let page = pages.bind::<Home>("app").unwrap_or_else(|errors| stop(&errors[0]));
+    pages.finalize().unwrap_or_else(|errors| stop(&errors[0]));
     let setup = Setup {
         catalogs: &[basic::CATALOG],
         manifest: &assets::asset::<Assets>("manifest.json").unwrap_or_else(|error| stop(error)),
@@ -147,7 +161,7 @@ async fn main() {
         page: &|ctx| Ok(page.render(&Home {}, ctx)?),
         places: &["screen"],
         // Your public origin and the path of the page, from your configuration and never from a request.
-        origin: &origin,
+        origin,
         path: "/",
         // The agent's name, which stands above its screen.
         label: "Assistant",
@@ -164,17 +178,5 @@ async fn main() {
     if std::env::var_os("ANTHROPIC_API_KEY").is_some() {
         eprintln!("ANTHROPIC_API_KEY is set, and this build has no model: run `cargo run --features model`.");
     }
-    let talk = Conversations::new(agent, setup).unwrap_or_else(|error| stop(error));
-
-    let routes = Router::new()
-        .route("/", get(home))
-        .route("/agent", talk.agent())
-        .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
-        .route("/sw.js", get(sw::serve_sw::<Assets>))
-        .route("/_assets/{*filename}", get(assets::serve_asset::<Assets>))
-        .with_state(App { talk, page: page.clone() })
-        .layer(from_fn_with_state(origin.clone(), known_host));
-    // Printed only while this process owns the port.
-    println!("FORMA_LISTENING {origin}");
-    axum::serve(listener, routes).await.unwrap_or_else(|error| stop(error));
+    App { talk: Conversations::new(agent, setup).unwrap_or_else(|error| stop(error)), page }
 }
