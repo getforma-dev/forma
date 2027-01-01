@@ -727,7 +727,7 @@ const patched = {
   compiler: {registry: 'npm', name: '@getforma/compiler', version: '3.2.1', file: 'getforma-compiler-3.2.1.tgz',
     sha256: '42dd70bdc791c22924810bf9bf3593c807d7bda6bece7c3bba7075350d08172d'},
   router: {registry: 'npm', name: '@getforma/router', version: '3.2.1', file: 'getforma-router-3.2.1.tgz',
-    sha256: '0484d23022ee7f810b987c0feeda9018c2b895f0da55af19e012460059dd130b'},
+    sha256: '7ff0f8c1ed60baed08c3e3e0f55f4b3222fc05a783b50dfe4b7df43041f80a1e'},
 };
 function patchFixture(member, f = fixture('3.2.0', true)) {
   const repo = 'getforma-dev/forma', tag = `${member}-v3.2.1`, pkg = {...patched[member]};
