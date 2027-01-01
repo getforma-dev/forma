@@ -168,11 +168,38 @@ describe('the reader\'s act starts the journal anew: a trusted click, and a retu
     expect(hrefs(assign)).toEqual(['/sw.js']); expect(status()).toContain(STOPPED);
   });
 
-  it.each(['pointerdown', 'keydown'])('does not take a trusted %s alone for an act: the click that follows it is', async type => {
-    await load('/', { adapter: adapter('browser') }); document.body.dispatchEvent(trusted(new Event(type, { bubbles: true })));
+  it('does not take a trusted pointerdown alone for an act: the click that follows it is', async () => {
+    await load('/', { adapter: adapter('browser') }); document.body.dispatchEvent(trusted(new Event('pointerdown', { bubbles: true })));
     expect((await router!.navigate('/sw.js')).kind).toBe('document-navigation');
-    await load('/', { adapter: adapter('browser') }); document.body.dispatchEvent(trusted(new Event(type, { bubbles: true })));
+    await load('/', { adapter: adapter('browser') }); document.body.dispatchEvent(trusted(new Event('pointerdown', { bubbles: true })));
     expect(await router!.navigate('/sw.js')).toEqual({ kind: 'failed', code: 'ROUTER_RECOVERY_LIMIT' }); expect(hrefs(assign)).toEqual(['/sw.js']);
+  });
+
+  // A key press of the reader is an act like a click: not every key makes a click.
+  const key = (element: Element, real = true) => { const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, composed: true }); element.dispatchEvent(real ? trusted(event) : event); };
+  const field = () => { const form = document.createElement('form'), input = document.createElement('input'); form.append(input); root.append(form); return input; };
+
+  it('takes a login by Enter in a form without a button, twice, each in a document that a reload made', async () => {
+    // Enter in such a form submits it and makes no click. The form\'s handler then changes the account.
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
+    for (let turn = 2; turn <= 3; turn++) {
+      await reload(); key(field()); await flush(); router!.invalidateContext();
+      expect(hrefs(replace)).toHaveLength(turn); expect(status()).not.toContain(STOPPED); expect(journal()).toHaveLength(1);
+    }
+  });
+
+  it('takes a custom button that calls navigate() on keydown, at every press in a tab', async () => {
+    for (let turn = 1; turn <= 3; turn++) {
+      await load('/', { adapter: adapter('browser') }); let result: Promise<unknown> | undefined;
+      const custom = document.createElement('div'); custom.tabIndex = 0; custom.addEventListener('keydown', () => { result = router!.navigate('/sw.js'); }); root.append(custom);
+      key(custom); expect(await result).toMatchObject({ kind: 'document-navigation' }); expect(hrefs(assign)).toHaveLength(turn);
+    }
+  });
+
+  it('does not take a key press that a script made', async () => {
+    await load('/'); router!.invalidateContext(); expect(hrefs(replace)).toEqual(['/']);
+    await reload(); key(field(), false); router!.invalidateContext();
+    expect(hrefs(replace)).toEqual(['/']); expect(status()).toContain(STOPPED);
   });
 });
 
@@ -265,7 +292,8 @@ describe('everything else is counted as in 3.2.0: once for each address and reas
     expect(hrefs(replace)).toEqual([]); expect(status()).toContain(STOPPED); expect(journal()).toHaveLength(32);
   });
 
-  // The journal is read as before: anything but a journal of its own shape refuses like a full one.
+  // The journal is read by its outer shape, its length and its 32 places. What an entry holds is not checked:
+  // the journal is the origin's own, and an odd entry does no harm where entries are compared.
   const padded = (length: number) => { const open = '{"build":"other","entries":[],"pad":"'; return open + 'x'.repeat(length - open.length - 2) + '"}'; };
   it.each<[string, string, boolean]>([
     ['an empty value', '', true],
@@ -280,11 +308,12 @@ describe('everything else is counted as in 3.2.0: once for each address and reas
     ['entries that are an object', '{"build":"default","entries":{}}', false],
     ['entries that are a text', '{"build":"default","entries":"x"}', false],
     ['entries of another build that are no list', '{"build":"other","entries":"x"}', false],
-    ['an entry that is a number', '{"build":"default","entries":[5]}', false],
-    ['an entry in capitals', '{"build":"default","entries":["UPPER"]}', false],
-    ['an empty entry', '{"build":"default","entries":[""]}', false],
-    ['an entry of 33 characters', JSON.stringify({ build: 'default', entries: ['x'.repeat(33)] }), false],
-  ])('reads %s as before', async (_name, raw, allowed) => {
+    ['an entry that is a number', '{"build":"default","entries":[5]}', true],
+    ['an entry in capitals', '{"build":"default","entries":["UPPER"]}', true],
+    ['an empty entry', '{"build":"default","entries":[""]}', true],
+    ['an entry of 33 characters', JSON.stringify({ build: 'default', entries: ['x'.repeat(33)] }), true],
+    ['32 odd entries', JSON.stringify({ build: 'default', entries: Array.from({ length: 32 }, (_, i) => i) }), false],
+  ])('reads %s', async (_name, raw, allowed) => {
     sessionStorage.setItem(JOURNAL, raw);
     await load('/'); router!.invalidateContext();
     expect(hrefs(replace)).toEqual(allowed ? ['/'] : []); expect(status().includes(STOPPED)).toBe(!allowed);
@@ -528,8 +557,8 @@ describe('what stays as it was', () => {
     await load('/'); router!.dispose(); router = undefined;
     const names = (spy: { mock: { calls: unknown[][] } }) => spy.mock.calls.map(([type, , capture]) => `${type}:${capture === true}`).sort();
     for (const [added, removed] of spies) expect(names(removed)).toEqual(names(added));
-    // One listener marks the reader's click, in the capture phase at the window; none waits for a key or a pointer.
+    // One function marks the reader's click and key press, in the capture phase at the window; none waits for a pointer.
     expect(names(spies[0][0])).toEqual(['click:false', 'submit:false', 'visibilitychange:false']);
-    expect(names(spies[1][0])).toEqual(['click:true', 'pageshow:false', 'popstate:false']);
+    expect(names(spies[1][0])).toEqual(['click:true', 'keydown:true', 'pageshow:false', 'popstate:false']);
   });
 });
