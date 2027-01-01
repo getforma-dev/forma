@@ -82,6 +82,12 @@
         "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
       },
       {
+        "file": "src/__tests__/flush-ownership.test.ts",
+        "sha256": "7c1aa02b3c1e3d3c329c1c0509843511332317ec890ded0ff15d0d36d34c0626",
+        "phase": "overlap",
+        "reason": "Ownership of rows, branches and cases in Happy DOM; restores its console spy; no shared filesystem, heap or elapsed-time checks."
+      },
+      {
         "file": "src/__tests__/http-integration.test.ts",
         "sha256": "ac9798810f12d40aa89b0ff70bc5ae7d2a4da16b9d3490f94799f3e8338e89f0",
         "phase": "overlap",
@@ -100,10 +106,22 @@
         "reason": "Exact public export inventory includes the coordinated router URL-policy re-export; only expected names change, with no new executable import, process or resource owner."
       },
       {
+        "file": "src/__tests__/keyed-rows-in-effect.test.ts",
+        "sha256": "1834ece9988c277f368a1ce32be58fc2b555aa021dc2ec218b51f0cbb4311233",
+        "phase": "overlap",
+        "reason": "Keyed rows written inside effects in Happy DOM; no shared filesystem, heap or elapsed-time checks."
+      },
+      {
         "file": "src/__tests__/list-binding.test.ts",
         "sha256": "33927fc3317f8b4fc4cfdde0431d8266582155a13c8296fc6c51fd9722864b1c",
         "phase": "overlap",
         "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
+      },
+      {
+        "file": "src/__tests__/ownership-oracle.test.ts",
+        "sha256": "dbc046edf697dda6ed4da37129576748cd64b9c30e04948acbef7470495cfc7f",
+        "phase": "overlap",
+        "reason": "Seeded programs in Happy DOM; restores its console spy; only reads the environment; no shared filesystem, heap or elapsed-time checks."
       },
       {
         "file": "src/__tests__/package-exports.test.ts",
@@ -713,9 +731,9 @@
       },
       {
         "file": "src/dom/__tests__/keyed-rows.test.ts",
-        "sha256": "9d5c710c5ca428ed6385f60ac068cbdbe63625e3614810fab9460d1458a1487f",
+        "sha256": "6bbc6fc985c313f7d71edeef284e25a0e398ce476502708784963cc0ac6b5dfb",
         "phase": "overlap",
-        "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
+        "reason": "Adds a keyed row that leaves and returns in one batch. Isolated Happy DOM; no shared filesystem, heap or elapsed-time checks."
       },
       {
         "file": "src/dom/__tests__/list-adoption-count.test.ts",
@@ -731,9 +749,9 @@
       },
       {
         "file": "src/dom/__tests__/list-disposal.test.ts",
-        "sha256": "7ab15a31909d5e7d09626cd5d60f6ea3144cd334a392daa2cf91c2238a82c7d2",
+        "sha256": "ffe1c693f83e3aa40243135935400c005eb07adbdfb33e03094f5f6b2b5bede2",
         "phase": "overlap",
-        "reason": "Unchanged correctness file; resource ownership recorded in scheduler map."
+        "reason": "Adds an island that takes its list off the page. Isolated Happy DOM; restores the console spy; no shared filesystem, heap or elapsed-time checks."
       },
       {
         "file": "src/dom/__tests__/list-hydration.test.ts",
