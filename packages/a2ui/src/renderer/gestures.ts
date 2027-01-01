@@ -49,7 +49,7 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
       raise: (name, how) => context.action(name)(event, how),
       openDialog(dialog) {
         if (dialog !== null) hear(dialog);
-        context.openDialog(dialog);
+        context.openDialog(dialog, event.target as Element);
       },
     })));
   }] as const);
@@ -78,7 +78,11 @@ function touched(target: Element | null, element: Element): { own: boolean; key:
  */
 const given = (field: HTMLInputElement): string => field.getAttribute('value') ?? field.defaultValue;
 
-const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field;
+/**
+ * Whether a person is in a field. While Firefox reports what was typed into a part of a date or a time, it names the
+ * page as what has the focus, and the field only as what the focus is within.
+ */
+export const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field || field.matches(':focus-within');
 
 /**
  * Calls `then` once when the focus has gone from a field. Not when the window loses it, or when a list moves the field and
@@ -93,5 +97,6 @@ function whenLeft(field: Element, then: () => void): void {
     over.abort();
     then();
   });
-  for (const type of ['focusout', 'focusin']) root.addEventListener(type, look, { signal: over.signal });
+  // On their way down: WebKit sends no `focusin` for a date or a time that the Tab key goes to, and it does send `focus`.
+  for (const type of ['focusout', 'focus']) root.addEventListener(type, look, { signal: over.signal, capture: true });
 }

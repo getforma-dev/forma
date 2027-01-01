@@ -4,8 +4,12 @@ import formats from 'ajv-formats';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { worked } from '../../../ag-ui/tests/processor-time.js';
 import type { Json } from '../../src/engine/json.js';
-import { formOf, type Form } from '../../src/approvals/response-schema.js';
+import { schemaReader, type Form } from '../../src/approvals/response-schema.js';
+import { KIT } from '../../src/renderer/forms-kit.js';
 import { DONE, object, openPage } from './support.js';
+
+/** The reader, with what the forms hand it of the page. */
+const formOf = schemaReader(KIT);
 
 afterEach(() => { document.body.replaceChildren(); });
 const ajv = new Ajv({ strict: false });

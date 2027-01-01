@@ -310,6 +310,10 @@ pub(crate) fn write_document_parts(
     };
 
     let lang = escape_dom_html(ctx.lang().unwrap_or("en"));
+    let dir = ctx
+        .dir()
+        .map(|dir| format!("\" dir=\"{}", escape_dom_html(dir)))
+        .unwrap_or_default();
 
     // Every byte of the completed document, including state tags/envelope,
     // counts against the same response limit. Charge before allocating/copying
@@ -317,6 +321,7 @@ pub(crate) fn write_document_parts(
     let fragments = [
         "<!DOCTYPE html>\n<html lang=\"",
         lang.as_str(),
+        dir.as_str(),
         "\">\n<head>\n",
         head.as_str(),
         if island_state.is_some() {

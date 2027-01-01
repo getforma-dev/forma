@@ -29,7 +29,8 @@
     "build": "node scripts/catalog.mjs --check && tsup && node scripts/views.mjs",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "test:browser": "playwright test",
+    "test:browser": "playwright test --project=chromium",
+    "test:engines": "playwright test",
     "test:pixels": "playwright test --config playwright.pixels.config.ts",
     "gallery": "node gallery/serve.mjs",
     "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./data.css ./views.json ./catalog.json"

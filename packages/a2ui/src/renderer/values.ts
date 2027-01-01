@@ -34,6 +34,8 @@ export interface Kind {
   readonly child?: 'child' | 'children';
   /** There are rows in it, which only `RenderContext.rows` keeps alive. */
   readonly rows?: boolean;
+  /** It is a list of rows itself: each entry that the agent sent becomes one. */
+  readonly list?: boolean;
 }
 
 /** A value that is worked out from the others. In a list, for each row. */
@@ -187,6 +189,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: ComponentP
         });
       },
       rows: true,
+      list: true,
     };
   };
   return kindOf;

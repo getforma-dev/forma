@@ -8,6 +8,7 @@ import { DataModel } from './data-model.js';
 import { A2uiError, reportOf, type A2uiReport } from './errors.js';
 import { copyJson, isObject, nestsDeeper, type Json } from './json.js';
 import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS, MAX_WORK, type Work } from './limits.js';
+import { JUDGED } from './judged.js';
 import { Listeners } from './listeners.js';
 import { readOlderKeys } from './older-keys.js';
 import { SurfaceModel, type Environment, type SurfaceControl } from './surface.js';
@@ -111,6 +112,11 @@ export class MessageProcessor<out I = unknown> {
     runWithOwner(null, () => batch(() => {
       for (const id of surfaceId === undefined ? this.surfaceIds() : [surfaceId]) this.#surfaces.get(id)?.settle();
     }));
+  }
+
+  /** See JUDGED. */
+  [JUDGED](surfaceId: string): void {
+    this.#surfaces.get(surfaceId)?.unresolved();
   }
 
   /** The catalogs of this page, preferred first. */

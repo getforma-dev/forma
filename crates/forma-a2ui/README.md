@@ -19,7 +19,8 @@ Start here. An agent that draws into a page has to hold more than a surface: a s
 answer, a question that waits, a person who signs in on a browser where somebody else left a page open. With the feature
 `conversation` the crate holds all of that, and an application writes one trait with what only it knows. The page's
 half is one call, [`conversation` of `@getforma/a2ui/conversation`](../../packages/a2ui/README.md#a-conversation-in-one-call).
-The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page).
+The whole application that these lines are from is [`e2e/agent-ui/served-page`](../../e2e/agent-ui/served-page). Two larger ones, an assistant that asks
+before it acts and a board with tables and figures, are in [`examples/agent-ui`](../../examples/README.md).
 
 ```toml
 forma-a2ui = { git = "https://github.com/getforma-dev/forma", rev = "<commit>", features = ["conversation"] }
@@ -107,13 +108,12 @@ None of the five has a default: an implementation without one does not compile.
 What the agent does, with the `Turn`:
 
 ```rust
+    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
+    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
     let mut answers = turn.input.answers().iter();
     if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
         turn.state.items.clear();
     }
-    // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
-    // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
-    let is_answer = !(turn.input.answers().is_empty() && turn.input.repeated_answers().is_empty());
     // What a person adds with the button, or says in words.
     let pressed = turn.pressed("add");
     let is_press = pressed.is_some();
@@ -124,8 +124,7 @@ What the agent does, with the `Turn`:
         .map(str::trim)
         .filter(|name| !name.is_empty());
     let name: Option<String> = name.map(|name| name.chars().take(MAX_NAME).collect());
-    // The question can still be the one that led to the answer.
-    let asks = !is_answer && turn.said() == Some(CLEAR);
+    let asks = turn.said() == Some(CLEAR);
     if name.is_some() && turn.state.items.len() >= MAX_ITEMS {
         // The page has words for this code, and keeps what the person typed.
         turn.refuse("LIST_FULL");
@@ -153,12 +152,12 @@ What the agent does, with the `Turn`:
 |---|---|
 | `turn.state` | The state of the thread. Change it, and show it. No page gets it |
 | `turn.show().await?` | **The one way from the state to the page**: it saves the state with the thread, as a write to your store in the middle of the run, and then sends its screen. So a person never sees what is not kept, also when the process ends while your model still works. If the store fails, nothing is sent and the run ends with `THREAD_NOT_SAVED`. A page that has what the thread sent last gets what changed, and any other page gets all of it. A surface that the screen does not make any more leaves the page. A state or a surface that is larger than one event of 1 MiB is refused (`TOO_LARGE`), and so is a state that does not read back (`STATE_NOT_KEPT`): a number that is not finite, or a field with `skip_serializing_if` and no `default`. Then nothing is saved, nothing is sent, `turn.state` is again what the thread has, the log hears it and the person is told. So a thread never holds what cannot be shown or read |
-| `turn.said()` | What the person said in words, if the request is for that |
+| `turn.said()` | What the person said in words, if the request is for that. The sentence from before a question is not said again when the answer comes |
 | `turn.pressed("add")` | The press on a surface, if it is of this name, with its `context`. What the context holds from a field is what the page sent. **A surface that a model wrote may raise any name with any context**, behind any label. So an agent that lets a model write looks where the press was: `turn.pressed("add").filter(\|add\| add.surface_id == "shopping")` |
 | `turn.refused()` | A press that was not taken: on something that this thread does not offer now, as from a page that was open while the server started again. Do nothing of it. The conversation sends the screen as it is, tells the person and says it in the log |
 | `turn.entered` | What the person typed into the surfaces, each by its own id: `entered.text("shopping", "draft")`. Only for a surface that is built with `.send_data_model()`: of any other there is nothing. `set` changes what stands in a field with the next `show`, as to empty one. The log hears `NOT_ENTERED` when it names a surface that the screen does not make, or one that does not return its data |
 | `turn.say("Milk is on the list.").await?` | Words of the assistant. The page reads them with `selectMessages(talk.client.store)` |
-| `turn.ask([Interrupt { .. }])` | Asks the person. The run ends with the question, and the next request has the answer in `turn.input.answers()`, each with a `status` of `Resolved` or `Cancelled`. Act on those alone. The same answer again, as from an older tab, is in `turn.input.repeated_answers()` |
+| `turn.ask([Interrupt { .. }])` | Asks the person. The run ends with the question, and the next request has the answer in `turn.input.answers()`, each with a `status` of `Resolved` or `Cancelled`. Act on those alone. The same answer again, as from an older tab, is in `turn.input.repeated_answers()`. The page draws each question as a form with `askPerson`, or with `askYesOrNo` where the agent only ever asks for a yes or a no |
 | `turn.refuse("LIST_FULL")` | Tells the person that what they asked was not done, with a code that the page has words for. The run still ends in order, and the page keeps what the person typed |
 | `turn.thread()` | The name that your page's handler gave the thread, such as `"list-42"`: with `turn.owner` it says which list in your database is meant. `showing.thread` is the same in `screen` |
 | `turn.owner`, `turn.input`, `turn.page`, `turn.run`, `turn.surfaces` | Who asks, and the parts below, for what has no method here: a tool call or a step on `turn.run`, the history in `turn.input` |
@@ -194,19 +193,16 @@ Everything is made once, before the server listens:
         catalogs: &[CATALOG],
         manifest: &assets::asset::<Assets>("manifest.json").map_err(io::Error::other)?,
         file: &|file| assets::asset_bytes::<Assets>(file).map(|bytes| bytes.to_vec()),
-        page: &|ctx| list.render(&List {}, ctx),
+        page: &|ctx| Ok(list.render(&List {}, ctx)?),
         places: &["list"],
         origin,
         path: "/list",
-        // Pictures from this origin alone, and days as they are written. The page says neither, which is the same.
-        media_origins: None,
-        time_zone: None,
         label: "Assistant",
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.
         endpoint: RunEndpoint::new(MemoryThreadStore::new()),
-        policy: DefaultTrustPolicy::new(),
+        options: Options::default(),
     };
     let talk = Conversations::new(Shop::default(), setup).map_err(io::Error::other)?;
 ```
@@ -222,13 +218,16 @@ Everything is made once, before the server listens:
 | `catalogs`, `manifest`, `file` | The catalog documents, the one of the surfaces first, and the build's manifest and files, in which the compiled views are found and held to their digests. [The build](#in-a-page-of-forma-server) writes them with `ssr: true` and `catalogs: ['@getforma/a2ui/basic']` |
 | `page`, `places` | The page is rendered once with every place filled, so a place that its markup does not have stops the server before it listens. The first place is the conversation's own |
 | `origin`, `path` | Your public origin and the path of the page, from your configuration and never from a request |
-| `media_origins`, `time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. `None` is your `origin` alone, and dates as they are written. **The page says the same two** to `conversation`, as `mediaOrigins: ['https://app.example', 'https://pictures.example']` and `timeZone: 'Europe/Berlin'`. With other ones it refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
 | `label`, `locale` | What the page calls the frame around a surface, and its language. The page's script reads the label from the document |
 | `endpoint` | `RunEndpoint::new(store)` of `forma-ag-ui`, with its budget, its audit log and its limits. The threads are in its store |
-| `policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new()` for nothing |
+| `options` | What few applications set: `Options::default()`, or `Options { time_zone: Some("Europe/Berlin"), ..Options::default() }`. It has the five below. **The page says the same of the first four** to `conversation`, as `mediaOrigins`, `timeZone` and `labelOf`, and by its Text. By default neither says anything of them, which is the same |
+| `options.media_origins`, `options.time_zone` | Where pictures, sound and films may come from, and the time zone in which dates are shown. The default is your `origin` alone, and dates as they are written. A list names your own origin too: `Some(&["https://app.example", "https://pictures.example"])`. A page that says other ones refuses what the server drew, and draws it again itself. Your content security policy has to allow such an origin too |
+| `options.label_of` | The label of one surface, by its id, for surfaces that stand beside each other: `Some(\|id\| (id == "plan").then(\|\| "Your plan".to_owned()))`. Where it gives `None`, `label` holds. A page that does not say the same writes the one label over yours when its script runs, and keeps the rest of the frame |
+| `options.plain` | The components whose texts are written as they are, with their `#` and `*`: `&["Text"]` for a page whose Text is `plainText`. Without it the server writes a heading as an `h2`, and such a page draws the surface again |
+| `options.policy` | What else a page may send, such as the result of a tool that it runs: `DefaultTrustPolicy::new().allow_page_tool(..)`. The default is nothing |
 
 The build names the script of the page after the page's own entry, `js: ['list', 'assistant']`, and needs
-`codeSplitting: true`. It warns that such a page is near the limit (`BUILD-819`), which is expected. A page then loads what few pages need when it needs it, such as what reads the pattern of a rule.
+`codeSplitting: true`. A page then loads what few pages need when it needs it, such as what reads the pattern of a rule.
 Without it all of that is in the script, which is too large, and `@getforma/build` stops with `BUILD-819`.
 [The README of `@getforma/a2ui`](../../packages/a2ui/README.md#a-conversation-in-one-call) has the lines.
 
@@ -249,6 +248,47 @@ does, for a handler of your own that refuses a request first. `talk.endpoint()` 
 are the parts of this file and of [`forma-ag-ui`](../forma-ag-ui/README.md#the-layer-below-a-conversation):
 `RunRequest::owning`, the typed state, `PageSurfaces`. A job with one run and no thread, such as an import, needs no
 conversation: [it has a store that keeps nothing](../forma-ag-ui/README.md#a-job-with-one-run-and-no-thread).
+
+## Ask for more than a yes
+
+A question can ask for a detail. Give it a `response_schema`, and `askPerson` of
+[`@getforma/a2ui/conversation`](../../packages/a2ui/README.md#when-the-agent-asks) makes a field of each property:
+
+```rust
+use std::collections::BTreeMap;
+
+use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+```
+
+```rust
+let schema = json!({
+    "type": "object",
+    "properties": { "note": { "type": "string", "title": "Note" }, "keep": { "type": "integer", "title": "Things to keep" } },
+    "required": ["keep"],
+});
+turn.ask([Interrupt {
+    id: format!("{}/tidy", turn.input.run_id()),
+    reason: "input".to_owned(),
+    message: Some("How much of the list stays?".to_owned()),
+    response_schema: schema.as_object().cloned().map(BTreeMap::from_iter),
+    ..Interrupt::default()
+}]);
+```
+
+The next run has the answer:
+
+```rust
+let answer = turn.input.answers().first().map(|answer| &answer.entry);
+let answer = answer.filter(|entry| entry.status == ResumeEntryStatus::Resolved);
+if let Some(entered) = answer.and_then(|entry| entry.payload.as_ref()) {
+    // What a page sent, and held to no schema here: read it as anything else that a page sends.
+    let keep = entered["keep"].as_u64().unwrap_or(u64::MAX);
+    turn.state.items.truncate(usize::try_from(keep).unwrap_or(usize::MAX));
+}
+```
+
+The person reads the message as you wrote it, without Markdown. The fields stand in the order of `properties`, which `serde_json`
+sorts by the alphabet. To keep the order in which you wrote them, turn on its feature `preserve_order` in your `Cargo.toml`.
 
 ## Build a surface, and send only what changed
 
@@ -294,6 +334,31 @@ surface.component("orders", "List", json!({
 
 ### With builders from the catalog
 
+**The standard's Basic Catalog needs no build script.** With the feature `basic` the crate brings it: `forma_a2ui::basic::CATALOG` is its document as JSON, `basic::INSTRUCTIONS` what a model is told of it, and beside them is a builder for each of its components and functions.
+
+```rust
+use forma_a2ui::basic::{Button, Column, Text, CATALOG};
+
+let document = serde_json::from_str(CATALOG).expect("the document is JSON");
+let catalogs = [Arc::new(Catalog::from_json(&document)?)];
+```
+
+**Forma Data comes in the same way**, with the feature `data`: a table and a figure of numbers that your application holds, which the Basic Catalog lacks. `forma_a2ui::data` has its `CATALOG`, its `INSTRUCTIONS`, and the builders `Table` and `Figure`. `add` names the catalog of a component that is not of the surface's own, so nobody writes an id:
+
+```rust
+use forma_a2ui::typed::path;
+use forma_a2ui::{basic, data, dataset};
+
+surface
+    .add("root", basic::Column::new().children(["parcels"]))?
+    .add("parcels", data::Figure::new().label("Parcels").figure(path("/app/parcels")))?
+    .data("/app/parcels", dataset::Figure::new(48210)?.previous(45310)?.period("week 49").placed())?;
+```
+
+**`data::Figure` is the component, and `dataset::Figure` the numbers that it shows.** So it is with `data::Table` and `dataset::Dataset`: [how a table is made from your records](#a-table-and-a-figure-from-your-records).
+
+A catalog of your own has builders that your build script writes:
+
 The feature `build` writes a builder for each component and function of a catalog. A misspelled component, setting, choice
 or declared event does not compile then, and neither does a required setting that was forgotten.
 
@@ -335,7 +400,7 @@ surface.add("root", SummaryTable::new()
 | A name that Rust has taken | `r#type`, `self_`. A name that cannot stand in Rust, or two that become the same, fail the build with their place in the document |
 | Without a build script | Call `write_builders("catalog.json", "src/reports.rs")` from a small binary of your own, and commit the file. In a checkout of this repository there is one: `cargo run -p forma-a2ui --features build --example write_builders -- catalog.json reports.rs` |
 
-[`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog.
+[`examples/builders/basic.rs`](examples/builders/basic.rs) is the file for the Basic Catalog, and [`data.rs`](examples/builders/data.rs) beside it the one for Forma Data.
 
 ## Take what a person did
 
@@ -567,7 +632,7 @@ let table = Dataset::from_records(columns, &records)?
     .sorted_by("parcels", Order::Descending)?
     .as_of("2026-12-14T06:00:00Z")?
     .source("dispatch log");
-// For `surface.data("/app/depots", table.placed())`, with a Table whose `data` is `{"@path": "/app/depots"}`.
+// For `surface.data("/app/depots", table.placed())`, with `data::Table::new().title("Depots").data(path("/app/depots"))`.
 assert_eq!(table.placed()["rows"][0]["cells"], json!([{ "value": 56.5 }, { "value": 12840 }, { "value": 51360.5 }]));
 assert_eq!(table.placed()["rows"][1]["cells"][2], json!({}));
 
@@ -585,7 +650,7 @@ assert_eq!(figure.placed(), json!({ "value": 48210, "previous": 45310, "period":
 | A refusal | A `DatasetError`, which says what was wrong and in which record: `record 3: its "parcels" is a text, and the column takes a number`. It repeats nothing that a record says, so it can go into a log. `key()` has the key of the record |
 | What it holds | A row for each record until it is placed, about 200 bytes for six short columns. With a million records, ask your database for the first 200 and the count |
 
-The page writes each number and day in the person's language. The first HTML of a server has them as the data holds them, with the unit in the heading. The document of the catalog is in your build's output when `catalogs` names the package: `a2ui/catalogs/data/v1/catalog.json`.
+The page writes each number and day in the person's language. The first HTML of a server has them as the data holds them, with the unit in the heading. With the feature `data` the crate has the document of the catalog and [the two builders](#with-builders-from-the-catalog). The compiled views are in your build's output when `catalogs` names the package.
 
 ## Write a surface into the first response
 
@@ -614,6 +679,7 @@ A Forma build with `ssr` writes one compiled module for each view and names them
 | | |
 |---|---|
 | The HTML | The frame with the application's label, the components as the page has them at the moment it takes over, and a block with the one message that paints the surface. Every text of an agent is escaped by the walker, and the block holds no `<` |
+| A text with Markdown | A model writes `## Your order has shipped` in a Text, because the Basic Catalog has no setting for a heading. The HTML has the `h2`, as the page draws it, and so it has lists, emphasis and code. HTML in the text stays text, a link is its words, and in a Button a heading is its words. The reader is the page's own, held to it by one list of cases. A page whose Text is `plainText` shows the signs: say `Options::plain` to `Conversations`, or `views.plain("Text")` where you make the views yourself, or such a page draws the surface itself. A value of the data is read the same way, and may be from anybody: put a `\` before each ASCII sign of a record's text that has to stand as it is |
 | What waits for the page | A function that needs the browser's language data (`formatNumber`, `formatCurrency`, `formatDate`, `pluralize`) and every function of your own catalogs: the text is empty at first. A value that only the page works out, such as the path of an icon. A component without a view, which is an empty hidden box |
 | Media | An address is written only if `media_origins` allows it, because a browser loads it before any script of the page has looked. The list has no default. A relative address continues `address`, and is left out without one |
 | `@accessibility` | The label and the description go on the element that the view marks with `data-control`, `live` and `hidden` on the component's. A label that is not ASCII, or beside a frame whose label is not, comes when the page has taken over |
@@ -658,7 +724,7 @@ let response = orders.render(&Orders {}, &ctx)?;
 | `views` | Finds the compiled views of a catalog in the manifest's `catalogs`, holds each file to the SHA-384 digest that the manifest lists, and checks them as `Views::new` does. Call it for each catalog the server draws with, and do not start on an error |
 | The build | `ssr: true` and `catalogs`: the path of your `catalog.ts`, or `'@getforma/a2ui/basic'` when the application draws with the Basic Catalog alone |
 | The script of the page | An entry of its own with `ssr: false`, named after the page's in the build: `js: ['orders', 'assistant']`. The page needs no island. Without a script the surface is shown and never becomes live, and the build warns of it |
-| The size of the page | With `codeSplitting: true` in its build a page with its script fits, and so does one that also draws the agent's questions with `@getforma/a2ui/approvals`: about 67,500 bytes gzip of agent UI code, where a page may have 68,500. The build warns from 61,650 on, which is expected. Without it all of that is in one script, and the build stops with `BUILD-819` |
+| The size of the page | With `codeSplitting: true` in its build a page with its script fits: about 66,300 bytes gzip of agent UI code with `conversation` and `askPerson`, where a page may have 68,500. Without it all of that is in one script, and the build stops with `BUILD-819`. The forms for what an agent asks are not in that: `askPerson` [loads them with the first question](../../packages/a2ui/README.md#when-the-agent-asks) |
 | An island beside the surface | Allowed. The page's own entry is then sent too, and with `codeSplitting: true` the two share one copy of `@getforma/core`: about 28,600 bytes gzip, of the 31,000 that a page with an agent may have. Without it each has a copy of its own, about 52,300 together, and the build stops |
 | `with_surface` | Puts a surface into the place, after what is there, and sets `<html lang>` to the language it was drawn with, because the page compares the two. Another language than the page already has is an error, `OtherLanguage`. All pages of a native navigation group have one language. **The direction is yours**: for a language that is written from the right, put `dir="rtl"` on an element of the page around the place |
 | The place | One empty `<div data-forma-place="NAME"></div>` of the page, outside every island. The page gives that element to `hydrateWhenReady` as the host. A page without it is not sent: `RENDER-106` |
@@ -689,7 +755,7 @@ let drawing = Drawing::new("main", vec![Message::User(question)]).with_data(repo
 let mut attempts = Vec::new();
 let drawn = kit.draw(&my_model, &mut page, &drawing, &mut attempts).await;
 for attempt in &attempts {
-    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"], 8434 tokens in, 4480 out
+    log::info!("{attempt}");                 // refused ["VALIDATION_FAILED"] in Button.action, 8434 tokens in, 4480 out
 }
 for message in drawn? { /* send it */ }
 ```
@@ -710,7 +776,7 @@ The model writes the screen and nothing around it. For a surface that is not the
 | Size | Each message fits into one event, with the application's data in it. Data that does not fit alone is a `DrawError::Application`, before any call |
 | Refused from a model | Every member beside the components and the data: `sendDataModel`, `metadata`, a `surfaceId`, a `catalogId`, `deleteSurface`. Beside a component: `@metadata` and `@catalogId`. The application asks for `sendDataModel` itself, with `with_send_data_model` |
 | An answer with `messages` | Refused, with what to write. The kit took `{"messages": [...]}` before, and a catalog's own examples may show whole messages. A recorded reply of that form in a test of yours fails with `DrawError::Refused`, and its first problem says: send only the components and the data |
-| The record | `Attempt`: tokens counted as AG-UI counts them, and codes. No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant |
+| The record | `Attempt`: tokens counted as AG-UI counts them, codes, and in `place` the component and the setting of the first problem, as the catalog names them. A name that the model made up is not written: "a component that no catalog has", "a setting that Button does not take". No `Debug` or `Display` of the kit shows what was said: `DrawError` prints its kind and the codes. The sentences and the provider's error are in the variant. So a log line of the error itself says only "the model did not answer". For the reason, write your provider's error so that it holds no key, and log that one: `if let Err(DrawError::Provider(why)) = &drawn { tracing::warn!("{why}"); }` |
 
 **What it does not see.** A valid screen can mislead: a wrong word, a figure the model wrote itself, or a button that says "Cancel" and raises `delete_all`. An event may have any name. So decide on the name and the context of an action when it arrives, never on what the button said, and place the figures yourself.
 
@@ -721,10 +787,11 @@ A kit takes more catalogs than one. With "Forma Data" of [`@getforma/a2ui-data`]
 ```rust
 use forma_a2ui::agent::{Drawing, Message, ModelKit};
 use forma_a2ui::dataset::{Column, Dataset, Order};
-use forma_a2ui::{ValidationConfig, Validator};
+use forma_a2ui::{basic, data, ValidationConfig, Validator};
 
-// Once: the catalog of the surface, and a second one beside it. Each with its generated `instructions.md`.
-let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;
+// Once: the catalog of the surface, and a second one beside it. The crate has both, with the features `basic` and `data`.
+let read = |document| serde_json::from_str(document).expect("the document is JSON");
+let kit = ModelKit::new(&read(basic::CATALOG), basic::INSTRUCTIONS)?.with_catalog(&read(data::CATALOG), data::INSTRUCTIONS)?;
 // For each page: it has every catalog of the kit.
 let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());
 
@@ -759,7 +826,7 @@ The kit writes `"@catalogId": "https://getforma.dev/a2ui/catalogs/data/v1/catalo
 | Who writes the catalog | The kit, from the name: `@catalogId` beside a component of a further catalog, and `catalogId` beside a call of a function that only a further catalog has. A call without one is a call of the surface's catalog, wherever it stands, as a page reads it. A model that writes `@catalogId` is refused |
 | Refused when the kit is made | The same catalog twice, a component's name that two catalogs have, and a function's name that two of them describe differently, also in a definition that the description refers to. The `CatalogError` names both catalogs and the name |
 | A page without one of the catalogs | `DrawError::Application`, with the id that is missing, and no model is asked |
-| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards. So a drawing that adds a table to a screen places again every table, figure and value that the screen still shows. A component that is bound to something left out shows nothing, and no error says so |
+| `with_dataset`, `with_figure` | A table and a figure of `dataset`, at `/app/<name>`, beside what `with_data` places. What one drawing places is all that stands under `/app` afterwards. So a drawing that adds a table to a screen places again every table, figure and value that the screen still shows. A component that is bound to something left out shows nothing. The answer is valid all the same and the model is not told, but the line of the attempt names each one: `valid, without data: Table.data "/app/parcels"` (`Attempt::without_data`). A text of `formatString` that reads it, as `${/app/parcels/source}`, counts too. Only a path that begins with `/app` is looked at: one without the first slash, as `app/parcels`, is not named |
 | What the model is told | The sentence, each heading with its kind, its unit and its order, and how many rows there are: `200 of 12,400 rows` for a table that is cut. Of a figure its unit, whether it has the number of the period before, and for which period. No cell, no number and no name of a row, at first, in a repair or later. A heading is told, so do not make columns out of a person's data |
 | The sentence | Your text, for the model: what the table is, in a few words. It is told whole, as a JSON string in which nothing ends the line or turns its direction |
 | A name | A letter or `_`, then letters, digits and `_`. Another one, a name twice, or a table beside data of `with_data` that is no object is a `DrawError::Application` |

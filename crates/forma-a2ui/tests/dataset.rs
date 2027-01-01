@@ -3,7 +3,9 @@
 
 use std::sync::Arc;
 
+use forma_a2ui::data::Table;
 use forma_a2ui::dataset::{Column, Dataset, DatasetError, Figure, Good, Order, ROWS};
+use forma_a2ui::typed::path;
 use forma_a2ui::{Catalog, Problem, Surface};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -657,6 +659,7 @@ impl From<Vec<Problem>> for Failure {
 }
 
 /// The first table of `packages/a2ui-data/README.md`, line for line: `packages/a2ui-data/tests/catalog.test.ts` holds the two together.
+#[rustfmt::skip]
 fn first_table(records: Vec<Value>, catalogs: Vec<Arc<Catalog>>) -> Result<Surface, Failure> {
     // README
     let depot = Column::text("depot", "Depot");
@@ -665,9 +668,9 @@ fn first_table(records: Vec<Value>, catalogs: Vec<Arc<Catalog>>) -> Result<Surfa
         .share_of("parcels", "Share")?
         .sorted_by("parcels", Order::Descending)?
         .source("dispatch log");
-    let shown = json!({ "title": "Parcels by depot", "data": { "@path": "/app/depots" } });
+    let shown = Table::new().title("Parcels by depot").data(path("/app/depots"));
     let mut surface = Surface::new("depots", &catalogs)?;
-    surface.component("root", "Table", shown)?;
+    surface.add("root", shown)?;
     surface.data("/app/depots", table.placed())?;
     // README
     Ok(surface)

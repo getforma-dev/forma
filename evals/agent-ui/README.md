@@ -90,7 +90,7 @@ The kinds of control are `button`, `tab`, `field`, `switch`, `choice`, `slider`,
 | `off` | It cannot be pressed at first |
 | `sends` | A press sends an event or opens an address. A call of any other function does nothing, and so does an address that a page refuses. With `event`, an event of that name. With `with`, its context has each entry, a path replaced by what the data holds there |
 
-**It is read from the page, not from the messages.** `forma_a2ui::ssr` writes the surface as HTML, with the compiled views that a server draws with, and the checks read that. A valid answer whose components show nothing has nothing to read, and fails. Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a decimal, and a number is never found inside a longer one.
+**It is read from the page, not from the messages.** `forma_a2ui::ssr` writes the surface as HTML, with the compiled views that a server draws with, and the checks read that. A valid answer whose components show nothing has nothing to read, and fails. A text that a model wrote as Markdown stands there as its elements (FORMA-622), so a heading is read without its signs, and an item of an ordered list with its number, which a browser draws and no text holds. Words are compared without regard to capitals, to the signs of Markdown and to the zeros that end a decimal, and a number is never found inside a longer one.
 
 A server writes what a page shows at first. A person gets to more than that, so the surface is laid open before it is drawn:
 
@@ -393,7 +393,7 @@ The bar is that of gate G6 without its sixth rule: no kit of before drew such a 
 |---|---|
 | A model names no catalog | It writes `{"id": "t", "component": "Table", ...}` beside a `Column` and a `Text`, and the kit writes `@catalogId`. In 112 recorded answers there are 91 tables and 108 figures, and each went out with its catalog |
 | No row and no number was written | Every table and every figure of the 112 answers is bound to what the application placed. A model is told one line about a table: its sentence, its headings with their kinds and units, and how many rows there are |
-| A setting of one catalog on a component of the other | The one thing that was refused in the search: `weight`, which every component of the Basic Catalog takes, written for a `Figure` in a row. 3 of 20 first answers, all of the two larger models. The kit now names the setting and the components, and none of the 112 answers has it |
+| A setting of one catalog on a component of the other | The one thing that was refused in the search: `weight`, which every component of the Basic Catalog takes, written for a `Figure` in a row. 3 of 20 first answers, all of the two larger models. For the recording the kit named the setting and the components, and none of the 112 answers has it. [Now both take it](#since-the-recording-a-figure-and-a-table-take-a-weight) |
 | The smallest model draws what is placed | Asked for one sentence, with a table and a figure placed, it drew the table and the figure in 4 of 4 runs. The other two models wrote the sentence in all 6 |
 | A table that is cut | Told as `200 of 12,400 rows`. All 20 runs of the two requests with such a table drew it with `Table`, no screen named the 200 as the whole, and all 10 of the request that asked for it gave it the button for more |
 | What a second catalog costs | 1,563 tokens for the same request and model: 11,343 where the Basic Catalog alone is 9,780. A first answer takes 4.2 seconds at the median |
@@ -437,13 +437,21 @@ Through `ModelKit::draw` and `stream` with their repairs, four calls at once.
 |---|---|---|---|---|---|
 | 1 | The kit of two catalogs as it was first written | `d01` to `d05` | 20 | 17 | 20 |
 | 2 | One more line: "A component takes only the settings written under its own name. A setting that every component above takes, such as one for its place in a row, is no setting of a component below." | `d01`, `d05` | 14 | 9 | 14 |
-| 3 | In place of that line, one that the kit works out from the two documents: "Unlike the components of the first catalog above, Figure and Table take no `weight`." **What ships** | `d01`, `d05` | 12 | 12 | 12 |
+| 3 | In place of that line, one that the kit works out from the two documents: "Unlike the components of the first catalog above, Figure and Table take no `weight`." The text of the recording | `d01`, `d05` | 12 | 12 | 12 |
 
 - **Every refused answer of the search has `weight` on a `Figure`**: 3 in round 1 and 5 in round 2. Each was set right by one repair, which names the setting.
 - **A general sentence did not help.** In round 2 the middle model wrote `weight` in 5 of its 6 answers. With the setting and the components named it wrote it in none of 6, and in none of its 40 runs of the final round.
 - **The lists did not move.** No list was changed after its first answer.
 
 Rounds 1 and 2 are not in the recording: their text is not the one that ships. Round 3 is `recording/data-search.jsonl`.
+
+### Since the recording: a `Figure` and a `Table` take a `weight`
+
+They take it as every component of the Basic Catalog does (FORMA-620), so the kit has nothing left to name, and the sentence of round 3 is gone from what a model is told. The text of today is that of round 1, and `weight` as a setting of the two components.
+
+- **Every recorded answer is valid as it is**, and the bar of the table above is met by the same runs.
+- **No model was asked with the text of today.** What speaks for it is round 1: 17 of its 20 first answers were valid, and each of the other three was refused for a `weight` on a `Figure`, which is right now. That a model writes a sensible weight there is not measured.
+- `recording/data-told.json` has the change under `accepted`. It is more than wording, so the next recording for two catalogs has to have it: with new requests, as [below](#two-catalogs-in-one-screen) for the first.
 
 ### The round with the text that ships
 

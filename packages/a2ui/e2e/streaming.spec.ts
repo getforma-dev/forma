@@ -1,5 +1,6 @@
 // What a person sees while a surface arrives: in any number of pieces, in any order, from a slow server.
-import { expect, test as plain, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { expect, test as plain } from './support/engine.js';
 import type { Conversation, Seen, Slowly } from './pages/conversation.js';
 import type { Rig } from './pages/rig.js';
 import { open, test } from './support/page.js';

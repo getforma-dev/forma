@@ -3,11 +3,12 @@ import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import type { CDPSession, Page } from '@playwright/test';
 import type { AxeResults, RunOptions } from 'axe-core';
+import { chromeSession } from './engine.js';
 
 interface AXNode { nodeId: string; parentId?: string; ignored: boolean; role?: { value?: unknown }; name?: { value?: unknown }; description?: { value?: unknown }; value?: { value?: unknown }; properties?: { name: string; value: { value?: unknown } }[]; childIds?: string[] }
 
 async function inSession<T>(page: Page, work: (session: CDPSession) => Promise<T>): Promise<T> {
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   try {
     return await work(session);
   } finally {

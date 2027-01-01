@@ -144,7 +144,7 @@ export default defineCatalog({
 | A setting that takes a path and nothing else | No. The standard has it: a catalog may refer to `DataBinding` (`a2ui_protocol.md:605`) | Not asked for yet (section 3) |
 
 **Sorting.** Two things, kept apart. How the rows stand is in the data: `sorted` of a column, written by whoever put the rows in order, and `aria-sort` is that and nothing else. What a person asks for is in `sortBy` and `descending`. A press on a heading writes both and raises `sort`: the other way round if the rows stand by this column, else the largest first for numbers and the smallest first for the rest. The application's server gets the action ([BRIDGE.md](BRIDGE.md) 3.2) and sends the rows in the new order, with their `sorted`. Whether it asks a model for that is its own choice.
-So the mark is right in the first HTML, also when nobody pressed. While the answer is on its way, the old rows stand under the old mark, and nothing on the page says yet that it is (FORMA-624). When the request fails or is refused, both stay, nothing shows what was asked for, and the same press asks the same again.
+So the mark is right in the first HTML, also when nobody pressed. While the answer is on its way, the old rows stand under the old mark, and after half a second a line along the top of the frame says that the assistant is working (FORMA-624). When the request fails or is refused, both stay, nothing shows what was asked for, and the same press asks the same again.
 The page does not sort, for two reasons. A view is given a list in the order of the data, and no rule gives it another: sorting in the page is a third rule, which [DEFINITION.md](DEFINITION.md) section 8 keeps for a new decision. And a page that holds 200 of 12,400 rows and sorts them shows the largest of 200 as the largest.
 **Recommended:** the action first. Then the rule, for a table that is whole (no `total`), which must then give `aria-sort` too: ticket D5, with its own decision. **Against:** a request for a table of five rows, and no sorting with scripts off.
 
@@ -219,7 +219,7 @@ Nothing here stops a wrong title, the wrong table for a question, or an applicat
 | A screen reader hears | A `<table>` with its `<caption>`, `<th scope="col">` and `<th scope="row">`. Each cell with its headings, by the reader's own table keys | A group with the title as its name. Then the sentence. Then "Data table", which opens to the table. The plot is `aria-hidden`: all it shows is in those two | The name, the number, then "up 6.4 % from week 49 (45,310)" |
 | A keyboard | A heading that sorts is a `<button>` in its `<th>`. The box that scrolls takes the focus only while it scrolls | One stop: the summary of the table. Nothing in a plot is pressed, and nothing needs a pointer over it | No stop |
 | Without colour | Sorted is a mark and `aria-sort`, both from the data | Lines differ by their dashes and have their names at their ends. One colour for all bars. Values stand in text | An arrow and the word. `good` adds a colour |
-| Text at 200 %, and 320 pixels wide | A table may scroll sideways, and a cell may not (WCAG 1.4.10). The first column stays in sight | The plot is drawn for the width it has. Its text is sized in the page's units, and fewer marks are written on a narrow axis. Bars lie flat, so a name is never turned | Wraps |
+| Text at 200 %, and 320 pixels wide | A table may scroll sideways, and a cell may not (WCAG 1.4.10). The first column stays in sight | The plot is drawn for the width it has. Its text is sized in the page's units, and fewer marks are written on a narrow axis. Bars lie flat, so a name is never turned | Wraps. An amount below 0 stays on one line with its sign, because a browser breaks behind a sign and the rest reads as an amount above 0: in the sentence it is an element of its own (`change`, `below` and `rest` of the view). One that is longer than a line fills it. A unit of several words breaks between them. A number in the application's own words (`text`) breaks where a browser breaks words, so one that is longer than a line may break behind its sign: leave `text` out, and the page keeps the two together. No character is added, so what is copied is what `Intl` wrote (FORMA-633) |
 | Print | As wide as the sheet: smaller text, and long words break. No buttons | The plot, the sentence, and the table opened where a stylesheet can open it (`::details-content`, in every current browser since September 2025) | As on screen |
 | Reduced motion; forced colours | Nothing moves; the system's | Nothing moves, on drawing or on a change; marks in `CanvasText` | Nothing moves; the system's |
 
@@ -347,7 +347,7 @@ What an outside catalog could not do, and FORMA-604 added for every catalog, bes
 | | Ticket | Size | Holds |
 |---|---|---|---|
 | D1 | `Table` and `Figure`, the package, the data. **Built, FORMA-604** | L | The package and its catalog. `Table`, `Figure`, `data.css`. `Dataset::from_records` in `forma-a2ui`, with `sorted_by` and `share_of`. In the generator the rule on a nested list: `read.ts` and `emit.ts` (section 2). The three additions of section 7. Tests: every string as text; each kind of cell before and after the page runs; with scripts off every number is text that can be found and copied, and its unit is in sight; shares and order before the cut; the mark while a sort is on its way and after it failed; no row, one, 200, more than the cap; missing and negative values; the same DOM from the server and from the page; scripts off; 200 % and 320 pixels; both colour schemes as pictures; the size ratchet |
-| D2 | A model draws with two catalogs. **Built, FORMA-605** | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape, which says when the table is cut. An example: a `Column` with two `Figure`s, a `Text` and a `Table` |
+| D2 | A model draws with two catalogs. **Built, FORMA-605** | M | `ModelKit` with several documents, and `@catalogId` written for the model. `with_dataset`, and the line for a model in place of the shape, which says when the table is cut. An example: a `Column` with two `Figure`s, a `Text` and a `Table`. In an application: the board of [`examples/agent-ui`](../../../examples/agent-ui/board/README.md), with a model (FORMA-626) |
 | D3 | `LineChart` | M | `plot.js`: scale, steps, the line with its gaps, names at the ends, the sentence, a new width. Its table. Tests under the strict policy, in forced colours, in print |
 | D4 | `BarChart` | S | On D3 |
 | D5 | Sorting in the page, for a table that is whole | M | The third rule, "the order of a list by a state", with its decision in [DEFINITION.md](DEFINITION.md) section 8. In the page only: the first HTML keeps the order of the data |
@@ -410,8 +410,8 @@ The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/cor
 
 | Part | Estimate of section 5 | Measured |
 |---|---|---|
-| `@getforma/a2ui-data`, added to a page that has `@getforma/a2ui` and the Basic Catalog | 2,060 for the catalog, `Table` and `Figure` | 3,009. The allowance is 3,500 (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`) |
-| `data.css`, linked | 1,300 | 2,347. The rules for the three ways of a value, for where a number stands, for paper and for the shade of a box that scrolls are what the estimate did not have |
+| `@getforma/a2ui-data`, added to a page that has `@getforma/a2ui` and the Basic Catalog | 2,060 for the catalog, `Table` and `Figure` | 3,373. The allowance is 3,500 (`ADDED_ENTRIES` in `scripts/agent-ui-size.mjs`) |
+| `data.css`, linked | 1,300 | 2,724. The rules for the three ways of a value, for where a number stands, for paper and for the shade of a box that scrolls are what the estimate did not have |
 | A page that does not use the package | 60 at most, for what every catalog gains | 21: the language and the time zone for a function of `derive`. The rule on a nested list, the words and the build cost a page nothing |
 
 **What the package had to work around.** Each is something that every application with a catalog of its own meets.
@@ -432,7 +432,7 @@ The package imports `@getforma/a2ui`, `@getforma/a2ui/define` and `@getforma/cor
 [ARCHITECTURE.md](ARCHITECTURE.md), D59, has the decisions. This is what an application writes, and what the build changed.
 
 ```rust
-let kit = ModelKit::new(&basic, BASIC_INSTRUCTIONS)?.with_catalog(&data, DATA_INSTRUCTIONS)?;   // once
+let kit = ModelKit::new(&basic, basic::INSTRUCTIONS)?.with_catalog(&data, data::INSTRUCTIONS)?;   // once
 let mut page = Validator::new(kit.catalogs().to_vec(), ValidationConfig::outgoing());           // for each page
 
 let table = Dataset::from_records(columns, &records)?.sorted_by("week", Order::Ascending)?;
@@ -469,7 +469,7 @@ The application placed these under "/app". Bind to the path of one, and never wr
 | What one drawing places | Not said | All of `/app`: a drawing that places one table takes away the others, as `with_data` always did. A drawing that places nothing leaves them. So one that adds a table places the others again | One rule for all that the application places |
 | A name | Not said | An identifier: a letter or `_`, then letters, digits and `_`. Anything else, and a name twice, is refused before a model is asked | The path is told as it stands, `/app/parcels`, and a name with a `/` or a line break would not stay one |
 | A heading, a unit, a period | "Every text quoted" | As JSON strings, each cut to 80 characters, and at most 100 columns of a table | A line break of any kind stays inside its line, and a table that made its columns out of data does not fill the prompt. The sentence is told whole: the application wrote it for the model |
-| `weight` | Not foreseen | The kit tells a model that a `Figure` and a `Table` take none | Two of three models wrote it for a figure in a row of the Basic Catalog. ARCHITECTURE.md, D59, has the numbers |
+| `weight` | Not foreseen | Both components take it, as the Basic Catalog's do (FORMA-620). At first the kit told a model that they take none | Two of three models wrote it for a figure in a row of the Basic Catalog. ARCHITECTURE.md, D59, has the numbers |
 
 **What a model did with it.** Ten requests, five of them held back, 100 runs of three models with the text that ships ([`evals/agent-ui`](../../../evals/agent-ui/README.md)). All 100 first answers were valid. 92 screens had everything that their request was owed, or 89 by a stricter reading of one request, and each request was served by at least six of its ten runs. In all 112 answers that were recorded, 91 tables and 108 figures were drawn, and none was written in place: each is bound to what the application placed. So the vocabulary needs no "a path and nothing else" (section 3).
 
@@ -478,7 +478,7 @@ The application placed these under "/app". Bind to the path of one, and never wr
 | The smallest model drew the placed figure and table where the person asked for one sentence | 4 of its 4 runs of that request. The other two models wrote the sentence in all 6 | The data that is placed pulls a small model towards it. Not tried: one more sentence, that what is placed is there to be used only if the request is about it |
 | A figure was named with the application's sentence, and the list wanted the word of the request | 4 runs, of the smallest model | The list's own narrowness: the screens are right. A list is not changed after the first answer |
 
-**Not built.** A `weight` for a figure in a row, which is bytes in a page. The line for a chart: FORMA-606 adds it with its component. A table of the whole when a model asks for more than 200 rows: the model is told how many there are, and `more` asks the application.
+**Not built.** The line for a chart: FORMA-606 adds it with its component. A table of the whole when a model asks for more than 200 rows: the model is told how many there are, and `more` asks the application.
 
 ## Sources
 

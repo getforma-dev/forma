@@ -1,5 +1,5 @@
 /** Application policy is separate from immutable framework measurements. */
-import { AGENT_UI_CEILING_GZIP, SIZE_METRICS, routeCeilings, type RouteSize, type SizeReport } from './route-size.js';
+import { AGENT_UI_CEILING_GZIP, AGENT_UI_FORMA_CEILING_GZIP, SIZE_METRICS, routeCeilings, type RouteSize, type SizeReport } from './route-size.js';
 import type { BuildConfig } from './types.js';
 
 /** `agentUi` is the code of `@getforma/ag-ui` and `@getforma/a2ui`; it applies only to a route that bundles either. */
@@ -78,13 +78,29 @@ export function validateResolvedSizeBudgets(config: BuildConfig): void {
     const grouped = config.navigationGroups?.some(group => group.owners.includes(mapping.js[0]));
     const ceilings = routeCeilings(grouped ? 'navigation-group' : mapping.js.length ? 'whole-page-mount' : 'no-interactive-region', mapping.canvas);
     for (const metric of SIZE_METRICS) {
-      resolveThresholds(route, metric, ceilings[metric] ?? AGENT_UI_CEILING_GZIP, config.sizeBudgets?.routes?.[route]?.[metric] ?? config.sizeBudgets?.defaults?.[metric]);
+      const error = ceilings[metric] ?? AGENT_UI_CEILING_GZIP;
+      resolveThresholds(route, metric, { warning: earlyWarning(metric, error), error }, config.sizeBudgets?.routes?.[route]?.[metric] ?? config.sizeBudgets?.defaults?.[metric]);
     }
   }
 }
-function resolveThresholds(route: string, metric: SizeMetric, ceiling: number, configured: SizeBudgetThresholds | undefined): { warning: number; error: number | null } {
-  const error = configured?.error === undefined ? ceiling : configured.error;
-  const warning = configured?.warning ?? Math.floor((error ?? ceiling) * 0.9);
+/**
+ * Where a warning begins, to say in time that a route grows towards its limit: at nine tenths of it, and for agent UI
+ * code at 98 %, because a page that only holds a conversation is above nine tenths by itself.
+ */
+function shareOf(metric: SizeMetric, limit: number): number {
+  return Math.floor(limit * (metric === 'agentUi' ? 98 : 90) / 100);
+}
+/**
+ * The early warning of a ceiling. None for Forma's code on a route with agent UI code: its ceiling is what an island
+ * and the renderer need together, so each such route is near it from its first line, and a warning there would name
+ * nothing that an application can change.
+ */
+function earlyWarning(metric: SizeMetric, ceiling: number): number {
+  return metric === 'forma' && ceiling === AGENT_UI_FORMA_CEILING_GZIP ? ceiling : shareOf(metric, ceiling);
+}
+function resolveThresholds(route: string, metric: SizeMetric, baseline: { warning: number; error: number }, configured: SizeBudgetThresholds | undefined): { warning: number; error: number | null } {
+  const error = configured?.error === undefined ? baseline.error : configured.error;
+  const warning = configured?.warning ?? (error === null || error === baseline.error ? baseline.warning : shareOf(metric, error));
   if (error !== null && warning > error) fail(`${route}.${metric}: effective warning ${warning} exceeds error ${error}`);
   return { warning, error };
 }
@@ -101,13 +117,13 @@ export function applySizeBudgets(sizes: RouteSize[], config: SizeBudgets | undef
     for (const metric of SIZE_METRICS) {
       const measured = size[metric], ceiling = size.ceilings[metric];
       if (measured === undefined || ceiling === undefined) continue; // The route bundles no agent UI code.
-      const baseline = { warning: Math.floor(ceiling * 0.9), error: ceiling };
+      const baseline = { warning: earlyWarning(metric, ceiling), error: ceiling };
       const routeRule = config?.routes?.[size.route]?.[metric];
       const applicationRule = config?.defaults?.[metric];
       const configured = routeRule ?? applicationRule;
       let source: SizeMetricEvaluation['source'] = routeRule ? 'route' : applicationRule ? 'application' : 'default';
       // Validate resolved values even in framework mode; invalid app policy never disappears.
-      let effective = size.class === 'no-interactive-region' ? baseline : resolveThresholds(size.route, metric, ceiling, configured);
+      let effective = size.class === 'no-interactive-region' ? baseline : resolveThresholds(size.route, metric, baseline, configured);
       if (policy === 'framework') { effective = baseline; source = 'framework'; }
       if (size.class === 'no-interactive-region') { effective = { warning: 0, error: 0 }; source = 'no-javascript'; }
       const actual = measured.gzip;

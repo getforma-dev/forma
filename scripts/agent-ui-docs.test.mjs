@@ -67,7 +67,9 @@ const LANDED = [
   'FORMA-520',
   'FORMA-525',
   'FORMA-526',
+  'FORMA-527',
   'FORMA-532',
+  'FORMA-534',
   'FORMA-538',
   'FORMA-554',
   'FORMA-555',
@@ -78,14 +80,34 @@ const LANDED = [
   'FORMA-570',
   'FORMA-573',
   'FORMA-577',
+  'FORMA-597',
+  'FORMA-598',
   'FORMA-600',
   'FORMA-601',
   'FORMA-602',
+  'FORMA-603',
   'FORMA-604',
   'FORMA-605',
   'FORMA-611',
+  'FORMA-615',
   'FORMA-616',
   'FORMA-617',
+  'FORMA-618',
+  'FORMA-620',
+  'FORMA-621',
+  'FORMA-622',
+  'FORMA-624',
+  'FORMA-626',
+  'FORMA-627',
+  'FORMA-628',
+  'FORMA-629',
+  'FORMA-630',
+  'FORMA-631',
+  'FORMA-632',
+  'FORMA-633',
+  'FORMA-634',
+  'FORMA-635',
+  'FORMA-636',
 ];
 
 /** Rows of landed tickets that name no test we can find: row id and its tickets, then the reason. */
@@ -222,6 +244,23 @@ test('every test that a row of landed tickets names is there', t => {
   t.diagnostic(`${checked} rows checked, ${waiting} rows still waiting for a ticket`);
   assert.deepEqual(wrong, []);
   assert.deepEqual([...unused], [], 'an exception whose row is right, or gone, is removed');
+});
+
+/** What is wrong with the numbers of the decisions: one that two have, or a range at the top that ends elsewhere. */
+function decisionProblems(text) {
+  const numbers = [...text.matchAll(/^\*\*D(\d+)\. /gm)].map(([, number]) => Number(number));
+  const twice = numbers.filter((number, index) => numbers.indexOf(number) !== index).map(number => `two decisions are D${number}`);
+  const last = Number(text.match(/Decisions are numbered D1 to D(\d+)/)?.[1]);
+  const highest = Math.max(...numbers);
+  return last === highest ? twice : [...twice, `the text says up to D${last}, and the last decision is D${highest}`];
+}
+
+test('each decision of the architecture has a number of its own, and the text above them names the last', () => {
+  assert.deepEqual(decisionProblems(read('docs/design/agent-ui/ARCHITECTURE.md')), []);
+  const top = 'Decisions are numbered D1 to D2, each with its reason.';
+  assert.deepEqual(decisionProblems(`${top}\n**D1. One.** Why.\n**D2. Two.** Why.`), []);
+  assert.deepEqual(decisionProblems(`${top}\n**D1. One.** Why.\n**D2. Two.** Why.\n**D2. Three.** Why.`), ['two decisions are D2']);
+  assert.deepEqual(decisionProblems(`${top}\n**D1. One.** Why.\n**D3. Three.** Why.`), ['the text says up to D2, and the last decision is D3']);
 });
 
 test('red: a file that is not there, and a name its own file does not hold', () => {

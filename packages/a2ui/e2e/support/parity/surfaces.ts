@@ -151,3 +151,17 @@ export function found(): Surface[] {
     ])),
   ];
 }
+
+/**
+ * Every text of the corpus that the page and a server read as Markdown (spec/agent-ui/corpus/markdown): as it is sent, in
+ * a Button, where HTML takes no block, and as a value of the data in a caption.
+ */
+export function marked(): Surface[] {
+  const { texts } = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../../../spec/agent-ui/corpus/markdown/cases.json'), 'utf8')) as { texts: string[] };
+  return texts.map((words, index) => surface(`marked-${index}`, BASIC, [
+    { id: 'root', component: 'Column', children: ['sent', 'press', 'bound'] },
+    { id: 'sent', component: 'Text', text: words },
+    { id: 'press', component: 'Button', child: 'label', action: { event: { name: 'press' } } }, { id: 'label', component: 'Text', text: words },
+    { id: 'bound', component: 'Text', text: at('/words'), variant: 'caption' },
+  ], { words }));
+}

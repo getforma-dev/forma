@@ -1,5 +1,6 @@
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
+import { nameLater } from '../renderer/element';
 import { counted } from './choice-values';
 import { calledBy } from './words';
 
@@ -11,7 +12,7 @@ export function ChoicePicker(props: ChoicePickerProps) {
       <div class="a2ui-options">
         {createList(() => props.options, option => option.value, option => (
           <label hidden={() => option.hidden}>
-            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} />
+            <input type={() => props.type} name={props.domId} data-key={() => option.value} checked={() => option.chosen} ref={nameLater} />
             <span>{() => option.label}</span>
           </label> as HTMLElement
         ))}
@@ -31,7 +32,9 @@ export const derive: ChoicePickerDerive = {
     const keys = new Set(options.map(option => option.value));
     return value.find(key => keys.has(key)) ?? '';
   },
-  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && option.value !== props.picked,
+  // In a group of radio buttons the Tab key of Safari goes to the one that is checked and to no other. One that the filter
+  // hides is no place to go, so until it is back none of the group is checked, and the key finds the first that is there.
+  'options.spare': (props, option) => props.variant === 'mutuallyExclusive' && (option.value !== props.picked || option.hidden),
   // Without the field nobody could take the filter away again.
   'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
 };

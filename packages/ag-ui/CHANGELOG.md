@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- `RunFailure.metadata`: what the agent said beside the message of `RUN_ERROR` (FORMA-615).
 - Start the package: AG-UI 1.0 for the browser, on the experimental 0.x line.
 - Types for every AG-UI 1.0 definition and the check tables for events, run input and capabilities, generated from the official schema (FORMA-465). The types are exported from the base entry.
 - The stream reader (FORMA-469): `createAgUiClient` sends a run to the page's own origin and reads the answer through middleware, enforcement and the standard's order, into `createRunStore`. Families for text messages, steps, activities and state, each imported by name. Caps on every size and count, two timeouts, and a stop when the page goes away. One client serves one thread. A flood of events never keeps the page from its timers and presses for long. `@getforma/ag-ui/testing` answers with events of your own.
@@ -18,5 +19,5 @@
 - `limits.maxPatchedValues` holds for the snapshot of a state too, and a text counts one more for every 16 characters (FORMA-520). A state goes back with every request, so a page does not take one that no server would.
 - `@getforma/ag-ui/testing` (FORMA-526): `scriptAgent` is an agent that a test writes down, with silences under the clock of the test, cuts, refusals and answers that never end. `recordedAnswers` plays a run that the inspector recorded. It takes the place of `replayFetch`.
 - With the results of its tools a page says why each one ran: `forwardedProps.forma.consent`, from the records of the registry (FORMA-519). A server may put it on record. What the application sets under `forwardedProps` stays, and `forma` holds both.
-- What the first application that used it asked for (FORMA-611). In a hidden tab the end of an answer is no longer late: when the page has more to read than it can at once, the reader gives it a turn by a message and not by a timer, which a browser holds back there for a second or more. The head of a response counts as a sign of life for `idleTimeoutMs`. A step that was open when the run failed is `unfinished`. `RunFailure.retryAfter` has the seconds of a `Retry-After`.
+- What the first application that used it asked for (FORMA-611). In a hidden tab the end of an answer is no longer late when the page has more to read than it can at once: the reader gives it a turn by a message and not by a timer, which a browser holds back there for a second or more. The head of a response counts as a sign of life for `idleTimeoutMs`. A step that was open when the run failed is `unfinished`. `RunFailure.retryAfter` has the seconds of a `Retry-After`.
 - A page that an agent draws into holds its conversation with `conversation` of `@getforma/a2ui/conversation`, which is made of this package: the README says where each begins.

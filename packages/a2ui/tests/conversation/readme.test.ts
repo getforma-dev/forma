@@ -17,7 +17,7 @@ function errorsOf(code: string): string[] {
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, lib: ['lib.es2022.d.ts', 'lib.dom.d.ts', 'lib.dom.iterable.d.ts', 'lib.dom.asynciterable.d.ts'],
     strict: true, noUncheckedIndexedAccess: true, exactOptionalPropertyTypes: true, skipLibCheck: true, noEmit: true, types: [],
-    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/a2ui': entry('index'), '@getforma/a2ui/basic': entry('basic'), '@getforma/a2ui/adopt': entry('adopt'), '@getforma/a2ui/conversation': entry('conversation') },
+    paths: { '@getforma/ag-ui': [at('../../../ag-ui/src/index.ts')], '@getforma/a2ui': entry('index'), '@getforma/a2ui/basic': entry('basic'), '@getforma/a2ui/adopt': entry('adopt'), '@getforma/a2ui/conversation': entry('conversation'), '@getforma/a2ui/define': entry('define') },
   };
   const host = ts.createCompilerHost(options);
   const { fileExists, readFile, getSourceFile } = host;
@@ -43,5 +43,18 @@ it('the first screen names what a reader needs for the page, and the README come
   const first = readme.split('\n| Entry | What it is | Today |')[0]!;
   expect(first.indexOf('## A conversation, in one call')).toBeGreaterThan(0);
   expect(readme.indexOf('## A conversation, in one call')).toBeLessThan(readme.indexOf('| `@getforma/a2ui/engine`'));
-  for (const name of ['conversation({', 'tellPerson(', 'askYesOrNo(', 'hydrate', 'data-forma-place', 'talk.say(', 'talk.answer(', 'talk.send(', 'outcome.kind', 'selectMessages(talk.client.store)', 'pageTools(registry)', 'renderInterrupts(', 'placeOf', 'threadId', 'fetch', 'talk.dispose()', 'forma-a2ui']) expect(first, name).toContain(name);
+  for (const name of ['conversation({', 'tellPerson(', 'askPerson(', 'askYesOrNo(', 'hydrate', 'data-forma-place', 'talk.say(', 'talk.answer(', 'talk.send(', 'outcome.kind', 'selectMessages(talk.client.store)', 'pageTools(registry)', 'renderInterrupts(', 'placeOf', 'threadId', 'fetch', 'talk.dispose()', 'forma-a2ui']) expect(first, name).toContain(name);
 });
+
+/** The block of the README that has `start` in it. */
+const block = (start: string): string => [...readme.matchAll(/```ts\n([\s\S]*?)```/g)].map(([, code]) => code!).find(code => code.includes(start))!;
+
+it('the first lines for a page with the parts in hand compile with the message that is there to try them, and so does the catalog of its own', () => {
+  const message = block("const messages = [{ version: '1.0', createSurface");
+  const parts = block('processor.onReport(report =>').replace('const processor', `${message}const processor`);
+  expect(parts).toContain('processor.processMessages(messages);');
+  expect(errorsOf(parts)).toEqual([]);
+  const catalog = block('// catalog.ts');
+  expect(errorsOf(catalog)).toEqual([]);
+  expect(errorsOf(catalog.replace(/^ {2}description: .*\n/m, '')).join()).toMatch(/Property 'description' is missing/);
+}, 60_000);

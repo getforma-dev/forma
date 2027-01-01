@@ -21,6 +21,8 @@ own 0.x line. The standards' schemas and test suites are copied, unedited and
 checksummed, in [`spec/vendor/`](../spec/vendor/README.md).
 [`bench/agent-ui/`](../bench/agent-ui/README.md) compares the second with the
 official renderers. The other renderers are installed only when a person starts it.
+[`examples/agent-ui/`](../examples/README.md) has two whole applications that use them. Their servers are a Cargo
+workspace of their own, with its own lock.
 
 ## Public documentation and internal records
 

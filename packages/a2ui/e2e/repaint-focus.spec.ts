@@ -88,19 +88,24 @@ test('a box, a text and the page stay scrolled across a full paint, and when a r
     document.adoptedStyleSheets = [sheet];
   });
   await paint(page, BOX, { end: lines });
-  await page.locator('textarea').focus();
-  await page.evaluate(async () => {
-    document.querySelector('.a2ui-list')!.scrollTop = 333; document.querySelector('textarea')!.scrollTop = 222; scrollTo(0, 555);
+  // Without the scroll that a browser adds to a focus, which WebKit does a moment later.
+  await page.locator('textarea').evaluate(area => area.focus({ preventScroll: true }));
+  await page.evaluate(() => { document.querySelector('.a2ui-list')!.scrollTop = 333; document.querySelector('textarea')!.scrollTop = 222; scrollTo(0, 555); });
+  // Firefox brings a caret into view in a later step than the one that set it, and sometimes only with the next frame.
+  // So each look is two frames later, and waits for what is expected if even that was too early.
+  const scrolled = (): Promise<number[]> => page.evaluate(async () => {
     await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return [document.querySelector('.a2ui-list')!.scrollTop, document.querySelector('textarea')!.scrollTop, scrollY];
   });
-  const scrolled = (): Promise<number[]> => page.evaluate(() => [document.querySelector('.a2ui-list')!.scrollTop, document.querySelector('textarea')!.scrollTop, scrollY]);
-  expect(await scrolled()).toEqual([333, 222, 555]);
+  await expect.poll(scrolled).toEqual([333, 222, 555]);
   await paint(page, BOX, { end: lines });
-  expect(await scrolled()).toEqual([333, 222, 555]);
+  // The person is in the text area, with the caret at its start, out of sight. When the page gives the new one its
+  // selection, Firefox brings the caret into view, and the page takes the text back to where the person was.
+  await expect.poll(scrolled).toEqual([333, 222, 555]);
   expect((await here(page)).slice(0, 2)).toEqual(['end', 'textarea']);
   for (const order of [['box', 'top', 'end'], ['end', 'box', 'top'], ['top', 'box', 'end']]) {
     await update(page, column('root', ...order));
-    expect((await scrolled()).slice(0, 2)).toEqual([333, 222]);
+    await expect.poll(async () => (await scrolled()).slice(0, 2)).toEqual([333, 222]);
   }
 });
 
@@ -220,7 +225,7 @@ test('a field of another type with the same id is not the one that a person was 
   expect(await here(page)).toEqual(['name', 'div', null, null]);
 });
 
-test('the focus is not taken from the page, and a person who left the surface stays away', async ({ page }) => {
+test('the focus is not taken from the page, and a person who left the surface stays away', async ({ page, browserName }) => {
   const FORM = [column('root', 'name'), field('name')];
   await paint(page, FORM);
   await page.getByLabel('name').click();
@@ -235,7 +240,9 @@ test('the focus is not taken from the page, and a person who left the surface st
   await page.getByLabel('name').click();
   await page.evaluate(() => document.addEventListener('focusout', () => document.getElementById('above')!.focus(), { once: true }));
   await paint(page, FORM);
-  expect((await here(page)).slice(0, 2)).toEqual(['above', 'input']);
+  // Only Chromium tells a page that a field with the focus was taken off it. In Firefox and WebKit the page hears of
+  // no loss, moves nothing, and the person is in the field that came again.
+  expect((await here(page)).slice(0, 2)).toEqual([browserName === 'chromium' ? 'above' : 'name', 'input']);
   // A surface that goes for good takes nobody anywhere.
   await page.getByLabel('name').click();
   await page.evaluate(() => globalThis.painted.send(rig.messages.remove()));

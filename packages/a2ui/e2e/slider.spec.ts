@@ -2,6 +2,9 @@
 import type { Page } from '@playwright/test';
 import { at, data, draw, expect, model, reports, send, test, text, type Body } from './support/page.js';
 import { spoken, watch, written } from './support/basic.js';
+import { pressGivesFocus } from './support/engine.js';
+/** Whether the page kept each key from the browser. */
+declare global { var prevented: boolean[] }
 
 const slider = (more: Body = {}): Body => ({ id: 'level', component: 'Slider', label: 'Level', max: 100, value: at('/level'), ...more });
 const start = (page: Page, more: Body = {}, level: unknown = 0): Promise<void> => draw(page, [{ id: 'root', component: 'Column', children: ['level', 'copy'] }, slider(more), text('copy', at('/level'))], { level });
@@ -52,12 +55,55 @@ test('without steps the numbers are short, and both ends are reached', async ({ 
   const move = await hold(page);
   for (let part = 0; part < 1; part += 0.09) await move(part);
   await page.mouse.up();
+  // Where a slider that was moved with the mouse has no focus, a person goes to it first.
+  await page.getByRole('slider').focus();
   await page.keyboard.press('End');
   await page.keyboard.press('Home');
   const numbers = await written(page) as number[];
   expect(numbers.length).toBeGreaterThan(8);
   expect(numbers.slice(-2)).toEqual([1, 0.12345]);
   expect(numbers.slice(0, -1).filter(each => each !== 0.12345 && String(each).length > 6)).toEqual([]);
+});
+
+test('without steps an arrow key moves it by a hundredth of the range, however short that is, and from right to left the other way', async ({ page }) => {
+  // By itself Firefox moves such a slider by a whole number: between zero and one there are the two ends, and nothing else.
+  await start(page, { min: 0, max: 1 }, 0.35);
+  await watch(page, '/level');
+  await page.getByRole('slider').focus();
+  for (const key of ['ArrowRight', 'ArrowUp', 'ArrowLeft', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
+  expect([await written(page), await shown(page)]).toEqual([[0.36, 0.37, 0.36, 0.35, 0.34], [0.34, '0.34']]);
+  // It stops at the ends, and the keys that go to them are the browser's own.
+  await data(page, '/level', 0.995);
+  await written(page);
+  for (const key of ['ArrowRight', 'ArrowRight', 'Home', 'ArrowLeft', 'End']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([1, 0, 1]);
+  // A range of another size, where the page runs from right to left: the slider is turned, and so are the two keys along it.
+  await page.evaluate(() => { globalThis.stage.host.dir = 'rtl'; });
+  await send(page, slider({ min: -5, max: 5 }));
+  await data(page, '/level', 0);
+  await written(page);
+  for (const key of ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([0.1, 0.2, 0.1, 0.2, 0.1]);
+});
+
+test('without steps every key but the four arrows by themselves is left to the browser', async ({ page, browserName }) => {
+  await start(page, {}, 50);
+  await page.evaluate(() => { globalThis.prevented = []; document.addEventListener('keydown', ({ defaultPrevented }) => globalThis.prevented.push(defaultPrevented)); });
+  await watch(page, '/level');
+  await page.getByRole('slider').focus();
+  // Ten hundredths in every browser.
+  for (const key of ['PageUp', 'PageDown', 'PageDown', 'PageUp']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([60, 50, 40, 50]);
+  // The sound of the machine, whose keys have the names of a way too.
+  for (const key of ['AudioVolumeUp', 'AudioVolumeDown']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual([]);
+  // An arrow with one of these is a command, such as a page back. Chromium and WebKit move a slider by it as well.
+  for (const key of ['Alt+ArrowLeft', 'Alt+ArrowRight', 'Control+ArrowLeft', 'Control+ArrowRight', 'Meta+ArrowLeft', 'Meta+ArrowRight']) await page.keyboard.press(key);
+  expect(await written(page)).toEqual(browserName === 'firefox' ? [] : [49, 50, 49, 50, 49, 50]);
+  expect(await page.evaluate(() => globalThis.prevented.includes(true))).toBe(false);
+  // With the Shift key it is an arrow like any other.
+  await page.keyboard.press('Shift+ArrowRight');
+  expect([await written(page), await page.evaluate(() => globalThis.prevented.at(-1))]).toEqual([[51], true]);
 });
 
 test('steps that no decimal number has: the arrow keys reach each of them, the end too, and the reader hears the number beside it', async ({ page }) => {
@@ -113,7 +159,7 @@ test('its rule is said with the slider and beside it', async ({ page }) => {
   await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
 });
 
-test('without a number it says so, to a stylesheet and to a reader, and a press where it stands writes that number', async ({ page }) => {
+test('without a number it says so, to a stylesheet and to a reader, and a press where it stands writes that number', async ({ page, browserName }) => {
   await start(page, { steps: 10 }, null);
   await watch(page, '/level');
   const [level, target] = [page.locator('.a2ui-slider'), page.getByRole('slider', { name: 'Level' })];
@@ -122,7 +168,8 @@ test('without a number it says so, to a stylesheet and to a reader, and a press 
   expect(await said()).toEqual(['true', '\u2013', '']);
   // A press on the label gives it the focus, and is no choice of a number.
   await page.locator('.a2ui-slider label span').click();
-  await expect(target).toBeFocused();
+  // In Safari on macOS a slider gets no focus from a press, nor from one on its label.
+  if (pressGivesFocus(browserName)) await expect(target).toBeFocused();
   expect(await written(page)).toEqual([]);
   await target.click();
   expect([await written(page), await said()]).toEqual([[50], [null, '50', '50']]);

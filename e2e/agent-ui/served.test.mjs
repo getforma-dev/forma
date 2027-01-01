@@ -2,15 +2,23 @@
 // forma-server sends: the application in served-page/, built by its own build and served by its own server. The
 // browser gets everything from that server. Where a test needs a document that a server would not write, it changes
 // the response on its way.
+//
+// `FORMA_BROWSER` names the engine: chromium (the default), firefox or webkit. Every page of every test is heard for
+// what the policy refuses and for the Trusted Types policies that are made on it, and the last test holds both lists.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { chromium } from '@playwright/test';
+import * as engines from '@playwright/test';
 import { SERVED, startServer } from './server.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const ENGINE = process.env.FORMA_BROWSER ?? 'chromium';
+if (!['chromium', 'firefox', 'webkit'].includes(ENGINE)) throw new Error(`FORMA_BROWSER is chromium, firefox or webkit, and not ${ENGINE}`);
+const engine = engines[ENGINE];
+/** What the policy of the server refused on any page of this file, and each Trusted Types policy that a page made. */
+const heard = { refused: [], policies: [] };
 let server;
 let browser;
 before(async () => {
@@ -18,19 +26,35 @@ before(async () => {
   const run = (command, args) => execFileSync(command, args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build']);
   run(process.execPath, ['e2e/agent-ui/served-page/build.mjs']);
-  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
-  [server, browser] = await Promise.all([startServer(SERVED), chromium.launch({ channel })]);
+  // An installed Chrome stands in for a Chromium that Playwright has not installed. The other two have no stand-in.
+  const channel = ENGINE === 'chromium' ? process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(engine.executablePath()) ? undefined : 'chrome') : undefined;
+  [server, browser] = await Promise.all([startServer(SERVED), engine.launch({ channel })]);
 });
 after(async () => {
   await browser?.close();
   await server?.stop();
 });
 
+/**
+ * What WebKit says on every page of a debug build of forma-server: such a build sends the Trusted Types policy a second
+ * time, to report only and to nobody (`report_only_policy` in crates/forma-server/src/csp.rs). A release build does not.
+ */
+const OF_A_DEBUG_BUILD = /was delivered in report-only mode, but does not specify a 'report-to'/;
+
 let visitors = 0;
 /** A person with a browser of their own. `scripts: false` is one who has them turned off. `at` is another server than the one of most tests. */
-async function visitor({ scripts = true, name = `person-${++visitors}`, at: { origin } = server } = {}) {
+async function visitor({ scripts = true, name = `person-${++visitors}`, at: { origin } = server, hears = heard } = {}) {
   const context = await browser.newContext({ javaScriptEnabled: scripts });
   await context.addCookies([{ name: 'visitor', value: name, url: origin }]);
+  // The collector, before any script of the page: the browser's own event for a refusal, also of a policy that only
+  // reports, and the one function that makes a Trusted Types policy.
+  await context.exposeBinding('formaHeard', (_source, list, what) => { hears[list].push(what); });
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', ({ disposition, effectiveDirective, blockedURI }) => window.formaHeard('refused', `${disposition} ${effectiveDirective} ${blockedURI}`));
+    const { trustedTypes } = window;
+    const make = trustedTypes.createPolicy.bind(trustedTypes);
+    trustedTypes.createPolicy = (name, rules) => { window.formaHeard('policies', name); return make(name, rules); };
+  });
   // Before any script of the page: the nodes of the surface as the server wrote them.
   await context.addInitScript(() => {
     document.addEventListener('readystatechange', () => {
@@ -40,12 +64,12 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
   const problems = [];
   /**
    * A tab. `change` rewrites the document on its way, and `agent` answers in place of the agent. `isWhole: false` does
-   * not wait until the page has said what became of the surface.
+   * not wait until the page has said what became of the surface. `from` is a page that the person was on before.
    */
-  async function open({ change, agent, isWhole = true } = {}) {
+  async function open({ change, agent, isWhole = true, from } = {}) {
     const page = await context.newPage();
     page.on('pageerror', error => problems.push(error.message));
-    page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+    page.on('console', message => { if (message.type() === 'error' && !OF_A_DEBUG_BUILD.test(message.text())) problems.push(message.text()); });
     const responses = [];
     if (change) await page.route('**/list', async route => {
       const response = await route.fetch();
@@ -63,6 +87,7 @@ async function visitor({ scripts = true, name = `person-${++visitors}`, at: { or
     };
     /** Types the words and presses Enter, without a word of whether anything comes of it. */
     const enter = async words => { await page.fill('#words', words); await page.press('#words', 'Enter'); };
+    if (from) await page.goto(`${origin}${from}`);
     await page.goto(`${origin}/list`, { waitUntil: 'commit' });
     await (isWhole ? ready() : page.waitForSelector('main'));
     return {
@@ -163,14 +188,27 @@ test('both scripts of the README of @getforma/a2ui can grow, beside an island to
     .replace('function ListPage', 'function More() {\n  const [count, setCount] = createSignal(0);\n  return <button onClick={() => setCount(count() + 1)}>{() => count()}</button>;\n}\nfunction ListPage')
     .replace('<h1>Shopping</h1>', '<h1>Shopping</h1><More />')
     .replace(/^mount\(/m, 'await activateIslands({ More });\nmount('));
-  // What an application adds: a line of its own, 6,000 characters of its own text, and the forms for the agent's questions.
+  // What an application adds: a line of its own, and 6,000 characters of its own text.
   const words = GUIDE.replace(/\s+/g, ' ').slice(0, 6_000);
+  // Every kind of question. The conversation in one call has the line for it, `askPerson`, which loads the forms with
+  // the first question. The page with the parts in hand has them in its first load: the lines of "When the agent asks",
+  // without the name that its script has imported already.
+  assert.match(scriptOf('A conversation, in one call'), /^askPerson\(talk, /m);
+  const forms = scriptOf('When the agent asks');
+  assert.match(forms, /^renderInterrupts\(/m);
+  /** What only the forms have: a class, and a rule of their subset. */
+  const isOfForms = text => text.includes('a2ui-questions-text') && text.includes('uniqueItems');
 
-  for (const [name, section] of [['one-call', 'A conversation, in one call'], ['by-hand', 'A page that arrives drawn']]) {
-    writeFileSync(new URL('assistant.ts', README), `import { renderInterrupts } from '@getforma/a2ui/approvals';\n${scriptOf(section)}\nconsole.log('ready', ${JSON.stringify(words)}, renderInterrupts);\n`);
+  for (const [name, section, more] of [['one-call', 'A conversation, in one call', ''], ['by-hand', 'A page that arrives drawn', forms.replace('import { interrupts, resume, selectAnswerable }', 'import { resume, selectAnswerable }')]]) {
+    writeFileSync(new URL('assistant.ts', README), `${scriptOf(section)}\n${more}\nconsole.log('ready', ${JSON.stringify(words)});\n`);
     for (const [kind, page] of [['page-script', 'src/list.tsx'], ['islands', 'out/readme/island.tsx']]) {
       const size = buildPage(`${name}-${kind}`, page, line);
       assert.deepEqual([size.class, size.exceeded], [kind, []], `${name}: core ${size.forma.gzip}, agent UI ${size.agentUi.gzip}`);
+      // The forms are in the build. In one call they are a file that the route does not load first, and with the parts in hand a part of what it does.
+      const folder = new URL(`${name}-${kind}/`, README);
+      const first = new Set(size.files.map(({ file }) => file));
+      const withForms = readdirSync(folder).filter(file => file.endsWith('.js') && isOfForms(readFileSync(new URL(file, folder), 'utf8')));
+      assert.deepEqual([withForms.length, withForms.filter(file => first.has(file)).length], [1, name === 'one-call' ? 0 : 1], `${name}-${kind}: ${withForms}`);
     }
     // Without the line the build stops, so the READMEs do not ask for what nobody needs.
     assert.throws(() => buildPage(`${name}-whole`, 'src/list.tsx', 'codeSplitting: false'), ({ stderr }) => /BUILD-819/.test(stderr) && /agent UI code/i.test(stderr));
@@ -226,7 +264,8 @@ test('a request that started no run leaves the served state to the next one', as
 
 test('Back and Forward bring the list as it is now, and it can be used', async () => {
   const person = await visitor();
-  const tab = await person.open();
+  // From another page, so that Back has somewhere to go: a browser may keep nothing of the empty page that a new tab starts with.
+  const tab = await person.open({ from: '/basket.svg' });
   await tab.add('Milk');
   await tab.page.goto(`${server.origin}/basket.svg`);
   await tab.page.goBack();
@@ -655,6 +694,30 @@ test('a page that one person left open cannot put their list into the list of th
   assert.deepEqual(await back.rows(), ['A secret']);
   assert.equal(await thread(back), await thread(left));
   await alice.context.close();
+});
+
+test('the collector hears a script that the policy refuses, and a Trusted Types policy whose name is not on the list', async () => {
+  const hears = { refused: [], policies: [] };
+  const person = await visitor({ hears });
+  const tab = await person.open({ change: html => { const changed = html.replace('<body', '<script>window.ran = true</script><body'); assert.notEqual(changed, html); return changed; } });
+  assert.equal(await tab.page.evaluate(() => window.ran), undefined, 'the script without the nonce did not run');
+  const made = await tab.page.evaluate(() => { try { window.trustedTypes.createPolicy('a2ui', { createHTML: text => text }); return 'made'; } catch { return 'refused'; } });
+  assert.equal(made, 'refused');
+  // What the page said has arrived by the time it answers again.
+  await tab.page.evaluate(() => undefined);
+  // The policy that is enforced, and the one that only reports, which a debug build of the server sends beside it.
+  assert.deepEqual(hears.refused.toSorted(), ['enforce script-src-elem inline', 'enforce trusted-types trusted-types-policy', 'report trusted-types trusted-types-policy']);
+  assert.deepEqual(hears.policies, ['a2ui']);
+  // The page works all the same: nothing of it was refused.
+  assert.deepEqual(await tab.served(), TAKEN_OVER);
+  await person.context.close();
+});
+
+test('no page of these tests did what the policy of forma-server refuses, and the packages made no Trusted Types policy', () => {
+  assert(visitors > 15, `${visitors} people: this test is the last one of the file`);
+  assert.deepEqual(heard.refused, []);
+  // Core makes the policy `forma` only for `trustedHtml`, which this application does not use.
+  assert.deepEqual(heard.policies, []);
 });
 
 test('the tests of the server pass, which are about a stored list that this version cannot read, a page that is loaded in the middle of a run, a state that a page sends, and how much a list holds', () => {

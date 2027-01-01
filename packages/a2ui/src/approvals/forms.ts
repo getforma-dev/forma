@@ -1,20 +1,17 @@
 // What an agent stopped to ask, as forms that a person answers. Each is a surface that this file writes, in a processor
 // that no message of the agent reaches: the question is the agent's, and the buttons and every other word are ours.
+//
+// Nothing is imported here but types, and the reader of a schema. What the forms use of the page is handed over
+// (renderer/forms-kit.ts), so that a page can load this file with its first question, and the two share no file.
 import type { PendingInterrupt, ResumeEntry, RunResult } from '@getforma/ag-ui';
-import { createEffect, createRoot, createUnownedRoot, untrack } from '@getforma/core';
 import type { Catalog } from '../engine/catalog.js';
-import { jsonEquals, type Json } from '../engine/json.js';
-import { MAX_ROWS, MAX_SURFACES } from '../engine/limits.js';
-import { MessageProcessor } from '../engine/processor.js';
+import type { Json } from '../engine/json.js';
 import type { UserAction } from '../generated/types.js';
-import { byChance } from '../renderer/context.js';
-import { ID } from '../renderer/element.js';
-import { rest } from '../renderer/focus.js';
-import { questionWords, sayWords, type MessageKey } from '../renderer/messages.js';
-import { mountSurface, type SurfaceView } from '../renderer/mount.js';
-import { QUESTIONS } from '../renderer/status.js';
+import type { Kit } from '../renderer/forms-kit.js';
+import type { MessageKey } from '../renderer/messages.js';
+import type { SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
-import { formOf, seen, type Form } from './response-schema.js';
+import { schemaReader, seen, type Form } from './response-schema.js';
 
 export interface InterruptOptions extends Pick<MountOptions, 'label' | 'messages'> {
   /** What the forms are drawn with: the Basic Catalog, or one with parts of your own in it. */
@@ -22,6 +19,9 @@ export interface InterruptOptions extends Pick<MountOptions, 'label' | 'messages
   /** Sends the answers to all questions: `client.run` with `resume(client.store, entries)`. Gives what came of the run, or nothing when none was started. */
   answer(entries: ResumeEntry[]): Promise<RunResult | undefined>;
 }
+
+/** `renderInterrupts`, as `./approvals` gives it. */
+export type RenderInterrupts = (questions: () => readonly PendingInterrupt[], host: Element, options: InterruptOptions) => () => void;
 
 /** What a person can press in a form. */
 type Press = 'approve' | 'send' | 'decline' | 'proceed' | 'change';
@@ -57,12 +57,12 @@ const at = (path: string): { '@path': string } => ({ '@path': path });
 const isNamed = (text: string | undefined): boolean => text !== undefined && seen(text) !== '';
 
 /**
- * Draws what the agent asks at the end of `host`, one form for each question, and one sentence above them that says how
- * it stands. Give it `mirror(client.store, selectAnswerable)`. The answers go to `answer` together, when a person has
- * answered the last one. A form leaves when a run has its answer, and stands again as it was when that run breaks off.
- * Gives the function that takes all of it away, which also happens when the root or effect it was called in ends.
+ * `renderInterrupts` of `./approvals`, which hands the list over.
  */
-export function renderInterrupts(questions: () => readonly PendingInterrupt[], host: Element, { catalog, answer, label, messages }: InterruptOptions): () => void {
+export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterrupt[], host: Element, { catalog, answer, label, messages }: InterruptOptions): () => void {
+  // The first two are the reader's alone, and the signal is for `openForms`.
+  const [, , jsonEquals, questionWords, createEffect, createRoot, , createUnownedRoot, untrack, MAX_ROWS, MAX_SURFACES, MessageProcessor, byChance, ID, rest, sayWords, mountSurface, QUESTIONS] = kit;
+  const formOf = schemaReader(kit);
   const name = label ?? questionWords('label', messages).text;
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
   const element = document.createElement('div');
@@ -92,7 +92,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
   };
   const write = ({ id }: Question, path: string, value: Json): void => processor.surface(id)?.dataModel.set(path, value);
 
-  /** The form as it stands now. */
+  /** The form as it stands now. Its texts are drawn as they are written, so what `isNamed` reads is what a person sees. */
   const componentsOf = ({ said, form, isAsked, interrupts, isOver, given }: Question): object[] => {
     const words = (key: MessageKey, values = {}): string => questionWords(key, messages, values).text;
     const texts = [...(said === undefined ? [] : [said]), ...(isAsked ? [] : [words('failed')]), ...(form?.notes ?? [])];
@@ -278,7 +278,7 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     shown.forEach((question, index) => {
       const surface = processor.surface(question.id);
       if (surface) question.view ??= createUnownedRoot(() => mountSurface(surface, element, {
-        ...(messages && { messages }), label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
+        ...(messages && { messages }), verbatim: true, label: questionWords('question', messages, { label: name, number: index + 1, all: shown.length }).text, idPrefix: `${idPrefix}-${question.id}`,
       }));
     });
     expire();
@@ -302,6 +302,25 @@ export function renderInterrupts(questions: () => readonly PendingInterrupt[], h
     });
     return end;
   });
+}
+
+/** The components that a form is made of. */
+const PARTS = ['Column', 'Row', 'Text', 'Button', 'TextField', 'ChoicePicker', 'DateTimeInput'];
+
+/**
+ * The forms as `askPerson` of `./conversation` opens them, when this file has come: drawn with `catalog`, or else with
+ * the first of `catalogs` that has every component of a form with what draws it. The catalog is asked, and no name is
+ * compared: one of an application that has these parts does. The sentence of the forms is on the page at once, and empty
+ * until `show` has something: a reader may miss what comes with its element. `show` takes what is open now, and `end`
+ * takes the forms away.
+ */
+export function openForms(
+  kit: Kit, catalogs: readonly Catalog<ComponentImplementation>[], host: Element,
+  { catalog = catalogs.find(({ components }) => PARTS.every(name => components[name]?.impl)), ...options }: Omit<InterruptOptions, 'catalog'> & Partial<Pick<InterruptOptions, 'catalog'>>,
+): { show(now: readonly PendingInterrupt[]): void; end(): void } {
+  if (!catalog) throw new Error(`askPerson: no catalog of the conversation has ${PARTS.join(', ')}. Pass \`catalog\`.`);
+  const [open, show] = kit[6]<readonly PendingInterrupt[]>([]);
+  return { show, end: drawInterrupts(kit, open, host, { ...options, catalog }) };
 }
 
 /** To tell whether two are the same question. Whether its time counts changes with the clock, and when a run has its answer. */

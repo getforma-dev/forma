@@ -32,6 +32,8 @@ export interface Words extends Partial<Readonly<Record<keyof typeof ENGLISH, str
   readonly lang?: string;
 }
 
-/** A sentence with what stands in its braces, without the blanks that an empty part leaves. */
-export const filled = (sentence: string, values: Readonly<Record<string, string>> = {}): string =>
-  sentence.replace(/\{(\w+)\}/g, (whole, name: string) => (Object.hasOwn(values, name) ? values[name] ?? '' : whole)).replace(/ {2,}/g, ' ').trim();
+/** A part of a sentence with what stands in its braces, without the second of two blanks that an empty part leaves. */
+export const fill = (part: string, values: Readonly<Record<string, string>> = {}): string =>
+  part.replace(/\{(\w+)\}/g, (whole, name: string) => (Object.hasOwn(values, name) ? values[name] ?? '' : whole)).replace(/ {2,}/g, ' ');
+/** A whole sentence, without the blanks at its ends too. */
+export const filled = (sentence: string, values?: Readonly<Record<string, string>>): string => fill(sentence, values).trim();

@@ -55,6 +55,9 @@ pub struct Surface {
     send_data_model: bool,
     /// The ids of the components, in the order they were given.
     components: Vec<String>,
+    /// It was made of messages. One of them may have left a component behind that the root does not reach any more,
+    /// and no message can delete one.
+    is_of_messages: bool,
     /// A page with this one surface.
     page: Validator,
 }
@@ -72,6 +75,7 @@ impl Surface {
             catalogs: catalogs.to_vec(),
             send_data_model: false,
             components: Vec::new(),
+            is_of_messages: false,
             page: Validator::new(catalogs.to_vec(), ValidationConfig::outgoing()),
         };
         let empty = surface.creation();
@@ -126,6 +130,7 @@ impl Surface {
                     let mut ordered = catalogs.to_vec();
                     ordered.sort_by_key(|catalog| Some(catalog.id()) != named);
                     let mut surface = Self::new(id.unwrap_or_default(), &ordered)?;
+                    surface.is_of_messages = true;
                     surface.components_of(body)?;
                     if let Some(data) = body.get("dataModel") {
                         surface.data("/", data.clone())?;
@@ -144,7 +149,16 @@ impl Surface {
                 }
             }
         }
-        made.ok_or_else(|| refused("", "There is no createSurface."))
+        let mut made = made.ok_or_else(|| refused("", "There is no createSurface."))?;
+        made.excuse_left_behind();
+        Ok(made)
+    }
+
+    /// What the root does not reach now was left behind by an update. So it is no fault of the next change, which
+    /// [`diff`](crate::diff) would then not find.
+    fn excuse_left_behind(&mut self) {
+        // What did not come is still missing when this is asked again.
+        let _ = self.page.complete(&self.id);
     }
 
     /// Adds the components of the body of a message.
@@ -262,7 +276,10 @@ impl Surface {
     /// # Errors
     ///
     /// Every reason a page would refuse it, with every rule of [`ValidationConfig::strict`] held: a missing
-    /// root, a child that is not there, a component that nothing names.
+    /// root, a child that is not there, a component that nothing names. The last one is let through in a surface that
+    /// was made [of messages](Self::from_messages): an update may have left it behind, a page still has it, and a later
+    /// update may name it again. No page draws it until then. `agui::PageSurfaces` says so beside the paint, and then
+    /// a page does not report it as a mistake.
     pub fn paint(&self) -> Result<AgentToRendererMessage, Vec<Problem>> {
         let mut body = self.creation();
         let components = self.components.iter().filter_map(|id| self.get(id));
@@ -272,7 +289,11 @@ impl Surface {
             body["dataModel"] = data;
         }
         let message = message("createSurface", body);
-        Validator::new(self.catalogs.clone(), ValidationConfig::strict()).check(&message)?;
+        let rules = ValidationConfig {
+            allow_orphan_components: self.is_of_messages,
+            ..ValidationConfig::strict()
+        };
+        Validator::new(self.catalogs.clone(), rules).check(&message)?;
         typed(message)
     }
 
@@ -350,13 +371,16 @@ impl Surface {
         page.check(&made).ok()?;
         let mut components: Vec<String> = held.component_ids().map(str::to_owned).collect();
         components.sort_unstable();
-        Some(Self {
+        let mut surface = Self {
             id: id.to_owned(),
             catalogs: ordered,
             send_data_model: held.sends_data_model(),
             components,
+            is_of_messages: true,
             page,
-        })
+        };
+        surface.excuse_left_behind();
+        Some(surface)
     }
 }
 

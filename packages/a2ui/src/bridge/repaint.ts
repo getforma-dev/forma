@@ -48,3 +48,11 @@ export function tried(processor: MessageProcessor, messages: readonly unknown[])
   fresh.processMessages(messages);
   return isRight ? fresh : undefined;
 }
+
+/** Whether the end of a run would find nothing open in this surface of `tried`. What its root does not reach was then left behind by a message. */
+export function isComplete(fresh: MessageProcessor, surfaceId: string): boolean {
+  let isRight = true;
+  fresh.onReport(() => { isRight = false; });
+  fresh.complete(surfaceId);
+  return isRight;
+}

@@ -1,0 +1,9 @@
+# The servers of the two examples, one workspace with one lock. The starter `agent-surface` is checked with that lock
+# too (../../e2e/agent-ui/starter.mjs), because the three need the same crates of others.
+#
+# Not members of the root workspace: each server embeds a page that its own build writes, which does not exist on a
+# clean clone. And not of the e2e lanes' (../../e2e/Cargo.toml): the lock of its deployment drill is held to that
+# workspace's, and the client of a model's API would bring its features into it.
+[workspace]
+members = ["assistant/server", "board/server"]
+resolver = "2"

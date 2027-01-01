@@ -632,6 +632,7 @@ mod refused {
         ($($name:ident, $fence:literal, $line:literal;)*) => {$(
             #[doc = concat!("```", $fence, r#"
 mod basic { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/builders/basic.rs")); }
+mod data { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/builders/data.rs")); }
 mod reports { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/builders/reports.rs")); }
 use basic::*;
 use forma_a2ui::{typed::{path, Event}, Problem, Surface};
@@ -646,11 +647,13 @@ fn main() {}
     }
     examples! {
         all_of_it_compiles, "",
-            "surface.add(\"a\", Text::new().text(\"x\").variant(TextVariant::Body))?.add(\"b\", Text::new().text(call::Email::new().value(path(\"/x\"))))?.add(\"c\", SummaryTable::new().title(\"x\").rows(rows).select(SummaryTableSelect::new()))";
+            "surface.add(\"a\", Text::new().text(\"x\").variant(TextVariant::Body))?.add(\"b\", Text::new().text(call::Email::new().value(path(\"/x\"))))?.add(\"c\", SummaryTable::new().title(\"x\").rows(rows).select(SummaryTableSelect::new()))?.add(\"d\", data::Table::new().title(\"x\").data(path(\"/app/x\")))";
         a_misspelled_component_does_not_compile, "compile_fail,E0433",
             "surface.add(\"a\", Txet::new().text(\"x\"))";
         a_misspelled_setting_does_not_compile, "compile_fail,E0599",
             "surface.add(\"a\", Text::new().txet(\"x\"))";
+        a_misspelled_setting_of_the_table_of_forma_data_does_not_compile, "compile_fail,E0599",
+            "surface.add(\"a\", data::Table::new().titel(\"x\").data(path(\"/app/x\")))";
         a_misspelled_choice_does_not_compile, "compile_fail,E0599",
             "surface.add(\"a\", Text::new().text(\"x\").variant(TextVariant::Bdoy))";
         a_function_that_the_catalog_does_not_have_does_not_compile, "compile_fail,E0433",

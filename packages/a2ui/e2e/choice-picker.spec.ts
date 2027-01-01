@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import { at, data, draw, expect, model, reports, send, test, type Body } from './support/page.js';
 import { spoken, watch, written } from './support/basic.js';
+import { pressAndStay } from './support/engine.js';
 
 const options = (...values: string[]): Body[] => values.map(value => ({ value, label: value.toUpperCase() }));
 const picker = (more: Body = {}): Body => ({ id: 'root', component: 'ChoicePicker', label: 'Fruit', value: at('/fruit'), options: options('apple', 'pear', 'plum'), ...more });
@@ -11,7 +12,7 @@ const seen = (page: Page): Promise<string[]> => page.evaluate(() => [...document
 
 test('options that change while the person is on one: the choice and the focus stay, and a chosen one that leaves is still chosen when it is back', async ({ page }) => {
   await draw(page, [several()], { fruit: ['pear'] });
-  await page.getByLabel('PLUM').click();
+  await pressAndStay(page.getByLabel('PLUM'));
   await send(page, several({ options: options('plum', 'fig', 'pear', 'apple') }));
   expect(await seen(page)).toEqual(['PLUM*', 'FIG', 'PEAR*', 'APPLE']);
   await expect(page.getByLabel('PLUM')).toBeFocused();
@@ -20,7 +21,7 @@ test('options that change while the person is on one: the choice and the focus s
   expect(await seen(page)).toEqual(['Pflaume*', 'FIG']);
   await expect(page.getByLabel('Pflaume')).toBeFocused();
   // The one that is not shown is not lost when another is pressed.
-  await page.getByLabel('FIG').click();
+  await pressAndStay(page.getByLabel('FIG'));
   await page.keyboard.press('Shift+Tab');
   await page.keyboard.press('Space');
   expect(await model(page)).toEqual({ fruit: ['pear', 'fig'], name: 'Pflaume' });
@@ -28,16 +29,19 @@ test('options that change while the person is on one: the choice and the focus s
   expect(await seen(page)).toEqual(['APPLE', 'PEAR*', 'PLUM']);
 });
 
-test('one of a list: a group of radio buttons with one stop for the Tab key, and the arrow keys pick', async ({ page }) => {
+test('one of a list: a group of radio buttons with one stop for the Tab key, and the arrow keys pick', async ({ page, browserName }) => {
   await draw(page, [{ id: 'root', component: 'Column', children: ['one', 'two'] }, { ...picker(), id: 'one' }, { ...picker({ label: 'Second' }), id: 'two' }], { fruit: [] });
   await watch(page, '/fruit');
   const [first, second] = [page.getByRole('radiogroup', { name: 'Fruit' }), page.getByRole('radiogroup', { name: 'Second' })];
   await first.getByText('APPLE').click();
+  await first.getByRole('radio', { name: 'APPLE' }).focus();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
+  // From the last one Chromium and Firefox go on to the first. WebKit stays, and the key that goes up brings a person back.
   await page.keyboard.press('ArrowDown');
+  if (browserName === 'webkit') for (const _ of 'up') await page.keyboard.press('ArrowUp');
   // Each is written once, as a list of one, and the other group that reads the path follows.
-  expect(await written(page)).toEqual([['apple'], ['pear'], ['plum'], ['apple']]);
+  expect(await written(page)).toEqual([['apple'], ['pear'], ['plum'], ...(browserName === 'webkit' ? [['pear']] : []), ['apple']]);
   expect(await seen(page)).toEqual(['APPLE*', 'PEAR', 'PLUM', 'APPLE*', 'PEAR', 'PLUM']);
   await page.keyboard.press('Tab');
   await expect(second.getByRole('radio', { name: 'APPLE' })).toBeFocused();

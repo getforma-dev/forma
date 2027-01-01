@@ -2,6 +2,7 @@
 // what a screen reader is told of a component by its role and its name.
 import type { Page, Route } from '@playwright/test';
 import type { Rig } from '../pages/rig.js';
+import { chromeSession } from './engine.js';
 declare global { var stage: ReturnType<Rig['draw']>; var written: unknown[] }
 
 /** A picture of 8 by 4 points. */
@@ -37,9 +38,10 @@ export async function serve(page: Page): Promise<Files> {
     if (name.startsWith('slow')) await released;
     if (name.startsWith('bad')) return route.fulfill({ contentType: 'text/plain', body: 'nothing to see' }).catch(() => {});
     if (name.endsWith('.wav')) {
-      const [, from] = /bytes=(\d+)-/.exec(route.request().headers().range ?? '') ?? [];
-      const start = Number(from ?? 0);
-      return route.fulfill({ status: 206, headers: { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${sound.length - 1}/${sound.length}` }, body: sound.subarray(start) }).catch(() => {});
+      // The part that was asked for, and no more: WebKit asks for the first two bytes, and takes nothing else for an answer.
+      const [, from, to] = /bytes=(\d+)-(\d*)/.exec(route.request().headers().range ?? '') ?? [];
+      const [start, end] = [Number(from ?? 0), Math.min(to ? Number(to) : Infinity, sound.length - 1)];
+      return route.fulfill({ status: 206, headers: { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${sound.length}` }, body: sound.subarray(start, end + 1) }).catch(() => {});
     }
     return route.fulfill({ contentType: 'image/svg+xml', body: PICTURE }).catch(() => {});
   });
@@ -60,7 +62,7 @@ export const written = (page: Page): Promise<unknown[]> => page.evaluate(() => g
 
 /** All that Chrome tells a screen reader of the page. */
 async function told(page: Page) {
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   const { nodes } = await session.send('Accessibility.getFullAXTree');
   await session.detach();
   return nodes.filter(({ ignored }) => !ignored);

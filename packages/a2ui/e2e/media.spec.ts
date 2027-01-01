@@ -16,7 +16,8 @@ const player = (page: Page): Promise<{ playing: boolean; time: number; file: str
 });
 const play = async (page: Page): Promise<void> => {
   await page.locator('audio, video').evaluate(element => (element as HTMLMediaElement).play());
-  await expect.poll(async () => (await player(page)).time).toBeGreaterThan(0.2);
+  // On a machine with much else to do Firefox has taken more than the usual five seconds to begin.
+  await expect.poll(async () => (await player(page)).time, { timeout: 15_000 }).toBeGreaterThan(0.2);
 };
 
 for (const component of ['Video', 'AudioPlayer']) test.describe(component, () => {
@@ -75,7 +76,8 @@ for (const component of ['Video', 'AudioPlayer']) test.describe(component, () =>
     }
   });
 
-  test('is played and stopped from the keyboard', async ({ page }) => {
+  test('is played and stopped from the keyboard', async ({ page, browserName }) => {
+    test.skip(browserName === 'webkit', "the keys of a player are the browser's own: in WebKit Space on the player does nothing, and its parts are reached with a reader's keys");
     await serve(page);
     await draw(page, column({ id: 'p', component, url: 'a.wav' }));
     await expect.poll(() => state(page, 'p')).toBe('ready');
@@ -178,4 +180,19 @@ test('nothing is asked for but what the page allows, in whatever way an address 
   await page.waitForTimeout(200);
   expect(new Set(asked)).toEqual(new Set([`${HERE}/ok.svg`, `${CDN}/ok.svg`]));
   expect(problems).toEqual([]);
+});
+
+test('in Firefox and WebKit a film that is not there is no problem of the page, and in every engine that says so a stylesheet or a picture is one', async ({ page, browserName, problems }) => {
+  const add = (name: 'link' | 'img' | 'video', more: object): Promise<unknown> => page.evaluate(([name, more]) => new Promise(done => {
+    const element = Object.assign(document.createElement(name), more);
+    element.addEventListener('error', done, { once: true });
+    document.body.append(element);
+  }).then(() => undefined), [name, more] as const);
+  // The film is first, so its line has arrived with those of the other two. Firefox tells a test nothing of those.
+  await add('video', { src: '/gone.mp4' });
+  await add('link', { rel: 'stylesheet', href: '/gone.css' });
+  await add('img', { src: '/gone.png' });
+  const lines = { chromium: 3, firefox: 0, webkit: 2 }[browserName];
+  await expect.poll(() => problems.length).toBe(lines);
+  expect(problems.splice(0)).toEqual(Array(lines).fill('console: Failed to load resource: the server responded with a status of 404 (Not Found)'));
 });

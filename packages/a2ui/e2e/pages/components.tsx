@@ -49,6 +49,12 @@ function Flags(props: FlagsProps) {
   return <p class="flags" data-on={() => String(props.on)} data-size={() => props.size} data-count={() => props.count} data-note={() => props.note}></p>;
 }
 
+interface BallotProps { label?: string }
+/** A choice without a handler: what is chosen is the browser's. Its buttons have their name from the start. */
+function Ballot(props: BallotProps) {
+  return <fieldset class="ballot"><legend>{() => props.label}</legend><input type="radio" name="ballot" value="yes" /><input type="radio" name="ballot" value="no" /></fieldset>;
+}
+
 const text = { $ref: 'common_types.json#/$defs/DynamicString' };
 const bound = (literal: object): object => ({ anyOf: [literal, { $ref: 'common_types.json#/$defs/DataBinding' }] });
 const component = (name: string, properties: object, required: string[] = []): object =>
@@ -107,6 +113,7 @@ const byHand: Record<string, ComponentImplementation> = {
   },
   /** It cannot read every text. */
   Picky: { render: context => h('i', null, context.prop('text', value => (value === 'bad' ? broken('reading') : String(value)))) },
+  BallotByHand: { render: () => h('fieldset', { class: 'ballot' }, h('input', { type: 'radio', name: 'by-hand' }), h('input', { type: 'radio', name: 'by-hand' })) },
   ReturnsNothing: { render: () => null },
   ReturnsTwo: { render: () => [h('i', null), h('i', null)] },
   Handles: {
@@ -126,6 +133,7 @@ const document = {
     SummaryTable: component('SummaryTable', { title: text, rows: bound({ type: 'array', items: { type: 'object', properties: cells, required: ['id', 'label', 'value', 'delta'] } }) }, ['title', 'rows']),
     Field: component('Field', { label: text, value: text }, ['label', 'value']),
     Choice: component('Choice', { label: text, value: text }, ['label', 'value']),
+    Ballot: component('Ballot', { label: text }),
     Flags: component('Flags', { on: { $ref: 'common_types.json#/$defs/DynamicBoolean' }, size: bound({ type: 'string', enum: ['small', 'large'] }), count: { $ref: 'common_types.json#/$defs/DynamicNumber' }, note: text }, ['on']),
     ...Object.fromEntries(Object.keys(byHand).map(name => [name, component(name, { text, press: { $ref: 'common_types.json#/$defs/Action' } })])),
   },
@@ -139,6 +147,7 @@ const drawnBy: Record<string, ComponentParts<never> | ComponentPlace> = {
   // It notes whether the page was still taking over when somebody typed.
   Field: view<FieldProps>({ at: placeOf('Field'), draw: Field, on: { input({ props }: { props: object }) { runs.set('input while adopting', Number(contextOf(props).adopting())); } } as never }),
   Choice: view<ChoiceProps>({ at: placeOf('Choice'), draw: Choice, on: { change({ event, set }: { event: Event; set(name: string, value: string): void }) { set('value', (event.target as HTMLSelectElement).value); } } as never }),
+  Ballot: view<BallotProps>({ at: placeOf('Ballot'), draw: Ballot }),
   Flags: view<FlagsProps>({ at: placeOf('Flags'), draw: Flags }),
 };
 const own = createCatalog({ id: OWN_CATALOG_ID, schema: components.Flags!.table.schema, components: drawnBy, document: async () => document });

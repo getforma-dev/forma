@@ -202,6 +202,13 @@ describe('what the page sent joins the conversation', () => {
     });
 });
 
+it('a run that fails tells the page what the server said beside the message', async () => {
+  const run = (...stream: unknown[]) => createAgUiClient({ url: '/run', families: [], fetch: scriptAgent(wire(...stream)).fetch }).run(REQUEST);
+  const metadata = { 'reports.limit': 5, 'reports.isFinal': true };
+  expect((await run(STARTED, { type: 'RUN_ERROR', message: 'That was the last one.', code: 'LIMIT', metadata })).failure).toEqual({ kind: 'run-error', message: 'That was the last one.', code: 'LIMIT', metadata });
+  expect((await run(STARTED, { type: 'RUN_ERROR', message: 'no' })).failure).toEqual({ kind: 'run-error', message: 'no' });
+});
+
 describe('a server that does not stream', () => {
   const answer = (body: BodyInit | null, init: ResponseInit) =>
     createAgUiClient({ url: '/run', families: [], fetch: () => Promise.resolve(new Response(body, init)) }).run(REQUEST);

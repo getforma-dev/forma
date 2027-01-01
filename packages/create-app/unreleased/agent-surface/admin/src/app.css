@@ -1,0 +1,102 @@
+/* Your own look. The agent's screen takes its colours from these five names and its font from the page.
+   `basic.css` is all in the cascade layer `a2ui`, so a rule here wins without `!important`. */
+:root {
+  color-scheme: light dark;
+  /* Each for a light page, and then for a dark one. */
+  --bg: light-dark(#f7f6f2, #15171a);
+  --fg: light-dark(#1d1c1a, #ecebe7);
+  --muted: light-dark(#625e57, #a5a29b);
+  --accent: light-dark(#1b6b58, #74d6b6);
+  --border: light-dark(#d9d5cb, #30343a);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+main {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 56rem;
+  margin: 0 auto;
+  padding: 2.5rem 1.25rem;
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.75rem;
+}
+
+/* The screen and the conversation side by side, where there is room for both. */
+@media (min-width: 46rem) {
+  main {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+
+  h1 {
+    grid-column: 1 / -1;
+  }
+}
+
+/* A component that the agent drew has its id from `agent.rs`, and takes a rule like anything else. */
+[data-a2ui-id="each"] {
+  font-size: 2rem;
+  font-weight: 650;
+}
+
+.talk,
+.talk ol {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.talk li {
+  max-width: 85%;
+  padding: 0.5rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.talk li.user {
+  justify-self: end;
+  background: var(--accent);
+  color: var(--bg);
+}
+
+.talk p,
+.talk label {
+  margin: 0;
+  color: var(--muted);
+}
+
+.talk :empty:not(input) {
+  display: none;
+}
+
+.talk form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+}
+
+.talk label {
+  grid-column: 1 / -1;
+}
+
+.talk input,
+.talk button {
+  padding: 0.55rem 0.85rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}

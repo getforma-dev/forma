@@ -76,7 +76,7 @@ export function replay(recording: Recording, host: Element, { catalogs, ...optio
     clear();
     [position, clock] = [0, start];
     const live = engine = engineFor(catalogs, { ...(locale !== undefined && { locale }), ...(timeZone !== undefined && { timeZone }), now: () => new Date(clock) });
-    views = renderSurfaces(live, placeFor, { ...options, label: options.label ?? (id => labels.get(id) ?? 'Assistant') });
+    views = renderSurfaces(live, placeFor, { label: 'Assistant', labelOf: options.label === undefined ? id => labels.get(id) : undefined, ...options });
     act(live, before);
     for (let to = 1; to <= next; to += 1) if (to === next || isEnd(to)) take(live, to);
   };

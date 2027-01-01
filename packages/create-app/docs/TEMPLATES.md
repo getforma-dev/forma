@@ -117,3 +117,30 @@ Verified by: `scripts/template-lock-seeds.test.mjs`,
 `scripts/release-template-lock.test.mjs`, `scripts/candidate-scaffold.test.mjs`,
 `scripts/n8-size-start.test.mjs` and the native-router case in
 `tests/scaffold.test.ts`.
+
+## A starter that is not offered yet: `agent-surface`
+
+`unreleased/agent-surface/` is a fourth starter: a page whose first response shows a screen that an agent drew, on
+`@getforma/a2ui`, `@getforma/ag-ui`, `forma-a2ui` and `forma-ag-ui`. Those four are not published, so no project
+could install it. It is therefore in no list: `TEMPLATES` does not name it, `--help` and the picker do not show it,
+and the package that goes to npm does not hold it, because `files` names `templates/` and not `unreleased/`.
+
+Until the first release of the four (FORMA-537) one check holds it: `e2e/agent-ui/starter.test.mjs` copies the folder
+into an empty one outside of the repository with this package's own functions, gives it the packed archives of this
+tree in place of a registry, and installs, builds, serves and uses it in a browser.
+
+To offer it, with FORMA-537:
+
+1. Move the folder: `git mv packages/create-app/unreleased/agent-surface packages/create-app/templates/agent-surface`.
+2. Name it in `src/scaffold.ts`: `'agent-surface'` in `TEMPLATES`, and one entry in `TEMPLATE_INFO`, which is what
+   the picker and `--help` say of it.
+3. Give it what only published versions can have: `admin/package-lock.json`, `Cargo.lock`, and its name in
+   `template-lock-seeds.json`. The manifests already ask for the versions `=0.1.0` and `=3.2.0`: set the ones
+   that are released.
+4. Point the two paths at the new place: `STARTER` in `e2e/agent-ui/starter.mjs`, and the `#[path]` of `mod model`
+   in the two servers of `examples/agent-ui`. The check then takes the starter from `create-app` itself.
+
+Every test of `describe.each(TEMPLATES)` holds for it from that moment. It was written to them: `_gitignore` and
+`_npmrc`, loopback only, `FORMA_PORT` and `FORMA_LISTENING`, a typed page whose `PageResponse` is sent as it is,
+`--strict`, the worker off, and `npm ci` in its README.
+

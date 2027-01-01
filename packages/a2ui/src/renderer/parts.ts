@@ -41,6 +41,8 @@ export interface ComponentPlace {
   readonly at: number;
   readonly allowedParents?: readonly string[];
   readonly allowedChildren?: readonly string[];
+  /** Its children stand where HTML takes no block, as in a `button`: `RenderContext.phrasing` is true in them. */
+  readonly phrasing?: boolean;
   /** A component written by hand. */
   readonly impl?: ComponentImplementation;
 }

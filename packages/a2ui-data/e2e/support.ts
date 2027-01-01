@@ -12,28 +12,30 @@ export const ENTRIES = (JSON.parse(readFileSync(resolve(PACKAGE, 'gallery/galler
 export const PAGES = [...new Set(ENTRIES.map(({ page }) => page))];
 
 type File = { readonly type: string; readonly body: string | Buffer; readonly headers?: Record<string, string> } | undefined;
-async function answer(page: Page, first?: string): Promise<void> {
+async function answer(page: Page, first?: string, policy = POLICY as string, entries?: readonly Entry[]): Promise<void> {
   await page.route('**/*', async route => {
-    const { origin, pathname } = new URL(route.request().url());
+    const { origin, pathname, protocol } = new URL(route.request().url());
+    if (protocol === 'blob:') return route.continue();
     if (origin !== HERE) return route.fulfill({ status: 404, body: '' });
-    if (pathname === '/' && first !== undefined) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': POLICY as string }, body: first });
+    if (pathname === '/' && first !== undefined) return route.fulfill({ contentType: 'text/html; charset=utf-8', headers: { 'content-security-policy': policy }, body: first });
+    if (pathname === '/gallery.json' && entries) return route.fulfill({ json: { entries } });
     const file = await fileAt(pathname) as File;
     return file === undefined ? route.fulfill({ status: 404, body: '' }) : route.fulfill({ contentType: file.type, body: file.body, headers: file.headers ?? {} });
   });
 }
 
-/** Opens the gallery with these settings, and waits until every surface of it is drawn. What goes wrong on the page is in `problems`. */
-export async function openGallery(page: Page, problems: string[], settings = ''): Promise<void> {
+/** Opens the gallery with these settings, and waits until every surface of it is drawn. What goes wrong on the page is in `problems`. `entries` stand in place of the gallery's own. */
+export async function openGallery(page: Page, problems: string[], settings = '', entries?: readonly Entry[]): Promise<void> {
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
   page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') problems.push(`console: ${message.text()}`); });
-  await answer(page);
+  await answer(page, undefined, undefined, entries);
   await page.goto(`${HERE}/?${settings}`);
   await page.waitForSelector('html[data-ready]');
 }
 
-/** Opens a page that holds only what a server wrote, with the two stylesheets, and no script. */
-export async function openServed(page: Page, html: string): Promise<void> {
-  await answer(page, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Served</title><link rel="stylesheet" href="/basic.css"><link rel="stylesheet" href="/data.css"><link rel="stylesheet" href="/gallery.css"><body><main>${html}</main>`);
+/** Opens a page that holds only what a server wrote, with the two stylesheets, and no script. `policy` is the page's, in place of the gallery's. */
+export async function openServed(page: Page, html: string, policy?: string): Promise<void> {
+  await answer(page, `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Served</title><link rel="stylesheet" href="/basic.css"><link rel="stylesheet" href="/data.css"><link rel="stylesheet" href="/gallery.css"><body><main>${html}</main>`, policy);
   await page.goto(HERE);
 }
 

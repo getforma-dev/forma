@@ -1,6 +1,7 @@
 // A surface that goes takes everything with it.
 import type { Rig } from './pages/rig.js';
 import { expect, test } from './support/page.js';
+import { chromeSession } from './support/engine.js';
 declare const rig: Rig;
 declare global { var gone: WeakRef<Element>[]; var kept: ReturnType<Rig['draw']>[] }
 
@@ -71,9 +72,39 @@ for (const end of ENDS) test(`no listener or effect is left after teardown: ${en
   });
 
   // And nothing on the page remembers the elements.
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('HeapProfiler.collectGarbage');
   expect(await page.evaluate(() => globalThis.gone.map(each => each.deref()?.nodeName ?? null))).toEqual([null, null]);
+});
+
+// Chromium tells of the focus that goes while an element is being removed, and then the data may change under the removal.
+for (const end of ['dispose', 'the owner ends'] as const) test(`every surface leaves the page when the focus is on a radio button and the row of that button goes as the focus does: ${end}`, async ({ page, browserName }) => {
+  const seen = await page.evaluate(async end => {
+    const { core, messages } = rig;
+    const set = rig.stage();
+    const { views, endOwner } = core.createRoot(endOwner => ({ views: rig.renderSurfaces(set.processor, set.host), endOwner }));
+    const options = ['one', 'two', 'three'].map(value => ({ label: value, value }));
+    for (const id of ['a', 'b']) set.send(messages.create({ catalogId: rig.basicCatalog.id, dataModel: { rows: [{ chosen: ['two'] }, { chosen: ['one'] }] }, components: [
+      { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'ChoicePicker', label: 'One', options, value: { '@path': 'chosen' } }] }, id));
+    await new Promise(resolve => setTimeout(resolve));
+    const radio = set.host.querySelector<HTMLElement>('[type=radio]:checked')!;
+    radio.focus();
+    const before = [document.activeElement === radio, set.host.querySelectorAll('.a2ui-surface').length, set.host.querySelectorAll('[type=radio]').length];
+    const data = ['a', 'b'].map(id => set.processor.surface(id)!.dataModel);
+    let told = 0;
+    set.host.addEventListener('focusout', () => {
+      told++;
+      for (const each of data) each.set('/rows', []);
+    });
+    let thrown = '';
+    try {
+      if (end === 'dispose') views.dispose();
+      else endOwner();
+    } catch (error) { thrown = String(error); }
+    await new Promise(resolve => setTimeout(resolve));
+    return { before, told, thrown, surfaces: set.host.querySelectorAll('.a2ui-surface').length, radios: set.host.querySelectorAll('[type=radio]').length, subscriptions: set.processor.activeSubscriptions(), codes: set.codes(), errors: rig.errors };
+  }, end);
+  expect(seen).toEqual({ before: [true, 2, 12], told: browserName === 'chromium' ? 1 : 0, thrown: '', surfaces: 0, radios: 0, subscriptions: 0, codes: [], errors: [] });
 });
 
 test('rows that leave let go of their data, and their elements, while the surface lives', async ({ page }) => {
@@ -90,7 +121,7 @@ test('rows that leave let go of their data, and their elements, while the surfac
     return steps;
   });
   expect(seen).toEqual([101, 2, 0]);
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('HeapProfiler.collectGarbage');
   expect(await page.evaluate(() => globalThis.gone.filter(each => each.deref()).length)).toBe(0);
 });
@@ -117,7 +148,7 @@ test('a child that the agent no longer names is let go of while the surface live
     set.send(messages.components([{ id: 'root', component: 'Column', children: ['card', 'press', 'stays'] }, { id: 'card', component: 'Card', child: 'new' }, { id: 'press', component: 'Button', child: 'new', action: { event: { name: 'go' } } }, text('new')]));
   });
   expect(await page.locator('[data-a2ui-id]').evaluateAll(all => all.map(each => each.getAttribute('data-a2ui-id')))).toEqual(['root', 'card', 'new', 'press', 'new', 'stays']);
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);
@@ -141,7 +172,7 @@ test('the last surface of a page is let go of when it is deleted, with what was 
     set!.send(rig.messages.components([{ id: 'root', component: 'Text', text: 'x' }]));
   });
   await page.evaluate(() => { globalThis.kept[0]!.send(rig.messages.remove()); });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await expect.poll(async () => {
     await session.send('HeapProfiler.collectGarbage');
     return page.evaluate(() => globalThis.gone.filter(each => each.deref()).length);

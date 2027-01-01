@@ -68,7 +68,9 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.e2e.json",
     "test": "vitest run",
-    "test:browser": "playwright test",
+    "test:browser": "playwright test --project=chromium --project=chromium-development",
+    "test:engines": "playwright test",
+    "test:engines:differ": "playwright test --config playwright.engines.config.ts",
     "test:pixels": "playwright test --config playwright.pixels.config.ts",
     "gallery": "node gallery/serve.mjs",
     "check:pack": "publint && attw --pack . --profile esm-only --exclude-entrypoints ./basic.css ./views.json"

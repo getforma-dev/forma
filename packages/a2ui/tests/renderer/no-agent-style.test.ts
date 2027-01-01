@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import { basicCatalog, createBasicCatalog, richText } from '../../src/basic.js';
+import { basicCatalog, createBasicCatalog, plainText } from '../../src/basic.js';
 import { MessageProcessor, renderSurfaces, type ComponentImplementation } from '../../src/index.js';
 import { optionsFor } from './options.js';
 
@@ -41,7 +41,7 @@ afterEach(() => document.body.replaceChildren());
 it('no string from a message reaches a style attribute or a class name', () => {
   const count = { made: 0 };
   let drawn = 0, asText = 0, asAttribute = 0;
-  for (const catalog of [basicCatalog, createBasicCatalog({ components: { Text: { impl: richText } } })]) {
+  for (const catalog of [basicCatalog, createBasicCatalog({ components: { Text: { impl: plainText } } })]) {
     for (const entry of entries) {
       for (const messages of [entry.messages, ...Object.values(WAYS).map(way => entry.messages.map(message => poison(message, '', way, count) as Entry['messages'][number]))]) {
         const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog], ...optionsFor('permissive') });

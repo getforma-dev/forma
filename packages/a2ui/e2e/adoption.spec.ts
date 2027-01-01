@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test';
 import type { Counts, Rig } from './pages/rig.js';
 import { CDN, HERE, POLICY, expect, test } from './support/page.js';
 import { arrive, start, write } from './support/served.js';
+import { chromeSession, pressGivesFocus } from './support/engine.js';
 declare const rig: Rig;
 declare global { var taken: ReturnType<Rig['take']>; var served: Element }
 
@@ -160,6 +161,39 @@ test('every server node is the same object after adoption', async ({ page }) => 
   expect(await shown(page, 'other')).toBe('Third');
 });
 
+test('a component that an update left behind is not drawn, and the next update finds it as on a page that was never loaded again', async ({ page }) => {
+  const root = (...children: string[]): object => ({ id: 'root', component: 'Column', children });
+  const rest = [
+    { id: 'name', component: 'Text', text: 'Ines' },
+    { id: 'line', component: 'Row', children: ['phone'] }, { id: 'phone', component: 'Text', text: '+1 555 0177' },
+    { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'Text', text: at('n') },
+  ];
+  const dataModel = { rows: [{ n: 'one' }, { n: 'two' }] };
+  // What the server has after the update that took the line and the list off.
+  await arrive(page, await write(page, [[paint({ dataModel, components: [root('name'), ...rest] })]]));
+  await page.evaluate(() => {
+    // As an application has it, where the end of a run reports what is missing.
+    globalThis.taken = rig.take(undefined, {}, { validation: { ...rig.STRICT_VALIDATION, allowMissingRoot: true, allowDanglingReferences: true, allowOrphanComponents: true } });
+  });
+  expect(await page.evaluate(() => [taken.served, taken.kept() === taken.nodes, rig.errors])).toEqual([[{ surfaceId: 's' }], true, []]);
+  expect(await shown(page)).toBe('Ines');
+  const seen = await page.evaluate(([before, less, more]) => {
+    const { components } = rig.messages;
+    const never = rig.draw(before);
+    never.send(components([less]));
+    const texts = (): (string | null | undefined)[] => [taken.view('s')?.element.querySelector('.a2ui-surface-content')?.textContent, never.view.element.querySelector('.a2ui-surface-content')?.textContent].map(text => text?.replaceAll('\u200b', ''));
+    const steps = [texts()];
+    // The end of a run says nothing of what was left behind. The next update names it again.
+    for (const processor of [taken.processor, never.processor]) processor.complete();
+    taken.send(components([more]));
+    never.send(components([more]));
+    for (const processor of [taken.processor, never.processor]) processor.complete();
+    steps.push(texts());
+    return { steps, reports: [taken.codes(), never.codes()] };
+  }, [{ dataModel, components: [root('name', 'line', 'list'), ...rest] }, root('name'), root('list', 'line', 'name')] as [Record<string, unknown>, Record<string, unknown>, Record<string, unknown>]);
+  expect(seen).toEqual({ steps: [['Ines', 'Ines'], ['onetwo+1 555 0177Ines', 'onetwo+1 555 0177Ines']], reports: [[], []] });
+});
+
 test('text typed before the scripts load is kept, with the focus and the caret', async ({ page }) => {
   await arrive(page, await write(page, [[ORDERS]]), { script: false });
   await page.getByLabel('Note').click();
@@ -221,7 +255,7 @@ for (const [name, press] of Object.entries({
   await expect(note).toHaveValue('from the agent');
 });
 
-test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group, a select and a date', async ({ page }) => {
+test('what a person chose before the scripts load is chosen again: a check box, a slider, a text area, check boxes of a group, a select and a date', async ({ page, browserName }) => {
   const form = paint({
     dataModel: { agree: false, level: 3, story: 'Once', many: ['x'], drink: 'tea', day: '' },
     components: [
@@ -251,14 +285,17 @@ test('what a person chose before the scripts load is chosen again: a check box, 
     fields: [...document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('input, textarea, select')].map(field => ((field as HTMLInputElement).type === 'checkbox' ? (field as HTMLInputElement).checked : field.value)),
   }));
   // The date is written in the form that the page works out for it, which it knows only when it has taken over.
-  expect(seen.data).toEqual({ agree: true, level: 3.2, story: 'Once upon a time', many: ['y'], drink: 'cake', day: '2026-03-05' });
-  expect(seen.fields).toEqual([true, '3.2', 'Once upon a time', false, true, 'cake', '2026-03-05']);
+  // Two presses of an arrow key before the page ran: a hundredth of the range each, and in Firefox a whole number each,
+  // which is its own way with a slider without steps until the page moves it (Slider.tsx).
+  const level = browserName === 'firefox' ? 5 : 3.2;
+  expect(seen.data).toEqual({ agree: true, level, story: 'Once upon a time', many: ['y'], drink: 'cake', day: '2026-03-05' });
+  expect(seen.fields).toEqual([true, String(level), 'Once upon a time', false, true, 'cake', '2026-03-05']);
   // Each field is the one that the person used. Only the text of the text area is another node: core writes that anew.
   expect(seen.left).toEqual(['#text Once']);
   expect(over.first).toMatchObject({ created: 1, removed: 1, moved: 0 });
 });
 
-test('the radio button that a person chose before the scripts load is the one that is checked', async ({ page }) => {
+test('the radio button that a person chose before the scripts load is the one that is checked', async ({ page, browserName }) => {
   const pick = paint({
     dataModel: { pick: ['a'] },
     components: [{ id: 'root', component: 'ChoicePicker', label: 'Pick', variant: 'mutuallyExclusive', options: [{ label: 'A', value: 'a' }, { label: 'B', value: 'b' }, { label: 'C', value: 'c' }], value: at('/pick') }],
@@ -274,9 +311,11 @@ test('the radio button that a person chose before the scripts load is the one th
   // Only the button that the person chose is chosen again. The one that they left would write an empty choice first.
   expect(written).toMatchObject({ written: ['["b"]'], first: { created: 0, removed: 0, moved: 0, texts: 0 }, kept: true, served: [{ surfaceId: 's' }], errors: [] });
   const seen = (): Promise<unknown> => page.evaluate(() => [[...document.querySelectorAll<HTMLInputElement>('input')].map(({ checked }) => checked), taken.processor.surface('s')!.dataModel.get('/pick'), document.activeElement?.getAttribute('data-key')]);
-  expect(await seen()).toEqual([[false, true, false], ['b'], 'b']);
+  // Where the person is: on the button that they pressed, but in Safari on macOS, where a press gives a button no focus.
+  const on = (key: string): string | null => (pressGivesFocus(browserName) ? key : null);
+  expect(await seen()).toEqual([[false, true, false], ['b'], on('b')]);
   await page.getByLabel('C', { exact: true }).check();
-  expect(await seen()).toEqual([[false, false, true], ['c'], 'c']);
+  expect(await seen()).toEqual([[false, false, true], ['c'], on('c')]);
 });
 
 test('a field that nobody touched is no answer, also where the browser shows another value than the agent sent', async ({ page }) => {
@@ -340,7 +379,7 @@ test('an edit is entered again when the page has taken over: the component knows
 
 test('an input method that is under way is cut when the page takes over: what it had composed stays as text, and the next key starts anew', async ({ page }) => {
   await arrive(page, await write(page, [[ORDERS]]), { script: false });
-  const keys = await page.context().newCDPSession(page);
+  const keys = await chromeSession(page);
   await page.getByLabel('Note').click();
   await page.keyboard.type('ab');
   await keys.send('Input.imeSetComposition', { text: 'にほ', selectionStart: 2, selectionEnd: 2 });
@@ -578,6 +617,29 @@ test.describe('the page draws with other settings than the server', () => {
     const over = await takeOver(page, { label: 'Orders desk' });
     expect(over).toMatchObject({ first: dom({ attributes: 1, created: 1, removed: 1 }), served: [{ surfaceId: 's' }], kept: over.nodes - 1 });
     expect(await page.evaluate(() => [document.querySelector('section')!.getAttribute('aria-label'), document.querySelector('.a2ui-surface-label')!.textContent, taken.left()])).toEqual(['Orders desk', 'Orders desk', ['#text Server\'s word']]);
+  });
+
+  test('two surfaces have the labels that both sides say for each, and where the server had one for all the page writes its own', async ({ page }) => {
+    const screen = (id: string): object => paint({ components: [{ id: 'root', component: 'Text', text: `Surface ${id}` }] }, id);
+    const take = (): Promise<unknown> => page.evaluate(() => {
+      globalThis.taken = rig.take(undefined, { label: 'Assistant', labelOf: id => (id === 'plan' ? 'Your plan' : undefined) });
+      return { first: taken.first, served: taken.served, errors: rig.errors };
+    });
+    const served = [{ surfaceId: 'orders' }, { surfaceId: 'plan' }];
+    const areTwoRegions = async (): Promise<void> => {
+      await expect(page.getByRole('region')).toHaveCount(2);
+      for (const [name, text] of [['Assistant', 'Surface orders'], ['Your plan', 'Surface plan']]) await expect(page.getByRole('region', { name, exact: true })).toHaveText(new RegExp(`^${name}${text}`));
+    };
+    const [orders, plan, same] = [await write(page, [[screen('orders')]]), await write(page, [[screen('plan')]], { label: 'Your plan' }), await write(page, [[screen('plan')]])];
+    await arrive(page, orders + plan);
+    await areTwoRegions();
+    expect(await take()).toEqual({ first: dom(), served, errors: [] });
+    await areTwoRegions();
+    // The nodes of a server that does not know the label are taken over all the same.
+    await arrive(page, orders + same);
+    await expect(page.getByRole('region', { name: 'Assistant', exact: true })).toHaveCount(2);
+    expect(await take()).toEqual({ first: dom({ attributes: 1, created: 1, removed: 1 }), served, errors: [] });
+    await areTwoRegions();
   });
 });
 
@@ -859,9 +921,12 @@ test('where a person was before the scripts load is known afterwards: the field 
   await style();
   await page.getByLabel('Story').fill(lines);
   await page.evaluate(async () => {
+    const frames = (): Promise<unknown> => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
     document.querySelector('textarea')!.setSelectionRange(3, 5);
+    // Firefox brings the selection into view with the next frame. The person scrolls away from it after that.
+    await frames();
     for (const [index, box] of document.querySelectorAll('.a2ui-list, textarea').entries()) box.scrollTop = 150 + index;
-    await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+    await frames();
   });
   await start(page);
   // A component that the page makes may measure what is around it, while the field has the server's text.
@@ -873,6 +938,8 @@ test('where a person was before the scripts load is known afterwards: the field 
     const [story] = document.querySelectorAll('textarea');
     return [document.activeElement === story, story!.selectionStart, story!.selectionEnd, ...[...document.querySelectorAll('.a2ui-list, textarea')].map(({ scrollTop }) => scrollTop)];
   });
+  // When a selection is set again, Firefox brings it into view a moment later. Here the caret is far from where the
+  // person scrolled to, and they stay there.
   const there = [true, 3, 5, 150, 151, 152];
   expect(await where()).toEqual(there);
   await page.evaluate(paint => {

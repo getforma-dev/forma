@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import type { Locator, Page } from '@playwright/test';
 import { rawSchemas } from '../../../../scripts/agent-ui-codegen/a2ui-corpus.mjs';
 import type { Rules } from '../../../../scripts/agent-ui-profile.mjs';
+import { readMarkdown, type MarkdownElement } from '../../src/basic/markdown.js';
 import { isFields, LABELS, onlyKeys, type Case, type Fields } from '../../tests/conformance/suites.js';
 import type { ConformancePage, Outcome, Outline, Setup } from '../pages/conformance.js';
 import { audit, toldOf } from './accessibility.js';
@@ -41,7 +42,7 @@ const list = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 const createdIn = (messages: unknown): Fields[] => [messages].flat().flatMap(message => (isFields(message) && isFields(message.createSurface) ? [message.createSurface] : []));
 
 /** Opens a page with the catalogs of the case. An id that nobody declares stands for the Basic Catalog, and `catalogPaths` names that one alone. */
-async function start(page: Page, problems: string[], testCase: Case, messages: unknown[], rules: Rules | undefined, rich = false): Promise<void> {
+async function start(page: Page, problems: string[], testCase: Case, messages: unknown[], rules: Rules | undefined): Promise<void> {
   const documents = list(testCase.catalogs).filter(isFields);
   const named = messages.flatMap(createdIn).flatMap(({ catalogId }) => (typeof catalogId === 'string' ? [catalogId] : []));
   if (testCase.catalogPaths !== undefined) {
@@ -50,7 +51,7 @@ async function start(page: Page, problems: string[], testCase: Case, messages: u
   }
   const basic = [...new Set(named)].filter(id => !documents.some(({ catalogId }) => catalogId === id));
   await open(page, 'conformance.ts', problems, 'production', MEDIA);
-  await page.evaluate((setup: Setup) => { conformance.current = conformance.start(setup); }, { basic, documents, rules, mediaOrigins: [MEDIA], rich });
+  await page.evaluate((setup: Setup) => { conformance.current = conformance.start(setup); }, { basic, documents, rules, mediaOrigins: [MEDIA] });
 }
 
 /** Does something on the page, and says what came of it. */
@@ -156,12 +157,16 @@ async function enter(page: Page, surfaceId: string, targetNode: string, value: u
   throw new Error(`${targetNode} is a ${type}, which takes no input`);
 }
 
+/** The words of a text that was read as Markdown, as a browser gives the text of its elements. */
+const wordsOf = (nodes: MarkdownElement['nodes']): string => nodes.map(node => (typeof node === 'string' ? node : wordsOf(node.nodes))).join('');
+
 function assertView(expected: unknown, actual: Outline | null | undefined, parent: Outline | undefined, at: string): void {
   assert(isFields(expected), `${at}: an expected node is an object`);
   assert(actual, `${at}: ${String(expected.id)} is missing`);
   assert.deepEqual([actual.id, actual.state], [expected.id, expected.state ?? 'resolved'], `${at}: id and state`);
   if (expected.type !== undefined) assert.equal(actual.type, expected.type, `${at}: type`);
-  if (expected.text !== undefined) assert.equal(actual.text, expected.text, `${at}: text`);
+  // A case names the text of a Text as it was sent, `### Sign in`. The page draws that as a heading, so its words are held.
+  if (expected.text !== undefined) assert.equal(actual.text, actual.type === 'Text' ? wordsOf(readMarkdown(String(expected.text), () => {})) : expected.text, `${at}: text`);
   for (const name of ['url', 'name', 'axis'] as const) if (expected[name] !== undefined) assert.equal(actual.shown?.[name], expected[name], `${at}: ${name}`);
   assertControl(expected, actual, at);
   if (expected.occupiesLayout !== undefined) {
@@ -294,7 +299,7 @@ async function renderMarkdown(page: Page, testCase: Case, rules?: Rules): Promis
   onlyKeys(testCase, [...LABELS, 'markdown', 'expectVisibleText', 'expectPresent', 'expectAbsent'], 'the case');
   const problems: string[] = [];
   const create = { version: '1.0', createSurface: { surfaceId: 's', catalogId: 'basic', components: [{ id: 'root', component: 'Text', text: testCase.markdown }] } };
-  await start(page, problems, testCase, [create], rules, true);
+  await start(page, problems, testCase, [create], rules);
   const { reports, errors } = await step(page, 's', [], () => page.evaluate(message => conformance.current!.send(message), create));
   const text = page.locator('[data-a2ui-id=root]');
   assert.equal((await text.innerText()).replace(/\s+/g, ' ').trim(), testCase.expectVisibleText, 'the visible text');

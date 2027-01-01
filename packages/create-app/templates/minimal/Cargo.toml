@@ -1,5 +1,5 @@
 [package]
-name = "{{PROJECT_NAME}}"
+name = "__PROJECT_NAME__"
 version = "0.1.0"
 edition = "2021"
 # Preserve the consumer floor. Resolver 3 is cargo's MSRV-aware resolver (Cargo

@@ -21,8 +21,10 @@ describe('what a page pays for', () => {
 
   it('text(), steps() and activities() together stay under the line of the byte plan', async () => {
     const { gzip } = measure(await page(`${DRAWS}, steps, selectSteps`));
-    // Section 9 of docs/design/agent-ui/ARCHITECTURE.md. Below 5,000 the page would not have its families.
-    expect(gzip).toBeLessThanOrEqual(9_800);
+    // Section 9 of docs/design/agent-ui/ARCHITECTURE.md. Below 5,000 the page would not have its families. It was 9,800
+    // while a page put these parts together itself. A page of `conversation` has them in its own measure, so this line
+    // is for the few that do not, and a failure that says more is worth 100 bytes to them (FORMA-615).
+    expect(gzip).toBeLessThanOrEqual(9_900);
     expect(gzip).toBeGreaterThan(5_000);
   });
 });

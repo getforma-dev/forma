@@ -24,7 +24,7 @@ use tokio::time::{sleep, timeout};
 use crate::audit::{Audit, RunAudit, Whose};
 use crate::channel::{ChannelError, ChannelSink, RunStream};
 use crate::input::parse_input;
-use crate::limits::{Gate, Lease, Limits, RunBudget, Slot};
+use crate::limits::{Gate, Lease, Limits, Refusal, RunBudget, Slot};
 use crate::record::{Open, Place, Record, ThreadSink, SAVE_TIME};
 use crate::replay;
 use crate::run::{Run, RunError, RunIds, Sink};
@@ -508,11 +508,11 @@ impl<O: Owner> RunRequest<O> {
         owner: O,
         headers: &HeaderMap,
         body: Body,
-    ) -> Result<Self, Rejection> {
+    ) -> Result<Self, Refusal> {
         let limits = &endpoint.limits;
         let key = owner.owner_key();
         if key.is_empty() {
-            return Err(Rejection::NoOwner);
+            return Err(Rejection::NoOwner.into());
         }
         endpoint.gate.request(&key, limits)?;
         let body = read(body, headers, limits).await?;
@@ -568,7 +568,7 @@ impl<O: Owner> RunRequest<O> {
         };
         if is_replay {
             if thread.has_run(&ids.run_id) {
-                return Err(Rejection::RunIdUsed);
+                return Err(Rejection::RunIdUsed.into());
             }
             // The policy still says what the application hears of the page.
             request.messages.clear();
@@ -592,7 +592,7 @@ impl<O: Owner> RunRequest<O> {
             run_id: ids.run_id.clone(),
             history: thread.entries().to_vec(),
             asked: None,
-            results: Vec::new(),
+            brought: Vec::new(),
             page_tools: admitted.page_tools,
             state: admitted.state,
             context: admitted.context,
@@ -639,16 +639,13 @@ impl<O: Owner> RunRequest<O> {
             asked = None;
             admitted.messages.clear();
         }
-        let mut brought = Vec::new();
-        let mut results = Vec::new();
-        for message in &admitted.messages {
-            brought.extend(id_of(message).map(str::to_owned));
-            if let Message::Tool(result) = message {
-                results.push(result.id.clone());
-            }
-        }
+        let ids_of = admitted.messages.iter().filter_map(id_of);
+        let brought: Vec<String> = ids_of.map(str::to_owned).collect();
         let messages = std::mem::take(&mut admitted.messages);
         thread.begin(&ids.run_id, messages)?;
+        if asks_again && !follows_last {
+            thread.asked_again();
+        }
         let own = if asks_again { own } else { Vec::new() };
         let head = if is_behind {
             replay::snapshots(&thread, own, &brought, &named, state_is_servers)
@@ -658,7 +655,7 @@ impl<O: Owner> RunRequest<O> {
         // To ask again costs nothing, and the page could not go on without it.
         if let Some(budget) = endpoint.budget.as_ref().filter(|_| !asks_again) {
             if !budget.allow(&key, &ids.thread_id).await {
-                return Err(Rejection::BudgetSpent);
+                return Err(Rejection::BudgetSpent.into());
             }
         }
         let dropped = dropped_value(&admitted.dropped);
@@ -666,7 +663,7 @@ impl<O: Owner> RunRequest<O> {
             owner,
             input: TrustedInput {
                 asked,
-                results,
+                brought,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
                 audit: endpoint
@@ -966,7 +963,7 @@ impl<O> RunRequest<O> {
                     }
                     if !asks_again.is_empty() {
                         // On an error the run is dropped, which ends the stream.
-                        let _ = run.interrupt(asks_again).await;
+                        let _ = run.ask_again(asks_again).await;
                         return;
                     }
                     work(input, run).await;
@@ -1061,6 +1058,15 @@ async fn read(body: Body, headers: &HeaderMap, limits: &Limits) -> Result<Vec<u8
     timeout(limits.body_time, whole)
         .await
         .unwrap_or(Err(Rejection::BodyTooSlow))
+}
+
+impl IntoResponse for Refusal {
+    fn into_response(self) -> Response {
+        let after = self
+            .wait
+            .map(|wait| [(header::RETRY_AFTER, wait.to_string())]);
+        (after, self.rejection).into_response()
+    }
 }
 
 impl IntoResponse for Rejection {

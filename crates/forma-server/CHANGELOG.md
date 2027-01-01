@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- FORMA-596: `RenderCtx::with_dir` sets `<html dir>`, for a page that is written
+  from the right. Additive: a page that sets none keeps every byte, whatever its
+  language is. In a navigation group the full document takes the one direction
+  that its owners name, and two different ones are refused (`RENDER-601`).
+
 - FORMA-512: a place in a page, and the language of the document. Additive: a
   page whose handler names neither keeps every byte.
   `RenderCtx::with_place(name, RawHtml)` puts reviewed markup into the one

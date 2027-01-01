@@ -4,7 +4,8 @@
 //! An application has records: what a query returns. A `Table`, a chart and a `Figure` of that catalog are bound to
 //! one object in the data that says what it is, with its headings and units beside the numbers. [`Dataset`] makes that
 //! object from records, and [`Figure`] the one for a single number. Neither is a component: place what they give in
-//! the data of a surface, and bind a component to the path.
+//! the data of a surface, and bind a component to the path. The components are `Table` and `Figure` of the module `data`,
+//! with the feature of that name: `data::Figure` is what a person sees, and [`Figure`] here the numbers that it shows.
 //!
 //! ```
 //! use forma_a2ui::dataset::{Column, Dataset, Order};
@@ -763,7 +764,7 @@ pub enum Good {
 }
 
 /// One number that matters, with the number of the period before, as the data of a surface holds it for the
-/// component `Figure` of the catalog "Forma Data". The page works out the change, so it cannot disagree with the
+/// component `Figure` of the catalog "Forma Data" (`data::Figure`). The page works out the change, so it cannot disagree with the
 /// two numbers.
 ///
 /// ```

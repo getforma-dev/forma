@@ -16,9 +16,11 @@ use serde_json::{Map, Value};
 use super::accessibility::{attributes_of, settings_of, Named};
 use super::address::Media;
 use super::settings::{Declared, Source};
+use super::text::{self, Drawn};
 use super::views::{Compiled, Facts, Given, View, Views, CONTROL};
 use super::RenderError;
 use crate::check::Scope;
+use crate::dataset::CATALOG_ID;
 use crate::eval::{
     derive, evaluate_checks, fit_with_children, is_longer, resolve_dynamic, units, Budget,
     Evaluation, Field, Resolved,
@@ -75,6 +77,8 @@ struct Placed<'p> {
     /// What every DOM id in it starts with.
     way: &'p str,
     depth: usize,
+    /// HTML takes no block in it: its view says so of its children, or one around it does.
+    phrasing: bool,
 }
 
 /// The values that a view is given, and what names the components of each child position in a row of a list.
@@ -153,7 +157,7 @@ fn read_at<'v>(root: &'v Value, names: impl Iterator<Item = Cow<'v, str>>) -> Op
     for name in names {
         found = match found {
             Value::Object(members) => members.get(name.as_ref())?,
-            Value::Array(items) => items.get(crate::data::index(&name)?)?,
+            Value::Array(items) => items.get(crate::data_model::index(&name)?)?,
             _ => return None,
         };
     }
@@ -327,12 +331,14 @@ impl<'a> Drawing<'a> {
         if way.len() > MAX_PATH {
             return Err(self.too_large());
         }
+        let is_phrasing = parent.is_some_and(|parent| parent.phrasing);
         let placed = Placed {
             parent,
             id,
             row,
             way: &way,
             depth,
+            phrasing: is_phrasing || matches!(view, View::Compiled(compiled) if compiled.phrasing),
         };
         let evaluation = Evaluation {
             data: self.data,
@@ -369,10 +375,36 @@ impl<'a> Drawing<'a> {
             return walked.map_err(|error| self.blame(id, error));
         };
 
-        let (props, found) = self.props(compiled, component, &evaluation, &way)?;
-        // Basic's own: every component has a weight, and no view draws it.
+        let (mut props, found) = self.props(compiled, component, &evaluation, &way)?;
+        // A text that is read as Markdown is one text in its place, or elements there.
+        let mut read = Vec::new();
+        for (name, slots) in &compiled.markdown {
+            let text = props.get(name).and_then(Value::as_str).unwrap_or_default();
+            match text::drawn(text, is_phrasing, self.budget).ok_or_else(|| self.too_large())? {
+                Drawn::Text(words) => {
+                    if props.contains_key(name) {
+                        props.insert(name.clone(), Value::from(words));
+                    }
+                }
+                Drawn::Elements(steps) => read.push((slots, steps)),
+            }
+        }
+        let mut starts: Vec<Vec<[(&str, &str); 1]>> = read.iter().map(|_| Vec::new()).collect();
+        let read: Vec<(u16, Vec<forma_ir::MarkupPiece<'_>>)> = read
+            .iter()
+            .zip(&mut starts)
+            .flat_map(|((slots, steps), starts)| {
+                let all = text::pieces(steps, starts);
+                slots.iter().map(move |slot| (*slot, all.clone()))
+            })
+            .collect();
+        let written: Vec<(u16, &[forma_ir::MarkupPiece<'_>])> = read
+            .iter()
+            .map(|(slot, all)| (*slot, all.as_slice()))
+            .collect();
+        // In these two catalogs every component has a weight, and no view draws it.
         let weight = match component.get("weight") {
-            Some(weight) if catalog.id() == super::BASIC => {
+            Some(weight) if [super::BASIC, CATALOG_ID].contains(&catalog.id()) => {
                 flex_grow(&resolve_dynamic(weight, &evaluation))
             }
             _ => None,
@@ -411,6 +443,7 @@ impl<'a> Drawing<'a> {
         drawn.child_slots = &compiled.child_slots;
         // An empty text is empty for the stylesheet too, as in the page. `./adopt` puts the node there that core takes.
         drawn.holds_empty_texts = false;
+        drawn.written = &written;
         if !on_control.is_empty() {
             drawn.marked = Some((CONTROL, &on_control));
         }

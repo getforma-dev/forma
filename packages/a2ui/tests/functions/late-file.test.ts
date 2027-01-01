@@ -74,8 +74,8 @@ describe('the file that reads a pattern', () => {
     await settled();
     expect(asked).toHaveBeenCalledTimes(1);
     expect(reports).toEqual([]);
-    // Only `regex` has such a file.
-    expect(Object.keys(functions).filter(name => functions[name]?.load !== undefined)).toEqual(['regex']);
+    // Only `regex` and `formatDate` have such a file, and a message without a date asks for none of the second.
+    expect(Object.keys(functions).filter(name => functions[name]?.load !== undefined)).toEqual(['regex', 'formatDate']);
   });
 
   it('is asked for by a template that comes in the data, and not by data that only speaks of it', async () => {

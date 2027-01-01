@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- The end of a run that only asked an open question again has `metadata.forma.askedAgain`, so a page can tell that nothing of its request was kept (FORMA-597). Such a run is not the thread's last one for a page that did not follow the run before it: that page may still lack what the run brought.
+- A run that is full takes an activity as a whole, and no change of one: the page may lack the change before it (FORMA-598).
+- `Thread::keep` and `Thread::is_cut` are there without the feature `axum`. `forma-a2ui` with `agui` alone did not build without it (FORMA-628).
+- The two refusals of the crate's own limits, `TOO_MANY_REQUESTS` and `TOO_MANY_RUNS`, have a `Retry-After` in whole seconds (FORMA-615).
+- A run ends with `RUN_ERROR` and the code `RUN_TOO_LARGE` before a page gives up its response: after 14,680,064 bytes or 9,900 events. The event that would go past it is refused with `SequenceError::RunTooLarge` (FORMA-598).
+- `TrustedInput::is_question_new`: whether this request brought the question, or the thread had it already, as when a request brings only the answer to an interrupt (FORMA-527).
 - `Thread::keep` is public: a handler that has the thread and no run, such as the one that writes a page, keeps something with it as `Run::keep` does in a run (FORMA-512).
 - `Thread::is_cut` is public: such a handler can tell the page that a run is open or was cut, so that the page asks for the rest (FORMA-512).
 - Start the crate, on the experimental 0.x line.

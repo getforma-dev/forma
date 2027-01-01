@@ -1,5 +1,5 @@
 // Builds and starts an example server of one of the two crates on a free port, and stops the process it started.
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 
@@ -19,15 +19,25 @@ export const SURFACES = { crate: 'forma-a2ui', features: 'agui,agent', example: 
 export const SERVED = { manifest: 'e2e/agent-ui/served-page/server/Cargo.toml', example: 'forma-e2e-served-page' };
 
 /** The path of the built example, which Cargo names itself: the target folder may be anywhere. */
-function build({ crate, features, example, manifest }) {
+async function build({ crate, features, example, manifest }) {
   const which = manifest ? ['--manifest-path', manifest] : ['-p', crate, '--features', features, '--example', example];
-  const messages = execFileSync('cargo',
-    ['build', '--locked', ...which, '--message-format', 'json-render-diagnostics'],
-    { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], maxBuffer: 64 * 1024 * 1024 });
+  // Not `execFileSync`. Another test file may hold Cargo's lock for a minute, and a server that a test of this file has
+  // just started would not be heard in all that time.
+  const cargo = spawn('cargo', ['build', '--locked', ...which, '--message-format', 'json-render-diagnostics'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'inherit'] });
+  const ended = once(cargo, 'close');
+  let messages = '';
+  for await (const text of cargo.stdout.setEncoding('utf8')) messages += text;
+  const [code] = await ended;
   const built = messages.split('\n').filter(Boolean).map(line => JSON.parse(line)).find(({ target, executable }) => target?.name === example && executable);
-  if (!built) throw new Error(`cargo built no ${example}`);
+  if (code !== 0 || !built) throw new Error(`cargo built no ${example}`);
   return built.executable;
 }
+/** One build for each example and test file. */
+const builds = new Map();
+const built = which => {
+  if (!builds.has(which.example)) builds.set(which.example, build(which));
+  return builds.get(which.example);
+};
 
 /**
  * `stepped`: the recorded model of the example writes its next piece when `step()` is called, so a test is its clock.
@@ -35,7 +45,7 @@ function build({ crate, features, example, manifest }) {
  */
 export async function startServer(which = RUNS, { stepped = false } = {}) {
   const env = { ...process.env, PORT: '0', ...(stepped ? { STEP: '1' } : {}) };
-  const child = spawn(build(which), { env, stdio: [stepped ? 'pipe' : 'ignore', 'pipe', 'inherit'] });
+  const child = spawn(await built(which), { env, stdio: [stepped ? 'pipe' : 'ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit').catch(() => undefined);
   const stop = async () => {
     child.kill();

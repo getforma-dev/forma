@@ -133,6 +133,12 @@ impl Budget {
         self.hand_on(super::value::units(text)).ok()
     }
 
+    /// So many units of text are handed to a view beside its settings, or `None` when the drawing is over.
+    #[cfg(feature = "ssr")]
+    pub(crate) fn hand_over_units(&self, units: usize) -> Option<()> {
+        self.hand_on(units).ok()
+    }
+
     /// So many values are looked at by something else than a binding, or `None` when the drawing is over.
     #[cfg(feature = "ssr")]
     pub(crate) fn look_over(&self, values: usize) -> Option<()> {

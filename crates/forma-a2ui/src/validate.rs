@@ -10,7 +10,7 @@ use serde_json::Value;
 
 use crate::catalog::Catalog;
 use crate::check::{judge, nested_calls, operation, Newer, Problem, Scope};
-use crate::data::{Data, Refused};
+use crate::data_model::{Data, Refused};
 use crate::evaluator::Reference;
 use crate::pointer;
 use crate::topology::{Fault, Placed, Tree};
@@ -122,6 +122,12 @@ impl SurfaceState {
     /// What a page draws of it: each component with its id and its catalog.
     pub(crate) fn drawn(&self) -> impl Iterator<Item = (String, &Value, &Arc<Catalog>)> {
         self.tree.drawn()
+    }
+
+    /// Whether it has a component that its root does not reach. A page does not draw it.
+    #[cfg(feature = "agui")]
+    pub(crate) fn leaves_out(&self) -> bool {
+        self.tree.leaves_out()
     }
 
     fn store(

@@ -133,7 +133,7 @@ G5 (FORMA-513) is no suite of upstream. It asks whether a surface is the same fr
 (cd packages/a2ui && npx playwright test server-parity.spec.ts)
 ```
 
-`forma-a2ui` writes the HTML, with views that are compiled as a build compiles them, and Chromium reads it. `npm run check` runs it in the job `check` of CI, which has Rust and a browser, with the other browser tests of the package. It takes a little over a minute on an Apple M-series, and less than one more to build the example of the crate first.
+`forma-a2ui` writes the HTML, with views that are compiled as a build compiles them, and a browser reads it: Chromium on every pull request, and Firefox and WebKit by `npm run test:engines` ("Three engines" below says what is compared in which). `npm run check` runs it in the job `check` of CI, which has Rust and a browser, with the other browser tests of the package. It takes a little over a minute on an Apple M-series, and less than one more to build the example of the crate first.
 
 | Comparison | What is held against what |
 |---|---|
@@ -146,19 +146,21 @@ Each must find no difference:
 | Surfaces | All | Written by the server | The same HTML | Taken over | The same afterwards |
 |---|---|---|---|---|---|
 | The gallery | 154 | 151 | 151 | 151 | 151 |
-| Upstream's examples | 43 | 42 | 42 | 42 | 42 |
-| Upstream's cases for a renderer, after each step | 37 | 24 | 24 | 24 | 24 |
+| Upstream's examples | 43 | 43 | 43 | 43 | 43 |
+| Upstream's cases for a renderer, after each step | 37 | 29 | 29 | 29 | 29 |
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
-| The gallery of Forma Data | 29 | 29 | 29 | 29 | 29 |
+| The gallery of Forma Data | 33 | 33 | 33 | 33 | 33 |
+| Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 534 | 517 | 517 | 517 | 517 |
+| All | 721 | 710 | 710 | 710 | 710 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
-- The server writes only a surface that is whole. The others are surfaces that are still arriving, that hold components nobody refers to, or that need a catalog, a component or a function that is not there.
+- **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
+- The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
-- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 222, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
-- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 34,237 faults in all.
+- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
+- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,150 faults in all.
 - A Button in a Button is the one arrangement that is refused on purpose: the parser takes the two apart ([SSR.md](SSR.md) section 2). The page then draws the surface itself, and a test holds that.
 
 **What a server leaves out** is a list in `packages/a2ui/e2e/support/parity/rules.ts`. Each entry has its reason and the section that decides it, and each is used by a surface above. Nothing else may differ.
@@ -184,19 +186,19 @@ Each must find no difference:
 |---|---|---|---|
 | Amount | 2 | 1 | an element |
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
-| Button | 97 | 90 | `aria-describedby`, `aria-description`, a text |
-| Card | 119 | 119 | Nothing |
+| Button | 286 | 279 | `aria-describedby`, `aria-description`, a text |
+| Card | 127 | 127 | Nothing |
 | CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
 | ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
-| Column | 172 | 172 | Nothing |
-| DateTimeInput | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
+| Column | 368 | 368 | Nothing |
+| DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
-| Figure | 22 | 0 | `data-direction`, `data-tone`, `lang`, a text |
-| Icon | 131 | 129 | `aria-hidden`, `d` |
+| Figure | 26 | 0 | `data-direction`, `data-tone`, `dir`, `lang`, a text |
+| Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
-| List | 16 | 16 | Nothing |
+| List | 19 | 19 | Nothing |
 | Modal | 14 | 8 | `role`, `tabindex` |
 | Panels | 2 | 2 | Nothing |
 | PeriodPicker | 1 | 1 | Nothing |
@@ -204,15 +206,15 @@ Each must find no difference:
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
 | Reference | 1 | 1 | Nothing |
-| Row | 175 | 175 | Nothing |
+| Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
 | Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
 | SummaryTable | 1 | 1 | Nothing |
-| Table | 13 | 0 | `hidden`, `lang`, a text |
+| Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 579 | 543 | a text |
-| TextField | 35 | 24 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| Text | 1154 | 1118 | a text |
+| TextField | 40 | 29 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 
@@ -239,6 +241,218 @@ Each must find no difference:
 | `example-workout-summary` | under 0.0001 | a late value |
 | `booking-open` | under 0.0001 | a value that only the page works out; what only a page knows, and the words of the package |
 | `image-failed` | under 0.0001 | what only a page knows, and the words of the package; a value that only the page works out |
+
+## Three engines
+
+Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-534, FORMA-618). Before, all of them ran in Chromium only.
+
+| Command | Runs |
+|---|---|
+| `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
+| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third |
+| `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui` of CI |
+| `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
+
+A pull request runs everything in Chromium. Beside that the job `agent-ui-engines` runs, in Firefox and in WebKit, what can differ between engines: the files that say "yes", which are the takeover, the focus and the keyboard, dialogs, dates and numbers, text in fields, media, streams, the policy and the look from right to left. It runs on macOS, where WebKit is the engine of Safari. `scripts/agent-ui-engines.test.mjs` holds this table to the files that are there and to the job.
+
+| File | Every pull request, in Firefox and WebKit | About | Tests that end early in Firefox |
+|---|---|---|---|
+| `packages/a2ui/e2e/accessibility.spec.ts` | no | What a person hears and reaches with a keyboard | 13 |
+| `packages/a2ui/e2e/actions.spec.ts` | no | An action and the gesture that it came from |  |
+| `packages/a2ui/e2e/adoption.spec.ts` | yes | The takeover of what a server drew, and what a person did before it | 1 |
+| `packages/a2ui/e2e/adoption-gallery.spec.ts` | yes | Every surface of the gallery is taken over |  |
+| `packages/a2ui/e2e/announce.spec.ts` | no | What a person hears of an agent that goes on working | 5 |
+| `packages/a2ui/e2e/approval.spec.ts` | yes | The form for a question of the agent | 1 |
+| `packages/a2ui/e2e/ask-person.spec.ts` | yes | `askPerson`: the forms as a file that comes at once, late and not at all, and a page that is never asked |  |
+| `packages/a2ui/e2e/bounds.spec.ts` | no | What a row of a template multiplies | 1 |
+| `packages/a2ui/e2e/button.spec.ts` | yes | Button | 1 |
+| `packages/a2ui/e2e/check-box.spec.ts` | yes | CheckBox | 1 |
+| `packages/a2ui/e2e/choice-picker.spec.ts` | yes | ChoicePicker | 1 |
+| `packages/a2ui/e2e/conformance.spec.ts` | no | Upstream's cases for a renderer (gate G3) | 16 |
+| `packages/a2ui/e2e/controls.spec.ts` | yes | Controls of an own catalog, and an agent that sends meanwhile | 5 |
+| `packages/a2ui/e2e/conversation-pattern.spec.ts` | yes | A page that arrives drawn and holds its conversation with one call |  |
+| `packages/a2ui/e2e/date-time-input.spec.ts` | yes | DateTimeInput, in the browser's own control |  |
+| `packages/a2ui/e2e/fallbacks.spec.ts` | no | What stands in for a component, and the words of the package |  |
+| `packages/a2ui/e2e/first-paint.spec.ts` | no | The first paint |  |
+| `packages/a2ui/e2e/focus.spec.ts` | yes | What a person was doing when something else changes |  |
+| `packages/a2ui/e2e/gallery.spec.ts` | no | Every component in each state, with the stylesheet |  |
+| `packages/a2ui/e2e/hidden-tab.spec.ts` | no | The reader in a tab that nobody sees | 1 |
+| `packages/a2ui/e2e/icon.spec.ts` | no | Icon | 12 |
+| `packages/a2ui/e2e/inspector.spec.ts` | no | The inspector | 3 |
+| `packages/a2ui/e2e/inspector-drawn.spec.ts` | no | The inspector beside a page that a server drew |  |
+| `packages/a2ui/e2e/kernel.spec.ts` | no | The renderer's core, by what the DOM was asked to do |  |
+| `packages/a2ui/e2e/layout.spec.ts` | yes | Row, Column, List and Card around what a person is doing |  |
+| `packages/a2ui/e2e/list-action.spec.ts` | no | A press in a row of a list |  |
+| `packages/a2ui/e2e/list-keys.spec.ts` | yes | A reorder, and a person in a row that moves | 1 |
+| `packages/a2ui/e2e/listen.spec.ts` | no | The page of [A11Y-CHECK.md](A11Y-CHECK.md) | 1 |
+| `packages/a2ui/e2e/media.spec.ts` | yes | Image, Video and AudioPlayer: what is asked for, seen and heard | 3 |
+| `packages/a2ui/e2e/modal.spec.ts` | yes | The dialog of a surface | 4 |
+| `packages/a2ui/e2e/pattern-file.spec.ts` | yes | What reads a pattern, a file that comes fast, slow and not at all |  |
+| `packages/a2ui/e2e/policy.spec.ts` | yes | AS-9: nothing that the policy of forma-server refuses |  |
+| `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |
+| `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
+| `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
+| `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
+| `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
+| `packages/a2ui/e2e/streaming.spec.ts` | yes | What a person sees while a surface arrives |  |
+| `packages/a2ui/e2e/style.spec.ts` | yes | The stylesheet: what it promises a page, also from right to left |  |
+| `packages/a2ui/e2e/surfaces.spec.ts` | no | More than one surface on a page |  |
+| `packages/a2ui/e2e/tabs.spec.ts` | yes | Tabs |  |
+| `packages/a2ui/e2e/teardown.spec.ts` | no | A surface that goes takes everything with it | 7 |
+| `packages/a2ui/e2e/testing.spec.ts` | no | The testing kits as the READMEs show them |  |
+| `packages/a2ui/e2e/text-field.spec.ts` | yes | TextField, and an agent that sends meanwhile | 3 |
+| `packages/a2ui/e2e/two-catalogs.spec.ts` | no | A screen that a model drew with two catalogs, from its first HTML to a press that sorts |  |
+| `packages/a2ui/e2e/walker.spec.ts` | no | What the walker draws for a server's components |  |
+| `packages/a2ui/e2e/working.spec.ts` | yes | The sign that a request of the page is on its way, and a browser without a network |  |
+| `packages/a2ui-data/e2e/table.spec.ts` | yes | Table and Figure of Forma Data | |
+| `e2e/agent-ui/served.test.mjs` | yes | The application that `forma-server` answers, under its policy | |
+
+Measured on an Apple M-series, two tests at once (2026-12-26):
+
+| What | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| All of `packages/a2ui` | 5.5 min, with the tests of the development build | 8.5 min | 7 to 11 min |
+| The files that say "yes" | | 3.0 min | 2.1 min |
+| `packages/a2ui-data` | 8 s | 35 s | 13 s |
+| The served example, without the server's own tests | 28 s | 52 s | 44 s |
+| The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
+
+How many tests there are, `npx playwright test --list` says in the folder of a package.
+
+### A test that does not run to its end
+
+A test ends early in Firefox and WebKit, and counts as skipped, where it needs something that only Chromium gives a test. The last column above counts them for Firefox. In WebKit three more end early, for the last two rows here.
+
+| Why | Where | In |
+|---|---|---|
+| It asks Chrome's own protocol: what a screen reader is told, an input method in the middle of a word, a collection of memory now, a slower processor. `chromeSession` in `e2e/support/engine.ts` is the one place | Every file with a number above, but for the next three rows | Firefox, WebKit |
+| It starts a Chrome of its own, because only Chrome's protocol opens a tab behind another one | `hidden-tab.spec.ts` | Firefox, WebKit |
+| It holds Chrome to its own way with a picture without an address, and it reads the count of what moves on a page, which only Chromium keeps | `server-parity.spec.ts`, two tests | Firefox, WebKit |
+| WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it | `style.spec.ts` > "in a forced palette the new parts keep their edges and their words, and lose only the drawn sign" | WebKit |
+| The keys of a player are the browser's own: in WebKit Space on the player does nothing | `media.spec.ts` > "is played and stopped from the keyboard", for Video and AudioPlayer | WebKit |
+
+### What is compared where
+
+| Claim | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| G5, the same HTML, and taken over with no node gone and each write explained | All 515 surfaces | All 515 | All 515 |
+| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | All 515 |
+| G5, the same afterwards: what a screen reader is told | Yes | No: only Chrome says it to a test | No |
+| G5, what moves when the page takes over | Yes | No: only Chromium keeps that count | No |
+| G5, the faults that are put in and found | 710, 762 and 221 | The same numbers, without another name for a reader | 710, 762 and 222, also without it |
+| The policy of `forma-server`: nothing refused, and no Trusted Types policy made by the packages | Yes | Yes | Yes |
+| Upstream's cases for a renderer (G3) | All | All but the 8 that ask what a screen reader is told, and their 8 counterparts | The same |
+
+- A picture without an address gets one size on both sides of the third comparison in every engine (above). In Firefox and WebKit a picture whose address failed gets it too, and so does a picture of an own component, which says nothing of whether it is there: where its place is as large as what is in it, such a picture is as large as its description was at that moment, and the server's document has none yet. Without that, 1 of the 240 random surfaces differed in Firefox and 2 in WebKit, each by a few pixels around such a picture. In Chromium those are compared as they are.
+- WebKit has no `overflow-clip-margin`. It keeps the word in the text of the style attribute that a server wrote, and leaves it out of what a page sets: the same box, written in two ways, and no difference for the third comparison.
+- All three engines enforce Trusted Types and tell a page of each refusal. The collector of `policy.spec.ts` and of `served.test.mjs` is the browser's own event, and each has a test that makes it speak.
+
+### What differs between the engines
+
+Each of these is what a browser does by itself. None is worked around, and each is in a test, in the line that says so.
+
+| In | What a person has | Why |
+|---|---|---|
+| WebKit on macOS | A button, a box, a radio button or a slider that is pressed with the mouse has no focus, and the Tab key goes to fields only. With "Press Tab to highlight each item" it goes to every control, and so does Option with Tab, which is what the tests press | A setting of the system |
+| WebKit | From the last radio button of a group the arrow key does not go on to the first | Its own way with a group |
+| WebKit | After two digits a date stays in its part: the right arrow goes on. An empty date shows today's date in grey. The sentence about a limit names the day as the attribute has it: "Value must be less than or equal to 2025-12-31" | Its own control and its own sentences |
+| WebKit | What a component draws outside the box of its surface, such as the ring of the focus, is cut at the edge of the box. With `basic.css` the box has 16 pixels of room, and nothing is cut | No `overflow-clip-margin` |
+| WebKit | A picture that did not load has the browser's own mark in its middle, over the circle of the stylesheet, and its box is eight pixels off three to two | Its own drawing of a broken picture, and its count of the room around the words |
+| WebKit | One step of undo takes back what was pasted and what was taken out after it | Its own steps |
+| WebKit | A player without a sound is no stop for the Tab key | Its own player |
+| WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
+| WebKit | A component of an own catalog whose view gives thousands of radio buttons a `name` is slow to build: one with 10,000 of them takes 4.2 seconds, where Chromium takes 1.3 and Firefox 0.5. One with 1,000 takes 0.09, as in the others. The ChoicePicker of the Basic Catalog takes as long as in the others: "A radio button with a name, outside the document" below | Outside a document it looks at every node around such a button, each time the button or something that holds it is put into something else. A view puts its own list together with the names that it gives |
+| WebKit | Once the browser has shown its own message about a field, as it does for a form that is sent with a wrong value, a group of thousands of radio buttons is slow in every page after that: 1,000 take a second, 2,000 nine, and 3,000 half a minute, in a plain page. Chromium and Firefox take 1 to 4 ms. "A group of radio buttons after WebKit's own message" below | Its own, and not worked around: how the buttons come into the group makes no difference. `bounds.spec.ts` has a browser of its own for it |
+| Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
+| Firefox | Before the page has taken over, an arrow key moves a served slider without steps by a whole number. Afterwards by a hundredth of its range, as in the others | Its own step for such a slider |
+| Firefox | In a forced palette a colour that is mixed from the palette's text and page stays the mix. Chromium paints the text colour | Its own rule for system colours |
+| Firefox | From the last field of a page the Tab key leaves the page. The field is not left by that, so what is wrong with it is not said at that moment | Where its Tab key goes |
+| Firefox, WebKit | A page is not told that a field with the focus was taken off it, so a page that moves the focus when it hears of the loss moves nothing. The person is in the field that came again | Only Chromium sends that event |
+| All | A dark page has the browser's own colours where the stylesheet names none: `#121212`, `#1c1b22` and `#1e1e1e` | System colours |
+
+What was a fault of ours, and is repaired with FORMA-534, is in the CHANGELOG of `@getforma/a2ui`: four in Firefox and four in WebKit.
+
+### A radio button with a name, outside the document
+
+The largest list that the bounds allow took 44 to 48 seconds to draw in WebKit, where Chromium took 1 and Firefox 3 (FORMA-630). The page's own work was 0.4 seconds of that. The rest was this: for a radio button that has a `name` and is in no document, WebKit looks at every node of the tree around it, each time the button or something that holds it is put into something else. In a document it does not, and neither does it for a check box or for a button without a name. A drawing is built from the leaves up and goes into the document last: an option into its list, the list into its choice, the choice into its row, and so on. So every level looked at every button again, with all that stood beside it by then.
+
+A plain page with no library shows it. Radio buttons, each in a `label`, are put one by one into a list that is in no document, the list into three boxes inside each other, and the outermost box into the document. Milliseconds for all of it, the middle of three runs on an Apple M-series (2026-12-26):
+
+| Buttons | Chromium | Firefox | WebKit |
+|---|---|---|---|
+| 2,500 with a name | 5 | 22 | 270 |
+| 5,000 with a name | 9 | 36 | 1,055 |
+| 10,000 with a name | 19 | 85 | 4,583 |
+| 10,000 that get their name in the document | 18 | 33 | 26 |
+| 10,000 whose name is taken away once they are in the list, and given back in the document | 20 | 75 | 720 |
+| 10,000 check boxes with a name | 17 | 37 | 24 |
+
+Twice the buttons take four times as long. Of the 4,583 ms, 724 go to the list, 692, 1,542 and 1,610 to the three boxes, and 12 to the document.
+
+**What the package does.** It takes the name of a radio button away while the drawing is put together, and gives it back when the drawing is done: `nameLater` in `renderer/element.ts`. By then the drawing is in the document, and nobody can have pressed anything before. It does so in two places. The ChoicePicker of the Basic Catalog has it as the `ref` of each button, so its buttons never have a name outside the document. And the kernel does it for every radio button of a component, of any catalog, compiled or written by hand, with handlers or without, as soon as the component has given its element: nothing around it is built with a name in it. A button that a server drew is on the page already and keeps its name, so a page that takes over writes nothing for it. The name comes at the same moment in every engine: no package asks which browser it is in.
+
+The time to draw, in seconds, from the message to the next turn of the page, script only: the middle of three runs, each in a new page, one at a time on an Apple M-series (2026-12-26). Each row is a ChoicePicker. The last column is WebKit before.
+
+| Surface | Chromium | Firefox | WebKit | Before |
+|---|---|---|---|---|
+| 9,996 rows with 1,000 options each | 1.2 | 2.5 | 1.5 | 48.0 |
+| The same rows beside one choice of 9,000 options | 1.2 | 3.1 | 1.6 | 32.2 |
+| 2,500 rows with 1,000 options each | 0.4 | 0.9 | 0.4 | 20.0 |
+| 9,996 rows without options | 0.7 | 1.4 | 0.8 | 0.7 |
+| One choice of 4,000 options, no rows | 0.1 | 0.2 | 0.1 | 1.7 |
+| One choice of 10,000 options, no rows | 0.3 | 0.5 | 0.3 | 12.3 |
+
+- Chromium and Firefox are no slower for it. Measured the same way on the same day without the change, the first surface took 1.2 and 3.4 seconds there, and the last 0.2 and 0.5.
+- In the first three surfaces ten rows have their options, for the 10,000 rows of the lists of a surface ([SECURITY.md](SECURITY.md) section 6). A row whose options find no room does not work them out. Before, some 250 rows of one drawing did, which took 0.2 to 0.5 seconds in each engine, and then the drawing had no work left for what came after them.
+- `bounds.spec.ts` > "a radio button has no name while its drawing is put together outside the document, and the name of its group once that is done: in the Basic Catalog from the start, in an own catalog once its component is built" counts in every engine how often a radio button with a name is put anywhere outside the document: never for a ChoicePicker, and never for a component of an own catalog once it is built, with or without handlers or written by hand. The tests of that file have the time of every other test in Chromium and WebKit, and `npm run test:engines -w packages/a2ui -- --project=webkit bounds.spec.ts kernel.spec.ts` passed five times in a row. In Firefox they keep three times as long: it draws ten thousand rows in one to three seconds, and one test draws them fifteen times.
+
+**An own catalog.** Two such surfaces with a component of an example catalog, whose view gives each radio button its `name` as a view usually does (`packages/a2ui/tests/fixtures/reports/PeriodPicker.tsx`). Seconds, measured as above:
+
+| Surface | Chromium | Firefox | WebKit | Before |
+|---|---|---|---|---|
+| 9,996 rows with 1,000 radio buttons each | 1.5 | 2.7 | 2.0 | 69.8 |
+| One component of 10,000 radio buttons, no rows | 1.3 | 0.5 | 4.2 | 23.8 |
+
+What is left is the second row, and the row of WebKit in the table of differences: a view puts its own list together with the names that it gives, and that grows with the square of its buttons. With 1,000 the component takes 0.09 seconds, and 0.07 in Chromium. The view can give its buttons a `ref` that does what `nameLater` does. The package exports none.
+
+**On the way off the page** WebKit looks once more: by then the buttons have their names, and a surface, or a part of one, leaves the document in one piece. So the renderer takes the radio buttons out first, one by one, and then the rest: `takeRadiosOut` in `renderer/element.ts`. The frame does it when a view ends, and the kernel for each instance that leaves. The one button that has the focus stays in and leaves with the rest: Chromium sends `focusout` while it is being removed, and a listener of the page that takes its row away then would make the removal fail. What only moves is outside the document for a moment too. So where the order of a list changes, and where a dialog goes back to its place, the buttons lose their name on the way and have it again when the drawing is done. Seconds for lists of 9,990 rows with 1,000 options each, of which ten are drawn with them, one run each, script only (2026-12-31). The last column is WebKit without it:
+
+| What happens | Chromium | Firefox | WebKit | Before |
+|---|---|---|---|---|
+| The surface is deleted | 0.1 | 0.2 | 0.2 | 14.0 |
+| Three such surfaces are deleted in one turn | 0.5 | 1.0 | 0.9 | 44.5 |
+| The root is sent as another component | 0.2 | 0.2 | 0.2 | 11.6 |
+| The list goes to the end of its column | 0.3 | 0.2 | 0.4 | 13.5 |
+| A dialog around the list is closed | 0.2 | 0.2 | 0.4 | 14.5 |
+| A dialog around the list is taken away while it is open | 0.2 | 0.3 | 0.3 | 23.4 |
+| 4,990 rows with two options each, and the surface is deleted | 0.1 | 0.2 | 0.1 | 7.1 |
+
+- The buttons are taken out, and not only their names away: after WebKit's own message about a field (below) a button that gives up its name costs far more than one that leaves. A choice of 1,500 options leaves in 0.02 seconds then. With the names taken away it took 2.2.
+- `bounds.spec.ts` > "no radio button with a name leaves the document inside something else: not with a surface that is deleted or whose view ends, a root that is replaced, rows that go or move, or a dialog or a tab that closes" counts them in every engine.
+- What is left: thousands of radio buttons in the own markup of one component of an own catalog, in a part that its view takes away by itself. The renderer hears nothing of that.
+
+### A group of radio buttons after WebKit's own message
+
+A second cost of WebKit's own was found on the way. It is not repaired (FORMA-638), and nothing in the packages can repair it by the way a button is named.
+
+Once a WebKit has shown its own message about a field, each radio button that joins a group with a name, or leaves it, costs time that grows with the group, in every page of that browser from then on. `reportValidity()` on a field that is wrong shows that message, and so does a form that is sent with one. `checkValidity()`, a field with the focus, a date that is typed and a press on a button do not.
+
+A plain page with no library: one page shows the message and is closed, and a new page of the same browser puts radio buttons into one group. Milliseconds in WebKit on an Apple M-series (2026-12-26):
+
+| Radio buttons | Without the message before | After it |
+|---|---|---|
+| 500 in one group | 1 | 80 |
+| 1,000 in one group | 1 | 900 to 1,050 |
+| 2,000 in one group | 1 | 9,100 |
+| 3,000 in one group | 1 | 31,500 |
+| 2,000 in ten groups | 1 | 1,050 |
+| 2,000 check boxes with one name | 1 | 1 |
+
+- Twice the buttons take eight to ten times as long. Chromium and Firefox take 1 to 4 ms for 3,000 after the same message.
+- **The way the buttons come into the group makes no difference:** given their name on the page, named first and put on the page one by one, or put there in one piece, 2,000 took 9.1 seconds each time. In a group inside a `form`, in a `fieldset` that is disabled, and in a box that is hidden, inert or kept from a screen reader, 300 took the same 18 to 21 ms. So neither `nameLater` nor what was there before it changes this.
+- **A page of the packages can get there by itself.** The form for a question of the agent shows the browser's message for a date that is half typed (`approvals/forms.ts`). A ChoicePicker with one choice is such a group, inside every limit: in a browser that had shown the message, one of 5,000 options was not drawn within a minute, and of 10,000 buttons 3,857 had their name after 63 seconds. With several choices it is a group of check boxes, and takes no time.
+- **Why WebKit does so was not looked into.** It is as if it kept, from then on, something that it tells of every button of a group whenever the group changes. That is a guess.
+- **In the tests** `approval.spec.ts` > "half a date is not left out without a word" shows the message. In a whole run of WebKit, the two tests of `bounds.spec.ts` with a choice of 5,000 and of 9,000 options ran past their time whenever they came to the same browser after it: in two of three whole runs, and in three of four runs of one of them alone after it. That was most of what made a whole run red before. `bounds.spec.ts` now has a browser of its own, with the reason beside the line. Run after that test without it, the test with 5,000 options failed in two of three runs. With it, it passed in six of six, and three whole runs of WebKit in a row passed.
 
 ## The answer for a case
 
@@ -287,7 +501,8 @@ The column follows upstream's harness guide: an unmarked `validate` case is stri
 - Fail when a suite file yields no cases.
 - Compare the error category, and the code, path and surface id where the case gives them. A `message` is upstream's wording: match it only where the case has no code or path that pins the cause.
 - Many cases name a catalog by a placeholder id (`basic`, `test-catalog-v10`, or the older address of the Basic Catalog). Unless the case expects a `CatalogError`, register the Basic Catalog under that id.
-- The renderer suites run in Chromium. FORMA-534 repeats them in three browsers.
+- The renderer suites run in Chromium, Firefox and WebKit: "Three engines" above says which case ends early in the other two.
+- The renderer harness reads the `text` of a Text in an `expectViewTree` as Markdown, because the page draws it (FORMA-622). A case names the text as it was sent, `### Sign in to your account`, and the page shows a heading that says "Sign in to your account". So the words of what the reader makes of the expected text are held against the words on the page, and a page that showed the signs would fail. No case of upstream asks for a `p` around words alone.
 - The renderer harness sets `mediaOrigins` to the origins the case uses. The default is the page's own origin, which would leave the addresses of `media_components_bind_url_and_name` off the elements.
 - In an AG-UI stream, skip `expectOverrides`: it describes another client. `errorContains` and `warnings` hold the reference client's wording, so tie each to the rule it stands for and check the rule.
 - Print apart the passes that would hold for almost any implementation.

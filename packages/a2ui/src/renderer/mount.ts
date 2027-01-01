@@ -4,13 +4,13 @@ import type { MessageProcessor } from '../engine/processor.js';
 import type { SurfaceModel } from '../engine/surface.js';
 import { CONTENT } from './dialog.js';
 import { calm, createVoice, hasNew, type Voice } from './announce.js';
-import { ID } from './element.js';
+import { ID, takeRadiosOut } from './element.js';
 import { Room } from './bounds.js';
 import { keepFocus, type Kept } from './focus.js';
 import { createView, drawRoot, type Position, type View } from './kernel.js';
 import { wordsFor } from './messages.js';
 import { endOf, watchAbsent } from './status.js';
-import type { ComponentImplementation, MountOptions, SurfacesOptions } from './types.js';
+import type { ComponentImplementation, MountOptions, SurfacesOptions, Verbatim } from './types.js';
 
 export interface SurfaceView {
   /** The frame around the surface. */
@@ -25,12 +25,10 @@ export interface SurfaceView {
  * Draws a surface at the end of `host`, before what `renderStatuses` and `renderInterrupts` have put there, and keeps it
  * in step until it is disposed, the surface is deleted, or the root or effect it was called in ends. Do not call it in a function child: what a later run of one makes has no owner (FORMA-558).
  */
-export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions = {}): SurfaceView {
+export function mountSurface(surface: SurfaceModel<ComponentImplementation>, host: Element, options: MountOptions & Verbatim = {}): SurfaceView {
   const { leave: _, ...view } = mount(surface, host, options, createVoice(options.messages), new Room());
   return view;
 }
-
-const labelOf = ({ label, messages }: MountOptions): string => label ?? wordsFor('label', messages).text;
 
 /** The frame of a surface that a server drew, as `./adopt` hands it to what draws, and how the tree takes the nodes in it over. */
 export interface ServedFrame {
@@ -54,9 +52,9 @@ export interface Place {
   readonly draw?: (make: (served?: ServedFrame) => Mounted) => Mounted;
 }
 
-function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions, voice: Voice, room: Room, kept?: Kept, served?: ServedFrame): Mounted {
+function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { idPrefix = `a2ui-${surface.id}`, ...options }: MountOptions & Verbatim, voice: Voice, room: Room, kept?: Kept, served?: ServedFrame): Mounted {
   return createRoot(end => untrack(() => {
-    const label = labelOf(options);
+    const label = options.label ?? wordsFor('label', options.messages).text;
     const view = createView(surface, idPrefix, { ...options, label }, served?.adopting, room);
     let gone = false;
     const { element, content } = served ?? frame(surface.id, label);
@@ -99,6 +97,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     });
     const dispose = (): void => {
       // What a person sees goes first, in one piece.
+      takeRadiosOut(element);
       element.remove();
       end();
     };
@@ -106,6 +105,7 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
     // Also for an owner that ends without calling dispose. onCleanup does nothing directly under a root (FORMA-560).
     createEffect(() => () => {
       gone = true;
+      takeRadiosOut(element);
       element.remove();
       voice.leave(element);
       view.bounds.end();
@@ -142,7 +142,7 @@ export const renderSurfaces: (
 export function drawSurfaces(
   processor: MessageProcessor<ComponentImplementation>,
   host: Element | ((surfaceId: string) => Element | undefined),
-  { label, ...options }: SurfacesOptions = {},
+  { labelOf, ...options }: SurfacesOptions = {},
   /** Also, for each surface that was deleted in this turn, a comment where it stood, and where the person was in it. */
   places = new Map<string, Place>(),
 ): { view(surfaceId: string): SurfaceView | undefined; dispose(): void } {
@@ -175,7 +175,8 @@ export function drawSurfaces(
       draw(isNew) {
         // Whoever sends the message must not own what it draws.
         const before = places.get(id);
-        const make = (served?: ServedFrame): Mounted => createUnownedRoot(() => mount(surface, into, { ...options, ...(label !== undefined && { label: typeof label === 'function' ? label(id) : label }) }, voice, room, before?.kept, served));
+        const label = labelOf?.(id);
+        const make = (served?: ServedFrame): Mounted => createUnownedRoot(() => mount(surface, into, label === undefined ? options : { ...options, label }, voice, room, before?.kept, served));
         view = before?.draw ? before.draw(make) : make();
         views.set(id, { view, forget });
         if (before?.place?.parentNode === into) before.place.replaceWith(view.element);

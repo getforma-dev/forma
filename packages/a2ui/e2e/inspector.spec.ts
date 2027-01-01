@@ -2,7 +2,8 @@
 // the same with it and without it.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { test as base, type Download, type Locator, type Page } from '@playwright/test';
+import type { Download, Locator, Page } from '@playwright/test';
+import { chromeSession, test as base } from './support/engine.js';
 import type { AxeResults } from 'axe-core';
 import type { Bench } from './pages/inspector.js';
 import { ENTRIES } from './support/gallery.js';
@@ -16,14 +17,16 @@ const GALLERY = ENTRIES as (typeof ENTRIES[number] & { messages: Record<string, 
 /** A page under the policy of a forma-server page, with the published stylesheet. It fails if the page reports a problem. */
 const test = base.extend<{ problems: string[]; bench: void }>({
   problems: async ({}, use) => { await use([]); },
-  bench: [async ({ page, problems }, use) => {
+  bench: [async ({ page, problems, browserName }, use) => {
     await open(page, 'inspector.ts', problems);
     await page.evaluate(() => new Promise(resolve => {
       const link = Object.assign(document.createElement('link'), { rel: 'stylesheet', href: '/basic.css', onload: resolve });
       document.head.append(link);
     }));
     await use();
-    expect(problems).toEqual([]);
+    // Under a policy that lets no element have a style attribute, WebKit refuses a part of its own `<select>`, which the
+    // panel has for the runs. A page of forma-server allows such attributes, and hears nothing.
+    expect(problems.filter(problem => browserName !== 'webkit' || !/Refused to apply a stylesheet/.test(problem))).toEqual([]);
   }, { auto: true }],
 });
 
@@ -321,7 +324,8 @@ test('every entry of the gallery replays to the same DOM after each message', as
     return { wrong, compared };
   }, GALLERY.map(({ id, messages, ended }) => ({ id, messages, ended })));
   // Pictures that the policy of this page does not let in.
-  problems.splice(0, Infinity, ...problems.filter(problem => !/Content Security Policy/.test(problem)));
+  // Each browser names the policy in its own way.
+  problems.splice(0, Infinity, ...problems.filter(problem => !/Content[ -]Security[ -]Policy/.test(problem)));
   expect(wrong).toEqual([]);
   expect(compared).toBeGreaterThan(200);
 });
@@ -482,7 +486,7 @@ test('holds on to no surface and no run that is gone, and leaves nothing after a
     desk.reports.length = 0;
     await new Promise(resolve => setTimeout(resolve, 500));
   });
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   const collect = async (): Promise<Record<string, number>> => {
     await session.send('HeapProfiler.collectGarbage');
     const { metrics } = await session.send('Performance.getMetrics');
@@ -603,7 +607,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`can be used with the
   await page.keyboard.press('Enter');
   await expect(page.getByRole('tab', { name: 'Problems (1)' })).toBeFocused();
   const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
-  const session = await page.context().newCDPSession(page);
+  const session = await chromeSession(page);
   await session.send('Runtime.evaluate', { expression: `${axe}; 0` });
   const seen: string[] = [];
   for (let index = 0; index < 7; index += 1) {

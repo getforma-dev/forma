@@ -20,6 +20,6 @@ Every component of the Basic Catalog in each of its states, five surfaces an age
 
 Each state is in this file once. The audit and the text of the accessibility tree in `e2e/accessibility.spec.ts` go through every entry, and the pictures through every page.
 
-What is drawn also depends on four settings that are not in the data, and that a test or a benchmark which compares with these surfaces has to share. `page.ts` gives Text the view `richText`, the processor the locale `en-US` and the time zone `UTC`, and the frame the label `Assistant`.
+What is drawn also depends on four settings that are not in the data, and that a test or a benchmark which compares with these surfaces has to share. `page.ts` draws with `basicCatalog`, whose Text draws its Markdown, and gives the processor the locale `en-US` and the time zone `UTC`, and the frame the label `Assistant`.
 
 An address under `/media/` is answered by `files.mjs`: `picture-<width>x<height>-<hue>.svg` is a picture, `tone.wav` twelve seconds of sound, `slow-*` never arrives and `missing-*` does not exist. The page also shows upstream's own examples, read from `spec/vendor/a2ui/upstream/catalogs/basic/v1/examples/` and never copied.
