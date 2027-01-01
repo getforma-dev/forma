@@ -86,14 +86,15 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
       // The page is the server's until the file is there: it can be typed in.
       await page.getByLabel('ZIP').pressSequentially('1234');
       await expect(page.locator('body')).toHaveAttribute('data-opened', 'done', { timeout: coming + 10_000 });
-      expect(await page.evaluate(() => [app.served(), app.kept(), app.told, app.errors])).toEqual([[null], true, [], []]);
+      // The page hears that it is ready: what a press was told while it waited for the file goes then.
+      expect(await page.evaluate(() => [app.served(), app.kept(), app.told, app.errors])).toEqual([[null], true, ['done'], []]);
       await expect(page.getByLabel('ZIP')).toBeFocused();
       await expect(page.getByLabel('ZIP')).toHaveValue('1234');
       expect(requests).toEqual([]);
 
       await page.keyboard.type('5');
       await page.getByRole('button', { name: 'Send' }).click();
-      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['sent', 'done']);
+      await expect.poll(() => page.evaluate(() => app.told)).toEqual(['done', 'sent', 'done']);
       expect(requests).toHaveLength(1);
       expect(JSON.parse(requests[0]!)).toMatchObject({ threadId: 'form.1f' });
       expect(requests[0]).toContain('"zip":"12345"');
@@ -111,7 +112,8 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
   for (const [says, options, refusal] of [
     ['the same two settings as the server keeps', `mediaOrigins: [location.origin, '${CDN}'], timeZone: 'Asia/Tokyo',`, null],
     ['no list of origins draws anew, without', `timeZone: 'Asia/Tokyo',`, 'settings'],
-    ['no time zone draws anew, and keeps', `mediaOrigins: [location.origin, '${CDN}'],`, 'settings'],
+    // A time zone that only the server names is the page's too (FORMA-639): nothing is drawn anew for it.
+    ['no time zone takes the server\'s, and keeps', `mediaOrigins: [location.origin, '${CDN}'],`, null],
   ] as const) test(`a page that says ${says} the picture from another origin`, async ({ page, problems }) => {
     const html = await page.evaluate(([messages, drawing]) => rig.write(messages, drawing), [[ALBUM], { mediaOrigins: [HERE, CDN], timeZone: 'Asia/Tokyo' }] as const);
     expect(html).toContain(`src="${CDN}/lake.svg"`);
@@ -132,7 +134,8 @@ test.describe('a conversation on a page that arrived drawn with a pattern', () =
       await expect(picture).toHaveAttribute('src', `${CDN}/lake.svg`);
       await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(40);
     } else await expect(page.locator(`[src^="${CDN}"]`)).toHaveCount(0);
-    if (options.includes('timeZone')) await expect(page.locator('[data-a2ui-id="taken"]')).toHaveText('26 Dec 08:30');
+    // The date is in the server's time zone, whether or not the page named it.
+    await expect(page.locator('[data-a2ui-id="taken"]')).toHaveText('26 Dec 08:30');
     expect(problems).toEqual([]);
   });
 });

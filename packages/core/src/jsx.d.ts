@@ -251,6 +251,22 @@ declare global {
       name?: string;
     }
 
+    /** How far something is. Without a `value` the bar says that it is under way and nobody knows how far. */
+    interface ProgressHTMLAttributes extends HTMLAttributes<HTMLProgressElement> {
+      value?: MaybeReactive<number | string>;
+      max?: MaybeReactive<number | string>;
+    }
+
+    /** A measure within a known range, such as how full a disk is. */
+    interface MeterHTMLAttributes extends HTMLAttributes<HTMLMeterElement> {
+      value?: MaybeReactive<number | string>;
+      min?: MaybeReactive<number | string>;
+      max?: MaybeReactive<number | string>;
+      low?: MaybeReactive<number | string>;
+      high?: MaybeReactive<number | string>;
+      optimum?: MaybeReactive<number | string>;
+    }
+
     interface DialogHTMLAttributes extends HTMLAttributes<HTMLDialogElement> {
       open?: MaybeReactive<boolean>;
     }
@@ -362,8 +378,8 @@ declare global {
       fieldset: HTMLAttributes<HTMLFieldSetElement>;
       legend: HTMLAttributes<HTMLLegendElement>;
       output: HTMLAttributes<HTMLOutputElement>;
-      progress: HTMLAttributes<HTMLProgressElement>;
-      meter: HTMLAttributes<HTMLMeterElement>;
+      progress: ProgressHTMLAttributes;
+      meter: MeterHTMLAttributes;
 
       // Table
       table: HTMLAttributes<HTMLTableElement>;

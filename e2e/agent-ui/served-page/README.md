@@ -18,8 +18,8 @@ before it draws, and for another one before its run ends, so you can load the pa
 |---|---|
 | [`build.mjs`](build.mjs) | The build: `ssr: true`, and `catalogs: ['@getforma/a2ui/basic']`, which brings the compiled views of the Basic Catalog into the manifest. An application with a catalog of its own names its `catalog.ts` there |
 | [`src/list.tsx`](src/list.tsx) | The page, and nothing else: a heading, a plain form, and one line for the surface, `<div data-forma-place="list"></div>`. It has no island, so nothing of this file is sent to a browser |
-| [`src/assistant.ts`](src/assistant.ts) | The script of the page: one call, [`conversation`](../../../packages/a2ui/README.md#a-conversation-in-one-call), with where the surfaces stand and where the person is told, and the form for what a person says |
-| [`server/src/main.rs`](server/src/main.rs) | The application: its state, [one trait](../../../crates/forma-a2ui/README.md#a-conversation-in-one-trait), the handler of its page with one call for the surfaces, and what is made before the server listens |
+| [`src/assistant.ts`](src/assistant.ts) | The script of the page: one call, [`conversation`](../../../docs/agent-ui/conversation.md#on-the-page), with where the surfaces stand and where the person is told, and the form for what a person says |
+| [`server/src/main.rs`](server/src/main.rs) | The application: its state, [one trait](../../../docs/agent-ui/conversation.md#on-the-server), the handler of its page with one call for the surfaces, and what is made before the server listens |
 | [`server/src/agent.rs`](server/src/agent.rs) | The surface, and what the scripted agent does |
 | [`server/src/visitor.rs`](server/src/visitor.rs) | A stand-in for your sign-in |
 
@@ -29,13 +29,13 @@ conversation was one call and one trait they were 136 and about 280.
 ## What to know before you copy it
 
 What is not here is held by the two halves of the conversation, and
-[their README](../../../crates/forma-a2ui/README.md#a-conversation-in-one-trait) says how: a second tab, a reload in the
+[the guide](../../../docs/agent-ui/conversation.md#when-the-conversation-is-disturbed) says how: a second tab, a reload in the
 middle of an answer, a question that waits, a person who signs in where somebody else left a page open, words typed
 while the agent answers, a stored list of another release. These are yours to decide:
 
 | | |
 |---|---|
-| The crates and the packages | All from one commit, `forma-server` and `@getforma/build` too: the released ones do not have what this needs. The README of [`forma-a2ui`](../../../crates/forma-a2ui/README.md#a-conversation-in-one-trait) has the lines for Cargo, and that of [`@getforma/a2ui`](../../../packages/a2ui/README.md#use-it-before-the-first-release) those for npm |
+| The crates and the packages | All from one commit, `forma-server` and `@getforma/build` too: the released ones do not have what this needs. The README of [`forma-a2ui`](../../../crates/forma-a2ui/README.md#before-the-first-release) has the line for Cargo, and that of [`@getforma/a2ui`](../../../packages/a2ui/README.md#before-the-first-release) those for npm |
 | Who may load it | Here anybody, and each new visitor is a saved thread: some 4 KB that nothing takes away for a day. Serve a surface to a person whom your sign-in knows, or keep such threads where they expire. The sign-in is yours: the conversation asks it who somebody is, and makes the thread of that |
 | Where the page is | `Setup` takes your public origin and the path of the page, from your own configuration and never from a request. A picture with a relative address is held to them |
 | What a thread remembers | Here the list, which is one person's. A list that others see too is in your database: the state is `()` then, and `screen` reads the database |

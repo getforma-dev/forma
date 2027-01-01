@@ -285,11 +285,18 @@ impl TestPage {
     ///
     /// As [`run`](Self::run).
     pub async fn reload(&mut self) -> Result<Vec<Event>, Refused> {
+        let input = self.reloading();
+        self.run(input).await
+    }
+
+    /// The request of [`reload`](Self::reload), for a page that says more with it: the page forgets what it holds, and
+    /// this asks for its thread. `SurfacePage` of `forma-a2ui` adds what a page says of its surfaces.
+    pub fn reloading(&mut self) -> RunAgentInput {
         self.held = Held::default();
         self.last_run = None;
         let mut input = self.request();
         input.forwarded_props = Some(json!({"forma": {"replay": {"version": 1}}}));
-        self.run(input).await
+        input
     }
 
     /// Sends a request, and reads the whole answer. What was said is then in the conversation of this page.

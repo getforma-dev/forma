@@ -227,6 +227,29 @@ describe('a server that does not stream', () => {
     expect(await answer(body, init)).toEqual({ status: 'rejected', failure: { kind: 'http', ...failure } });
   });
 
+  it('an answer that was redirected and is no run says so by its code, a code of the server stands, and a run that was redirected is read', async () => {
+    // What a browser gives after it has followed a redirect: the answer of the last address, which knows that it was not the first.
+    const redirected = (body: BodyInit | null, init: ResponseInit) => {
+      const response = new Response(body, init);
+      Object.defineProperty(response, 'redirected', { value: true });
+      return createAgUiClient({ url: '/run', families: [], fetch: () => Promise.resolve(response) }).run(REQUEST);
+    };
+    const PAGE = { 'Content-Type': 'text/html; charset=utf-8' };
+    // The page of a sign-in, as the 302 of a session that has ended brings it.
+    expect(await redirected('<h1>Sign in</h1>', { status: 200, headers: PAGE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 200, message: 'the response is not text/event-stream', code: 'REDIRECTED' } });
+    expect(await redirected('<h1>Sign in</h1>', { status: 401, headers: PAGE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 401, message: 'HTTP 401', code: 'REDIRECTED' } });
+    expect(await redirected('{"error":"sign in first","code":"NO_OWNER"}', { status: 401, headers: JSON_TYPE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 401, message: 'sign in first', code: 'NO_OWNER' } });
+    expect(await redirected(frame(STARTED, FINISHED), { headers: { 'Content-Type': 'text/event-stream' } })).toEqual({ status: 'finished' });
+    // Where the request was sent on to, somebody says that this person may not: with or without a page.
+    expect((await redirected('<h1>Sign in</h1>', { status: 403, headers: PAGE })).failure).toEqual({ kind: 'http', status: 403, message: 'HTTP 403', code: 'REDIRECTED' });
+    expect((await redirected(null, { status: 401 })).failure).toEqual({ kind: 'http', status: 401, message: 'HTTP 401', code: 'REDIRECTED' });
+    // An agent's route that has moved, and is not there, takes no POST, or is busy or down where it is now: nobody is signed out.
+    for (const status of [404, 405, 410, 422, 429, 500, 502, 503]) expect((await redirected('<h1>Not here</h1>', { status, headers: PAGE })).failure, String(status)).toEqual({ kind: 'http', status, message: `HTTP ${status}` });
+    // And without a redirect no answer has the code, whatever it is.
+    expect(await answer('<h1>Sign in</h1>', { status: 200, headers: PAGE })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 200, message: 'the response is not text/event-stream' } });
+    expect(await answer(null, { status: 401 })).toEqual({ status: 'rejected', failure: { kind: 'http', status: 401, message: 'HTTP 401' } });
+  });
+
   it.each<[string, string, number | undefined]>([
     ['a number of seconds', '120', 120],
     ['now', '0', 0],

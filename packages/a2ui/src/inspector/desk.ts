@@ -17,6 +17,8 @@ export interface Desk {
   /** Whether the page gave its views, without which nothing on the page is counted. */
   readonly hasViews: boolean;
   view(surfaceId: string): SurfaceView | undefined;
+  /** Why the page did not keep what a server drew of this surface, in the words that the console was given. Nothing if it kept it, or no server drew it. */
+  notKept(surfaceId: string): string | undefined;
   /** The run that is looked at, or all of them. */
   run(): LoggedRun | undefined;
   /** Goes to a row of another tab. */

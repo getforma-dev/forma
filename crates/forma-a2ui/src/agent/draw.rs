@@ -194,7 +194,8 @@ impl ModelKit {
     /// a screen, and nothing has to be taken back from a page.
     ///
     /// `attempts` gets one entry for each call, as soon as it is answered. It is an argument and not a
-    /// part of the result, so that a run that is dropped halfway still leaves what the calls before cost.
+    /// part of the result, so that a drawing that is dropped halfway still leaves what the calls before cost. Where the
+    /// list itself is dropped with the run, write it to your log when it is dropped.
     ///
     /// # Errors
     ///
@@ -297,6 +298,12 @@ impl Drawing {
             placed: Vec::new(),
             send_data_model: false,
         }
+    }
+
+    /// The surface that it draws.
+    #[must_use]
+    pub fn surface_id(&self) -> &str {
+        &self.surface_id
     }
 
     /// Data the application has: the result of a query, a record, a list. It goes to the page under

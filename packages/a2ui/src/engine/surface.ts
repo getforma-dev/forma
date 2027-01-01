@@ -15,7 +15,8 @@ import type { ValidationConfig } from './validation.js';
 /** What the page is, for everything that runs in a surface. One object for every surface of a processor. */
 export interface Environment {
   readonly locale: string;
-  readonly timeZone: string | undefined;
+  /** Not `readonly` for `./adopt` alone: a page that names none takes the one that a server drew with. */
+  timeZone: string | undefined;
   now(): Date;
   /** Asked before `openUrl` opens an address that passed the engine's own check. Only `true` opens it, so the answer cannot wait: a promise refuses. */
   onOpenUrl?(url: string): boolean;

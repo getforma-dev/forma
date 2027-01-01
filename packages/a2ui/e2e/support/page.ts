@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
-import { isOwnWordForMissingMedia, test as base } from './engine.js';
+import { isOwnWord, test as base } from './engine.js';
 import { formaClientPlugin } from '@getforma/compiler';
 import { build } from 'esbuild';
 import type { Rig } from '../pages/rig.js';
@@ -45,7 +45,7 @@ function script(name: string, mode: Mode): Promise<string> {
 export async function open(page: Page, name: string, problems: string[], mode: Mode = 'production', media = ''): Promise<void> {
   const body = await script(name, mode);
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
-  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWordForMissingMedia(message)) problems.push(`console: ${message.text()}`); });
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !isOwnWord(message)) problems.push(`console: ${message.text()}`); });
   // For the windows that the page opens too.
   await page.context().route('**/*', route => {
     const { origin, pathname, protocol } = new URL(route.request().url());
@@ -73,10 +73,10 @@ export const test = base.extend<{ problems: string[]; mode: Mode; media: string;
 });
 export { expect } from './engine.js';
 
-/** The first of the two packages in this folder whose published files are older than their source. */
-export function staleIn(packages: string): string | undefined {
+/** The first of these packages in this folder whose published files are older than their source. */
+export function staleIn(packages: string, names = ['ag-ui', 'a2ui']): string | undefined {
   const newest = (folder: string): number => Math.max(...readdirSync(resolve(packages, folder), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => statSync(resolve(entry.parentPath, entry.name)).mtimeMs));
-  return ['ag-ui', 'a2ui'].find(name => newest(`${name}/src`) > newest(`${name}/dist`));
+  return names.find(name => newest(`${name}/src`) > newest(`${name}/dist`));
 }
 
 /** The tests that read the published files need them to be as new as the source. */

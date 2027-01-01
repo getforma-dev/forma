@@ -69,6 +69,16 @@ it("the README's first table is the one that a test of the crate runs, and its p
   const [, rust = ''] = /```rust\n([\s\S]*?)```/.exec(readme) ?? [];
   const [, run = ''] = /\/\/ README\n([\s\S]*?) *\/\/ README\n/.exec(readFileSync(resolve(SOURCE, '../../../crates/forma-a2ui/tests/dataset.rs'), 'utf8')) ?? [];
   expect(rust.split('\n')).toHaveLength(11);
+  // Where each name of the block is from, as the test of the crate imports it.
+  const uses = [...readFileSync(resolve(SOURCE, '../../../crates/forma-a2ui/tests/dataset.rs'), 'utf8').matchAll(/^use (forma_a2ui(?:::[a-z]\w*?)*)::(?:\{(.+)\}|(\w+));$/gm)]
+    .flatMap(([, module = '', several, one]) => (several ?? one ?? '').split(', ').map((name): [string, string] => [name, module]));
+  const moduleOf = new Map(uses);
+  const names = [...new Set(rust.match(/\b[A-Z]\w+(?=::)|\bpath(?=\()/g))];
+  expect(names.sort()).toEqual(['Column', 'Dataset', 'Order', 'Surface', 'Table', 'path']);
+  const after = readme.split('```rust\n')[1]!.split('```')[1]!.replaceAll(/\s+/g, ' ');
+  const said = new Map([...after.matchAll(/((?:`\w+`(?:, | and )?)+) (?:is|are) of (?:the module )?`([\w:]+)`/g)].flatMap(([, list = '', module = '']) => [...list.matchAll(/`(\w+)`/g)].map(([, name = '']): [string, string] => [name, module])));
+  expect(names.map(name => [name, said.get(name)])).toEqual(names.map(name => [name, moduleOf.get(name)]));
+  expect(after).toContain('`forma_a2ui::data::CATALOG`');
   expect(run.split('\n').map(line => line.replace(/^ {4}/, ''))).toEqual(rust.split('\n'));
   const [, page = ''] = /```ts\n\/\/ page\.ts\n([\s\S]*?)```/.exec(readme) ?? [];
   expect(page.trim().split('\n').filter(line => line !== '')).toHaveLength(9);

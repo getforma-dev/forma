@@ -6,6 +6,13 @@ use axum::http::{header::HOST, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Redirect, Response};
 
+/// The origin of a server that listens at this address without TLS, as a browser writes it: without the port that
+/// `http` has by itself. `Setup::origin` takes no other spelling, because the page compares it with its own.
+pub(crate) fn of(address: std::net::SocketAddr) -> String {
+    let origin = format!("http://{address}");
+    origin.strip_suffix(":80").unwrap_or(&origin).to_owned()
+}
+
 /// Answers only to the names of this machine and to that of `origin`, so that no site can point a name of its own at this
 /// machine and read what is here.
 pub(crate) async fn known_host(State(origin): State<String>, request: Request, next: Next) -> Response {

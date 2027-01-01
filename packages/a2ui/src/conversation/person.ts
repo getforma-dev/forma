@@ -17,7 +17,7 @@ const WORDS = {
   waiting: 'The assistant is still working.',
   /** An answer broke off. What the agent did may be on the page already, and is on the server. */
   cut: 'The connection was lost. Look at the page before you try again.',
-  /** The agent began, and stopped with an error. It may have done a part, and the page may show it. */
+  /** The agent began, and stopped with an error, or the page could not read its answer to the end, or the agent had called a tool of the page and the request with the results came to nothing, whatever the reason. It may have done a part, or all of it, and the page may show it. */
   stopped: 'The assistant could not finish. Look at the page before you try again.',
   /** The agent did not get it, and may get it the next time. */
   failed: 'The assistant did not get that. Try again.',
@@ -39,7 +39,7 @@ const WORDS = {
   missing: 'This cannot be used right now.',
   /** The page is of another person or another release than the server takes: `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`. */
   stale: 'This page is out of date.',
-  /** `NO_OWNER`: the sign-in has ended. */
+  /** The sign-in has ended: the status 401 with or without a code, `NO_OWNER`, and `REDIRECTED`, which is an answer that came from another address and is no run, as the page of a sign-in is. */
   signedOut: 'You are signed out. Sign in to go on.',
   /** `BUDGET_SPENT`. */
   spent: 'No more can be asked for now.',
@@ -51,7 +51,7 @@ const WORDS = {
   pressRefused: 'The page was out of date. Look at it, and do that once more.',
   /** `NOT_FINISHED`: a surface that an earlier run began to write was taken away, because nothing on it could be used. */
   notFinished: 'The assistant did not finish its last answer. Ask again.',
-  /** An answer to a question that is not open any more: another tab answered it, or its time is over. */
+  /** An answer to a question that is not open any more: another tab answered it, or its time is over. The page may show what stood there before that answer, so it has the button. */
   closed: 'This question is not open any more.',
   /** The button that loads the page again. The page never does that by itself. */
   reload: 'Load the page again',
@@ -61,39 +61,62 @@ const WORDS = {
 export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string>> };
 
 type Word = Exclude<keyof typeof WORDS, 'wait'>;
-/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it, or `broken` when the server will say the same again. */
+/** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it or the page could not read its answer to the end, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
-  THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
+  THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', REDIRECTED: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
   TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken', NOT_FINISHED: 'notFinished',
   INTERRUPT_ANSWERED: 'closed', INTERRUPT_NOT_PENDING: 'closed', INTERRUPT_EXPIRED: 'closed',
 };
-/** After these a person can do nothing here but load the page again, or may want to. Not while the agent answers: that would end the answer. */
-const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'behind', 'missing', 'stale'];
+/** What is still true once a tool of the page has run. Every other sentence speaks of the request with the results alone: that nothing was done, or to ask again. */
+const AFTER_TOOL: readonly Word[] = ['cut', 'asked', 'signedOut', 'stale', 'spent', 'unreadable'];
+/** After these a person can do nothing here but load the page again, or may want to. Not while the agent answers: that would end the answer. And not after a `failed` that no server answered. */
+const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'behind', 'missing', 'stale', 'closed'];
 
 /**
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
- * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
+ * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Two go before that,
+ * when they are not true any more and still stand there: that there is no network, when the browser says that it is
+ * back, and how long to wait, when that time is over. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
  * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
- * Each code of the two crates has a sentence, and only what may work the next time says "try again". The page never
- * loads itself again: a stored script that stays old would do so without end. It offers a button.
+ * Each code of the two crates has a sentence, and only what may work the next time says "try again". After a tool of
+ * the page has run (`afterTool`) nothing does, and nothing says that nothing was done. A sentence of
+ * your own for a code goes first. Whoever is signed out reads that, whatever way the application signs people in: after
+ * the status 401, and after an answer that was redirected to a page. The page never loads itself again: a stored
+ * script that stays old would do so without end. It offers a button.
  */
 export function tellPerson(element: Element, words: Partial<PersonWords> = {}): (outcome: Outcome) => void {
   const all = { ...WORDS, ...words };
-  return ({ kind, code = '', status = 0, result }) => {
+  /** Ends the sentence that says how long to wait. */
+  let over: ReturnType<typeof setTimeout> | undefined;
+  return ({ kind, code = '', status = 0, result, afterTool }) => {
     const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
+    // Only these two say that nothing of the agent came. After every other failure it may have done what it was asked.
+    const hasBegun = kind === 'failed' && result && !/^(?:http|network)$/.test(result.failure?.kind ?? '');
     const isOffline = kind === 'failed' && !status && !code && isCutOff();
-    const word: Word | undefined = Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : kind === 'failed' && result?.status === 'failed' ? 'stopped' : isOffline ? 'offline' : kind;
+    // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.
+    const found: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
+    // All of this is said of the last request. Once the agent has called a tool of the page, that is the one with the
+    // results, and the agent had the person's words before it.
+    const word = afterTool && found && !AFTER_TOOL.includes(found) ? 'stopped' : found;
     // An outcome of `busy` without a result was never sent, and has no such time.
-    const seconds = code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
+    const seconds = own === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
-    const hasButton = own === undefined && word !== undefined && !seconds && WITH_BUTTON.includes(word) && !isCutOff();
+    // No server answered, so most likely there is none to load the page from: what was typed would be gone.
+    const isUnanswered = word === 'failed' && !status;
+    const hasButton = own === undefined && word !== undefined && !seconds && !isUnanswered && WITH_BUTTON.includes(word) && !isCutOff();
+    clearTimeout(over);
     if (sentence === undefined) return element.replaceChildren();
     if (element.firstChild?.nodeValue !== sentence || (element.childNodes.length > 1) !== hasButton) {
       element.replaceChildren(sentence, ...(hasButton ? [button(all.reload, () => location.reload())] : []));
     }
+    // Neither is true for long. Each goes only while it is what stands there: another sentence may have come since.
+    const goes = (): void => { if (element.firstChild?.nodeValue === sentence) element.replaceChildren(); };
+    // One second is said as two.
+    if (seconds) over = setTimeout(goes, Math.max(2, seconds) * 1000);
+    else if (word === 'offline') addEventListener('online', goes, { once: true });
     // A page that opens and waits stays where it is: nobody has asked for anything yet.
     if (word !== 'waiting') show(element);
   };
@@ -156,6 +179,8 @@ export interface YesOrNoWords {
   expired: string;
   yes: string;
   no: string;
+  /** The name of `element`, where the page gave it none. Without it, the label of the conversation. */
+  label: string;
 }
 
 /**
@@ -169,15 +194,18 @@ export interface YesOrNoWords {
  * stays in a field, and on everything else of the page. When the agent is done and asks nothing more, a focus that is
  * still here goes back to where the person was. Where that is gone, it stays with `element`, so keep that on the page.
  *
- * Give it an element with `role="group"` and a label. It gives the way to stop.
+ * Give it an element with `role="group"`. One that has no name is named with `label`, or else with the label of the
+ * conversation. It gives the way to stop.
  */
-export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer'>, element: Element, words: Partial<YesOrNoWords> = {}): () => void {
-  const { question = 'The assistant asks for a yes.', expired = 'The time for this question is over.', yes = 'Approve', no = 'Decline' } = words;
+export function askYesOrNo(talk: Pick<Conversation, 'client' | 'answer' | 'label'>, element: Element, words: Partial<YesOrNoWords> = {}): () => void {
+  const { question = 'The assistant asks for a yes.', expired = 'The time for this question is over.', yes = 'Approve', no = 'Decline', label = talk.label } = words;
   const { store } = talk.client;
   const [change, back] = attend(element as HTMLElement);
   let drawn: string | undefined;
   let ends: ReturnType<typeof setTimeout> | undefined;
   element.setAttribute('aria-live', 'polite');
+  // Beside `aria-labelledby` it does nothing: that one names the element.
+  if (label && !element.hasAttribute('aria-label')) element.setAttribute('aria-label', label);
   const draw = (): void => {
     const open = selectAnswerable(store).find(({ lost }) => !lost);
     const isOver = open?.expired;
@@ -222,6 +250,7 @@ export interface AskWords {
   reload: string;
 }
 
+/** `label` and `messages` are the name of the forms and their words, in place of those of the conversation. */
 export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
   /** What the forms are drawn with. Without it, the first catalog of the conversation that has every component of a form. */
   catalog?: Catalog<ComponentImplementation>;
@@ -235,7 +264,7 @@ export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
  * takes a yes or a no needs no file: `askYesOrNo`.
  *
  * The forms are drawn with `catalog`, or else with the first catalog of the conversation that has every component of a
- * form. While the file is on its way for more than half a second, `element` says that the assistant has a question.
+ * form, in the words that the conversation was given as `messages`, and in a frame with its label. While the file is on its way for more than half a second, `element` says that the assistant has a question.
  * When it does not come, or no catalog can draw a form, it says that the question cannot be shown, with a button that
  * loads the page again: a browser may keep a failed import, so nothing asks a second time. Without a network the button
  * comes when the network is back. Nothing is answered for the person, the question stays open, and a file that comes
@@ -247,7 +276,7 @@ export interface AskOptions extends Pick<MountOptions, 'label' | 'messages'> {
  *
  * Give it an element with `role="group"` and a label. It gives the way to stop.
  */
-export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'processor'>, element: Element, { words = {}, ...options }: AskOptions = {}): () => void {
+export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'processor' | 'messages' | 'label'>, element: Element, { words = {}, ...options }: AskOptions = {}): () => void {
   const { coming = 'The assistant has a question.', missing = 'The question cannot be shown right now.', reload = WORDS.reload } = words;
   const { store } = talk.client;
   const [change, back] = attend(element as HTMLElement);
@@ -286,7 +315,7 @@ export function askPerson(talk: Pick<Conversation, 'client' | 'answer' | 'proces
     void import('../approvals/forms.js').finally(() => timers?.forEach(clearTimeout)).then(async ({ openForms }) => {
       if (isOver) return;
       // Throws when no catalog has what a form is made of.
-      forms = openForms(KIT, talk.processor.catalogs, element, { ...options, answer });
+      forms = openForms(KIT, talk.processor.catalogs, element, { label: talk.label, messages: talk.messages, ...options, answer });
       await new Promise(done => setTimeout(done, LIVE));
       if (isOver) return;
       const after = change(asked.length > 0);

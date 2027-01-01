@@ -11,6 +11,7 @@ use serde_json::Value;
 
 use super::settings::{shape, Declared, Named, Setting, Shape, Source};
 use crate::catalog::Catalog;
+use crate::eval::{NO_ADDRESS, UNCHECKED};
 
 /// What a view marks the element with that a person uses, where that is not its root: `CONTROL` of
 /// `packages/a2ui/src/renderer/accessibility.ts`.
@@ -39,6 +40,27 @@ impl fmt::Display for ViewError {
 
 impl std::error::Error for ViewError {}
 
+/// The words of an application for the sentences that a server writes by itself. `None` is the English of the package.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Says {
+    /// What the function `email` says of a text that is no address, when the agent gives no sentence of its own.
+    pub(super) email: Option<String>,
+    /// What stands at a field whose rule could not be worked out, when the agent gives no sentence of its own.
+    pub(super) unchecked: Option<String>,
+}
+
+impl Says {
+    /// A sentence of a rule as the page says it: the application's words in place of the package's own.
+    pub(super) fn instead<'a>(&'a self, message: &'a str, has_failed: bool) -> &'a str {
+        let own = match message {
+            NO_ADDRESS => &self.email,
+            UNCHECKED if has_failed => &self.unchecked,
+            _ => &None,
+        };
+        own.as_deref().unwrap_or(message)
+    }
+}
+
 /// The compiled views of one catalog, made before the server listens.
 ///
 /// [`new`](Self::new) checks every view against the document of its catalog. So a view that a server cannot draw as a
@@ -49,6 +71,7 @@ pub struct Views {
     pub(super) views: HashMap<String, View>,
     /// What stands in the place of a component that has no view.
     pub(super) empty_box: IrModule,
+    pub(super) says: Says,
 }
 
 /// An empty, hidden `div`, compiled from `tests/fixtures/box/box.tsx`.
@@ -197,6 +220,7 @@ impl Views {
                 catalog,
                 views,
                 empty_box,
+                says: Says::default(),
             }),
             _ => Err(errors),
         }
@@ -219,6 +243,35 @@ impl Views {
             compiled.markdown.clear();
         }
         self
+    }
+
+    /// For a page in another language: the words of the application in place of the English sentences that a server
+    /// writes by itself. `messages` is the text of the JSON that the page gives to `conversation` as `messages`, whose
+    /// names `messages.json` of `@getforma/a2ui` lists. A server writes two of them, into the first HTML of a
+    /// component whose rule did not pass: `email` and `unchecked`. Every other name is the page's alone.
+    ///
+    /// A page that has other words for the two than its server does not keep the HTML of such a component: it draws
+    /// the surface itself.
+    ///
+    /// # Errors
+    ///
+    /// The text is no JSON object, or one of the two names has a value that is no text. The sentence says which.
+    pub fn messages(mut self, messages: &str) -> Result<Self, String> {
+        let words: Value = serde_json::from_str(messages)
+            .map_err(|error| format!("the messages are no JSON: {error}"))?;
+        let words = words.as_object().ok_or("the messages are no JSON object")?;
+        let word = |name: &str| match words.get(name) {
+            None => Ok(None),
+            Some(Value::String(text)) => Ok(Some(text.clone())),
+            Some(_) => Err(format!(
+                "the messages have a value for {name:?} that is no text"
+            )),
+        };
+        self.says = Says {
+            email: word("email")?,
+            unchecked: word("unchecked")?,
+        };
+        Ok(self)
     }
 }
 

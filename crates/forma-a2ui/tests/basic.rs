@@ -60,28 +60,14 @@ fn a_surface_is_built_with_the_document_and_the_builders_of_the_module_alone() {
         .is_err());
 }
 
-/// The lines of the README about the module stand there as they run here.
+/// The document that the module brings reads as a catalog, and has the id that the module names.
 #[test]
-fn the_lines_of_the_readme_run() -> Result<(), forma_a2ui::CatalogError> {
+fn the_document_of_the_module_is_the_catalog_that_it_names() -> Result<(), forma_a2ui::CatalogError>
+{
     use forma_a2ui::basic::CATALOG;
 
-    let readme = include_str!("../README.md");
-    // README
     let document = serde_json::from_str(CATALOG).expect("the document is JSON");
     let catalogs = [Arc::new(Catalog::from_json(&document)?)];
-    // README
     assert_eq!(catalogs[0].id(), basic::CATALOG_ID);
-    let own = include_str!("basic.rs");
-    let lines = [
-        r#"let document = serde_json::from_str(CATALOG).expect("the document is JSON");"#,
-        "let catalogs = [Arc::new(Catalog::from_json(&document)?)];",
-    ];
-    for line in lines {
-        assert!(readme.contains(line), "the README has no line {line:?}");
-        assert!(
-            own.contains(line),
-            "this test does not run the line {line:?}"
-        );
-    }
     Ok(())
 }

@@ -75,7 +75,7 @@ function table(manifest: AssetManifest, outputDir: string) {
   const worker = readFileSync(join(outputDir, 'sw.js'), 'utf8');
   const actual = JSON.parse(worker.match(/const ASSET_INTEGRITY = new Map\((\[.*\])\);/)![1]);
   const expected = Object.entries(manifest.assets).filter(([file, metadata]) => metadata.immutable && /\.(js|css|wasm)$/.test(file))
-    .map(([file, metadata]) => ['/_assets/' + file, metadata.integrity]).sort(([a], [b]) => a.localeCompare(b));
+    .map(([file, metadata]) => ['/_assets/' + file, metadata.integrity]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)); // by code unit, as the worker sorts them
   expect(actual).toEqual(expected);
   expect(actual.some(([file]: string[]) => file.includes('/chunk.'))).toBe(true);
   expect(actual.some(([file]: string[]) => file.endsWith('.css'))).toBe(true);

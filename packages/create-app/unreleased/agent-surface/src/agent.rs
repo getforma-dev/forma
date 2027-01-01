@@ -7,7 +7,7 @@ use forma_a2ui::basic::{
     Button, ButtonVariant, Column, Divider, Slider, Text, TextField, TextFieldVariant, TextVariant,
 };
 use forma_a2ui::conversation::{Failed, Turn};
-use forma_a2ui::typed::{path, Event};
+use forma_a2ui::typed::{path, Accessibility, Event, Live};
 use forma_a2ui::{Catalog, Problem, Surface};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -63,10 +63,12 @@ pub fn screen(bill: &Bill, catalogs: &[Arc<Catalog>]) -> Result<Surface, Vec<Pro
     // `steps` is how many steps there are from one end to the other: here each is one percent, and one person.
     let tip = Slider::new().label("Tip, in percent").min(0).max(MOST_TIP).steps(MOST_TIP);
     let people = Slider::new().label("People").min(1).max(MOST_PEOPLE).steps(MOST_PEOPLE - 1);
+    // The line that answers the press. Whoever does not see the page hears each new one.
+    let each = Text::new().text(format!("{} each", money(bill.each())));
     let mut surface = Surface::new("bill", catalogs)?;
     surface
         .add("root", Column::new().children(["each", "sum", "line", "amount", "tip", "people", "split"]))?
-        .add("each", Text::new().text(format!("{} each", money(bill.each()))))?
+        .add("each", each.accessibility(Accessibility::new().live(Live::Polite)))?
         .add("sum", Text::new().text(sum).variant(TextVariant::Caption))?
         .add("line", Divider::new())?
         .add("amount", TextField::new().label("The bill").value(path("/amount")).variant(TextFieldVariant::Number))?
@@ -105,6 +107,19 @@ pub async fn reply(turn: &mut Turn<'_, Agent>) -> Result<(), Failed> {
         Some(None) => turn.say("Tell me the bill, as in \u{201c}94 for 3 with 20% tip\u{201d}.").await,
         None => Ok(()),
     }
+}
+
+/// With a model in place of the rules: it draws the surface `answer` from what was said in this thread, with a press
+/// as one more sentence.
+#[cfg(feature = "model")]
+pub async fn ask(turn: &mut Turn<'_, Agent>, model: &crate::model::Model) -> Result<(), Failed> {
+    let asked = turn.asked();
+    if asked.is_empty() {
+        return Ok(()); // nothing was said or pressed
+    }
+    // `.with_data(..)` gives the model records of yours. It can show them, and is told no value.
+    let drawing = forma_a2ui::agent::Drawing::new("answer", asked);
+    turn.draw(&model.kit, &model.api, &drawing).await
 }
 
 /// The rules for a sentence: a number before "%" or "percent" is the tip, one after "for" or "between" or before

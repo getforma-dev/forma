@@ -27,7 +27,8 @@ async function answer(page: Page, first?: string, policy = POLICY as string, ent
 /** Opens the gallery with these settings, and waits until every surface of it is drawn. What goes wrong on the page is in `problems`. `entries` stand in place of the gallery's own. */
 export async function openGallery(page: Page, problems: string[], settings = '', entries?: readonly Entry[]): Promise<void> {
   page.on('pageerror', error => problems.push(`uncaught: ${error.message}`));
-  page.on('console', message => { if (message.type() === 'error' || message.type() === 'warning') problems.push(`console: ${message.text()}`); });
+  // Firefox says now and then of the host of a test that it takes it for a tracker. That is no problem of the page.
+  page.on('console', message => { if ((message.type() === 'error' || message.type() === 'warning') && !/has been classified as a bounce tracker\./.test(message.text())) problems.push(`console: ${message.text()}`); });
   await answer(page, undefined, undefined, entries);
   await page.goto(`${HERE}/?${settings}`);
   await page.waitForSelector('html[data-ready]');

@@ -10,7 +10,8 @@ import { recordingOf } from './recording.js';
 import { scrub } from './scrub.js';
 import { watch, type InspectedClient } from './watch.js';
 
-interface Views { view(surfaceId: string): SurfaceView | undefined }
+/** What `renderSurfaces` gives, and what `hydrateSurfaces` of `./adopt` gives, which also says what became of each frame of a server. */
+interface Views { view(surfaceId: string): SurfaceView | undefined; readonly served?: readonly { readonly surfaceId: string; readonly why?: string }[] }
 
 /** What `conversation` gives, as it is: `inspect(talk)`. A page that has no conversation names the parts. */
 export interface InspectOptions {
@@ -55,7 +56,7 @@ export function inspect(page: InspectOptions): () => void {
 
   const record = (run: LoggedRun | undefined) => recordingOf(log, { catalogs: catalogs.map(({ id }) => id), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...place }, fold, run);
   stops.push(mountPanel({
-    log, processor, catalogs, replaying: options, record, hasViews: drawn() !== undefined, view: surfaceId => drawn()?.view(surfaceId),
+    log, processor, catalogs, replaying: options, record, hasViews: drawn() !== undefined, view: surfaceId => drawn()?.view(surfaceId), notKept: surfaceId => drawn()?.served?.find(each => each.surfaceId === surfaceId && each.why !== undefined)?.why,
     save(run, isScrubbed) {
       const recording = record(run);
       return { name: `a2ui-recording${isScrubbed ? '' : '-with-what-was-written'}.json`, text: `${JSON.stringify(isScrubbed ? scrub(recording, catalogs) : recording, null, 2)}\n` };

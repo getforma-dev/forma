@@ -44,6 +44,19 @@
       --_data-line: var(--a2ui-color-border, color-mix(in oklab, var(--_data-fg) 14%, var(--_data-bg)));
     }
 
+    /* On paper a sheet is white whatever the page is: dark on white, for a dark page too, and no name of the page is read. */
+    @media print {
+      --_data-bg: #fff;
+      --_data-fg: #000;
+      --_data-muted: #444;
+      --_data-line: #999;
+      --_data-edge: #666;
+      --_data-focus: #000;
+      --_data-good: #0f5132;
+      --_data-bad: #8c1d18;
+      --_data-tint: #fff;
+    }
+
     /* A person's own palette: the system's colour for what has the focus. */
     @media (forced-colors: active) {
       --_data-focus: Highlight;
@@ -365,6 +378,9 @@
      * text, narrow cells, and a long word breaks. Only numbers and days stay whole, so a table of very many is still wider.
      */
     @media print {
+      /* The headings are at the top of each sheet, and no row is cut in two by the end of one. */
+      thead { display: table-header-group; }
+      tr { break-inside: avoid; }
       > .a2ui-table-box { overflow: visible; background: none; }
       > .a2ui-table-more, table::after, thead th > button::before, thead th > button::after { display: none; }
       caption, tbody th, thead th:first-child { position: static; }

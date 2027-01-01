@@ -14,14 +14,15 @@ export function selectRun(response, sha, repository) {
   assert.equal(run.conclusion, 'success', 'latest CI run did not succeed');
   return run;
 }
+// The parts of the one command, each in its job.
+const PART_JOBS = ['check', 'check-agent-ui', 'check-agent-ui-pages'];
 export function checkJobs(response) {
   assert(Array.isArray(response?.jobs) && response.jobs.length, 'unreadable CI jobs');
-  for (const required of ['check', 'check-agent-ui', 'release-workflow', 'candidate-pack', 'candidate-scaffold (ubuntu-latest)', 'candidate-scaffold (windows-latest)']) {
+  for (const required of [...PART_JOBS, 'release-workflow', 'candidate-pack', 'candidate-scaffold (ubuntu-latest)', 'candidate-scaffold (windows-latest)']) {
     const job = response.jobs.find(j => j.name === required);
     assert(job && job.status === 'completed' && job.conclusion === 'success', `CI job ${required} did not run successfully`);
   }
-  // The two parts of the one command.
-  for (const name of ['check', 'check-agent-ui']) {
+  for (const name of PART_JOBS) {
     const check = response.jobs.find(j => j.name === name);
     assert(check.steps?.some(s => s.conclusion === 'success' && /one command|R17/i.test(s.name)), `${name}: R17/probes step did not execute`);
   }

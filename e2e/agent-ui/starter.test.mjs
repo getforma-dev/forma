@@ -6,10 +6,11 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from '@playwright/test';
 import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
 import { startModel } from './model-server.mjs';
-import { ROOT, STARTER, answersToItsNames, buildServer, run, serve, stopServers, takeStarter, targetDir } from './starter.mjs';
+import { ROOT, STARTER, answersToItsNames, buildServer, run, serve, stopServers, takeStarter, targetDir, wideRow } from './starter.mjs';
 
 const NAME = 'bill-split';
 /** A key for the stand-in. It opens nothing anywhere. */
@@ -123,6 +124,16 @@ test('nothing in the first minute looks like a fault: the build of the page and 
   await server.stop();
 });
 
+test('on a telephone a row that does not fit scrolls in itself, and the page stays as wide as the screen', { timeout: 900_000 }, async () => {
+  const server = await serve(rules);
+  const person = await visit(server);
+  await person.page.waitForSelector('.talk button:enabled');
+  const widths = [320, 390, 600];
+  assert.deepEqual(await wideRow(person.page, widths), widths.map(width => [width, true]));
+  await person.context.close();
+  await server.stop();
+});
+
 test('the address of the README is the one that the page is drawn for, and under a name that is not this machine\'s there is nothing to read', { timeout: 900_000 }, async () => {
   assert.match(readme(), /Open \[http:\/\/127\.0\.0\.1:3000\]\(http:\/\/127\.0\.0\.1:3000\)/);
   const server = await serve(rules);
@@ -155,8 +166,12 @@ test('a person changes a field and presses the button, then says a sentence, all
   }
   await page.keyboard.press('Tab');
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Split it');
+  // What the press changes is read out: the line was live before it changed, and it is the same node after.
+  const each = await person.each().elementHandle();
+  assert.equal(await person.each().getAttribute('aria-live'), 'polite');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="each"]')?.textContent === '34.50 each');
+  assert.equal(await each.evaluate(node => node.isConnected && node.getAttribute('aria-live')), 'polite');
   assert.deepEqual(await person.said(), [], 'a press is no sentence');
 
   await person.say('dinner was 94 for 3 with 20% tip');
@@ -273,8 +288,8 @@ test('every excerpt of the README stands in a file of the starter, and a person 
   // The commands: the two that `before` ran, and the one for a model, whose feature and variable the manifest and the code have.
   assert.deepEqual(blocks().filter(({ language }) => language === 'bash').map(({ text }) => text.trim()), ['cd admin && npm ci && npm run build && cd ..\ncargo run', 'ANTHROPIC_API_KEY=your-key cargo run --features model']);
   assert.match(readFileSync(join(STARTER, 'Cargo.toml'), 'utf8'), /^model = \[/m);
-  for (const named of ['tracing::warn!("{why}")', 'ANTHROPIC_MODEL', 'ANTHROPIC_BASE_URL']) {
-    assert(readme().includes(named) && readFileSync(join(STARTER, 'src/model.rs'), 'utf8').includes(named), named);
+  for (const [named, file] of [['tracing::warn!("{failure}")', 'src/main.rs'], ['ANTHROPIC_MODEL', 'src/model.rs'], ['ANTHROPIC_BASE_URL', 'src/model.rs']]) {
+    assert(readme().includes(named) && readFileSync(join(STARTER, file), 'utf8').includes(named), named);
   }
   // Each file that the README's table names is there, and each source file is in the table.
   const named = [...readme().matchAll(/`((?:src|admin)\/[\w./]+\.\w+)`/g)].map(([, file]) => file);
@@ -335,6 +350,7 @@ test('with the feature and a key, a model draws the screen: the request is the o
     if (/line ends/.test(words)) return { input: changed('with other line ends'), crlf: true };
     if (/wait a moment/.test(words)) return { input: changed('after a moment') };
     if (/^fine \d+$/.test(words)) return { input: changed(words) };
+    if (/stop halfway/.test(words)) return { input: changed('half'), failWith: 'silence' };
     return { input: drawn('Caf\u00e9 for two \u2014 31.00 each') };
   } });
   const server = await serve(withModel, { ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: model.origin });
@@ -365,7 +381,7 @@ test('with the feature and a key, a model draws the screen: the request is the o
   await person.over();
   await page.getByRole('button', { name: 'Round up' }).click();
   await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'Caf\u00e9 for two \u2014 32.00 each');
-  assert.match(last(model.requests.at(-1).body), /The person pressed "round_up" with \{\}\./);
+  assert.match(last(model.requests.at(-1).body), /The person pressed "round_up"\./);
   assert.match(last(model.requests.at(-1).body), /31\.00 each/, 'the kit says what is on the surface');
 
   // A wrong answer is sent back, and the right one is drawn. Nothing of the wrong one was on the page.
@@ -428,7 +444,15 @@ test('with the feature and a key, a model draws the screen: the request is the o
     assert(!JSON.stringify(body).includes('nothing of this arrives'));
     for (const block of body.messages.flatMap(({ content }) => content)) assert.notEqual(block.text?.trim(), '');
   }
+
+  // A person who leaves in the middle of an answer ends the run. What the answer had cost by then is in the log all the same.
+  const left = /unfinished, 1200 tokens in, \? out/;
+  await person.say('stop halfway');
+  await page.waitForFunction(() => document.querySelector('[data-a2ui-id="title"]')?.textContent === 'half');
+  assert.doesNotMatch(server.output(), left, 'the run is still open');
   await person.context.close();
+  for (const end = Date.now() + 10_000; !left.test(server.output()) && Date.now() < end;) await sleep(50);
+  assert.match(server.output(), left);
   await server.stop();
 
   // A key that the API does not take: the person is told, and the log has the reason without the key.

@@ -304,6 +304,39 @@ test('on paper every table is as wide as the sheet, and no number is cut', async
   expect(await page.locator('#table-long table').evaluate(table => table.getBoundingClientRect().width)).toBeGreaterThan(794);
 });
 
+test('on paper a dark page prints dark on white, with the headings of a table at the top of each sheet and no row cut in two', async ({ page, problems }) => {
+  await openGallery(page, problems, 'theme=dark');
+  /** How light a colour is as a browser paints it, from 0 to 1, and how much of it is there. */
+  const colours = (): Promise<{ words: number; fills: number; cells: number }> => page.evaluate(() => {
+    const ink = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true })!;
+    const painted = (colour: string): [number, number] => {
+      ink.clearRect(0, 0, 1, 1);
+      ink.fillStyle = colour;
+      ink.fillRect(0, 0, 1, 1);
+      const [r = 0, g = 0, b = 0, a = 0] = ink.getImageData(0, 0, 1, 1).data;
+      const [red, green, blue] = [r, g, b].map(part => (a ? part / a : 0)).map(part => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4));
+      return [0.2126 * red! + 0.7152 * green! + 0.0722 * blue!, a / 255];
+    };
+    const cells = [...document.querySelectorAll<HTMLElement>('.a2ui-table :is(th, td, caption), .a2ui-figure > *')].filter(cell => cell.getClientRects().length > 0);
+    return {
+      cells: cells.length,
+      // Words that are light, and fills that are dark.
+      words: cells.filter(cell => painted(getComputedStyle(cell).color)[0] > 0.2).length,
+      fills: cells.filter(cell => { const [light, there] = painted(getComputedStyle(cell).backgroundColor); return there > 0.5 && light < 0.5; }).length,
+    };
+  });
+  const onScreen = await colours();
+  expect(onScreen.cells).toBeGreaterThan(50);
+  expect(onScreen.words).toBe(onScreen.cells);
+  await page.emulateMedia({ media: 'print' });
+  expect(await colours()).toEqual({ cells: onScreen.cells, words: 0, fills: 0 });
+  // The headings are a group that a browser repeats on each sheet, and no row is divided between two of them.
+  const table = page.locator('#table-long table');
+  expect(await table.evaluate(table => [getComputedStyle((table as HTMLTableElement).tHead!).display, ...new Set([...(table as HTMLTableElement).rows].map(row => getComputedStyle(row).breakInside))])).toEqual(['table-header-group', 'avoid']);
+  // Nothing that can only be pressed, and nothing that stays in sight while the rest moves.
+  expect(await page.locator('.a2ui-table').evaluateAll(tables => tables.flatMap(each => [...each.querySelectorAll<HTMLElement>('*')]).filter(part => part.matches('.a2ui-table-more') ? part.getClientRects().length > 0 : getComputedStyle(part).position === 'sticky').length)).toBe(0);
+});
+
 test.describe('at 320 pixels with text at 200 %', () => {
   test.use({ viewport: { width: 320, height: 640 } });
 

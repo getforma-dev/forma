@@ -86,7 +86,11 @@ const SERVER: Readonly<Record<string, string>> = {
   ACTION_CATALOG_NOT_FOUND: 'The server does not have the catalog of the component that was pressed.',
   ACTION_REPEATED: 'The server took this press before.',
 };
-export const failureCodes: ReadonlySet<string> = new Set(Object.keys(SERVER));
+/** What the reader of `@getforma/ag-ui` says itself, where the server gave no code. */
+const READER: Readonly<Record<string, string>> = {
+  REDIRECTED: 'The answer is no run, and came from another address than the agent\'s: the request was redirected, as a sign-in does that has ended. Have the agent\'s route answer 401 and not a redirect: the page of a sign-in is nothing that a run can read, and a redirect to another origin looks like a network that failed.',
+};
+export const failureCodes: ReadonlySet<string> = new Set([...Object.keys(SERVER), ...Object.keys(READER)]);
 
 const WARNINGS: Readonly<Record<string, string>> = {
   stripped: 'A member that the standard does not have was removed from an event.',
@@ -113,5 +117,5 @@ const said = (table: Readonly<Record<string, string>>, name: unknown): string =>
 
 export const aboutReport = (code: string): string => said(REPORTS, code);
 export const aboutStatus = (status: string): string => said(STATUSES, status);
-export const aboutFailure = ({ kind, code }: Readonly<Record<string, unknown>>): string => said(SERVER, code) || said(FAILURES, kind);
+export const aboutFailure = ({ kind, code }: Readonly<Record<string, unknown>>): string => said(SERVER, code) || said(READER, code) || said(FAILURES, kind);
 export const aboutWarning = (warning: string): string => said(WARNINGS, warning.split(':')[0]);

@@ -24,9 +24,9 @@ export const fallbackContext = (platform = process.platform, env = process.env, 
   ...Object.fromEntries(preloadKeys.map(key => [key, Boolean(env[key])])),
 });
 
-// CI runs the list in two jobs side by side, one for each part. A stage names
-// its part or parts; one that does work of both names a piece for each.
-export const PARTS = ['framework', 'agent-ui'];
+// CI runs the list in three jobs side by side, one for each part. A stage names
+// its part or parts; one that does work of two names a piece for each.
+export const PARTS = ['framework', 'agent-ui', 'agent-ui-pages'];
 export const pieces = plan => plan.stages.flatMap(row => row.split ?? [row]);
 export function partPlan(plan, part) {
   assert(PARTS.includes(part), `unknown part ${part}: ${PARTS.join(' or ')}`);
@@ -182,7 +182,7 @@ export function ancestorConfigurationRefusals(root = ROOT) {
 export function decideSchedule(root = ROOT, context = fallbackContext(), part = null) {
   const plan = validatePlan(root);
   const reasons = [];
-  // The overlapping schedule is for the whole list. A part already runs beside the other one.
+  // The overlapping schedule is for the whole list. A part already runs beside the others.
   if (part !== null) reasons.push(`the part ${part}: ${partPlan(plan, part).length} stages, one after the other`);
   if (context.platform !== 'linux') reasons.push('original non-Linux serial context');
   if (!Number.isInteger(context.availableParallelism) || context.availableParallelism < 4)
@@ -230,7 +230,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
   } else if (command === '--rest') {
     const plan = validatePlan(), own = partPlan(plan, argument);
-    console.log(`Not in this part (${argument}), but in the job beside it:`);
+    console.log(`Not in this part (${argument}), but in the jobs beside it:`);
     for (const { id, label } of pieces(plan)) if (!own.includes(id)) console.log(`  ${id}  ${label}`);
   } else if (command === '--admit') {
     const decision = decideSchedule(ROOT, fallbackContext(), argument || null), directory = evidenceDirectory();

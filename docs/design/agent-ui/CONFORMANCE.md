@@ -250,7 +250,7 @@ Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-5
 |---|---|
 | `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
 | `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third |
-| `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui` of CI |
+| `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui-pages` of CI |
 | `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
 
 A pull request runs everything in Chromium. Beside that the job `agent-ui-engines` runs, in Firefox and in WebKit, what can differ between engines: the files that say "yes", which are the takeover, the focus and the keyboard, dialogs, dates and numbers, text in fields, media, streams, the policy and the look from right to left. It runs on macOS, where WebKit is the engine of Safari. `scripts/agent-ui-engines.test.mjs` holds this table to the files that are there and to the job.
@@ -265,6 +265,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/approval.spec.ts` | yes | The form for a question of the agent | 1 |
 | `packages/a2ui/e2e/ask-person.spec.ts` | yes | `askPerson`: the forms as a file that comes at once, late and not at all, and a page that is never asked |  |
 | `packages/a2ui/e2e/bounds.spec.ts` | no | What a row of a template multiplies | 1 |
+| `packages/a2ui/e2e/budgets.spec.ts` | no | What one change writes, and what many leave in memory ([BUDGETS.md](BUDGETS.md)) | 10 |
 | `packages/a2ui/e2e/button.spec.ts` | yes | Button | 1 |
 | `packages/a2ui/e2e/check-box.spec.ts` | yes | CheckBox | 1 |
 | `packages/a2ui/e2e/choice-picker.spec.ts` | yes | ChoicePicker | 1 |
@@ -272,6 +273,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/controls.spec.ts` | yes | Controls of an own catalog, and an agent that sends meanwhile | 5 |
 | `packages/a2ui/e2e/conversation-pattern.spec.ts` | yes | A page that arrives drawn and holds its conversation with one call |  |
 | `packages/a2ui/e2e/date-time-input.spec.ts` | yes | DateTimeInput, in the browser's own control |  |
+| `packages/a2ui/e2e/drawn-again.spec.ts` | yes | Why a page did not keep what a server drew, as a build for development says it, and the time zone that a page takes from the server |  |
 | `packages/a2ui/e2e/fallbacks.spec.ts` | no | What stands in for a component, and the words of the package |  |
 | `packages/a2ui/e2e/first-paint.spec.ts` | no | The first paint |  |
 | `packages/a2ui/e2e/focus.spec.ts` | yes | What a person was doing when something else changes |  |
@@ -281,25 +283,29 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/inspector.spec.ts` | no | The inspector | 3 |
 | `packages/a2ui/e2e/inspector-drawn.spec.ts` | no | The inspector beside a page that a server drew |  |
 | `packages/a2ui/e2e/kernel.spec.ts` | no | The renderer's core, by what the DOM was asked to do |  |
+| `packages/a2ui/e2e/language.spec.ts` | yes | A page in another language, from right to left: no English word in what is seen and in what is read out |  |
 | `packages/a2ui/e2e/layout.spec.ts` | yes | Row, Column, List and Card around what a person is doing |  |
 | `packages/a2ui/e2e/list-action.spec.ts` | no | A press in a row of a list |  |
 | `packages/a2ui/e2e/list-keys.spec.ts` | yes | A reorder, and a person in a row that moves | 1 |
 | `packages/a2ui/e2e/listen.spec.ts` | no | The page of [A11Y-CHECK.md](A11Y-CHECK.md) | 1 |
 | `packages/a2ui/e2e/media.spec.ts` | yes | Image, Video and AudioPlayer: what is asked for, seen and heard | 3 |
 | `packages/a2ui/e2e/modal.spec.ts` | yes | The dialog of a surface | 4 |
+| `packages/a2ui/e2e/page-tools.spec.ts` | yes | What runs the tools of a page, a file that comes fast, slow and not at all. An engine may keep an import that failed, and the test takes either |  |
 | `packages/a2ui/e2e/pattern-file.spec.ts` | yes | What reads a pattern, a file that comes fast, slow and not at all |  |
 | `packages/a2ui/e2e/policy.spec.ts` | yes | AS-9: nothing that the policy of forma-server refuses |  |
+| `packages/a2ui/e2e/print.spec.ts` | yes | A surface on paper: dark on white, whole, and nothing that can only be pressed |  |
 | `packages/a2ui/e2e/repaint-focus.spec.ts` | yes | Where a person is after the agent painted the surface again |  |
 | `packages/a2ui/e2e/rich-text.spec.ts` | no | Text with its Markdown drawn |  |
 | `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
 | `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
+| `packages/a2ui/e2e/signed-out.spec.ts` | yes | What a person reads when the sign-in has ended: a 401, and a redirect that the browser follows to a page |  |
 | `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
 | `packages/a2ui/e2e/streaming.spec.ts` | yes | What a person sees while a surface arrives |  |
 | `packages/a2ui/e2e/style.spec.ts` | yes | The stylesheet: what it promises a page, also from right to left |  |
 | `packages/a2ui/e2e/surfaces.spec.ts` | no | More than one surface on a page |  |
 | `packages/a2ui/e2e/tabs.spec.ts` | yes | Tabs |  |
 | `packages/a2ui/e2e/teardown.spec.ts` | no | A surface that goes takes everything with it | 7 |
-| `packages/a2ui/e2e/testing.spec.ts` | no | The testing kits as the READMEs show them |  |
+| `packages/a2ui/e2e/testing.spec.ts` | no | The testing kits in a browser, as an application uses them |  |
 | `packages/a2ui/e2e/text-field.spec.ts` | yes | TextField, and an agent that sends meanwhile | 3 |
 | `packages/a2ui/e2e/two-catalogs.spec.ts` | no | A screen that a model drew with two catalogs, from its first HTML to a press that sorts |  |
 | `packages/a2ui/e2e/walker.spec.ts` | no | What the walker draws for a server's components |  |
@@ -325,7 +331,8 @@ A test ends early in Firefox and WebKit, and counts as skipped, where it needs s
 
 | Why | Where | In |
 |---|---|---|
-| It asks Chrome's own protocol: what a screen reader is told, an input method in the middle of a word, a collection of memory now, a slower processor. `chromeSession` in `e2e/support/engine.ts` is the one place | Every file with a number above, but for the next three rows | Firefox, WebKit |
+| It asks Chrome's own protocol: what a screen reader is told, an input method in the middle of a word, a collection of memory now, a slower processor. `chromeSession` in `e2e/support/engine.ts` is the one place | Every file with a number above, but for the next four rows | Firefox, WebKit |
+| It holds numbers that were measured in Chromium: writes, which are the same in every engine, and memory, which only Chrome's protocol gives | `budgets.spec.ts` | Firefox, WebKit |
 | It starts a Chrome of its own, because only Chrome's protocol opens a tab behind another one | `hidden-tab.spec.ts` | Firefox, WebKit |
 | It holds Chrome to its own way with a picture without an address, and it reads the count of what moves on a page, which only Chromium keeps | `server-parity.spec.ts`, two tests | Firefox, WebKit |
 | WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it | `style.spec.ts` > "in a forced palette the new parts keep their edges and their words, and lose only the drawn sign" | WebKit |

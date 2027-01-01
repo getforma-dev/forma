@@ -18,6 +18,8 @@ body {
 
 main {
   display: grid;
+  /* No wider than the screen: a column without this grows with the widest row in it. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 1.5rem;
   max-width: 56rem;
   margin: 0 auto;
@@ -60,6 +62,13 @@ h1 {
   padding: 0.75rem;
   border: 1px solid var(--accent);
   border-radius: 0.75rem;
+}
+
+/* The forms of `askPerson` have a frame of their own. On a phone with large text they need all the room there is. */
+#question:has(.a2ui-questions) {
+  display: block;
+  padding: 0;
+  border: 0;
 }
 
 .talk,

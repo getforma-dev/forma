@@ -1,7 +1,7 @@
 // The script of the page: its conversation with the assistant, which may stop to ask.
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { askYesOrNo, conversation, tellPerson } from '@getforma/a2ui/conversation';
+import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
 import { beside } from '../../beside.js';
 
 const main = document.querySelector('main')!;
@@ -12,6 +12,9 @@ const talk = conversation({
   hydrate: hydrateWhenReady,
   tell: tellPerson(main.querySelector('#notice')!, { waiting: 'The assistant is still working on what was asked before.' }),
 });
-// The agent asks before it cancels. The question is its own, and the two buttons are the page's.
-askYesOrNo(talk, main.querySelector('#question')!, { yes: 'Yes, cancel it', no: 'No, keep it' });
+// What the agent asks, as a form: a yes before it cancels, and two fields before it pauses. The question is its own, and
+// the buttons are the page's: `approve` stands below a question without fields, and `send` below one with fields.
+askPerson(talk, main.querySelector('#question')!, {
+  messages: { approve: 'Yes, cancel it', send: 'Pause it', decline: 'No, keep it' },
+});
 beside(talk, main);

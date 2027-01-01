@@ -38,7 +38,7 @@ test('a screen reader is told who asks, what is asked, and what is wrong', async
   expect(await toldOf(page, '.a2ui-questions-text')).toMatchObject({ role: 'status', states: { live: 'polite' } });
   await settled(page);
   const [frame, ...inside] = await reading(page);
-  expect(frame).toBe('region "Reports assistant: question 1 of 1"');
+  expect(frame).toBe('region "Reports assistant"');
   const lines = inside.map(line => line.trim());
   for (const line of [
     'StaticText "Shall I book the train to Porto?"', 'textbox "Name" (As in your passport)', 'radiogroup "A seat at the window"', 'radio "Yes" [checked=false]', 'radio "No" [checked=false]', 'textbox "Seats (optional)"', 'button "Send"', 'button "Decline"',
@@ -76,10 +76,14 @@ test('a person with only a keyboard answers, hears that it was sent, and is wher
   await typeParts(page, browserName, '06', '12', '2027');
   const send = page.getByRole('button', { name: 'Send' });
   for (let step = 0; step < 6 && !(await send.evaluate(button => button === document.activeElement)); step += 1) await page.keyboard.press('Tab');
+  await page.evaluate(() => { approval.works = 1_500; });
   await page.keyboard.press('Enter');
   await expect(sentence(page)).toHaveText('Your answer was sent.');
   await expect(sentence(page)).toBeFocused();
   await expect(page.locator('.a2ui-surface')).toHaveCount(0);
+  // It goes when the agent is done, and the person stays where they are: the next Tab goes on from here.
+  await expect(sentence(page)).toHaveText('');
+  await expect(sentence(page)).toBeFocused();
   expect(await last(page)).toEqual([{ interruptId: 'i', status: 'resolved', payload: { name: 'Ada', window: true, day: '2027-06-12' } }]);
 });
 
@@ -158,7 +162,7 @@ test('the form fits a narrow screen, and after a run that failed it stands again
   await expect(page.getByText('Send: this is sent when every question has its answer.')).toBeVisible();
   await settled(page);
   await page.getByRole('button', { name: 'Approve' }).click();
-  await expect(sentence(page)).toHaveText('This did not work. You can send your answer again.');
+  await expect(sentence(page)).toHaveText('It is not certain that your answer arrived. Look at the page before you send it again.');
   await settled(page);
   await page.getByRole('button', { name: 'Change' }).click();
   await expect(page.getByLabel('Name')).toHaveValue('Ada');

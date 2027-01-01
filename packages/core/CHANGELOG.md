@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+- The JSX types take `value` and `max` on `<progress>`, and `value`, `min`, `max`, `low`, `high` and
+  `optimum` on `<meter>`, each as a value or a getter (FORMA-654). Before, the one element that is made
+  to show how far something is did not compile with its own attributes. Nothing changes at run time: a
+  value that changes is written to the attribute, which for these two elements is their value.
 - Rows, branches and cases no longer stop updating when the signal that drew
   them was written inside an effect (FORMA-336, FORMA-659). Before, a list
   filled by `createEffect(() => rows.replace(items()))`, a `createShow` below

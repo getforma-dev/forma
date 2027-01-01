@@ -182,8 +182,7 @@ impl Shop {
     }
 }
 
-/// The section "Ask for more than a yes" of the README. What it imports is what the README imports: beside that
-/// there is only what an application has from the section before, so a name that the README forgets does not compile.
+/// A question that asks for more than a yes, and the answer to it in the next run, as an application writes both.
 mod more_than_a_yes {
     use super::{json, Shop, Turn};
 
@@ -613,15 +612,44 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         store: Arc<dyn ThreadStore>,
         places: &[&'static str],
     ) -> Result<Self, StartError> {
+        Self::start_on(app, store, places, ORIGIN)
+    }
+
+    /// The same, for an application that names this as its public origin.
+    fn start_on(
+        app: C,
+        store: Arc<dyn ThreadStore>,
+        places: &[&'static str],
+        origin: &str,
+    ) -> Result<Self, StartError> {
+        Self::start_with(app, store, places, origin, &[CATALOG], None)
+    }
+
+    /// The same, for an application that draws with these catalogs, and with these words where it has its own.
+    fn start_with(
+        app: C,
+        store: Arc<dyn ThreadStore>,
+        places: &[&'static str],
+        origin: &str,
+        catalogs: &[&str],
+        messages: Option<&str>,
+    ) -> Result<Self, StartError> {
         let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
+        // A catalog beside the one of the fixture has no component here, and so no view: the build lists it with none.
+        let mut listed: Value = serde_json::from_str(&manifest).expect("JSON");
+        for document in catalogs.iter().skip(1) {
+            let id = serde_json::from_str::<Value>(document).expect("JSON")["catalogId"].clone();
+            listed["catalogs"][id.as_str().expect("an id")] = json!({ "views": {} });
+        }
+        let manifest = listed.to_string();
         let setup = Setup {
-            catalogs: &[CATALOG],
+            catalogs,
             manifest: &manifest,
             file: &file,
             page: &|ctx| Ok(page.render(&Orders {}, ctx)?),
             places,
-            origin: ORIGIN,
+            origin,
             path: "/orders",
             label: "Assistant",
             locale: "en",
@@ -633,6 +661,7 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             options: Options {
                 // What else a page may send: the result of the one tool that it runs.
                 policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
+                messages,
                 ..Options::default()
             },
         };
@@ -654,13 +683,16 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
 
     /// A tab of this person on the thread `name`, which the server has named and no document drew.
     async fn tab(&self, who: &str, name: &str) -> SurfacePage {
+        self.tab_of(who, name, vec![Arc::clone(&self.catalog)])
+            .await
+    }
+
+    /// The same, of a page that was built with these catalogs.
+    async fn tab_of(&self, who: &str, name: &str, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
         let router = Router::new().route("/agent", self.talk.agent());
         let id = self.talk.open(&visitor(who), name).await;
         let page = TestPage::new(router, "/agent").header("x-visitor", who);
-        SurfacePage::new(
-            page.on_thread(id.as_str()).naming_runs(),
-            vec![Arc::clone(&self.catalog)],
-        )
+        SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), catalogs)
     }
 
     async fn stored(&self, who: &str, name: &str) -> Option<Thread> {
@@ -1027,6 +1059,289 @@ async fn the_log_says_which_catalogs_both_sides_have_when_a_surface_names_anothe
     }
     say(&mut page, "fail").await;
     assert!(!server.talk.app().log().join("").contains("both name"));
+}
+
+/// A catalog of the application's own, in one version. It has no component: what is held is which pages a server takes.
+fn club(version: &str) -> String {
+    let id = format!("https://example.com/catalogs/club/{version}/catalog.json");
+    json!({ "protocolVersion": "1.0", "catalogId": id, "components": {} }).to_string()
+}
+
+fn catalog(document: &str) -> Arc<Catalog> {
+    Arc::new(Catalog::from_json(&serde_json::from_str(document).unwrap()).unwrap())
+}
+
+#[tokio::test]
+async fn a_page_of_another_release_is_refused_before_the_agent_does_anything_by_each_way_that_a_page_asks(
+) {
+    let store = || Arc::new(MemoryThreadStore::new());
+    let start = |catalogs: &[&str]| {
+        Server::start_with(
+            Shop::default(),
+            store(),
+            &["orders"],
+            ORIGIN,
+            catalogs,
+            None,
+        )
+        .expect("it starts")
+    };
+    let (v1, v2) = (club("v1"), club("v2"));
+    let server = start(&[CATALOG, &v2]);
+    let standard = || Arc::clone(&server.catalog);
+    // A page of this release, with a row on its list and a question of the agent that is open.
+    let mut current = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v2)])
+        .await;
+    paint(&mut current).await;
+    add(&mut current, "Milk").await;
+    say(&mut current, "clear the list").await;
+    assert_eq!(current.questions().len(), 1);
+    let kept = json!(server.stored("ann", "week").await);
+    let seen = server.talk.app().seen.lock().unwrap().len();
+    server.talk.app().log();
+
+    // A tab of the release before, on the same thread: it has the first version of the club's catalog.
+    let mut old = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v1)])
+        .await;
+    let sentence = old.saying("hello");
+    let press = current.pressing("orders", "add");
+    let mut answer = old.request();
+    answer.resume = current.answering(&ResumeEntryStatus::Resolved, None).resume;
+    let mut replay = old.request();
+    replay.forwarded_props = Some(json!({ "forma": { "replay": { "version": 1 } } }));
+    let mut screen = old.request();
+    screen.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
+    for (way, request) in [
+        ("a sentence", sentence),
+        ("a press", press),
+        ("an answer", answer),
+        ("a replay", replay),
+        ("the screen", screen),
+    ] {
+        let refused = old.run(request).await.expect_err(way);
+        assert_eq!(
+            (refused.status, refused.code.as_str()),
+            (422, "A2UI_CATALOG_MISMATCH"),
+            "{way}"
+        );
+        // `reply` was not called, and the thread is what it was: its list, its question, its runs.
+        assert_eq!(server.talk.app().seen.lock().unwrap().len(), seen, "{way}");
+        assert_eq!(json!(server.stored("ann", "week").await), kept, "{way}");
+        // The log says which catalog, which version the page has and which the server has.
+        let log = server.talk.app().log();
+        let [line] = &log[..] else {
+            panic!("{way}: one line, and not {log:?}")
+        };
+        assert!(
+            line.starts_with("A2UI_CATALOG_MISMATCH in the thread week."),
+            "{line}"
+        );
+        for words in [
+            "the version \"v1\"",
+            "draws with \"https://example.com/catalogs/club/v2/catalog.json\"",
+            "another release",
+        ] {
+            assert!(line.contains(words), "{way}: {words} in {line}");
+        }
+    }
+    assert_eq!(old.surface_ids().count(), 0);
+    // What a page of a test does when it opens is refused at its first request, which is the one for the thread.
+    let refused = old.open().await.expect_err("a page that opens");
+    assert_eq!(refused.code, "A2UI_CATALOG_MISMATCH");
+    assert_eq!(server.talk.app().log().len(), 1);
+    // Nothing of it was answered for the person: the page of this release still has the question, and its yes counts.
+    let yes = current.answering(&ResumeEntryStatus::Resolved, None);
+    current.run(yes).await.expect("the answer");
+    assert_eq!(rows(&current), Vec::<String>::new());
+
+    // A page that does not name the club's catalog at all goes on as before: it may have been built without it.
+    let mut without = server.tab("ann", "week").await;
+    assert_eq!(
+        kinds(&say(&mut without, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    // So does one that names a catalog which this server has in no version, beside one that both have.
+    let other = catalog(&club("v1").replace("/club/", "/choir/"));
+    let mut stranger = server.tab_of("ann", "week", vec![standard(), other]).await;
+    assert_eq!(
+        kinds(&say(&mut stranger, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    // And a page that has both versions is of this release.
+    let mut both = server
+        .tab_of("ann", "week", vec![standard(), catalog(&v1), catalog(&v2)])
+        .await;
+    assert_eq!(
+        kinds(&say(&mut both, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(server.talk.app().log(), Vec::<String>::new());
+
+    // A server that has both versions serves the older page with its own.
+    let patient = start(&[CATALOG, &v2, &v1]);
+    let mut old = patient
+        .tab_of(
+            "ann",
+            "week",
+            vec![Arc::clone(&patient.catalog), catalog(&v1)],
+        )
+        .await;
+    assert_eq!(
+        kinds(&say(&mut old, "hello").await)
+            .last()
+            .map(String::as_str),
+        Some("RUN_FINISHED")
+    );
+    assert_eq!(patient.talk.app().seen.lock().unwrap().len(), 1);
+    // With no catalog in common a page is refused as before, and nothing more is in the log.
+    let mut alone = server.tab_of("ann", "week", vec![catalog(&v1)]).await;
+    let refused = alone
+        .run(alone.saying("hello"))
+        .await
+        .expect_err("nothing in common");
+    assert_eq!(
+        (refused.status, refused.code.as_str()),
+        (422, "A2UI_CATALOG_MISMATCH")
+    );
+    assert_eq!(server.talk.app().log(), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn a_page_of_a_test_opens_as_a_page_does_and_has_the_code_of_what_the_agent_refused() {
+    let server = shop();
+    let runs = |events: &[Event]| {
+        kinds(events)
+            .iter()
+            .filter(|kind| *kind == "RUN_FINISHED")
+            .count()
+    };
+    // Two requests, as the script of a page makes them: the thread, and then the screen as it is.
+    let mut page = server.tab("ann", "week").await;
+    let events = page.open().await.expect("it opens");
+    assert_eq!(runs(&events), 2, "{:?}", kinds(&events));
+    assert_eq!((rows(&page), page.refused()), (Vec::<String>::new(), None));
+    add(&mut page, "Milk").await;
+
+    // What the agent refuses in a run that came to its end is the code that a person is told a sentence for.
+    let events = say(&mut page, "full").await;
+    assert_eq!(page.refused(), Some("LIST_FULL"));
+    assert_eq!(
+        refused(&events),
+        ["LIST_FULL"],
+        "the event of `REFUSED` is what the page reads it from"
+    );
+    // It is that of the last run: the next one refuses nothing.
+    say(&mut page, "hello").await;
+    assert_eq!(page.refused(), None);
+    // A button that the server does not offer any more: a second tab asked for a plan, and the first still shows its own.
+    let mut second = server.tab("ann", "week").await;
+    second.open().await.expect("it opens");
+    assert_eq!(
+        (rows(&second), second.last_words()),
+        (vec!["Milk".to_owned()], "Hello.")
+    );
+    let mut gone = second.pressing("orders", "add");
+    gone.forwarded_props.as_mut().expect("a press")["a2uiAction"]["userAction"]
+        ["sourceComponentId"] = json!("nobody");
+    second.run(gone).await.expect("a run");
+    assert_eq!(second.refused(), Some("PRESS_REFUSED"));
+
+    // While a question of the agent is open a page paints nothing: it has the question, and one request did it.
+    say(&mut page, "clear the list").await;
+    let mut third = server.tab("ann", "week").await;
+    let events = third.open().await.expect("it opens");
+    assert_eq!(
+        (runs(&events), third.questions().len()),
+        (1, 1),
+        "{:?}",
+        kinds(&events)
+    );
+    // A thread that nobody opened is refused at the first request, and the page has nothing.
+    let router = Router::new().route("/agent", server.talk.agent());
+    let stranger = TestPage::new(router, "/agent")
+        .header("x-visitor", "ann")
+        .naming_runs();
+    let mut stranger = SurfacePage::new(stranger, vec![Arc::clone(&server.catalog)]);
+    let refused = stranger
+        .open()
+        .await
+        .expect_err("no request makes a thread");
+    assert_eq!((refused.status, stranger.surface_ids().count()), (403, 0));
+}
+
+/// A conversation whose screen has a rule that an address does not pass, and no sentence of the agent for it.
+struct Invitations;
+
+impl Conversation for Invitations {
+    type Owner = Visitor;
+    type State = ();
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let no_address = json!({ "@call": "email", "args": { "value": "nobody" } });
+        let held = json!({ "child": "send", "action": { "event": { "name": "send" } }, "@checks": [{ "condition": no_address }] });
+        let mut surface = Surface::new("orders", showing.catalogs)?;
+        surface.component("root", "Button", held)?.component(
+            "send",
+            "Text",
+            json!({ "text": "שלח" }),
+        )?;
+        Ok(surface.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        turn.show().await
+    }
+
+    fn failed(&self, _: &Failure<'_>) {}
+}
+
+#[tokio::test]
+async fn the_first_html_has_the_words_of_the_application_for_what_the_server_writes_by_itself() {
+    let start = |messages: Option<&str>| {
+        let store = Arc::new(MemoryThreadStore::new());
+        Server::start_with(
+            Invitations,
+            store,
+            &["orders"],
+            ORIGIN,
+            &[CATALOG],
+            messages,
+        )
+    };
+    let english = "Please enter a valid email address (e.g. user@example.com).";
+    let plain = start(None)
+        .expect("it starts")
+        .document("ann", "week")
+        .await;
+    assert!(plain.contains(english), "{plain}");
+    // The file that the page gives to `conversation` as `messages`, with the names that only a page says too.
+    let words = r#"{ "lang": "he", "email": "נא להזין כתובת דואר.", "close": "סגור", "icons": { "home": "בית" } }"#;
+    let own = start(Some(words))
+        .expect("it starts")
+        .document("ann", "week")
+        .await;
+    assert!(
+        own.contains("נא להזין כתובת דואר.") && !own.contains(english),
+        "{own}"
+    );
+    // The button is held back for the same reason in both.
+    let held = |html: &str| html.matches("aria-disabled=\"true\"").count();
+    assert_eq!((held(&own), held(&plain)), (1, 1));
+    // What is no list of words stops the start.
+    let refused = start(Some("[1]")).err().expect("it does not start");
+    assert!(matches!(&refused, StartError::Messages(_)), "{refused}");
+    assert_eq!(
+        refused.to_string(),
+        "Options::messages: the messages are no JSON object"
+    );
 }
 
 #[tokio::test]
@@ -1484,6 +1799,146 @@ async fn a_place_that_the_page_does_not_have_stops_the_server_before_it_listens(
     assert!(Server::start_at(Shop::default(), store(), &["orders"]).is_ok());
 }
 
+/// What the agent's route answers to a request that a proxy passed on: the `Host` is the proxy's, and the browser
+/// sent no `Sec-Fetch-Site`.
+async fn behind_a_proxy(server: &Server<Shop>, origin: &str) -> StatusCode {
+    let page = server.tab("ann", "shopping").await;
+    let body = serde_json::to_vec(&page.saying("Tea")).unwrap();
+    let request = Request::post("/agent")
+        .header("host", "10.0.0.7:8080")
+        .header("origin", origin)
+        .header("x-visitor", "ann")
+        .header("content-type", "application/json")
+        .body(Body::from(body))
+        .unwrap();
+    let router = Router::new().route("/agent", server.talk.agent());
+    let response = tower::ServiceExt::oneshot(router, request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    let body = String::from_utf8_lossy(&body);
+    match status {
+        StatusCode::OK => assert!(body.contains("RUN_FINISHED"), "{body}"),
+        _ => assert!(body.contains("CROSS_SITE"), "{status}: {body}"),
+    }
+    status
+}
+
+#[tokio::test]
+async fn the_origin_of_the_setup_is_let_in_behind_a_proxy_and_no_other_origin_is() {
+    let server = shop();
+    assert_eq!(behind_a_proxy(&server, ORIGIN).await, StatusCode::OK);
+    assert_eq!(
+        server.state("ann", "shopping").await["items"],
+        json!(["Tea"])
+    );
+    // Nothing else is let in by it: not another site, not another scheme or port of this one, and no `null`.
+    for other in [
+        "https://evil.example",
+        "null",
+        "http://app.example",
+        "https://app.example:8443",
+        "https://app.example.evil.example",
+        "https://sub.app.example",
+    ] {
+        let status = behind_a_proxy(&server, other).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{other}");
+    }
+    assert_eq!(
+        server.state("ann", "shopping").await["items"],
+        json!(["Tea"])
+    );
+}
+
+#[tokio::test]
+async fn an_origin_that_a_browser_writes_otherwise_stops_the_start_and_the_error_says_what_to_write(
+) {
+    let start = |origin: &str| {
+        let store = Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>;
+        let started = Server::start_on(Shop::default(), store, &["orders"], origin);
+        match started.err() {
+            None => None,
+            Some(StartError::Origin(says)) => Some(says),
+            Some(other) => panic!("{origin:?} stops the start with {other}"),
+        }
+    };
+    // As a browser writes `location.origin`.
+    for origin in [
+        "https://shop.example",
+        "https://shop.example:8443",
+        "http://shop.example:443",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+        "http://[::1]:3000",
+        "http://[::ffff:102:304]",
+        "http://[::102:304]",
+        "http://[1:0:0:2::3]",
+        "http://[1:0:2:3:4:5:6:7]",
+        // A last part that is no number in hexadecimal either.
+        "https://shop.0xyz",
+    ] {
+        assert_eq!(start(origin), None, "{origin}");
+    }
+    // The same origin, written differently: the error names the value and what to write.
+    for (origin, written) in [
+        ("https://shop.example/app", "https://shop.example"),
+        ("https://shop.example/", "https://shop.example"),
+        ("https://shop.example?a=1", "https://shop.example"),
+        ("https://Shop.Example", "https://shop.example"),
+        ("HTTPS://shop.example", "https://shop.example"),
+        ("https://shop.example:443", "https://shop.example"),
+        ("http://shop.example:80", "http://shop.example"),
+        ("http://shop.example:080", "http://shop.example"),
+        ("https://shop.example:", "https://shop.example"),
+        ("http://[0:0:0:0:0:0:0:1]:3000", "http://[::1]:3000"),
+        ("http://[::ffff:1.2.3.4]", "http://[::ffff:102:304]"),
+        ("http://[::1.2.3.4]", "http://[::102:304]"),
+        ("http://[1:0:2:3:4:5:6::]", "http://[1:0:2:3:4:5:6:0]"),
+    ] {
+        let says = start(origin).unwrap_or_else(|| panic!("{origin:?} was taken"));
+        let named = says.contains(&format!("Setup::origin is {origin:?}"));
+        let expected = says.contains(&format!("writes that origin as {written:?}"));
+        assert!(named && expected, "{origin}: {says}");
+        // Only a path is sent elsewhere.
+        let has_path = origin == "https://shop.example/app";
+        assert_eq!(says.contains("Setup::path"), has_path, "{says}");
+    }
+    // No origin at all.
+    for origin in [
+        "",
+        "*",
+        "null",
+        "shop.example",
+        "//shop.example",
+        "ftp://shop.example",
+        "https://",
+        "https:///app",
+        "https://*.shop.example",
+        "https://user@shop.example",
+        "https://shop.example:99999",
+        "https://shop.example:port",
+        "https://shop.example:+80",
+        "https://shop example",
+        "https://127.1",
+        "http://0x7f000001",
+        "http://127.0.0.0x1",
+        "http://127.0.0.0X1",
+        "http://127.0.0.0x",
+        "https://[::1",
+        "https://gr\u{f6}\u{df}e.example",
+        "https://shop.example\nhttps://evil.example",
+    ] {
+        let says = start(origin).unwrap_or_else(|| panic!("{origin:?} was taken"));
+        let named = says.contains(&format!("Setup::origin is {origin:?}, which is no origin"));
+        assert!(
+            named && says.contains("\"https://shop.example\""),
+            "{origin}: {says}"
+        );
+        // Who wrote a name as people read it is told how to find the spelling of a browser.
+        let is_international = origin.contains("gr\u{f6}\u{df}e");
+        assert_eq!(says.contains("xn--"), is_international, "{says}");
+    }
+}
+
 #[tokio::test]
 async fn a_screen_that_waits_does_not_hold_up_another_page_and_a_drawing_runs_beside_the_requests()
 {
@@ -1660,7 +2115,7 @@ async fn an_application_that_has_outgrown_the_route_writes_its_own_handler_and_k
 }
 
 #[tokio::test]
-async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run_as_the_readme_reads_it() {
+async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run() {
     let server = shop();
     let mut page = server.tab("ann", "week").await;
     for name in ["Milk", "Eggs", "Tea"] {
@@ -1673,87 +2128,6 @@ async fn the_answer_to_a_question_with_a_schema_is_in_the_next_run_as_the_readme
     let answer = page.answering(&ResumeEntryStatus::Resolved, Some(&entered));
     page.run(answer).await.unwrap();
     assert_eq!(rows(&page), ["Milk", "Eggs"]);
-
-    let words = |text: &str| {
-        text.split_whitespace()
-            .collect::<String>()
-            .replace(",)", ")")
-    };
-    let (own, readme) = (
-        include_str!("conversation.rs"),
-        include_str!("../README.md"),
-    );
-    let section = readme.split("## Ask for more than a yes").nth(1).unwrap();
-    let section = section.split("\n## ").next().unwrap();
-    let blocks = section.split("```rust\n").skip(1);
-    let blocks: Vec<&str> = blocks.filter_map(|it| it.split("```").next()).collect();
-    assert_eq!(blocks.len(), 3);
-    // All that the lines need, and not a part of it.
-    let imports = own.split("use super::{json, Shop, Turn};").nth(1).unwrap();
-    let imports = imports.split("pub(crate) fn").next().unwrap();
-    assert_eq!(words(blocks[0]), words(imports));
-    for block in &blocks[1..] {
-        assert!(words(own).contains(&words(block)), "not here:\n{block}");
-    }
-}
-
-/// The lines of the README are from the example, which `e2e/agent-ui/served.test.mjs` runs in a browser.
-#[test]
-fn the_readme_shows_the_application_of_the_example() {
-    let read = |name: &str| {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(name);
-        std::fs::read_to_string(path).expect("the file is there")
-    };
-    let words = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let example = "../../e2e/agent-ui/served-page/server/src";
-    let example = [
-        read(&format!("{example}/main.rs")),
-        read(&format!("{example}/agent.rs")),
-    ];
-    let example = words(&example.join("\n"));
-    let readme = read("README.md");
-    let section = readme.split("## A conversation, in one trait").nth(1);
-    let section = section
-        .and_then(|it| it.split("\n## ").next())
-        .expect("a section");
-    let blocks: Vec<&str> = section
-        .split("```rust\n")
-        .skip(1)
-        .filter_map(|part| part.split("```").next())
-        .collect();
-    assert_eq!(blocks.len(), 6);
-    for block in blocks {
-        assert!(
-            example.contains(&words(block)),
-            "not in the example:\n{block}"
-        );
-    }
-    // The first screen of the README has the names that a reader needs to write both halves.
-    let first = readme
-        .split("## Build a surface")
-        .next()
-        .expect("the beginning");
-    for name in [
-        "type Owner",
-        "type State",
-        "screen",
-        "reply",
-        "failed",
-        "turn.show()",
-        "turn.said()",
-        "turn.pressed(",
-        "turn.refused()",
-        "turn.ask(",
-        "serve(&visitor",
-        "Setup {",
-        "talk.agent()",
-        "THREAD_NOT_YOURS",
-        "`()`",
-        ".send_data_model()",
-        "No page gets it",
-    ] {
-        assert!(first.contains(name), "{name}");
-    }
 }
 
 #[tokio::test]

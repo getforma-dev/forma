@@ -237,7 +237,7 @@ describe('a test of a whole page, which has no helper that waits', () => {
     vi.resetModules();
     const { basicCatalog } = await import('../../src/basic.js');
     const { MessageProcessor, renderSurfaces } = await import('../../src/index.js');
-    // The line of the README.
+    // The line of the page for work by hand.
     await basicCatalog.functions.regex?.load?.();
     const processor = new MessageProcessor({ catalogs: [basicCatalog] });
     const actions: string[] = [];

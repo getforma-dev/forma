@@ -17,7 +17,7 @@ use super::accessibility::{attributes_of, settings_of, Named};
 use super::address::Media;
 use super::settings::{Declared, Source};
 use super::text::{self, Drawn};
-use super::views::{Compiled, Facts, Given, View, Views, CONTROL};
+use super::views::{Compiled, Facts, Given, Says, View, Views, CONTROL};
 use super::RenderError;
 use crate::check::Scope;
 use crate::dataset::CATALOG_ID;
@@ -375,7 +375,7 @@ impl<'a> Drawing<'a> {
             return walked.map_err(|error| self.blame(id, error));
         };
 
-        let (mut props, found) = self.props(compiled, component, &evaluation, &way)?;
+        let (mut props, found) = self.props(compiled, component, &evaluation, &way, &views.says)?;
         // A text that is read as Markdown is one text in its place, or elements there.
         let mut read = Vec::new();
         for (name, slots) in &compiled.markdown {
@@ -461,6 +461,7 @@ impl<'a> Drawing<'a> {
         component: &Value,
         evaluation: &Evaluation<'_>,
         way: &str,
+        says: &Says,
     ) -> Result<Values, IrError> {
         let fields = self.fields_of(compiled);
         let mut props = Map::new();
@@ -503,7 +504,10 @@ impl<'a> Drawing<'a> {
                 let mut all = results.iter();
                 let found =
                     all.find(|result| matches!(result.severity, Severity::Error) == invalid);
-                found.map(|result| result.message.as_deref().unwrap_or_default().to_owned())
+                found.map(|result| {
+                    let message = result.message.as_deref().unwrap_or_default();
+                    says.instead(message, result.failure.is_some()).to_owned()
+                })
             };
             let (error, hint) = (first(true), first(false));
             props.insert("invalid".to_owned(), Value::from(error.is_some()));
