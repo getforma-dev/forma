@@ -60,11 +60,15 @@ async function visitor(server, { scripts = true } = {}) {
     const response = await page.goto(server.origin);
     if (scripts) await page.waitForSelector('.talk button:enabled');
     const text = id => page.locator(id).textContent();
-    /** Waits for the end of the answer. What a test waits for may be on the page before, and a page sends nothing until then. */
+    /**
+     * Waits for the end of the answer. What a test waits for may be on the page before, and a page sends nothing until
+     * then. A page opens with two requests, one after the other, so there has to be none for a moment.
+     */
     const over = async () => {
-      for (let waited = 0; asked.size > 0; waited += 10) {
+      for (let quiet = 0, waited = 0; quiet < 50; waited += 10) {
         assert(waited < 30_000, 'the answer has not ended');
         await new Promise(done => setTimeout(done, 10));
+        quiet = asked.size === 0 ? quiet + 10 : 0;
       }
     };
     return {
@@ -73,8 +77,8 @@ async function visitor(server, { scripts = true } = {}) {
       said: () => page.locator('#said li').allTextContents(),
       /** Presses a button of the question. It takes no press before it has stood for half a second, which nobody can read it in. */
       press: async name => { await over(); await page.waitForTimeout(600); await page.getByRole('button', { name }).click(); },
-      /** Waits until this many things were said. */
-      heard: count => page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count),
+      /** Waits until this many things were said, and to their end: the line of an answer is there before its words. */
+      heard: async count => { await page.waitForFunction(count => document.querySelectorAll('#said li').length === count, count); await over(); },
       /** Waits until the field is empty. The page empties it when the answer has ended, and the words of the answer are there before that. */
       taken: () => page.waitForFunction(() => document.querySelector('#words').value === ''),
       notice: () => text('#notice'), question: () => text('#question'), working: () => text('#working'),
@@ -211,7 +215,6 @@ test('the assistant: a sentence in a tab that did not know of the question stays
   assert.deepEqual([await silent.page.locator('#words').inputValue(), await silent.said()], ['hello', []]);
   await silent.press('No, keep it');
   await silent.heard(1);
-  await silent.over();
   assert.deepEqual([await silent.said(), await silent.notice()], [['Gym stays.'], '']);
   await silent.page.locator('#words').press('Enter');
   await silent.heard(3);
