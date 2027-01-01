@@ -69,8 +69,8 @@ struct IssuedAction {
     rows: Option<Vec<String>>,
 }
 
-/// An offer that a press was taken for, as the server wrote it: for whoever has to know where an entry of the context
-/// came from, and not only what it is.
+/// An offer that a press fits, as the server wrote it: for whoever has to know where an entry of the context came from,
+/// and not only what it is.
 #[cfg(all(feature = "conversation", feature = "agent"))]
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Offered {
@@ -178,6 +178,13 @@ impl IssuedActions {
     #[cfg(feature = "conversation")]
     pub(crate) fn put_back(&mut self, surface_id: &str, offers: IssuedSurface) {
         self.surfaces.insert(surface_id.to_owned(), offers);
+    }
+
+    /// The entries of every context that is offered, with their bindings and calls.
+    #[cfg(all(feature = "conversation", feature = "agent"))]
+    pub(crate) fn entries(&self) -> impl Iterator<Item = &Value> {
+        let actions = self.surfaces.values().flat_map(|surface| &surface.actions);
+        actions.flat_map(|action| action.context.values())
     }
 
     /// Forgets a surface that was deleted: nothing on it can be used any more.
@@ -344,23 +351,26 @@ pub fn decode_action(
     decode(action, issued, catalogs).map(|(action, _)| action)
 }
 
-/// The same, with the offer that the press was taken for.
+/// The same, with every offer that the press fits: at least one. Nothing in a press says which of them was used.
 #[cfg(all(feature = "conversation", feature = "agent"))]
 pub(crate) fn decode_offered(
     action: &Value,
     issued: &IssuedActions,
     catalogs: &[Arc<Catalog>],
-) -> Result<(DecodedAction, Offered), ActionError> {
-    let (action, offer) = decode(action, issued, catalogs)?;
-    let (context, rows) = (offer.context.clone(), offer.rows.clone());
-    Ok((action, Offered { context, rows }))
+) -> Result<(DecodedAction, Vec<Offered>), ActionError> {
+    let (action, offers) = decode(action, issued, catalogs)?;
+    let offered = offers.into_iter().map(|offer| Offered {
+        context: offer.context.clone(),
+        rows: offer.rows.clone(),
+    });
+    Ok((action, offered.collect()))
 }
 
 fn decode<'a>(
     action: &Value,
     issued: &'a IssuedActions,
     catalogs: &[Arc<Catalog>],
-) -> Result<(DecodedAction, &'a IssuedAction), ActionError> {
+) -> Result<(DecodedAction, Vec<&'a IssuedAction>), ActionError> {
     let message = message("action", action.clone());
     let problems = judge_answer(&message);
     if !problems.is_empty() {
@@ -378,8 +388,11 @@ fn decode<'a>(
                 .as_ref()
                 .is_none_or(|id| *id == offer.catalog_id)
     });
-    // One component may offer the same name twice, each time with another context.
+    // One component may offer the same name twice, each time with another context. The press is read as the first that
+    // it fits.
     let mut refused = ActionError::NotIssued;
+    let mut taken = None;
+    let mut fitting = Vec::new();
     for offer in offers {
         match offer.context(&action.context, catalogs) {
             Ok(context) => {
@@ -394,20 +407,21 @@ fn decode<'a>(
                         continue;
                     }
                 }
-                let decoded = DecodedAction {
-                    name: action.name,
-                    surface_id: action.surface_id,
-                    component_id: action.source_component_id,
-                    timestamp: action.timestamp,
-                    user_message: action.user_message,
-                    context,
-                };
-                return Ok((decoded, offer));
+                taken.get_or_insert(context);
+                fitting.push(offer);
             }
             Err(error) => refused = error,
         }
     }
-    Err(refused)
+    let decoded = DecodedAction {
+        name: action.name,
+        surface_id: action.surface_id,
+        component_id: action.source_component_id,
+        timestamp: action.timestamp,
+        user_message: action.user_message,
+        context: taken.ok_or(refused)?,
+    };
+    Ok((decoded, fitting))
 }
 
 impl IssuedAction {

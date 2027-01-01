@@ -34,8 +34,8 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// | The press was on | An entry of its context is told when |
     /// |---|---|
-    /// | A surface that [`write`](Self::write) wrote, as [`draw`](Self::draw) does | It reads nothing under `/app`: it is written out, or bound to data that the model wrote or that a person typed into a field. An entry that reads `/app` in any way is named: by a path, from a row of a list that is there, in the arguments of a call, in a text with `${…}`, or as a whole object above it |
-    /// | A surface of your own screen | It is bound, and nothing else, to a member of the data where the screen never wrote anything but an empty text, or what the page returned from there: then what comes back was typed into a field. What you wrote out, or bound to a member that you ever placed something in, is named |
+    /// | A surface that [`write`](Self::write) wrote, as [`draw`](Self::draw) does | It reads nothing under `/app`: it is written out, or bound to data that the model wrote or that a person typed into a field. An entry that reads `/app` in any way is named: by a path, from a row of a list that is there, in the arguments of a call, in a text with `${…}`, or as a whole object above it. So is a `formatString` whose text is only known in the page, because it may hold such a path, and a call of a function that is not of the Basic Catalog. On a page that does not have the thread's last run only what is written out is told: it may show an older surface, with the same button bound to a record |
+    /// | A surface of your own screen | It is a text, and bound, and nothing else, to a member of the data that the screen wrote as `""`, and where it never wrote anything but that or what the page returned from there: then what comes back was typed into a field. What you wrote out, or bound to a member that you ever placed something in or did not write, is named. So is a choice, a number and a yes or no: what a person picks are your words. And so is everything on a surface that [`write`](Self::write) wrote on too |
     ///
     /// What cannot be told apart is not told. It is decided when the request is taken, from what the thread kept of
     /// the surface, so it holds after a restart too. A value that is told is bounded as the shape of your data is
@@ -43,6 +43,11 @@ impl<C: Conversation> Turn<'_, C> {
     ///
     /// **A surface that you write yourself with [`write`](Self::write) is taken for a model's**: place your records
     /// under `/app` there, as [`Drawing::with_data`] does, or a press tells them.
+    ///
+    /// **Where your screen gives a button another binding under the same name of an entry, build the surface with
+    /// `send_data_model()`**, or give the entry another name. A page that is still open may have the button as it was. The
+    /// value that it brings is then held against the data that it returns. Without that data a record that the older
+    /// button was bound to is taken for what was typed.
     ///
     /// Whoever wants to tell the model more pushes a [`Message::User`] of their own.
     ///

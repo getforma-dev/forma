@@ -473,7 +473,7 @@ pub struct Turn<'a, C: Conversation> {
     /// What the press of this request brought, as a model is told it. It was decided when the request was taken.
     #[cfg(feature = "agent")]
     press: Option<String>,
-    /// For each surface of the screen, the members of its data that have held something of the application's.
+    /// What the thread keeps of whose data stands on its surfaces.
     #[cfg(feature = "agent")]
     placed: press::Placed,
 }
@@ -662,7 +662,7 @@ impl<C: Conversation> Turn<'_, C> {
         let mut placed = self.placed.clone();
         for (_, surface) in &screen.0 {
             let returned = returned.and_then(|data| data.surfaces.get(surface.id()));
-            press::note(&mut placed, surface.id(), &surface.model(), returned);
+            press::note_screen(&mut placed, surface, returned);
         }
         press::bound(&mut placed, made);
         placed
@@ -857,6 +857,11 @@ impl<C: Conversation> Turn<'_, C> {
         let update = self.surfaces.add(&self.page, page, surface_id, messages)?;
         self.unwritten.retain(|id| id != surface_id);
         self.surfaces.keep(&mut self.run);
+        #[cfg(feature = "agent")]
+        {
+            press::note_model(&mut self.placed, surface_id, &self.screen);
+            self.run.keep(press::PLACED, json!(self.placed));
+        }
         Ok(update.send(&mut self.run).await?)
     }
 
@@ -1477,14 +1482,22 @@ impl<C: Conversation> Conversations<C> {
             let placed = press::placed_of(input.kept(press::PLACED));
             // Now, and not when a model is asked: by then `show` may have put another screen on the surface.
             #[cfg(feature = "agent")]
-            let press = match (&page.asks, page.offered()) {
-                (Asks::Action(action), Some(offered)) => {
-                    let whose = if screen.contains(&action.surface_id) {
-                        press::Whose::Screens(press::members(&placed, &action.surface_id))
+            let press = match &page.asks {
+                Asks::Action(action) => {
+                    let id = action.surface_id.as_str();
+                    let whose = if screen.iter().any(|it| it == id) {
+                        let returns_data = surfaces.returns_data(id);
+                        let returned = page.data.as_ref().and_then(|data| data.surfaces.get(id));
+                        press::Whose::Screens {
+                            placed: press::members(&placed, id),
+                            returned: returns_data.then(|| returned.cloned().unwrap_or_default()),
+                        }
                     } else {
-                        press::Whose::Models
+                        press::Whose::Models {
+                            is_current: input.page_shows(&Value::Null),
+                        }
                     };
-                    Some(press::sentence(action, offered, &whose))
+                    Some(press::sentence(action, page.offered(), &whose))
                 }
                 _ => None,
             };
@@ -1666,7 +1679,7 @@ impl<C: Conversation> Conversations<C> {
             let placed = {
                 let mut placed = press::placed_of(thread.kept(press::PLACED));
                 for (_, surface) in &screen.0 {
-                    press::note(&mut placed, surface.id(), &surface.model(), None);
+                    press::note_screen(&mut placed, surface, None);
                 }
                 placed
             };

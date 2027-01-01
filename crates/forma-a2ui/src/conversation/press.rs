@@ -12,13 +12,14 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::action::{DecodedAction, Offered};
+use crate::action::{DecodedAction, IssuedActions, Offered};
 use crate::agent::{one_line, quoted, APP, MAX_SHAPE};
+use crate::check::holds_binding;
 use crate::eval::{parse_template, Part};
 use crate::pointer;
+use crate::surface::Surface;
 
-/// The name under which a thread keeps, for each surface of its screen, the members of the data that have held
-/// something of the application's.
+/// The name under which a thread keeps its [`Placed`].
 pub(super) const PLACED: &str = "forma.conversation.placed";
 
 /// How many surfaces a thread keeps that of, how many members of one, and how long the name of a member may be. Past
@@ -28,9 +29,30 @@ const MAX_SURFACES: usize = 64;
 const MAX_NAMED: usize = 100;
 const MAX_NAME: usize = 64;
 
+/// The functions whose answer is made of their arguments alone, and that read no argument as a template. What any other
+/// function reads is its own business: one of the application's may take whatever the page has. A catalog
+/// that gives one of these names to a function of its own vouches for it.
+const PLAIN: &[&str] = &[
+    "@index",
+    "required",
+    "regex",
+    "length",
+    "numeric",
+    "email",
+    "formatNumber",
+    "formatCurrency",
+    "formatDate",
+    "pluralize",
+    "and",
+    "or",
+    "not",
+];
+/// The function that reads the text of its argument as a template, after the argument was worked out.
+const TEMPLATE: &str = "formatString";
+
 /// For each surface of the screen, the members of its data that have held something of the application's since the
-/// thread has had the surface. `None` for a surface with more of them than a record names: all of its data is taken
-/// for the application's.
+/// thread has had the surface. `None` for a surface with more of them than a record names, and for one that
+/// `Turn::write` wrote too: all of its data is taken for the application's.
 pub(super) type Placed = BTreeMap<String, Option<Vec<String>>>;
 
 pub(super) fn placed_of(kept: Option<&Value>) -> Placed {
@@ -41,6 +63,31 @@ pub(super) fn placed_of(kept: Option<&Value>) -> Placed {
 /// The members of a surface that the record has, if it has the surface and can name them.
 pub(super) fn members<'a>(placed: &'a Placed, surface_id: &str) -> Option<&'a [String]> {
     placed.get(surface_id)?.as_deref()
+}
+
+/// Notes a surface as the screen makes it, for a page that `returned` this of its data.
+///
+/// A member that a button brings and the screen did not write counts as the application's: nobody can say what comes
+/// to stand there.
+pub(super) fn note_screen(
+    placed: &mut Placed,
+    surface: &Surface,
+    returned: Option<&BTreeMap<String, Value>>,
+) {
+    let model = surface.model();
+    note(placed, surface.id(), &model, returned);
+    let mut offers = IssuedActions::default();
+    offers.issue(surface);
+    let brought = offers.entries().filter_map(member_of);
+    let unwritten = brought.filter(|member| model.get(member).is_none());
+    add(placed, surface.id(), unwritten.collect());
+}
+
+/// Notes that `Turn::write` wrote on a surface. Should it be the screen's, now or later, nobody can say of a member who
+/// wrote it, and a page may show the button of the one with the data of the other.
+pub(super) fn note_model(placed: &mut Placed, surface_id: &str, screen: &[String]) {
+    placed.insert(surface_id.to_owned(), None);
+    bound(placed, &[screen, &[surface_id.to_owned()]].concat());
 }
 
 /// Notes what the screen wrote into the data of a surface: `model`, on a page that `returned` this for it.
@@ -56,20 +103,27 @@ pub(super) fn note(
     model: &Value,
     returned: Option<&BTreeMap<String, Value>>,
 ) {
-    let before = placed.get(surface_id);
-    if matches!(before, Some(None)) {
-        return;
-    }
-    let before = before.and_then(Option::as_ref);
-    let mut now = placed_now(model, returned, before);
-    now.extend(before.into_iter().flatten().cloned());
-    now.sort_unstable();
-    now.dedup();
-    let names_all = now.len() <= MAX_NAMED && now.iter().all(|name| name.len() <= MAX_NAME);
-    placed.insert(surface_id.to_owned(), names_all.then_some(now));
+    let before = placed.get(surface_id).and_then(Option::as_ref);
+    let now = placed_now(model, returned, before);
+    add(placed, surface_id, now);
 }
 
-/// Lets the record of surfaces go that the screen does not make, when a thread has had very many: a press on one of
+/// Adds members of a surface to those that are the application's, which they stay.
+fn add(placed: &mut Placed, surface_id: &str, members: Vec<String>) {
+    let record = placed.entry(surface_id.to_owned());
+    let record = record.or_insert_with(|| Some(Vec::new()));
+    let Some(names) = record else {
+        return;
+    };
+    names.extend(members);
+    names.sort_unstable();
+    names.dedup();
+    if names.len() > MAX_NAMED || names.iter().any(|name| name.len() > MAX_NAME) {
+        *record = None;
+    }
+}
+
+/// Lets the record of surfaces go that are not among `made`, when a thread has had very many: a press on one of
 /// them is told nothing of.
 pub(super) fn bound(placed: &mut Placed, made: &[String]) {
     let gone: Vec<String> = placed
@@ -106,25 +160,56 @@ fn placed_now(
 pub(super) enum Whose<'a> {
     /// One that `Turn::write` wrote: what stands under `/app` is the application's, and all else the model's or the
     /// person's.
-    Models,
-    /// One of the application's own screen, with the members of its data that have held something of the
-    /// application's. `None` when nobody knows them.
-    Screens(Option<&'a [String]>),
+    Models {
+        /// Whether the page has the thread's last run. One that has not may show the surface as it was, where the
+        /// same button was bound to something else.
+        is_current: bool,
+    },
+    /// One of the application's own screen.
+    Screens {
+        /// The members of its data that have held something of the application's. `None` when nobody knows them.
+        placed: Option<&'a [String]>,
+        /// What the page returned of its data, where the surface is one that returns it. An older page may have the
+        /// same button bound to something else, and then it brings another value than stands at the member.
+        returned: Option<BTreeMap<String, Value>>,
+    },
+}
+
+impl Whose<'_> {
+    /// Whether a model may be told the `value` that a press brought for what this offer has as `written`.
+    fn tells(&self, written: &Value, rows: Option<&[String]>, value: &Value) -> bool {
+        match self {
+            // What is written out came back as it was written, whatever the page shows.
+            Self::Models { is_current } => {
+                (*is_current || !holds_binding(written)) && !reads_app(written, rows, false)
+            }
+            // A text alone is typed. What a person picks is a list, and its words are the application's.
+            Self::Screens { placed, returned } => {
+                value.is_string()
+                    && is_field(written, *placed)
+                    && returned.as_ref().is_none_or(|data| {
+                        member_of(written).and_then(|member| data.get(&member)) == Some(value)
+                    })
+            }
+        }
+    }
 }
 
 /// The sentence for a model: the name of the press, the entries that it may be told with their values, and the names
 /// of the others. No text of it ends its line, and the values are bounded as a shape is.
-pub(super) fn sentence(press: &DecodedAction, offered: &Offered, whose: &Whose<'_>) -> String {
+///
+/// `offered` is every offer that the press fits. Nobody can say which of them was used, so an entry is told when each of
+/// them lets it be told.
+pub(super) fn sentence(press: &DecodedAction, offered: &[Offered], whose: &Whose<'_>) -> String {
     let (mut told, mut named, mut long) = (Vec::new(), Vec::new(), Vec::new());
     let mut size = 0;
     // Only what came: an entry that stood for nothing is not in the context.
     for (entry, value) in &press.context {
-        let offer = offered.context.get(entry);
-        let is_told = offer.is_some_and(|offer| match whose {
-            Whose::Models => !reads_app(offer, offered.rows.as_deref(), false),
-            Whose::Screens(placed) => is_field(offer, *placed),
-        });
-        if !is_told {
+        let tells = |offer: &Offered| {
+            let written = offer.context.get(entry);
+            written.is_some_and(|written| whose.tells(written, offer.rows.as_deref(), value))
+        };
+        if offered.is_empty() || !offered.iter().all(tells) {
             named.push(entry.as_str());
             continue;
         }
@@ -172,22 +257,27 @@ fn names(entries: &[&str]) -> String {
     written
 }
 
-/// Whether an entry is what a field of the screen holds: a binding and nothing else, to a member of the data where
-/// the screen placed nothing.
+/// The member of the data that an entry is bound to, when it is a binding and nothing else, and to the whole member: a
+/// part of one is a part of what a person picked, or of a record.
+fn member_of(offer: &Value) -> Option<String> {
+    let binding = offer.as_object().filter(|object| object.len() == 1)?;
+    let path = binding.get("@path")?.as_str()?;
+    let path = Some(path).filter(|path| path.starts_with('/'))?;
+    let [member] = <[String; 1]>::try_from(pointer::parse(path).ok()?).ok()?;
+    Some(member)
+}
+
+/// Whether an entry is what a field of the screen holds: bound to a member of the data where the screen placed nothing.
 fn is_field(offer: &Value, placed: Option<&[String]>) -> bool {
-    let binding = offer.as_object().filter(|object| object.len() == 1);
-    let path = binding.and_then(|object| object.get("@path")?.as_str());
-    let member = path.filter(|path| path.starts_with('/'));
-    let member = member.and_then(|path| pointer::parse(path).ok()?.into_iter().next());
-    match (member, placed) {
-        (Some(member), Some(placed)) => !placed.contains(&member),
-        _ => false,
-    }
+    let member = member_of(offer).filter(|member| member != APP);
+    member.is_some_and(|member| placed.is_some_and(|placed| !placed.contains(&member)))
 }
 
 /// Whether a value of an offer reads anything under `/app`, whichever way: by a path, in the arguments of a call at any
 /// depth, or in a text with `${…}`. `rows` are the lists in whose rows the component stands, and `in_call` says that
-/// the value is an argument of a call: there a text may be a template, whatever the function is called.
+/// the value is an argument of a call: there a text may be a template.
+///
+/// A call whose template is not written out reads everything, and so does one of a function that is not known here.
 fn reads_app(value: &Value, rows: Option<&[String]>, in_call: bool) -> bool {
     match value {
         Value::String(text) => in_call && text.contains("${") && text_reads_app(text, rows),
@@ -198,13 +288,27 @@ fn reads_app(value: &Value, rows: Option<&[String]>, in_call: bool) -> bool {
             if path.is_some_and(|path| path.as_str().is_none_or(|path| in_app(path, rows))) {
                 return true;
             }
-            let in_call = in_call || object.contains_key("@call");
+            let called = object.get("@call");
+            if called.is_some_and(|name| !is_known(name.as_str().unwrap_or_default())) {
+                return true;
+            }
+            let is_template = called.is_some_and(|name| name == TEMPLATE);
+            let arguments = object.get("args").filter(|_| is_template);
+            if arguments.is_some_and(holds_binding) {
+                return true;
+            }
+            let in_call = in_call || called.is_some();
             object
                 .values()
                 .any(|member| reads_app(member, rows, in_call))
         }
         _ => false,
     }
+}
+
+/// Whether it is known here what a function reads.
+fn is_known(name: &str) -> bool {
+    name == TEMPLATE || PLAIN.contains(&name)
 }
 
 /// The same for a text with `${…}`. One that cannot be read is taken to read everything.
@@ -218,8 +322,10 @@ fn text_reads_app(text: &str, rows: Option<&[String]>) -> bool {
 fn part_reads_app(part: &Part, rows: Option<&[String]>) -> bool {
     match part {
         Part::Path(path) => in_app(path, rows),
-        Part::Call(_, arguments) => arguments.iter().any(|(_, argument)| match argument {
+        Part::Call(name, _) if !is_known(name) => true,
+        Part::Call(name, arguments) => arguments.iter().any(|(_, argument)| match argument {
             Part::Text(text) => text.contains("${") && text_reads_app(text, rows),
+            Part::Path(_) | Part::Call(..) if name == TEMPLATE => true,
             argument => part_reads_app(argument, rows),
         }),
         _ => false,
@@ -313,10 +419,18 @@ mod tests {
         bound(&mut placed, &made);
         assert_eq!(placed.len(), MAX_SURFACES);
         assert!(members(&placed, "s000").is_some() && members(&placed, "s068").is_some());
+        // So they do when a model writes on one more, which is then nobody's for good.
+        note_model(&mut placed, "a", &made);
+        assert_eq!(placed.len(), MAX_SURFACES);
+        assert!(members(&placed, "s000").is_some() && members(&placed, "s068").is_some());
+        note(&mut placed, "a", &json!({ "draft": "" }), None);
+        assert_eq!(placed.get("a"), Some(&None));
         assert_eq!(members(&placed, "s001"), None);
     }
 
-    fn press(context: Value) -> (DecodedAction, Offered) {
+    const CURRENT: Whose<'_> = Whose::Models { is_current: true };
+
+    fn press(context: Value) -> (DecodedAction, Vec<Offered>) {
         let issued = crate::action::IssuedActions::default();
         let mut surface = crate::Surface::new("answer", &[catalog()]).unwrap();
         let action = json!({ "event": { "name": "go\u{2028}on", "context": context } });
@@ -354,13 +468,13 @@ mod tests {
         // A name and a value that would end the line stand as escapes.
         let (action, offered) = press(json!({ "how": "to\nday\u{202e}" }));
         assert_eq!(
-            sentence(&action, &offered, &Whose::Models),
+            sentence(&action, &offered, &CURRENT),
             "The person pressed \"go\\u2028on\" with {\"how\":\"to\\nday\\u202e\"}."
         );
         // More than a shape may hold is named as too long, and what fits beside it is told.
         let long = "x".repeat(MAX_SHAPE);
         let (action, offered) = press(json!({ "a": "short", "b": long, "c": 3 }));
-        let says = sentence(&action, &offered, &Whose::Models);
+        let says = sentence(&action, &offered, &CURRENT);
         assert_eq!(
             says,
             "The person pressed \"go\\u2028on\" with {\"a\":\"short\",\"c\":3}. It also brought \"b\", which is too long to tell you."
@@ -370,7 +484,11 @@ mod tests {
             .map(|n| (format!("{n:02}{}", "n".repeat(900)), json!(n)))
             .collect();
         let (action, offered) = press(Value::Object(many));
-        let says = sentence(&action, &offered, &Whose::Screens(None));
+        let whose = Whose::Screens {
+            placed: None,
+            returned: None,
+        };
+        let says = sentence(&action, &offered, &whose);
         let written = says.matches("nnn\"").count();
         assert!(
             says.len() < MAX_SHAPE + 200 && written > 10,
@@ -389,13 +507,14 @@ mod tests {
     fn what_reads_the_applications_data_is_found_at_any_depth_and_what_cannot_be_read_counts() {
         let root = [String::new()];
         let reads = |value: Value| reads_app(&value, Some(&root), false);
-        let call = |value: Value| json!({ "@call": "anything", "args": { "value": value } });
+        let calls = |name: &str, value: Value| json!({ "@call": name, "args": { "value": value } });
+        let call = |value: Value| calls("formatString", value);
         assert!(!reads(
             json!({ "a": [1, "${/app/x}", { "@path": "/mine" }] })
         ));
         assert!(reads(json!({ "a": [1, { "b": { "@path": "/app/x" } }] })));
         assert!(reads(json!({ "@path": 7 })), "a path that is no text");
-        // In a call a text may be a template, whatever the function is called, and one that cannot be read reads all.
+        // In a call a text may be a template, and one that cannot be read reads all.
         assert!(reads(call(json!("${/app/x}"))));
         assert!(reads(call(json!(["deep", { "in": "${/app/x}" }]))));
         assert!(
@@ -404,11 +523,36 @@ mod tests {
         );
         assert!(!reads(call(json!("${/mine/x} and \\${/app/x}"))));
         assert!(!reads(call(json!("no template: /app/x"))));
+        assert!(reads(calls("required", json!("${/app/x}"))));
+        // A template that is made in the page may be any.
+        let mine = || json!({ "@path": "/mine/x" });
+        assert!(reads(call(mine())));
+        assert!(reads(call(call(json!("\\${/app/x}")))));
+        assert!(reads(call(json!("${formatString(value: ${/mine/x})}"))));
+        assert!(reads(call(json!(
+            "${formatString(value: formatString(value: 'x'))}"
+        ))));
+        assert!(!reads(call(json!(
+            "${formatString(value: 'x ${/mine/x}')}"
+        ))));
+        // Any other function of the Basic Catalog makes its answer of its arguments.
+        assert!(!reads(calls("formatNumber", mine())));
+        assert!(!reads(call(json!("${formatNumber(value: ${/mine/x})}"))));
+        assert!(!reads(json!({ "@call": "@index" })));
+        // What one of the application's own reads is not known, whatever it is given.
+        assert!(reads(calls("lookUp", json!("/app/x"))));
+        assert!(reads(call(json!("${lookUp(value: 'x')}"))));
+        assert!(
+            reads(json!({ "@call": 7 })),
+            "a function whose name is no text"
+        );
         // A field of the screen is a binding and nothing else, to a member where the screen placed nothing.
         let placed = ["name".to_owned()];
         assert!(is_field(&json!({ "@path": "/question" }), Some(&placed)));
-        assert!(is_field(&json!({ "@path": "/question/0" }), Some(&placed)));
         for other in [
+            // A part of a member is a part of what was picked there, or of a record.
+            json!({ "@path": "/question/0" }),
+            json!({ "@path": "/app" }),
             json!({ "@path": "/name" }),
             json!({ "@path": "/name/first" }),
             json!({ "@path": "question" }),
@@ -420,6 +564,35 @@ mod tests {
             assert!(!is_field(&other, Some(&placed)), "{other}");
         }
         assert!(!is_field(&json!({ "@path": "/question" }), None));
+    }
+
+    /// Two actions of one table that raise the same name, each with its own context.
+    #[test]
+    fn a_press_that_fits_two_offers_is_told_only_what_both_of_them_let_be_told() {
+        let document: Value = serde_json::from_str(include_str!("../data/catalog.json")).unwrap();
+        let catalog = std::sync::Arc::new(crate::Catalog::from_json(&document).unwrap());
+        let event = |by: &str| json!({ "event": { "name": "go", "context": { "by": { "@path": by }, "lit": "yes" } } });
+        for (more, sort) in [
+            ("/mine", "/app/t/rows/0/name"),
+            ("/app/t/rows/0/name", "/mine"),
+            ("/mine", "/mine"),
+        ] {
+            let mut surface = Surface::new("answer", std::slice::from_ref(&catalog)).unwrap();
+            let table = json!({ "title": "People", "data": { "@path": "/app/t" }, "more": event(more), "sort": event(sort) });
+            surface.component("root", "Table", table).unwrap();
+            let mut issued = IssuedActions::default();
+            issued.issue(&surface);
+            let action = json!({ "name": "go", "surfaceId": "answer", "sourceComponentId": "root",
+                "timestamp": "2027-01-01T00:00:00Z", "context": { "by": "Ann Secret", "lit": "yes" } });
+            let taken =
+                crate::action::decode_offered(&action, &issued, std::slice::from_ref(&catalog));
+            let (action, offered) = taken.unwrap();
+            assert_eq!(offered.len(), 2);
+            let says = sentence(&action, &offered, &CURRENT);
+            let is_told = (more, sort) == ("/mine", "/mine");
+            assert_eq!(says.contains("Ann Secret"), is_told, "{says}");
+            assert!(says.contains(r#""lit":"yes""#), "{says}");
+        }
     }
 
     #[test]

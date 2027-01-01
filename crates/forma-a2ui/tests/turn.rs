@@ -142,6 +142,8 @@ struct Desk {
     has_desk: bool,
     /// The desk has a record in the field for the question.
     places: AtomicBool,
+    /// Another desk in place of that one: a field, and a button.
+    form: Mutex<Option<Form>>,
     /// What `turn.asked()` gave in each request, each message with its role.
     asked: Mutex<Vec<Vec<String>>>,
     /// What `attempted` and `failed` heard.
@@ -163,6 +165,7 @@ impl Desk {
             },
             has_desk: false,
             places: AtomicBool::new(false),
+            form: Mutex::default(),
             asked: Mutex::default(),
             attempts: Mutex::default(),
             log: Mutex::default(),
@@ -173,6 +176,11 @@ impl Desk {
     fn with_desk(mut self) -> Self {
         self.has_desk = true;
         self
+    }
+
+    /// From now on the screen is this, or nothing.
+    fn make(&self, form: impl Into<Option<Form>>) {
+        *self.form.lock().unwrap() = form.into();
     }
 
     /// The last thing that a model would have been asked, and how many messages stood before it.
@@ -191,6 +199,47 @@ impl Desk {
 
     fn log(&self) -> Vec<String> {
         std::mem::take(&mut *self.log.lock().unwrap())
+    }
+}
+
+/// A desk with one field and the button `go`, which brings `lit`, written out, and `x`.
+struct Form {
+    /// The component of the field, and its settings.
+    field: (&'static str, Value),
+    x: Value,
+    /// Each member of the data that the screen writes.
+    data: Vec<(&'static str, Value)>,
+    returns_data: bool,
+}
+
+impl Form {
+    /// With a field for a text at this path.
+    fn typed_at(path: &str, x: &str, data: &[(&'static str, Value)]) -> Self {
+        let field = json!({ "label": "Field", "value": { "@path": path } });
+        Self {
+            field: ("TextField", field),
+            x: json!({ "@path": x }),
+            data: data.to_vec(),
+            returns_data: false,
+        }
+    }
+
+    fn surface(&self, catalogs: &[Arc<forma_a2ui::Catalog>]) -> Result<Surface, Failed> {
+        let mut surface = Surface::new("desk", catalogs)?;
+        let context = json!({ "lit": "yes", "x": self.x });
+        let go = json!({ "event": { "name": "go", "context": context } });
+        surface
+            .component("root", "Column", json!({ "children": ["field", "go"] }))?
+            .component("field", self.field.0, self.field.1.clone())?
+            .component("go", "Button", json!({ "child": "label", "action": go }))?
+            .component("label", "Text", json!({ "text": "Go" }))?;
+        for (path, value) in &self.data {
+            surface.data(path, value.clone())?;
+        }
+        if self.returns_data {
+            surface.send_data_model();
+        }
+        Ok(surface)
     }
 }
 
@@ -251,6 +300,9 @@ impl Conversation for Desk {
 
     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
         self.model.order.lock().unwrap().push("screen");
+        if let Some(form) = &*self.form.lock().unwrap() {
+            return Ok(form.surface(showing.catalogs)?.into());
+        }
         if self.has_desk {
             return Ok(desk(self, showing)?.into());
         }
@@ -276,6 +328,7 @@ impl Conversation for Desk {
         let placed = |id: &str| Drawing::new(id, asked.clone()).with_data(records());
         match said.as_deref() {
             Some("draw") => turn.draw(&self.kit, &self.model, &placed("answer")).await,
+            Some("draw the desk") => turn.draw(&self.kit, &self.model, &placed("desk")).await,
             Some("draw, or say so") => {
                 match turn.draw(&self.kit, &self.model, &placed("answer")).await {
                     Err(Failed::Model(_)) => turn.say("I cannot draw that now.").await,
@@ -497,6 +550,29 @@ fn ways() -> Vec<(&'static str, Value, Option<Value>)> {
             call(json!("${formatString(value: 'x ${/app/owner}')}")),
             None,
         ),
+        // A text that is only known in the page is read as a template there, whatever is in it.
+        (
+            "a_template_in_the_data",
+            call(json!({ "@path": "/mine/template" })),
+            None,
+        ),
+        (
+            "a_template_that_a_call_makes",
+            call(call(json!("\\${/app/owner}"))),
+            None,
+        ),
+        (
+            "a_template_in_the_data_in_a_text",
+            call(json!("${formatString(value: ${/mine/template})}")),
+            None,
+        ),
+        (
+            "a_template_that_a_call_in_a_text_makes",
+            call(json!(
+                "${formatString(value: formatString(value: ${/mine/template}))}"
+            )),
+            None,
+        ),
     ]
 }
 
@@ -558,7 +634,8 @@ fn screen_of_ways() -> String {
         "children": { "componentId": "nested", "path": "tags" } }));
     components.push(button("nested", &json!({ "@path": "t" })));
     components.push(json!({ "id": "root", "component": "Column", "children": children }));
-    let mine = json!({ "note": "a note", "rows": [{ "label": "one" }] });
+    let mine =
+        json!({ "note": "a note", "rows": [{ "label": "one" }], "template": "${/app/owner}" });
     json!({ "components": components, "dataModel": { "how": "", "mine": mine } }).to_string()
 }
 
@@ -765,6 +842,176 @@ async fn two_surfaces_with_the_same_button_are_told_apart_by_who_wrote_them() {
     assert_eq!(
         server.app().last_asked().1,
         r#"user: The person pressed "watered". It also brought "name", from the application's data, which you are not shown."#
+    );
+}
+
+/// A screen of a model with the button `go`, as the one of a [`Form`]. It brings data only where no screen is up yet.
+fn go(x: &str, data: Option<Value>) -> String {
+    let context = json!({ "lit": "yes", "x": { "@path": x } });
+    let components = json!([
+        { "id": "root", "component": "Column", "children": ["go"] },
+        { "id": "go", "component": "Button", "child": "label", "action": { "event": { "name": "go", "context": context } } },
+        { "id": "label", "component": "Text", "text": "Go" },
+    ]);
+    let mut answer = json!({ "components": components });
+    if let Some(data) = data {
+        answer["dataModel"] = data;
+    }
+    answer.to_string()
+}
+
+/// Presses `go`, and gives the sentence that a model would be told.
+async fn went(server: &Server, tab: &mut SurfacePage, surface_id: &str) -> String {
+    tab.run(tab.pressing(surface_id, "go")).await.unwrap();
+    assert_eq!(server.app().log(), Vec::<String>::new());
+    server.app().last_asked().1
+}
+
+const BOTH_NAMED: &str = r#"user: The person pressed "go". It also brought "lit", "x", from the application's data, which you are not shown."#;
+const X_NAMED: &str = r#"user: The person pressed "go" with {"lit":"yes"}. It also brought "x", from the application's data, which you are not shown."#;
+
+#[tokio::test]
+async fn a_page_with_an_older_screen_of_a_model_tells_what_the_model_wrote_out_and_names_the_rest()
+{
+    let data = json!({ "how": "by hand" });
+    let answers = [go("/app/owner", Some(data)), go("/how", None)];
+    let server = Server::start(Desk::new(answers.iter().map(String::as_str)));
+    let mut old = server.tab(&[]).await;
+    old.run(old.saying("draw")).await.unwrap();
+    // In another tab the model binds the same button to its own data. The first one still shows the record there.
+    let mut new = server.tab(&[]).await;
+    new.run(new.saying("draw")).await.unwrap();
+    assert_eq!(went(&server, &mut old, "answer").await, X_NAMED);
+    // The press brought the page the thread's last run, and from there on it is told.
+    let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by hand"}."#;
+    assert_eq!(went(&server, &mut old, "answer").await, told);
+}
+
+#[tokio::test]
+async fn a_page_that_shows_the_applications_screen_where_a_model_drew_since_tells_no_record() {
+    let answer = go("/name", Some(json!({ "name": "by the model" })));
+    let server = Server::start(Desk::new([answer.as_str()]));
+    let record = ("/name", json!("Ann Secret"));
+    server
+        .app()
+        .make(Form::typed_at("/name", "/name", &[record]));
+    let mut old = server.tab(&[]).await;
+    // The screen has no desk any more, and a model draws one with the same button.
+    server.app().make(None);
+    let mut new = server.tab(&[]).await;
+    new.run(new.saying("draw the desk")).await.unwrap();
+    assert_eq!(went(&server, &mut old, "desk").await, X_NAMED);
+    let told = r#"user: The person pressed "go" with {"lit":"yes","x":"by the model"}."#;
+    assert_eq!(went(&server, &mut new, "desk").await, X_NAMED);
+    assert_eq!(went(&server, &mut new, "desk").await, told);
+}
+
+#[tokio::test]
+async fn nothing_is_told_of_a_surface_that_both_the_screen_and_a_model_wrote() {
+    let answers = [go("/app/owner", None), go("/draft", None)];
+    let server = Server::start(Desk::new(answers.iter().map(String::as_str)));
+    let form = || Form::typed_at("/draft", "/draft", &[("/draft", json!(""))]);
+    server.app().make(form());
+    let mut old = server.tab(&[]).await;
+    let told = r#"user: The person pressed "go" with {"x":""}. It also brought "lit", from the application's data, which you are not shown."#;
+    assert_eq!(went(&server, &mut old, "desk").await, told);
+    // The model binds the button of the screen to a record, which the page then has.
+    old.run(old.saying("draw the desk")).await.unwrap();
+    let brought = json!(old.pressing("desk", "go").forwarded_props).to_string();
+    assert!(brought.contains("Ann Secret"), "{brought}");
+    // It binds it back in another tab, and the screen makes its desk again: the first tab still shows the record.
+    let mut new = server.tab(&[]).await;
+    new.run(new.saying("draw the desk")).await.unwrap();
+    assert_eq!(went(&server, &mut old, "desk").await, BOTH_NAMED);
+    assert_eq!(went(&server, &mut new, "desk").await, BOTH_NAMED);
+
+    // The press itself, while the record is what the surface offers.
+    let server = Server::start(Desk::new([answers[0].as_str()]));
+    server.app().make(form());
+    let mut tab = server.tab(&[]).await;
+    tab.run(tab.saying("draw the desk")).await.unwrap();
+    assert_eq!(went(&server, &mut tab, "desk").await, BOTH_NAMED);
+}
+
+#[tokio::test]
+async fn on_the_applications_own_screen_an_option_that_was_picked_is_named_and_so_is_a_field_that_it_did_not_write(
+) {
+    let picker = |x: &str, data: &[(&'static str, Value)]| {
+        let options = json!([{ "label": "Ann", "value": "Ann Secret" }]);
+        let field = json!({ "label": "Who", "value": { "@path": "/choice" }, "options": options });
+        Form {
+            field: ("ChoicePicker", field),
+            ..Form::typed_at("/choice", x, data)
+        }
+    };
+    let choice = |value: Value| [("/choice", value)];
+    // As a value of the whole data: a member that is written as `null` is deleted.
+    let null = |member: &str| [("/", json!({ member: null }))];
+    for (form, path, entered) in [
+        (picker("/choice", &[]), "/choice", json!(["Ann Secret"])),
+        (
+            picker("/choice", &choice(json!([]))),
+            "/choice",
+            json!(["Ann Secret"]),
+        ),
+        (
+            picker("/choice", &null("choice")),
+            "/choice",
+            json!(["Ann Secret"]),
+        ),
+        (
+            picker("/choice/0", &null("choice")),
+            "/choice",
+            json!(["Ann Secret"]),
+        ),
+        // Nobody can say what stands in a member that the screen did not write.
+        (
+            Form::typed_at("/draft", "/draft", &[]),
+            "/draft",
+            json!("Tea"),
+        ),
+    ] {
+        let server = Server::start(Desk::new([]));
+        server.app().make(form);
+        let mut tab = server.tab(&[]).await;
+        tab.write("desk", path, entered);
+        assert_eq!(went(&server, &mut tab, "desk").await, BOTH_NAMED);
+    }
+    // A text in a member that the screen wrote empty was typed.
+    for empty in [[("/draft", json!(""))], null("draft")] {
+        let server = Server::start(Desk::new([]));
+        server
+            .app()
+            .make(Form::typed_at("/draft", "/draft", &empty));
+        let mut tab = server.tab(&[]).await;
+        tab.write("desk", "/draft", "Tea");
+        let says = went(&server, &mut tab, "desk").await;
+        assert!(
+            says.starts_with(r#"user: The person pressed "go" with {"x":"Tea"}."#),
+            "{says}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_button_that_the_screen_binds_anew_tells_what_stands_in_the_field_and_not_what_an_older_page_brings(
+) {
+    let server = Server::start(Desk::new([]));
+    let data = [("/name", json!("Ann Secret")), ("/draft", json!(""))];
+    let form = |x: &str| Form {
+        returns_data: true,
+        ..Form::typed_at("/draft", x, &data)
+    };
+    server.app().make(form("/name"));
+    let mut old = server.tab(&[]).await;
+    server.app().make(form("/draft"));
+    let mut new = server.tab(&[]).await;
+    assert_eq!(went(&server, &mut old, "desk").await, BOTH_NAMED);
+    new.write("desk", "/draft", "Tea");
+    let says = went(&server, &mut new, "desk").await;
+    assert!(
+        says.starts_with(r#"user: The person pressed "go" with {"x":"Tea"}."#),
+        "{says}"
     );
 }
 
