@@ -305,7 +305,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/surfaces.spec.ts` | no | More than one surface on a page |  |
 | `packages/a2ui/e2e/tabs.spec.ts` | yes | Tabs |  |
 | `packages/a2ui/e2e/teardown.spec.ts` | no | A surface that goes takes everything with it | 7 |
-| `packages/a2ui/e2e/testing.spec.ts` | no | The testing kits as the READMEs show them |  |
+| `packages/a2ui/e2e/testing.spec.ts` | no | The testing kits in a browser, as an application uses them |  |
 | `packages/a2ui/e2e/text-field.spec.ts` | yes | TextField, and an agent that sends meanwhile | 3 |
 | `packages/a2ui/e2e/two-catalogs.spec.ts` | no | A screen that a model drew with two catalogs, from its first HTML to a press that sorts |  |
 | `packages/a2ui/e2e/walker.spec.ts` | no | What the walker draws for a server's components |  |
