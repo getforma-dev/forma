@@ -139,6 +139,9 @@ test('CI has one job for each part, and the release asks for all of them', () =>
   const browser = check.steps.filter(step => /playwright|chromium/i.test(JSON.stringify({ ...step, with: step.with?.key })) && !step.uses?.startsWith('actions/upload'));
   assert.equal(browser.length, 5);
   assert.deepEqual(check.steps.filter(step => step.if === "matrix.part != 'agent-ui'"), browser);
+  // The legs of a matrix have one job id, so only this key gives each a Rust cache of its own; a shared key would overrule it.
+  const caches = check.steps.filter(step => step.uses?.startsWith('Swatinem/rust-cache@'));
+  assert.deepEqual(caches.map(step => [step.with?.key, step.with?.['shared-key']]), [['${{ matrix.job }}', undefined]]);
   // Two uploads of one run cannot share a name, so each names its part or belongs to one.
   for (const step of check.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')))
     assert(step.with.name.endsWith('-${{ matrix.part }}') || step.if === "always() && matrix.part == 'framework'", step.with.name);
