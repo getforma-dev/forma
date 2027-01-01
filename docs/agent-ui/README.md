@@ -97,7 +97,7 @@ at least one request to it, and up to three when what it draws has to be correct
 | [Questions, and tools of the page](questions.md) | How does an agent ask before it acts, and how does the page run a tool for it? |
 | `first-response`, coming | How does the screen get into the first HTML, and how does the page take it over? |
 | `look`, coming | How do I make it look like my application, and how does it sound to a person who does not see the page? |
-| `security`, coming | What can an agent not do to my page, and what does my server still have to do? |
+| [Security](security.md) | What can an agent not do to my page, and what does my server still have to do? |
 | `testing`, coming | How do I test all of this without a model and without a key? |
 | `troubleshooting`, coming | What does this code mean, and what do I do about it? |
 

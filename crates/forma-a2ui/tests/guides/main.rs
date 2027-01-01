@@ -10,6 +10,7 @@ mod conversation;
 mod kit;
 mod models;
 mod questions;
+mod security;
 
 /// A guide with its module, both as text.
 macro_rules! guide {
@@ -23,6 +24,7 @@ const GUIDES: &[(&str, &str, &str)] = &[
     guide!("conversation.md", "conversation.rs"),
     guide!("models.md", "models.rs"),
     guide!("questions.md", "questions.rs"),
+    guide!("security.md", "security.rs"),
 ];
 
 /// The code of a text, line by line, without its indentation and its empty lines.
