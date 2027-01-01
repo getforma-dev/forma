@@ -8,10 +8,11 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bundlePages, MAX_PASSES, reaches, type Bundled, type PageBundle } from '../src/core/bundle.js';
 import { loadEsbuild, type LoadedEsbuild } from '../src/core/compiler.js';
 import { compilerWorker, type CompilerWorker } from '../src/core/compiler-host.js';
+import { keptImports } from '../src/core/lint.js';
 import { installRealEsbuild } from './check-fixtures.js';
 import { makeStack, tempDir, write } from './fixtures.js';
 
@@ -49,7 +50,7 @@ function app(files: Record<string, string>, links: Record<string, string> = {}):
 async function bundle({ root, admin, at }: App, entries: string[] = ['src/main.tsx'], deadlineMs?: number): Promise<Bundled> {
   const esbuild = await loadEsbuild(admin);
   if (esbuild.stop) stops.push(esbuild.stop);
-  return bundlePages(esbuild, { npmDir: admin, root, entries: entries.map(at), ...(deadlineMs !== undefined ? { deadlineMs } : {}) });
+  return bundlePages(esbuild, { npmDir: admin, root, entries: entries.map(at), ...(deadlineMs !== undefined ? { deadlineMs } : {}) }, { importsOf: keptImports });
 }
 
 /** The bundle, which is there. */
@@ -59,9 +60,11 @@ async function bundled(given: App, entries?: string[]): Promise<PageBundle> {
   return found;
 }
 
+/** A file by its path from admin/, with `/` on every system. */
+const from = (admin: string, file: string) => path.relative(admin, file).split(path.sep).join('/');
 /** The errors as [file from admin/, line, text]. */
-const said = ({ admin }: App, found: PageBundle) => found.errors.map((e) => [path.relative(admin, e.file), e.line, e.text]);
-const names = ({ admin }: App, files: string[]) => files.map((file) => path.relative(admin, file)).sort();
+const said = ({ admin }: App, found: PageBundle) => found.errors.map((e) => [from(admin, e.file), e.line, e.text]);
+const names = ({ admin }: App, files: string[]) => files.map((file) => from(admin, file)).sort();
 
 describe('FORMA-586: an app that the build takes', () => {
   it('one clean pass: no errors, the files of the app, and the graph with each import as it is written', async () => {
@@ -75,7 +78,7 @@ describe('FORMA-586: an app that the build takes', () => {
     expect(found).toMatchObject({ errors: [], passes: 1, outside: [], unread: [], replaced: [] });
     expect(names(given, found.own)).toEqual(['src/data.json', 'src/label.ts', 'src/main.tsx', 'src/sheet.css']);
     const main = found.inputs!.find((input) => input.file === given.at('src/main.tsx'))!;
-    expect(main.imports.map((to) => [to.original, path.relative(given.admin, to.file)])).toEqual([
+    expect(main.imports.map((to) => [to.original, from(given.admin, to.file)])).toEqual([
       ['@getforma/core', 'node_modules/@getforma/core/index.js'],
       ['./label', 'src/label.ts'],
       ['./sheet.css', 'src/sheet.css'],
@@ -244,6 +247,139 @@ describe('FORMA-586: what the build refuses, each in one or more passes that end
   });
 });
 
+describe("FORMA-586: an error that the stand-in of a file makes is check's own, and is never noted", () => {
+  /** <temp>/repo/shared, from admin/src/ and from admin/. */
+  const OUT = '../../../shared';
+  const THERE = '../../shared';
+
+  it('a CSS module outside the app, imported by a name: the name is given to its stand-in, and the pass is clean', async () => {
+    const given = app({ 'src/main.tsx': `import styles, { button, other } from '${OUT}/ui.module.css';\nconsole.log(styles, button, other);\n`, [`${THERE}/ui.module.css`]: '.button { color: red }\n.other { color: blue }\n' });
+    const found = await bundled(given);
+    expect(found.errors).toEqual([]);
+    expect(found.inputs).not.toBeNull();
+    expect(found.outside.map((file) => path.basename(file))).toEqual(['ui.module.css']);
+  });
+
+  it('a CSS module of the app that composes from one outside', async () => {
+    const given = app({ 'src/main.tsx': "import { button } from './x.module.css';\nconsole.log(button);\n", 'src/x.module.css': `.button { composes: base from '${OUT}/base.module.css'; }\n`, [`${THERE}/base.module.css`]: '.base { color: red }\n' });
+    const found = await bundled(given);
+    expect(found.errors).toEqual([]);
+    expect(found.inputs).not.toBeNull();
+  });
+
+  it('a package that is linked in from outside, and its CSS module by a name', async () => {
+    const given = app(
+      { 'src/main.tsx': "import { ui } from '@acme/ui';\nimport { b } from '@acme/ui/b.module.css';\nconsole.log(ui, b);\n", '../../ui/package.json': JSON.stringify({ name: '@acme/ui', type: 'module', exports: { '.': './src/index.ts', './*': './src/*' } }), '../../ui/src/index.ts': 'export const ui = 1;\n', '../../ui/src/b.module.css': '.b { color: red }\n' },
+      { 'node_modules/@acme/ui': '../../../../ui' },
+    );
+    const found = await bundled(given);
+    expect(found.errors).toEqual([]);
+    expect(found.inputs).not.toBeNull();
+  });
+
+  it('a CSS module of the app with one mistake: that one error, and none for the file that imports a name of it', async () => {
+    const given = app({ 'src/main.tsx': "import { button } from './x.module.css';\nconsole.log(button);\n", 'src/x.module.css': ".button { composes: nope from './base.module.css'; }\n", 'src/base.module.css': '.base { color: red }\n' });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/x.module.css', 1, 'The name "nope" never appears in "src/base.module.css"']]);
+    expect(names(given, found.replaced)).toEqual(['src/x.module.css']);
+    expect(found.inputs).not.toBeNull();
+  });
+
+  it('a style sheet outside that is no CSS module, imported by a name: the file that imports it is left out without a word', async () => {
+    const given = app({ 'src/main.tsx': `import { a } from '${OUT}/plain.css';\nimport './next';\nconsole.log(a);\n`, 'src/next.ts': 'export {};\n', [`${THERE}/plain.css`]: '.a { color: red }\n' });
+    const found = await bundled(given);
+    expect(found.errors).toEqual([]);
+    expect(found.inputs).not.toBeNull();
+    // What the file imports is still in the graph.
+    expect(names(given, found.own)).toEqual(['src/main.tsx', 'src/next.ts']);
+    expect(found.inputs!.find((input) => input.file === given.at('src/main.tsx'))!.imports.filter((to) => !to.external).map((to) => to.original)).toEqual([`${OUT}/plain.css`, './next']);
+  });
+
+  it('a file outside that a style sheet names in url(): no error of "Cannot use … as a URL"', async () => {
+    const given = app({ 'src/main.tsx': "import './sheet.css';\n", 'src/sheet.css': `.a { background: url(${OUT}/o.txt) }\n`, [`${THERE}/o.txt`]: 'outside\n' });
+    const found = await bundled(given);
+    expect(found.errors).toEqual([]);
+    expect(found.inputs).not.toBeNull();
+  });
+});
+
+describe('FORMA-586: a file that is left out for its mistake keeps its imports', () => {
+  const MAP = { 'node_modules/map/package.json': '{"name":"map","version":"1.0.0","sideEffects":false}', 'node_modules/map/map.css': '.a{background:url(a.png)}\n', 'node_modules/map/a.png': 'x' };
+
+  it('an assignment to an import beside a broken package: the package is still reached from the file', async () => {
+    const given = app({ ...MAP, 'src/main.tsx': "import 'map/map.css';\nimport { c } from './c';\n(c as any) = 2;\n", 'src/c.ts': "import './below';\nexport let c = 1;\n", 'src/below.ts': 'export {};\n' });
+    const found = await bundled(given);
+    expect(said(given, found).sort()).toEqual([
+      ['node_modules/map/map.css', 1, 'No loader is configured for ".png" files: node_modules/map/a.png'],
+      ['src/main.tsx', 3, 'Cannot assign to import "c"'],
+    ]);
+    expect(names(given, found.replaced)).toEqual(['src/main.tsx']);
+    const main = found.inputs!.find((input) => input.file === given.at('src/main.tsx'))!;
+    expect(main.imports.filter((to) => !to.external).map((to) => from(given.admin, to.file))).toEqual(['node_modules/map/map.css', 'src/c.ts']);
+    expect(reaches(found.inputs!, [given.at('src/main.tsx')], new Set(found.own)).get(given.at('node_modules/map/map.css'))).toEqual({ entry: 0, from: { file: given.at('src/main.tsx'), original: 'map/map.css' } });
+  });
+
+  it('a pattern that matches nothing: a wrong name two files below is still found', async () => {
+    const given = app({
+      'src/main.tsx': "import './part';\nconst l = location.hash;\nimport(`./none/${l}.json`);\n",
+      'src/part.ts': "import { wrong } from './all';\nexport const p = wrong;\n",
+      'src/all.ts': "export * from './plain.js';\n",
+      'src/plain.js': 'export const plain = 1;\n',
+    });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([
+      ['src/main.tsx', 3, 'Could not resolve import("./none/**/*.json")'],
+      ['src/part.ts', 1, 'No matching export in "src/all.ts" for import "wrong"'],
+    ]);
+    expect(found.inputs).not.toBeNull();
+  });
+
+  it('a style sheet of the app keeps its @import', async () => {
+    const given = app({ 'src/main.tsx': "import './x.module.css';\n", 'src/x.module.css': "@import './base.css';\n.button { composes: nope from './y.module.css'; }\n", 'src/base.css': 'p { margin: 0 }\n', 'src/y.module.css': '.y {}\n' });
+    const found = await bundled(given);
+    expect(found.errors).toHaveLength(1);
+    expect(found.inputs!.find((input) => input.file === given.at('src/x.module.css'))!.imports.map((to) => from(given.admin, to.file))).toEqual(['src/base.css']);
+  });
+
+  it("a file that forma's parser cannot read is left out whole, as before", async () => {
+    const given = app({ 'src/main.tsx': "import './broken';\n", 'src/broken.ts': "import './below';\nexport const a = ;\n", 'src/below.ts': 'export {};\n' });
+    const found = await bundled(given);
+    expect(said(given, found)).toEqual([['src/broken.ts', 2, 'Unexpected ";"']]);
+    expect(names(given, found.own)).toEqual(['src/broken.ts', 'src/main.tsx']);
+  });
+});
+
+const NODE_MODULES = ['fs', 'os', 'path', 'net', 'tls', 'http', 'https', 'zlib', 'util', 'url', 'dns', 'vm', 'tty', 'dgram', 'cluster', 'crypto', 'stream', 'events', 'assert', 'child_process'];
+/** A page that imports a package whose file is one line of 3 MB, as a minified bundle is, with twenty modules of Node.js in it. */
+const ONE_LINE = {
+  'src/main.tsx': "import pad from 'min-pkg';\nconsole.log(pad);\n",
+  'node_modules/min-pkg/index.js': `var pad="${'x'.repeat(3 * 1024 * 1024)}";${NODE_MODULES.map((m, i) => `var m${i}=require("${m}");`).join('')}module.exports=pad;`,
+};
+
+describe('FORMA-586: what an error carries', () => {
+  it('its words, its file, its line and its column in characters: no line of the source', async () => {
+    const given = app({ 'src/main.tsx': "const a = '件数件数件数'; import './gone';\n" });
+    const found = await bundled(given);
+    expect(found.errors).toEqual([{ text: 'Could not resolve "./gone"', file: given.at('src/main.tsx'), line: 1, column: 28 }]);
+  });
+
+  it('a package whose file is one line of megabytes, with many errors in it: the answer stays small', async () => {
+    const given = app(ONE_LINE);
+    const found = await bundled(given);
+    expect(found.errors).toHaveLength(NODE_MODULES.length);
+    expect(JSON.stringify(found).length).toBeLessThan(20_000);
+    expect(found.errors[0]).toEqual({ text: 'Could not resolve "fs"', file: given.at('node_modules/min-pkg/index.js'), line: 1, column: ONE_LINE['node_modules/min-pkg/index.js'].indexOf('"fs"') + 1 });
+  }, 60_000);
+
+  // The separator ends a line for esbuild, so the second import is on the third.
+  it('a name with a line separator in it (U+2028) is left out like any other', async () => {
+    const given = app({ 'src/main.tsx': "import './a\u2028b';\nimport './nope';\n" });
+    const found = await bundled(given);
+    expect(said(given, found).map(([file, line, text]) => [file, line, String(text).slice(0, 17)])).toEqual([['src/main.tsx', 1, 'Could not resolve'], ['src/main.tsx', 3, 'Could not resolve']]);
+    expect(found.inputs).not.toBeNull();
+  });
+});
+
 describe('FORMA-586: what is outside the app root', () => {
   /** <temp>/repo/shared, from admin/src/ and from admin/. */
   const OUT = '../../../shared';
@@ -280,7 +416,7 @@ describe('FORMA-586: what is outside the app root', () => {
   it('a package that is installed above the app root is bundled, and its error is placed in its file', async () => {
     const given = app({ 'src/main.tsx': "import 'hoisted';\n", '../../node_modules/hoisted/index.js': 'export const a = ;\n' });
     const found = await bundled(given);
-    expect(found.errors.map((e) => [path.relative(given.root, e.file), e.text])).toEqual([[path.join('..', 'node_modules', 'hoisted', 'index.js'), 'Unexpected ";"']]);
+    expect(found.errors.map((e) => [from(given.root, e.file), e.text])).toEqual([['../node_modules/hoisted/index.js', 'Unexpected ";"']]);
     expect(found.outside).toEqual([]);
   });
 });
@@ -328,21 +464,39 @@ describe('FORMA-586: no bundle', () => {
     expect(await bundlePages(fake(async () => ({ errors: [], warnings: [] })), request)).toEqual({ kind: 'none', why: 'stand-in' });
   });
 
-  it('the deadline is of all passes together', async () => {
+  /** An esbuild that refuses one file in its first pass, and does `then` in its second. */
+  const second = (then: () => Promise<unknown>) => {
     let builds = 0;
-    // Every pass fails on a new file, slowly.
-    const slow = fake(async (options) => {
-      const n = builds++;
+    const file = path.join(request.root, 'first.ts');
+    const given = fake(async (options) => {
+      if (builds++ > 0) return then();
       const plugins = options.plugins as Array<{ setup(build: unknown): void }>;
       let load: (args: { path: string }) => unknown = () => undefined;
       plugins[0].setup({ onLoad: (_o: unknown, fn: typeof load) => void (load = fn), onResolve() {} });
-      load({ path: path.join(request.root, `f${n}.ts`) });
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      throw Object.assign(new Error('Build failed'), { errors: [{ text: 'Unexpected ";"', pluginName: '', location: { file: path.join(request.root, `f${n}.ts`), line: 1, column: 0 } }] });
+      load({ path: file });
+      throw Object.assign(new Error('Build failed'), { errors: [{ text: 'Unexpected ";"', pluginName: '', location: { file, line: 1, column: 17, lineText: 'export const a = ;' } }] });
     });
-    expect(await bundlePages(slow, { ...request, deadlineMs: 100 })).toEqual({ kind: 'none', why: 'stalled', ms: 100 });
-    expect(builds).toBeLessThan(MAX_PASSES);
-    expect(slow.told).toEqual(['abandon']);
+    return { given, file, builds: () => builds };
+  };
+
+  it('the deadline is of all passes together, and what an earlier pass found stays when a later one does not answer', async () => {
+    const { given, file, builds } = second(() => new Promise(() => {}));
+    // No real time passes: the first pass ends at once, and the clock is moved past the deadline for the second.
+    vi.useFakeTimers();
+    try {
+      const pending = bundlePages(given, { ...request, deadlineMs: 5_000 });
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await pending).toEqual({ kind: 'bundle', errors: [{ text: 'Unexpected ";"', file, line: 1, column: 18 }], inputs: null, own: [file], outside: [], unread: [], replaced: [file], passes: 2, lost: { why: 'stalled', ms: 5_000 } });
+    } finally {
+      vi.useRealTimers();
+    }
+    expect({ builds: builds(), told: given.told }).toEqual({ builds: 2, told: ['abandon'] });
+  });
+
+  it('a service that dies in a later pass: what the earlier pass found stays, with why there is no graph', async () => {
+    const { given, file } = second(() => Promise.reject(new Error('The service is no longer running: write EPIPE')));
+    expect(await bundlePages(given, request)).toMatchObject({ kind: 'bundle', errors: [{ text: 'Unexpected ";"', file }], inputs: null, lost: { why: 'service', errno: 'EPIPE' } });
+    expect(given.told).toEqual(['abandon']);
   });
 });
 
@@ -361,6 +515,15 @@ describe('FORMA-586: the worker makes the same bundle', () => {
     expect(there).toEqual(here);
     expect(here.errors).toHaveLength(2);
   });
+
+  it('a file of one line of megabytes with many errors in it: the worker answers, and no line of the source comes back', async () => {
+    const given = app(ONE_LINE);
+    const w = compilerWorker({ file: WORKER });
+    open.push(w);
+    const there = await w.bundle({ npmDir: given.admin, root: given.root, entries: [given.at('src/main.tsx')] });
+    expect(there.kind === 'bundle' && there.errors.map((e) => Object.keys(e).sort().join())).toEqual(NODE_MODULES.map(() => 'column,file,line,text'));
+    expect(JSON.stringify(there).length).toBeLessThan(20_000);
+  }, 60_000);
 
   it('a worker that died before it answered: no bundle, and why', async () => {
     const gone = path.join(tempDir(), 'gone-worker.mjs');

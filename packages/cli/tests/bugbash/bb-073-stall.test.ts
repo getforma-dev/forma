@@ -137,7 +137,7 @@ describe('2. a service that is lost costs one deadline (BB-073)', () => {
       ...freshToolchain,
       worker: worker({
         kind: 'bundle',
-        errors: [{ text: 'Expected identifier but found "("', file: src('b.ts'), line: 1, column: 9, lineText: 'function (', plugin: '' }],
+        errors: [{ text: 'Expected identifier but found "("', file: src('b.ts'), line: 1, column: 10 }],
         inputs: [{ file: files[0], imports: files.slice(1).map((file) => ({ file, original: `./${path.basename(file, '.ts')}`, external: false })) }, ...files.slice(1).map((file) => ({ file, imports: [] }))],
         own: files,
         outside: [],

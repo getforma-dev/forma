@@ -22,8 +22,9 @@
 
 import { parentPort } from 'node:worker_threads';
 import { CliRefusal } from './codes.js';
-import { bundlePages } from './bundle.js';
-import { checkEntry, errnoOf, noHandleLeft, type LoadedCompiler } from './compiler.js';
+import { bundlePages, type Bundled } from './bundle.js';
+import { checkEntry, errnoOf, errorClass, noHandleLeft, type LoadedCompiler } from './compiler.js';
+import { keptImports } from './lint.js';
 import type { WorkerReply, WorkerRequest } from './compiler-host.js';
 import type { RunsIn } from './project.js';
 import type { OddWhy } from './source-guard.js';
@@ -110,11 +111,16 @@ async function entry(req: Extract<WorkerRequest, { kind: 'entry' }>): Promise<Wo
 async function bundle(req: Extract<WorkerRequest, { kind: 'bundle' }>): Promise<WorkerReply> {
   const esbuild = await load(toolchain.esbuild(req.request.npmDir, req.at));
   const since = caught.length;
+  let bundled: Bundled;
   try {
-    return { id: req.id, kind: 'bundle', bundled: plain(await bundlePages(esbuild, req.request, () => caughtSince(since))) };
+    bundled = plain(await bundlePages(esbuild, req.request, { lateError: () => caughtSince(since), importsOf: keptImports }));
+  } catch (err) {
+    // Whatever the bundle throws costs the lint layer its one line, never the command its answer.
+    bundled = { kind: 'none', why: 'failed', what: errorClass(err) };
   } finally {
     await esbuild.stop?.();
   }
+  return { id: req.id, kind: 'bundle', bundled };
 }
 
 async function answer(req: WorkerRequest): Promise<WorkerReply> {
@@ -135,5 +141,12 @@ async function answer(req: WorkerRequest): Promise<WorkerReply> {
 }
 
 parentPort?.on('message', (req: WorkerRequest) => {
-  void answer(req).then((reply) => parentPort?.postMessage(reply));
+  void answer(req).then((reply) => {
+    try {
+      parentPort?.postMessage(reply);
+    } catch (err) {
+      // An answer that cannot be sent is said to have failed: the main thread does not wait for its deadline.
+      parentPort?.postMessage({ id: req.id, kind: 'failed', message: `the compiler worker could not send its answer (${errorClass(err)})` } satisfies WorkerReply);
+    }
+  });
 });

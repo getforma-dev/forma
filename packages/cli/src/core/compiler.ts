@@ -94,6 +94,8 @@ export interface LoadedEsbuild {
 export const BUNDLE_FAILURE = 'CHECK-001';
 /** What a CHECK-001 says after esbuild's words of a module of Node.js that was not resolved. */
 export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
+/** What a CHECK-001 says of a path that a style sheet writes with a slash in front. */
+export const SERVER_ROOT = "a path from the server's root";
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
@@ -231,6 +233,12 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     message: NODE_ONLY,
     fix: 'A page runs in a browser, which has no module of Node.js: use another package, or do this work in the Rust server.',
   },
+  {
+    // Tried with @getforma/build 3.2.0: a style sheet of cssEntries is not bundled, and keeps such a path.
+    code: BUNDLE_FAILURE,
+    message: SERVER_ROOT,
+    fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written. A style sheet that a page imports may name only files that are on this disk, by a relative path.",
+  },
   ...['/jsx-runtime"', '/jsx-dev-runtime"'].map((message) => ({
     code: BUNDLE_FAILURE,
     message,
@@ -252,7 +260,7 @@ export function catalogueOf(rows: ReadonlyMap<string, CatalogueEntry>): Catalogu
 export const NOT_INSTALLED = '@getforma/compiler is not installed';
 
 /** An error's class name for a message: never its text, which holds absolute paths. */
-function errorClass(err: unknown): string {
+export function errorClass(err: unknown): string {
   const name = err instanceof Error ? err.name : typeof err;
   return /^[A-Za-z][A-Za-z0-9]{0,39}$/.test(name) ? name : 'error';
 }
@@ -431,7 +439,10 @@ export function sourceLine(file: string, line: number): string | null {
  */
 export function esbuildColumn(byteColumn: number, lineText: string | null): number {
   if (lineText === null) return 0;
-  const bytes = Buffer.from(lineText, 'utf8');
+  // The first `byteColumn` characters hold at least that many bytes: a line of megabytes costs no more than its head.
+  const head = lineText.slice(0, byteColumn);
+  if (head.length === byteColumn && Buffer.byteLength(head, 'utf8') === byteColumn) return byteColumn + 1;
+  const bytes = Buffer.from(head, 'utf8');
   return byteColumn > bytes.length ? 0 : bytes.subarray(0, byteColumn).toString('utf8').length + 1;
 }
 
@@ -444,8 +455,20 @@ function esbuildSourceLine(file: string, line: number, quoted?: unknown): string
   return quoted;
 }
 
-/** A coded or uncoded error from esbuild's rejection, as a finding: of the page `entry.page`, whose entry file is `entry.entry`. */
-export function fromEsbuild(m: EsbuildMessage, entry: Pick<SsrEntry, 'page' | 'entry'>, npmDir: string): RawDiagnostic {
+/**
+ * The place of one of esbuild's own errors as a finding shows it, for a file
+ * that the CLI may read: the line that holds the text esbuild quotes
+ * (authoredLine), and the column in characters (BB-202). What the bundle of
+ * the pages keeps of an error (bundle.ts): the quoted line itself goes no
+ * further.
+ */
+export function placeOf(file: string, line: number, byteColumn: number | undefined, lineText: string | undefined): { line: number; column: number } {
+  const at = lineText !== undefined && line > 0 ? authoredLine(file, line, lineText) : line;
+  return { line: at, column: at === 0 || byteColumn === undefined ? 0 : esbuildColumn(byteColumn, esbuildSourceLine(file, at, lineText)) };
+}
+
+/** A coded or uncoded error from esbuild's rejection, as a finding. */
+function fromEsbuild(m: EsbuildMessage, entry: SsrEntry, npmDir: string): RawDiagnostic {
   const text = String(m.text ?? '');
   const coded = (typeof m.id === 'string' && /^BUILD-\d{3}$/.test(m.id) ? m.id : null) ?? LEADING_CODE.exec(text)?.[1] ?? null;
   let loc = m.location ?? null;

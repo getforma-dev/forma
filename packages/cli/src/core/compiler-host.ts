@@ -347,7 +347,8 @@ export function compilerWorker(options: CompilerWorkerOptions = {}): LoadingWork
             if (answer.load) retire(live);
             throw new CliRefusal(answer.code, answer.message, answer.next, answer.detail);
           case 'failed':
-            throw new Error(answer.message);
+            // Not the command's failure: the lint layer says that there is no bundle.
+            return { kind: 'none', why: 'failed' };
           default:
             throw new Error('the compiler worker gave an answer forma does not know');
         }

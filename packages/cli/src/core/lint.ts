@@ -62,8 +62,8 @@ import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
-import { noLoaderFor, reaches, unresolvedName, type Bundled, type BundleError, type Reach } from './bundle.js';
-import { BUNDLE_FAILURE, esbuildColumn, fromEsbuild, missingEntry, NODE_ONLY } from './compiler.js';
+import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type Lost, type Reach } from './bundle.js';
+import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
@@ -175,6 +175,8 @@ interface FileAnalysis {
   mount: { line: number; column: number } | null;
   /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
   serverFunctions?: Array<{ line: number; column: number }>;
+  /** Every import that it writes out as a plain string, with the place of that string: `import`, `export … from`, import() and require(). */
+  written?: Array<{ specifier: string; line: number; column: number }>;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
   /** It was read with more syntax than the build takes for its extension: `parseError` is where that begins. */
@@ -657,10 +659,15 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       return;
     }
     imports.push(value);
+    wrote({ value, loc: arg.loc });
     if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, handled: scope.failureHandled(call) });
   };
   const must = (source: Node, more: Partial<RequiredImport>) => {
     if (source.loc) required.push({ specifier: source.value, ...more });
+  };
+  const written: NonNullable<FileAnalysis['written']> = [];
+  const wrote = (source: Node) => {
+    if (typeof source?.value === 'string' && source.loc) written.push({ specifier: source.value, line: source.loc.start.line, column: source.loc.start.column + 1 });
   };
   const declared = (node: Node) => (node.attributes?.length ?? 0) > 0 || (node.assertions?.length ?? 0) > 0;
   // A comment may give JSX other names to call than namesOf has: any name may then be used.
@@ -673,7 +680,11 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       case 'Directive':
         if (node.value?.value === 'use server' && node.loc) serverFunctions.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
         break;
+      case 'TSImportEqualsDeclaration':
+        if (node.moduleReference?.type === 'TSExternalModuleReference') wrote(node.moduleReference.expression);
+        break;
       case 'ImportDeclaration': {
+        wrote(node.source);
         if (node.importKind === 'type') break;
         // For its side effect, which `import {} from './x'` is not. In a declared module esbuild keeps each import.
         const bare = node.specifiers.length === 0 && !source.slice(node.start, node.source.start).includes('{');
@@ -685,6 +696,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       }
       case 'ExportNamedDeclaration':
       case 'ExportAllDeclaration':
+        wrote(node.source);
         if (!node.source || node.exportKind === 'type') break;
         imports.push(node.source.value);
         must(node.source, { attributes: declared(node) });
@@ -714,7 +726,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, patterns, mount, ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(parseError ? { parseError, widened: true } : {}) };
+  return { findings, imports, required, patterns, mount, ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -748,28 +760,44 @@ function analyzeCached(file: string): FileAnalysis | null {
   return 'why' in read ? null : read;
 }
 
-/** Whether the build finds a file at `p`; a path that may not be looked at counts as one. */
-function maybeFile(p: string, listed: Listed): boolean {
+/**
+ * The imports that the build keeps of a file of the app's own, as they are
+ * written: what the bundle of the pages gives the stand-in of a file that it
+ * leaves out for a mistake, so that what the file imports stays in the graph
+ * (bundle.ts). Not an import that the build drops or may drop (unused in
+ * TypeScript, in a branch that is not taken), and not one with attributes,
+ * which choose a loader that the stand-in does not write. Null where this
+ * parser could not read the file.
+ */
+export function keptImports(file: string): string[] | null {
+  const analysis = analyzeCached(file);
+  if (analysis === null || (analysis.parseError && !analysis.widened)) return null;
+  const plain = new Set((analysis.required ?? []).filter((at) => at.unused === undefined && !at.attributes).map((at) => at.specifier));
+  return [...new Set(analysis.imports.filter((specifier) => plain.has(specifier)))];
+}
+
+/** Whether the build finds a file at `p`; a path that may not be looked at counts as one, unless `sure` asks for a file that is there. */
+function maybeFile(p: string, listed: Listed, sure = false): boolean {
   try {
     return !statSync(p).isDirectory() && listed(p);
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    return code !== 'ENOENT' && code !== 'ENOTDIR';
+    return !sure && code !== 'ENOENT' && code !== 'ENOTDIR';
   }
 }
 
 /** Whether the app's build finds a file for a relative import (or a path in build.ts), as esbuild resolves one (BB-169). */
-function buildResolves(fromDir: string, specifier: string, listed: Listed): boolean {
+function buildResolves(fromDir: string, specifier: string, listed: Listed, sure = false): boolean {
   // A `?query` or `#hash` is tried as part of the name, and then without.
   return [specifier, specifier.replace(/[?#].*$/, '')].some((name) => {
     const base = path.resolve(fromDir, name);
     const index = BUILD_EXTENSIONS.slice(1).map((ext) => path.join(base, `index${ext}`));
-    return [...filesTried(base), ...index, path.join(base, 'package.json')].some((p) => maybeFile(p, listed));
+    return [...filesTried(base), ...index, path.join(base, 'package.json')].some((p) => maybeFile(p, listed, sure));
   });
 }
 
-/** Whether only the Unicode form of its name keeps the build from a file that it does not find (BB-280). */
-const otherForm = (fromDir: string, specifier: string): boolean => buildResolves(fromDir, specifier, () => true);
+/** Whether only the Unicode form of its name keeps the build from a file that it does not find (BB-280): a file that is there, not a link that leads to itself. */
+const otherForm = (fromDir: string, specifier: string): boolean => buildResolves(fromDir, specifier, () => true, true);
 
 /** Whether the walk has something to read where an import leads: a source, or what is no file (a folder outside the app root). */
 function mayBeSource(file: string): boolean {
@@ -909,6 +937,8 @@ export interface PagesBundle {
   bundled: Bundled | { kind: 'none'; why: 'not-installed' };
   /** The lines for the pages that were left out of it. */
   info: string[];
+  /** The files that the compiler layer has named in a line as not read: this layer gives them no second one. */
+  named?: ReadonlySet<string>;
 }
 
 /** What another layer may report too: a syntax error, an error of linking, a 'use server' directive; or neither. */
@@ -961,10 +991,44 @@ function named(name: string): string {
   return shown.startsWith('"') ? shown : `'${shown}'`;
 }
 
-/** esbuild's words for a file it has no loader for, with the file's path in the app. */
-function noLoader(ext: string, file: string, ctx: PathContext): string {
-  const shown = projectText(ext);
-  return `No loader is configured for ${shown.startsWith('"') ? shown : `"${shown}"`} files: ${projectPath(file, ctx)}`;
+/** A text of the project between quotes, which projectText gives it where it is not plain. */
+const inQuotes = (text: string): string => {
+  const shown = projectText(text);
+  return shown.startsWith('"') ? shown : `"${shown}"`;
+};
+
+/** esbuild's words for a file it has no loader for, with the file as the answer shows it. */
+function noLoader(ext: string, shown: string): string {
+  return `No loader is configured for ${inQuotes(ext)} files: ${shown}`;
+}
+
+/** The package that a file of an installed package is in, by the name that an import writes: what follows the last node_modules of its path. */
+function packageAt(file: string): string | null {
+  const parts = file.split(/[\\/]/);
+  const at = parts.lastIndexOf('node_modules');
+  if (at === -1 || at + 1 >= parts.length - 1) return null;
+  return parts[at + 1].startsWith('@') && at + 2 < parts.length - 1 ? `${parts[at + 1]}/${parts[at + 2]}` : parts[at + 1];
+}
+
+const CSS_COMMENT = /\/\*[^]*?(?:\*\/|$)/g;
+/** The lines of a style sheet, its comments made blank: what is in one is not written to the build. */
+function sheetLines(file: string): string[] | null {
+  const read = readRegular(file, LINT_FILE_CAP);
+  return read.ok ? read.text.replace(CSS_COMMENT, (comment) => comment.replace(/[^\r\n]/g, ' ')).split(/\r\n|[\r\n]/) : null;
+}
+const isSheet = (file: string) => path.extname(file).toLowerCase() === '.css';
+
+/**
+ * Whether a style sheet names a file in url() at a place, and not in an
+ * @import: such a name is a path, whatever it starts with. esbuild places a
+ * name in quotes at its quote, and one without at `url(`.
+ */
+function inUrl(file: string, line: number, column: number): boolean {
+  const text = sheetLines(file)?.[line - 1];
+  if (text === undefined || column < 1) return false;
+  const before = text.slice(0, column - 1).trimEnd();
+  if (/@import(?:\s+url\()?$/i.test(before)) return false;
+  return /url\($/i.test(before) || /^url\(/i.test(text.slice(column - 1));
 }
 
 /** What a reader cannot see: the two names look the same. */
@@ -988,18 +1052,67 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
   return { line: 0, column: 0 };
 }
 
-/** The first spot where a file holds a name in quotes, or in `url(…)`: where it imports it. Null when it does not write the name. */
+/**
+ * Where a file imports a name (m4): in a script, the first import of it in the
+ * syntax tree, so that no comment and no other string counts; in a style
+ * sheet, the first spot outside a comment that holds it in quotes or in
+ * `url(…)`. Null when the file does not write the name. A script that this
+ * parser cannot read is searched as text.
+ */
 function placeOfName(file: string, name: string): { line: number; column: number } | null {
-  const read = readRegular(file, LINT_FILE_CAP);
-  if (!read.ok || name === '') return null;
-  const spots = ["'", '"', '`'].map((q) => read.text.indexOf(`${q}${name}${q}`));
-  for (let from = 0, at = read.text.indexOf(name); at !== -1; from = at + 1, at = read.text.indexOf(name, from)) {
-    if (/url\(\s*$/.test(read.text.slice(Math.max(0, at - 16), at)) && /^\s*\)/.test(read.text.slice(at + name.length, at + name.length + 16))) spots.push(at);
+  if (name === '') return null;
+  const analysis = SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()) ? analyzeCached(file) : null;
+  if (analysis !== null && !(analysis.parseError && !analysis.widened)) {
+    const at = analysis.written?.find((w) => w.specifier === name);
+    return at ? { line: at.line, column: at.column } : null;
   }
-  const first = Math.min(...spots.filter((at) => at !== -1));
-  if (first === Infinity) return null;
-  const before = read.text.slice(0, first).split(/\r\n|[\r\n\u2028\u2029]/);
-  return { line: before.length, column: before[before.length - 1].length + 1 };
+  const lines = isSheet(file) ? sheetLines(file) : (() => {
+    const read = readRegular(file, LINT_FILE_CAP);
+    return read.ok ? read.text.split(/\r\n|[\r\n\u2028\u2029]/) : null;
+  })();
+  for (const [i, text] of (lines ?? []).entries()) {
+    const spots = ["'", '"', '`'].map((q) => text.indexOf(`${q}${name}${q}`));
+    for (let from = 0, at = text.indexOf(name); at !== -1; from = at + 1, at = text.indexOf(name, from)) {
+      if (/url\(\s*$/.test(text.slice(0, at)) && /^\s*\)/.test(text.slice(at + name.length))) spots.push(at);
+    }
+    const first = Math.min(...spots.filter((at) => at !== -1));
+    if (first !== Infinity) return { line: i + 1, column: first + 1 };
+  }
+  return null;
+}
+
+/**
+ * esbuild's words for an error that it places in `file`, as an answer gives
+ * them, with what forma adds or changes: why a name that is there was not found
+ * (BB-280), that a browser has no module of Node.js, each file's path as the
+ * answer shows it (M2), and for a path from the server's root in a style sheet
+ * words of forma's own (m3): as esbuild writes it, it reads as a file outside
+ * the app. A file of an installed package outside the app root is the
+ * package's name alone, as an import writes it: no name of a file there is
+ * shown (BB-177). The lint layer's, and the compiler layer's for what esbuild
+ * itself refuses of a server-rendered page, so that one mistake reads the same
+ * from both.
+ */
+export function esbuildWords(text: string, file: string, project: Project, ctx: PathContext): string {
+  // esbuild names a file by its path from the folder that it runs in.
+  const npmDir = realOrNull(project.npmDir) ?? project.npmDir;
+  const shown = (named: string): string => {
+    const at = path.resolve(npmDir, named);
+    const outsidePackage = isInsideRel(path.relative(project.root, at)) ? null : packageAt(at);
+    return outsidePackage !== null ? projectText(outsidePackage) : projectPath(at, ctx);
+  };
+  const name = unresolvedName(text);
+  if (name !== null) {
+    if (isBuiltin(name)) return `${text}, ${NODE_ONLY}`;
+    if (isSheet(file) && /^\/[^/]/.test(name)) return `Could not resolve ${projectText(name.slice(1))}, ${SERVER_ROOT}: the style sheet names it with a slash in front, and the build looks for that path on this disk`;
+    return RELATIVE.test(name) && otherForm(path.dirname(file), name) ? `${text}: ${OTHER_FORM}` : text;
+  }
+  const loader = noLoaderFor(text);
+  if (loader !== null) return noLoader(loader.ext, shown(loader.file));
+  const about = subjectOf(text);
+  if (about !== null) return text.replace(`"${about.quoted}"`, () => inQuotes(shown(about.file)));
+  // Any other file that esbuild names in quotes.
+  return text.replace(/"((?:[^"\\]|\\.)*)"/g, (whole, inner: string) => (/[\\/]/.test(inner) && isFile(path.resolve(npmDir, inner)) ? inQuotes(shown(inner)) : whole));
 }
 
 /** What esbuild says of linking two files that both parse: a name that is not exported, or that two files export, an assignment to an import or a constant. */
@@ -1072,20 +1185,22 @@ function declaredFiles(project: Project, config: BuildConfig, ctx: PathContext, 
  * entry too, and the client of each navigation group; of these the files that
  * the check may read and that are there. A page whose build reads a file that
  * is not a regular file, or is over the cap, is left out with its line
- * (source-guard.ts): esbuild's own resolver would read it. `compiler` holds
- * the pages that the compiler layer left out for that or for a bundle that did
- * not finish (`skipped`), and those whose files it looked at (`guarded`).
+ * (source-guard.ts), where esbuild's own resolver reads it: a package.json, a
+ * tsconfig.json and the like. A module that is odd leaves no page out: the
+ * bundle's hook stands in for it, and it has its one line. `compiler` holds
+ * the pages whose bundle did not finish in the compiler layer (`stalled`), and
+ * those whose files it looked at (`guarded`).
  */
-export function bundleEntries(project: Project, config: BuildConfig, ctx: PathContext, compiler: { skipped: ReadonlySet<string>; guarded: ReadonlySet<string> }): Pick<PagesBundle, 'entries' | 'info'> {
+export function bundleEntries(project: Project, config: BuildConfig, ctx: PathContext, compiler: { stalled: ReadonlySet<string>; guarded: ReadonlySet<string> }): Pick<PagesBundle, 'entries' | 'info'> {
   if (config.notRead || config.parseError) return { entries: [], info: [] };
   const listed = folderListings();
   const info: string[] = [];
-  const left = new Set(compiler.skipped);
-  /** Whether nothing that the build reads from a file on is odd; the page's line where something is. */
+  const left = new Set(compiler.stalled);
+  /** Whether nothing that esbuild's resolver reads from a file on is odd; the page's line where something is. */
   const readable = ({ page, file }: PageFile): boolean => {
     if (compiler.guarded.has(page)) return true;
     let bound: number | null = null;
-    const odd = oddSourceFrom(file, project.root, { onBound: (max) => void (bound = max) });
+    const odd = oddSourceFrom(file, project.root, { modules: false, onBound: (max) => void (bound = max) });
     if (bound !== null) info.push(guardBoundInfo(page, bound));
     if (odd !== null) info.push(skippedPageInfo(page, odd.file, ODD_REASON[odd.why], ctx));
     return odd === null;
@@ -1189,11 +1304,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     if (unread === null) layer.outside.add(`skipped ${projectPath(real, ctx)}: its real path is outside the app root`);
     else linked.add(unread);
   };
-  /** The line for what an import leads to outside the app root, where the lint would have read it; whether there is one. */
-  const outsideBy = (lead: Lead, specifier: string): boolean => {
-    if (lead === null || 'nowhere' in lead || !mayBeSource(lead.file)) return false;
+  /** The line for what an import leads to outside the app root; whether there is one. For an import that was not resolved, only where the lint would have read the file; for a file that was left out (`all`), whatever it is (m2). */
+  const outsideBy = (lead: Lead, specifier: string, all = false): boolean => {
+    if (lead === null || 'nowhere' in lead || (!all && !mayBeSource(lead.file))) return false;
     if ('linked' in lead) {
-      if (NO_CODE.test(specifier)) return false;
+      if (!all && NO_CODE.test(specifier)) return false;
       outside(lead.linked, true);
       return true;
     }
@@ -1205,6 +1320,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   const reactiveRead = (page: string, file: string, f: ReactiveReadFinding) =>
     add({ layer: 'lint', code: REACTIVE_READ, strict: true, page, file, line: f.line, column: f.column, message: reactiveReadMessage(f, `${projectPath(file, ctx)}:${f.line}:${f.column}`) });
   /** The layer's own walk from a file, for CHECK-101: it reads what the build would bundle, and judges nothing. */
+  /** The files that the compiler layer has named as not read: one line for one file. */
+  const alreadyNamed = new Set([...(options.bundle?.named ?? [])].map((file) => realOrNull(file) ?? file));
   const walkPages = new Map<string, string>();
   const walkFrom = ({ page, file, browser }: PageFile) => {
     const hooks: WalkHooks = {
@@ -1225,7 +1342,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         layer.unparsed.push({ page, file: unread, ...at });
       },
       onUnread: (unread, why, byName) => {
-        if ((browser || byName) && why !== 'missing') layer.info.push(notReadInfo(projectPath(unread, ctx), why));
+        if ((browser || byName) && why !== 'missing' && !alreadyNamed.has(realOrNull(unread) ?? unread)) layer.info.push(notReadInfo(projectPath(unread, ctx), why));
       },
     };
     for (const result of reactiveReadsFrom(file, project.root, hooks, undefined, leads)) for (const f of result.findings) reactiveRead(page, result.file, f);
@@ -1239,13 +1356,20 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const starts = bundle.entries.map(({ file }) => realOrNull(file) ?? file);
     const reach = taken.inputs ? reaches(taken.inputs, starts, own) : new Map<string, Reach>();
     const entryOf = (file: string): number => reach.get(file)?.entry ?? starts.indexOf(file);
-    /** The first page, in the order of build.ts, that reaches a file; for one that esbuild reads on its own account, that reaches a file of its folder. */
+    /**
+     * The first page, in the order of build.ts, that reaches a file. For one
+     * that is not in the graph (esbuild reads it on its own account, as a
+     * package.json, or a file that a later pass left out led to it): the first
+     * page that reaches a file of its folder, or else of the nearest folder
+     * above it inside the app.
+     */
+    const reached = [...reach.keys(), ...starts];
     const pageOf = (file: string): string => {
       let entry = entryOf(file);
-      if (entry === -1) {
-        const under = path.dirname(file) + path.sep;
-        const below = [...reach.keys(), ...starts].filter((other) => other.startsWith(under)).map(entryOf);
-        entry = below.length > 0 ? Math.min(...below) : -1;
+      for (let dir = path.dirname(file); entry === -1 && isInsideRel(path.relative(project.root, dir)); dir = path.dirname(dir)) {
+        const below = reached.filter((other) => other.startsWith(dir + path.sep)).map(entryOf);
+        if (below.length > 0) entry = Math.min(...below);
+        if (dir === project.root) break;
       }
       return bundle.entries[entry]?.page ?? '';
     };
@@ -1260,23 +1384,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       return analysis !== null && !analysis.parseError;
     };
     const refuse = (d: RawDiagnostic, e: BundleError, kind: RefusedKind = 'other') => layer.refused.push({ d, kind, raw: e.text, parsed: parsed(e.file) });
-    /** esbuild's error as a finding at its own place: the place and the column as the compiler layer has them. */
-    const placed = (e: BundleError, message: string = e.text): RawDiagnostic => ({
-      ...fromEsbuild(
-        { text: e.text, pluginName: e.plugin, location: { file: e.file, line: e.line, ...(e.column >= 0 ? { column: e.column } : {}), ...(e.lineText !== undefined ? { lineText: e.lineText } : {}) } },
-        { page: pageOf(e.file), entry: '' },
-        project.npmDir,
-      ),
-      layer: 'lint',
-      message,
-    });
-    /** esbuild's words for an error, with what forma adds: why a name that is there was not found (BB-280), that a browser has no module of Node.js, a file's path as the answer shows it. */
-    const inWords = (e: BundleError): string => {
-      const name = unresolvedName(e.text);
-      if (name !== null) return isBuiltin(name) ? `${e.text}, ${NODE_ONLY}` : RELATIVE.test(name) && otherForm(path.dirname(e.file), name) ? `${e.text}: ${OTHER_FORM}` : e.text;
-      const loader = noLoaderFor(e.text);
-      return loader === null ? e.text : noLoader(loader.ext, path.resolve(project.npmDir, loader.file), ctx);
-    };
+    const inWords = (e: BundleError): string => esbuildWords(e.text, e.file, project, ctx);
+    /** esbuild's error as a finding at its own place, which the engine gives as the compiler layer has it: the authored line, the column in characters. */
+    const placed = (e: BundleError, message: string = inWords(e)): RawDiagnostic => ({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(e.file), file: e.file, line: e.line, column: e.column, message, quotes: e.file });
     /** The errors in the files of installed packages, by the import of the app that leads to them. */
     const inPackages = new Map<string, { from: NonNullable<Reach['from']>; errors: BundleError[] }>();
     /** The files of the bundle in the order of the pages that reach them, which is the order of the findings. */
@@ -1295,7 +1405,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         if (!own.has(e.file) && path.basename(e.file) === 'package.json' && !taken.inputs?.some((input) => input.file === e.file)) continue;
         const from = reach.get(e.file)?.from;
         if (from === undefined) {
-          refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(e.file), file: e.file, line: e.line, column: e.column < 0 ? 0 : esbuildColumn(e.column, e.lineText ?? null), message: e.text, quotes: e.file }, e);
+          refuse(placed(e), e);
           continue;
         }
         const key = `${from.file}\0${from.original}`;
@@ -1306,7 +1416,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       const name = unresolvedName(e.text);
       if (name !== null) {
         if (placeOfName(e.file, name) === null) {
-          if (!unwritten.has(name)) refuse(placed(e), e);
+          if (!unwritten.has(name)) refuse(placed(e, e.text), e);
           unwritten.add(name);
           continue;
         }
@@ -1314,7 +1424,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         const lead = leads(dir, name);
         outsideBy(lead, name);
         // D36: a package that is not installed is not the page's fault. A bare name, with no folder in any node_modules from the file up, that no alias leads.
-        const pkg = packageName(name);
+        // In a style sheet a name in url() is a path, whatever it starts with: a missing one is the sheet's own mistake.
+        const pkg = isSheet(e.file) && inUrl(e.file, e.line, e.column) ? null : packageName(name);
         if (pkg !== null && !isBuiltin(name) && packages.folder(dir, pkg) === null) {
           if (lead === null) continue;
           if ('nowhere' in lead && lead.nowhere === 'config') {
@@ -1322,10 +1433,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             continue;
           }
         }
-        refuse(placed(e, inWords(e)), e);
+        refuse(placed(e), e);
         continue;
       }
-      refuse(placed(e, inWords(e)), e, noLoaderFor(e.text) !== null ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      refuse(placed(e), e, noLoaderFor(e.text) !== null ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
     for (const { from, errors } of inPackages.values()) {
       const [first, ...more] = errors;
@@ -1339,19 +1450,20 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(from.file), file: from.file, ...at, message: `${shown} cannot be bundled: ${reason}` }, first);
     }
 
-    // What was left out because it is outside the app root: named as the walk names it.
+    // What was left out because it is outside the app root, whatever kind of file it is (m2): named as the walk names it.
     const left = new Set(taken.outside);
     for (const input of taken.inputs ?? []) {
       if (!own.has(input.file)) continue;
       for (const to of input.imports) {
         if (!left.has(to.file)) continue;
         left.delete(to.file);
-        if (!outsideBy(leads(path.dirname(input.file), to.original), to.original) && isSource(to.file)) outside(to.file, false);
+        if (!outsideBy(leads(path.dirname(input.file), to.original), to.original, true)) outside(to.file, false);
       }
     }
-    // No pass was clean: what imports them is not known.
-    if (taken.inputs === null) for (const file of left) if (isSource(file)) outside(file, false);
-    for (const { file, why } of taken.unread) layer.info.push(notReadInfo(projectPath(file, ctx), why));
+    // What imports the others is not known: no pass was clean, or no file of the app leads there.
+    for (const file of left) outside(file, false);
+    // One line for one file: not one that the compiler layer has named.
+    for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
 
     // The files of the app's own that the bundle took.
     for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
@@ -1388,7 +1500,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         const under = path.dirname(file) + path.sep;
         d.page = walkPages.get(file) ?? [...walkPages].find(([other]) => other.startsWith(under))?.[1] ?? '';
       }
-      layer.info.push(notBundledInfo('esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
+      // What the passes found stands (m6), and the line says why there are no more.
+      layer.info.push(notBundledInfo(taken.lost ? lostWords(taken.lost) : 'esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
     }
   } else {
     const none = bundle?.bundled.kind === 'none' ? bundle.bundled : null;
@@ -1397,13 +1510,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         ? null
         : none.why === 'not-installed'
           ? `esbuild is not installed in ${project.mode === 'stack' ? 'admin/' : 'the app root'}`
-          : none.why === 'stalled'
-            ? `esbuild did not bundle the pages in ${Math.max(1, Math.round((none.ms ?? 0) / 1000))} s`
-            : none.why === 'machine'
-              ? none.errno === 'ENAMETOOLONG'
-                ? 'a path that the bundle reads is longer than this machine allows (ENAMETOOLONG)'
-                : `the machine had no file handle left for the bundle (${none.errno ?? 'EMFILE'})`
-              : `esbuild's build service did not run${none.errno ? ` (${none.errno})` : ''}`;
+          : none.why === 'failed'
+            ? `the bundle of the pages failed${none.what ? ` (${none.what})` : ''}`
+            : lostWords({ ...none, why: none.why });
     if (why !== null && files.length > 0) layer.info.push(notBundledInfo(why));
     if (reactive) for (const file of files) walkFrom(file);
   }
@@ -1444,6 +1553,13 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   }
   layer.state = 'ran';
   return layer;
+}
+
+/** Why esbuild gave no answer, for the line below. */
+function lostWords(lost: Lost): string {
+  if (lost.why === 'stalled') return `esbuild did not bundle the pages in ${Math.max(1, Math.round((lost.ms ?? 0) / 1000))} s`;
+  if (lost.why === 'service') return `esbuild's build service did not run${lost.errno ? ` (${lost.errno})` : ''}`;
+  return lost.errno === 'ENAMETOOLONG' ? 'a path that the bundle reads is longer than this machine allows (ENAMETOOLONG)' : `the machine had no file handle left for the bundle (${lost.errno ?? 'EMFILE'})`;
 }
 
 /** The one line for a bundle of the pages that is not there, or has no clean pass: what the build refuses was not looked for. */

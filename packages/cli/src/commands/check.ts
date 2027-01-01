@@ -33,6 +33,7 @@ import {
   BUNDLE_FAILURE,
   catalogueOf,
   checkEntries,
+  errorClass,
   checkEntriesWith,
   compilerInstalled,
   MAX_STALLED_ENTRIES,
@@ -50,7 +51,7 @@ import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { bundleEntries, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
+import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -119,10 +120,12 @@ interface CompilerLayer {
   info: string[];
   diagnostics: RawDiagnostic[];
   catalogue: CatalogueLookup;
-  /** The pages that it left out: a file that their build reads is not a regular file or is over the cap, or their bundle did not finish. */
-  skipped: Set<string>;
-  /** The pages whose files it looked at for such a file, and found none. */
+  /** The pages whose bundle did not finish, or stopped on the machine's state. */
+  stalled: Set<string>;
+  /** The pages whose files it looked at for one that is not a regular file or is over the cap, and found none. */
   guarded: Set<string>;
+  /** The files that it has named in a line as not read: they get no second line. */
+  named: Set<string>;
 }
 
 /**
@@ -140,7 +143,7 @@ function deniedEntry(page: string, file: string): RawDiagnostic {
 export async function compilerLayer(project: Project, ctx: PathContext, toolchain: Toolchain = freshToolchain, cwd: string = project.npmDir): Promise<CompilerLayer> {
   const at = { project, cwd };
   // The CLI's own rows, with the fix of the rule that a message names: the lint layer's CHECK-001 has them where this layer is n/a.
-  const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: catalogueOf(new Map()), skipped: new Set(), guarded: new Set() };
+  const layer: CompilerLayer = { state: 'n/a', info: [], diagnostics: [], catalogue: catalogueOf(new Map()), stalled: new Set(), guarded: new Set(), named: new Set() };
   const config = readBuildConfig(project);
   if (!config) {
     layer.info.push(`compiler layer n/a: no build.ts in ${npmDirLabel(project)}`);
@@ -215,7 +218,7 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
     if (bound !== null) layer.info.push(guardBoundInfo(entry.page, bound));
     if (unreadable !== null) {
       layer.info.push(skippedPageInfo(entry.page, unreadable.file, ODD_REASON[unreadable.why], ctx));
-      layer.skipped.add(entry.page);
+      layer.named.add(unreadable.file);
       continue;
     }
     layer.guarded.add(entry.page);
@@ -246,18 +249,21 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
   // Pages whose bundle did not finish by its deadline (BB-030).
   let stalled = 0;
   if (entries.length > 0) {
-    const onUnread: OnUnread = (page, file, why) => layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx));
+    const onUnread: OnUnread = (page, file, why) => {
+      layer.named.add(file);
+      layer.info.push(unreadFileInfo(page, file, ODD_REASON[why], ctx));
+    };
     const bounds: RunBounds = {
       at,
       onStalled: (page, ms, errno) => {
         stalled++;
-        layer.skipped.add(page);
+        layer.stalled.add(page);
         // A stall with the process out of file handles is the machine's state (D66f), in BB-031's line.
         layer.info.push(errno !== undefined ? machinePageInfo(page, errno) : ms === null ? unbuiltPageInfo(page, MAX_STALLED_ENTRIES) : stalledPageInfo(page, ms));
       },
       onMachine: (page, errno) => {
         stalled++;
-        layer.skipped.add(page);
+        layer.stalled.add(page);
         layer.info.push(machinePageInfo(page, errno));
       },
     };
@@ -296,20 +302,22 @@ export async function compilerLayer(project: Project, ctx: PathContext, toolchai
  * else on this thread. `compiler` is the compiler layer's, for the pages that
  * it left out. Where esbuild is not installed it is not asked, and the layer
  * says so; installed and not loading is the refusal that it is for a
- * server-rendered page. `deadlineMs` is the tests' own.
+ * server-rendered page; a bundle that fails otherwise is said in the layer's
+ * one line. `deadlineMs` is the tests' own.
  */
 export async function pagesBundle(
   project: Project,
   config: BuildConfig,
   ctx: PathContext,
   toolchain: Toolchain,
-  compiler: Pick<CompilerLayer, 'skipped' | 'guarded'> = { skipped: new Set(), guarded: new Set() },
+  compiler: Pick<CompilerLayer, 'stalled' | 'guarded' | 'named'> = { stalled: new Set(), guarded: new Set(), named: new Set() },
   at?: RunsIn,
   deadlineMs?: number,
 ): Promise<PagesBundle> {
-  const { entries, info } = bundleEntries(project, config, ctx, compiler);
-  if (entries.length === 0) return { entries, info, bundled: { kind: 'bundle', errors: [], inputs: [], own: [], outside: [], unread: [], replaced: [], passes: 0 } };
-  if (!existsSync(path.join(project.npmDir, 'node_modules', 'esbuild', 'package.json'))) return { entries, info, bundled: { kind: 'none', why: 'not-installed' } };
+  const given = { ...bundleEntries(project, config, ctx, compiler), named: compiler.named };
+  const { entries } = given;
+  if (entries.length === 0) return { ...given, bundled: { kind: 'bundle', errors: [], inputs: [], own: [], outside: [], unread: [], replaced: [], passes: 0 } };
+  if (!existsSync(path.join(project.npmDir, 'node_modules', 'esbuild', 'package.json'))) return { ...given, bundled: { kind: 'none', why: 'not-installed' } };
   const request: BundleRequest = {
     npmDir: project.npmDir,
     root: project.root,
@@ -317,12 +325,18 @@ export async function pagesBundle(
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };
-  if (toolchain.worker) return { entries, info, bundled: await toolchain.worker.bundle(request, at) };
-  const esbuild = await toolchain.esbuild(project.npmDir, at);
   try {
-    return { entries, info, bundled: await bundlePages(esbuild, request) };
-  } finally {
-    await esbuild.stop?.();
+    if (toolchain.worker) return { ...given, bundled: await toolchain.worker.bundle(request, at) };
+    const esbuild = await toolchain.esbuild(project.npmDir, at);
+    try {
+      return { ...given, bundled: await bundlePages(esbuild, request, { importsOf: keptImports }) };
+    } finally {
+      await esbuild.stop?.();
+    }
+  } catch (err) {
+    // An esbuild that is installed and does not load is the command's refusal. Whatever else the bundle throws costs the layer its one line, never the command its answer.
+    if (err instanceof CliRefusal) throw err;
+    return { ...given, bundled: { kind: 'none', why: 'failed', what: errorClass(err) } };
   }
 }
 
@@ -444,6 +458,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
+      // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
+      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) d.message = esbuildWords(d.message, d.quotes, project, pathCtx);
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.

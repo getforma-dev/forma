@@ -118,7 +118,7 @@ describe("4. esbuild's verdict (BB-073, D68c)", () => {
       for (const ask of [() => bundlePages(esbuild, request), () => w.bundle(request)]) {
         const answer = await ask();
         // The one file that esbuild rejects, at its place; the others are in the bundle.
-        expect(answer).toMatchObject({ kind: 'bundle', errors: [{ file: src('bad.ts'), line: 2, column: 11, text: 'Unexpected ";"' }] });
+        expect(answer).toMatchObject({ kind: 'bundle', errors: [{ file: src('bad.ts'), line: 2, column: 12, text: 'Unexpected ";"' }] });
         expect(answer.kind === 'bundle' && answer.own.sort()).toEqual(['bad.ts', 'decorated.ts', 'main.tsx', 'view.jsx'].map(src));
       }
     } finally {

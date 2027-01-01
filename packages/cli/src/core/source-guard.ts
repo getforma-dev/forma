@@ -165,8 +165,12 @@ function oddConfigAbove(dir: string, root: string, checked: Set<string>): OddFil
  * (plan §10 A1), so the walk does not go on through it.
  * The walk visits at most `maxFiles` files (GUARD_MAX_FILES); when it stops
  * there with files still to look at, `onBound` is called with the bound.
+ * With `modules: false` a module that is odd is passed over: only what
+ * esbuild's resolver reads on its own account is looked for (a package.json, a
+ * tsconfig.json and what it extends), for a caller whose onLoad hook keeps
+ * esbuild from the modules (bundle.ts).
  */
-export function oddSourceFrom(entry: string, root: string, opts: { maxFiles?: number; onBound?: (max: number) => void } = {}): OddFile | null {
+export function oddSourceFrom(entry: string, root: string, opts: { maxFiles?: number; onBound?: (max: number) => void; modules?: boolean } = {}): OddFile | null {
   const max = opts.maxFiles ?? GUARD_MAX_FILES;
   const seen = new Set<string>();
   const dirs = new Set<string>();
@@ -182,6 +186,7 @@ export function oddSourceFrom(entry: string, root: string, opts: { maxFiles?: nu
     if (seen.has(file)) continue;
     seen.add(file);
     const why = oddFile(file);
+    if (why && opts.modules === false) continue;
     if (why) return { file, why };
     const config = oddConfigAbove(path.dirname(file), root, dirs);
     if (config) return config;
@@ -189,7 +194,7 @@ export function oddSourceFrom(entry: string, root: string, opts: { maxFiles?: nu
     const read = readRegular(file, SOURCE_FILE_CAP);
     if (!read.ok) {
       // It changed between the stat and the open.
-      if (read.why === 'not-file' || read.why === 'too-large') return { file, why: read.why };
+      if (opts.modules !== false && (read.why === 'not-file' || read.why === 'too-large')) return { file, why: read.why };
       continue;
     }
     for (const m of read.text.matchAll(SPECIFIER)) {
