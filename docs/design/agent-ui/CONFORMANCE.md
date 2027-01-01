@@ -359,7 +359,6 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | WebKit | A player without a sound is no stop for the Tab key | Its own player |
 | WebKit | Under a policy that lets no element have a style attribute, the console says that a part of its own `<select>` was refused. The inspector has one. A page of `forma-server` allows such attributes | It holds its own control to the page's policy |
 | WebKit | A component of an own catalog whose view gives thousands of radio buttons a `name` is slow to build: one with 10,000 of them takes 4.2 seconds, where Chromium takes 1.3 and Firefox 0.5. One with 1,000 takes 0.09, as in the others. The ChoicePicker of the Basic Catalog takes as long as in the others: "A radio button with a name, outside the document" below | Outside a document it looks at every node around such a button, each time the button or something that holds it is put into something else. A view puts its own list together with the names that it gives |
-| WebKit | A surface with thousands of radio buttons is slow to leave the page when it is deleted, or when its root becomes another component: 11 to 13 seconds for 10,000 buttons among 9,996 rows, where Chromium and Firefox take 0.2. Rows that leave the data take 0.3 | The same look at every node around a radio button with a name, when the buttons leave the document in one piece. Not worked around: "A radio button with a name, outside the document" below |
 | WebKit | Once the browser has shown its own message about a field, as it does for a form that is sent with a wrong value, a group of thousands of radio buttons is slow in every page after that: 1,000 take a second, 2,000 nine, and 3,000 half a minute, in a plain page. Chromium and Firefox take 1 to 4 ms. "A group of radio buttons after WebKit's own message" below | Its own, and not worked around: how the buttons come into the group makes no difference. `bounds.spec.ts` has a browser of its own for it |
 | Firefox | A year says nothing before its fourth digit: until then the date is the one before | Its own control |
 | Firefox | A text area that was scrolled away from its caret stands at the caret again after the page took over or the agent painted the surface again. Putting it back would need a second write a frame later, which `./adopt` has no room for | It brings a selection into view when a page sets it |
@@ -389,7 +388,7 @@ A plain page with no library shows it. Radio buttons, each in a `label`, are put
 
 Twice the buttons take four times as long. Of the 4,583 ms, 724 go to the list, 692, 1,542 and 1,610 to the three boxes, and 12 to the document.
 
-**What the package does.** It takes the name of a radio button away while the drawing is put together, and gives it back when the drawing is done: `nameLater` in `renderer/element.ts`. By then the drawing is in the document, and nobody can have pressed anything before. It does so in two places. The ChoicePicker of the Basic Catalog has it as the `ref` of each button, so its buttons never have a name outside the document. And the renderer does it for every radio button of a compiled component, of any catalog, as soon as the view has made its element: nothing around the component is built with a name in it. A button that a server drew is on the page already and keeps its name, so a page that takes over writes nothing for it. The name comes at the same moment in every engine: no package asks which browser it is in.
+**What the package does.** It takes the name of a radio button away while the drawing is put together, and gives it back when the drawing is done: `nameLater` in `renderer/element.ts`. By then the drawing is in the document, and nobody can have pressed anything before. It does so in two places. The ChoicePicker of the Basic Catalog has it as the `ref` of each button, so its buttons never have a name outside the document. And the kernel does it for every radio button of a component, of any catalog, compiled or written by hand, with handlers or without, as soon as the component has given its element: nothing around it is built with a name in it. A button that a server drew is on the page already and keeps its name, so a page that takes over writes nothing for it. The name comes at the same moment in every engine: no package asks which browser it is in.
 
 The time to draw, in seconds, from the message to the next turn of the page, script only: the middle of three runs, each in a new page, one at a time on an Apple M-series (2026-12-26). Each row is a ChoicePicker. The last column is WebKit before.
 
@@ -404,7 +403,7 @@ The time to draw, in seconds, from the message to the next turn of the page, scr
 
 - Chromium and Firefox are no slower for it. Measured the same way on the same day without the change, the first surface took 1.2 and 3.4 seconds there, and the last 0.2 and 0.5.
 - In the first three surfaces ten rows have their options, for the 10,000 rows of the lists of a surface ([SECURITY.md](SECURITY.md) section 6). A row whose options find no room does not work them out. Before, some 250 rows of one drawing did, which took 0.2 to 0.5 seconds in each engine, and then the drawing had no work left for what came after them.
-- `bounds.spec.ts` > "a radio button has no name while its drawing is put together outside the document, and the name of its group once that is done: in the Basic Catalog from the start, in an own catalog once its component is built" counts in every engine how often a radio button with a name is put anywhere outside the document: never for a ChoicePicker, and never for a component of an own catalog once it is built. The tests of that file have the time of every other test in Chromium and WebKit, and `npm run test:engines -w packages/a2ui -- --project=webkit bounds.spec.ts kernel.spec.ts` passed five times in a row. In Firefox they keep three times as long: it draws ten thousand rows in one to three seconds, and one test draws them fifteen times.
+- `bounds.spec.ts` > "a radio button has no name while its drawing is put together outside the document, and the name of its group once that is done: in the Basic Catalog from the start, in an own catalog once its component is built" counts in every engine how often a radio button with a name is put anywhere outside the document: never for a ChoicePicker, and never for a component of an own catalog once it is built, with or without handlers or written by hand. The tests of that file have the time of every other test in Chromium and WebKit, and `npm run test:engines -w packages/a2ui -- --project=webkit bounds.spec.ts kernel.spec.ts` passed five times in a row. In Firefox they keep three times as long: it draws ten thousand rows in one to three seconds, and one test draws them fifteen times.
 
 **An own catalog.** Two such surfaces with a component of an example catalog, whose view gives each radio button its `name` as a view usually does (`packages/a2ui/tests/fixtures/reports/PeriodPicker.tsx`). Seconds, measured as above:
 
@@ -415,20 +414,25 @@ The time to draw, in seconds, from the message to the next turn of the page, scr
 
 What is left is the second row, and the row of WebKit in the table of differences: a view puts its own list together with the names that it gives, and that grows with the square of its buttons. With 1,000 the component takes 0.09 seconds, and 0.07 in Chromium. The view can give its buttons a `ref` that does what `nameLater` does. The package exports none.
 
-**On the way off the page** nothing is changed, and WebKit looks once more: by then the buttons have their names, and a surface, or a part of one, leaves the document in one piece. Seconds for the first list of the table above to leave, one run each:
+**On the way off the page** WebKit looks once more: by then the buttons have their names, and a surface, or a part of one, leaves the document in one piece. So the renderer takes the radio buttons out first, one by one, and then the rest: `takeRadiosOut` in `renderer/element.ts`. The frame does it when a view ends, and the kernel for each instance that leaves. What only moves is outside the document for a moment too. So where the order of a list changes, and where a dialog goes back to its place, the buttons lose their name on the way and have it again when the drawing is done. Seconds for lists of 9,990 rows with 1,000 options each, of which ten are drawn with them, one run each, script only (2026-12-31). The last column is WebKit without it:
 
-| The list leaves because | Chromium | Firefox | WebKit |
-|---|---|---|---|
-| its surface is deleted | 0.13 | 0.16 | 12.7 |
-| its view is disposed | 0.10 | 0.17 | 12.8 |
-| its root is sent as another component | 0.13 | 0.17 | 10.8 |
-| the rows leave the data | 0.19 | 0.17 | 0.3 |
+| What happens | Chromium | Firefox | WebKit | Before |
+|---|---|---|---|---|
+| The surface is deleted | 0.1 | 0.2 | 0.2 | 14.0 |
+| Three such surfaces are deleted in one turn | 0.5 | 1.0 | 0.9 | 44.5 |
+| The root is sent as another component | 0.2 | 0.2 | 0.2 | 11.6 |
+| The list goes to the end of its column | 0.3 | 0.2 | 0.4 | 13.5 |
+| A dialog around the list is closed | 0.2 | 0.2 | 0.4 | 14.5 |
+| A dialog around the list is taken away while it is open | 0.2 | 0.3 | 0.3 | 23.4 |
+| 4,990 rows with two options each, and the surface is deleted | 0.1 | 0.2 | 0.1 | 7.1 |
 
-Before FORMA-630 the first and the third took 11.6 seconds in WebKit. The way around it is the same: the names are taken away before a part leaves, in the frame when a view ends and in the kernel for each instance that leaves. It is not built. The names had 60 bytes gzip to cost, and cost 51.
+- The buttons are taken out, and not only their names away: after WebKit's own message about a field (below) a button that gives up its name costs far more than one that leaves. A choice of 1,500 options leaves in 0.02 seconds then. With the names taken away it took 2.2.
+- `bounds.spec.ts` > "no radio button with a name leaves the document inside something else: not with a surface that is deleted or whose view ends, a root that is replaced, rows that go or move, or a dialog or a tab that closes" counts them in every engine.
+- What is left: thousands of radio buttons in the own markup of one component of an own catalog, in a part that its view takes away by itself. The renderer hears nothing of that.
 
 ### A group of radio buttons after WebKit's own message
 
-A second cost of WebKit's own was found on the way. It is not repaired, and nothing in the packages can repair it by the way a button is named.
+A second cost of WebKit's own was found on the way. It is not repaired (FORMA-638), and nothing in the packages can repair it by the way a button is named.
 
 Once a WebKit has shown its own message about a field, each radio button that joins a group with a name, or leaves it, costs time that grows with the group, in every page of that browser from then on. `reportValidity()` on a field that is wrong shows that message, and so does a form that is sent with one. `checkValidity()`, a field with the focus, a date that is typed and a press on a button do not.
 
