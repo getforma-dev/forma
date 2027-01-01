@@ -41,6 +41,10 @@ colour under them, so you set one and not two.
 The build joins two stylesheets into one, in `cssEntries` of `admin/build.ts`: `basic.css` of the package first,
 then yours. Without `basic.css` everything is there and can be used, and nothing is arranged.
 
+In an application of your own, `import '@getforma/a2ui/basic.css';` in the script of the page does the same. The build
+links it to the page before your stylesheet, so yours has the last word. Beside Tailwind one more line says in which
+order the two count: see [the README of the package](../../packages/a2ui/README.md#how-it-looks).
+
 ## The names
 
 The five names are those of any Forma page. A surface has more, which are the names of the standard's own web
