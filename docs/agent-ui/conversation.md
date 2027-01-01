@@ -180,8 +180,8 @@ left out:
 
 | | What it does |
 |---|---|
-| `said` | Gets one child for each message, in order: an `li` in a list, and a `p` elsewhere. Its class is who said it, `user` or `assistant`, for your stylesheet. The element holds these and nothing else, so send it empty. What was said comes back with the thread when the page is loaded again |
-| `working` | Has the sentence `The assistant is working on it.` from a press or a sentence until the agent is done. Not while the page opens: nobody has asked for anything then |
+| `said` | Gets one child for each message that has a text, in order: an `li` in a list, and a `p` elsewhere. Its class is who said it, `user` or `assistant`, for your stylesheet. The element holds these and nothing else, so send it empty. What was said comes back with the thread when the page is loaded again |
+| `working` | Has the sentence `The assistant is working on it.` from a press or a sentence until its request is done. When the agent calls [a tool of the page](questions.md#a-tool-of-the-page), the sentence goes while that runs and comes again with its results, so a screen reader says it once for each round. Not while the page opens: nobody has asked for anything then |
 | `form` | Its first field for text, an `input` or a `textarea`, and its submit button. The words stay in the field until the agent has them. What a person typed on meanwhile stays too, and a field without words sends nothing |
 
 What an agent says is written as text, and never read as HTML. A line that has not changed is not written again, so
@@ -207,8 +207,9 @@ field.addEventListener('keydown', event => {
 ### Lines of your own
 
 For more than a class, such as a name before each line, write your own in place of `showTalk`. Everything it uses is
-public: the words are in the store of the conversation, and `talk.say` sends. Keep three things. Write every word as
-text. Write nothing that has not changed, or a screen reader says it again. And empty the field only after `done`:
+public: the words are in the store of the conversation, and `talk.say` sends. Keep four things. Write every word as
+text. Leave out a message that has none, as one in which the agent only calls a tool. Write nothing that has not
+changed, or a screen reader says it again. And empty the field only after `done`:
 
 ```ts
 // lines.ts
@@ -217,10 +218,10 @@ import type { Conversation } from '@getforma/a2ui/conversation';
 
 export function showLines(talk: Conversation, said: Element, form: HTMLFormElement): void {
   talk.client.store.subscribe(() => {
-    const messages = selectMessages(talk.client.store);
+    const messages = selectMessages(talk.client.store).filter(({ content }) => typeof content === 'string' && content);
     messages.forEach(({ role, content }, at) => {
       const line = said.children[at] ?? said.appendChild(document.createElement('li'));
-      const words = `${role === 'user' ? 'You' : 'Assistant'}: ${typeof content === 'string' ? content : ''}`;
+      const words = `${role === 'user' ? 'You' : 'Assistant'}: ${content as string}`;
       if (line.textContent !== words) line.textContent = words;
     });
     while (said.children.length > messages.length) said.lastElementChild?.remove();

@@ -120,7 +120,7 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     }
     const lines = texts.map((text, index) => ({ id: `text${index}`, component: 'Text', text }));
     return [
-      { id: 'root', component: 'Column', children: [...lines, ...inputs, ...presses.slice(0, 1).map(() => ({ id: 'buttons' }))].map(({ id }) => id) }, ...lines, ...inputs,
+      { id: 'root', component: 'Column', children: [...lines, ...inputs, ...(presses[0] ? [{ id: 'buttons' }] : [])].map(({ id }) => id) }, ...lines, ...inputs,
       { id: 'buttons', component: 'Row', children: presses },
       ...presses.flatMap(press => [
         { id: press, component: 'Button', child: `${press}_text`, action: { event: { name: press } }, '@checks': [{ condition: at('/isOpen') }] },
@@ -165,7 +165,7 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     if (over.length > 0) tell(waits(open));
     // Text that is no date never ends, as in the client, and a time that is over and did not count needs no timer.
     const next = Math.min(...open.map(({ expiresAt = '' }) => Date.parse(expiresAt)).filter(end => end > now));
-    if (next < Infinity) ends = setTimeout(expire, Math.min(next - Date.now(), LONGEST));
+    if (next < Infinity) ends = setTimeout(expire, Math.min(next - now, LONGEST));
     return over.length > 0;
   };
 

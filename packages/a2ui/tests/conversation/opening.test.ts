@@ -140,6 +140,24 @@ describe('a thread that somebody wrote to between the two', () => {
   });
 });
 
+it('a surface that an earlier run left half is reported once for each run that ends, and a refused request for the screen adds no report', async () => {
+  const half = create('half', { components: [{ id: 'root', component: 'Column', children: ['never'] }] });
+  for (const no of [busy, resting('0'), changed]) {
+    const thread = [...LIST, ...steps(snapshot([half], 'half'))];
+    const { agent, talk, notice } = page(thread, no, ...(no === changed ? [EMPTY] : [no, no, no]), LIST);
+    const reports: string[] = [];
+    talk.processor.onReport(({ code, level, surfaceId }) => { reports.push(`${level} ${code} ${surfaceId}`); });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect([(await talk.opened).kind, notice.textContent]).toEqual(['done', '']);
+    const carried = agent.requests.map(({ forwardedProps }) => ((forwardedProps as { forma: { a2ui: { messages?: unknown[] } } }).forma.a2ui.messages ?? []).length);
+    // One for each run that came to its end, the last one included. A refusal is no run, and adds none.
+    const runs = no === changed ? 3 : 2;
+    expect([reports, carried]).toEqual([Array.from({ length: runs }, () => 'error INTEGRITY_ERROR half'), [0, ...carried.slice(1).map(() => 1)]]);
+    expect(agent.requests).toHaveLength(no === changed ? 4 : 6);
+    talk.dispose();
+  }
+});
+
 it('a press and a sentence while the page waits are not sent, now or later, and what a person typed stays theirs', async () => {
   for (const no of [busy, changed]) {
     const { talk, asked, agent } = page(DRAFT, no, ...(no === busy ? [] : [DRAFT]), DRAFT);

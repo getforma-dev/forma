@@ -147,7 +147,8 @@ Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinis
 | `RUN_FINISHED` with the outcome `cancelled` | No. The producer may have stopped between the state and the paint |
 | `RUN_ERROR`, also one that comes after `RUN_FINISHED` | No |
 | A cut stream, a timeout, Stop, or a stream the reader refuses | No |
-| An HTTP error before the stream opens, or no connection | No |
+| A `replay` or a `paint` that the server refused with a status from 400 to 499 | As before. Nobody asked the agent for anything, no run took place, and the server and the page are as they were. So nothing is reported either, as it is at the end of a run |
+| Any other HTTP error before the stream opens, or no connection | No |
 | The engine reports an error, or a patch of the activity does not apply | No, until a later full paint in a run that finishes |
 | A patch of the state does not apply | No, until a full paint in a later run. The page has another state than the one the surface was drawn from |
 | Nobody told the bridge how the last run ended | No |
@@ -295,7 +296,7 @@ A page that was just opened knows its thread's id and nothing else. It asks for 
 2. When the run has finished, the page is trusted, and the next request asks for changes only. The server has the same: `PageSurfaces::of` makes its copy of the page from the activities that it sent.
 3. If `trusted()` is false, the thread is new or its last run was cut. The page then asks with `paint`, and gets the surface of the state it now has. One case looks whole and is not: a run was cut between the state and the surface, and the run after it only asked a question. The replay ends with that question, `trusted()` is true, and the surface may be older than the state. The next run paints in full, because the server does not count the page's surface as current then.
 
-While another run is open the answer is `THREAD_BUSY`. The page asks again and waits longer each time, up to 5 seconds, because each request counts against the limit of its owner ([SECURITY.md](SECURITY.md) section 6). The `paint` after it can meet the run of another tab just as well, and is asked again in the same way. `THREAD_CHANGED` says that somebody wrote between the two: the page then begins again with the replay ([ARCHITECTURE.md](ARCHITECTURE.md) D76). A server that refuses either of them has changed nothing, so the page tells the bridge of a run that finished, and its surfaces are as sure as before.
+While another run is open the answer is `THREAD_BUSY`. The page asks again and waits longer each time, up to 5 seconds, because each request counts against the limit of its owner ([SECURITY.md](SECURITY.md) section 6). The `paint` after it can meet the run of another tab just as well, and is asked again in the same way. `THREAD_CHANGED` says that somebody wrote between the two: the page then begins again with the replay ([ARCHITECTURE.md](ARCHITECTURE.md) D76). A server that refuses either of them with a status from 400 to 499 has changed nothing, so the surfaces are as sure as before, and a surface that an earlier run left half is not reported again (2.7).
 
 **Back and Forward in the browser are two halves.** The page's own: one history entry for each state it showed, with `history.pushState(state, '')`, and what to do on `popstate`. Ours: `paint` with the state of the entry, and `shows` with the present one. The answer is the difference. The thread then has the surface that the person went back to, so a reload shows it too. The conversation does not go back: what was said was said.
 

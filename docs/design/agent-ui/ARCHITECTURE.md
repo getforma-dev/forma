@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D78, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D79, each with its reason. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1075,7 +1075,7 @@ export function createSurfaceBridge(processor: MessageProcessor, options?: Bridg
 export interface BridgeOptions { inlineCatalogs?: boolean }   // send the page's catalog documents too; default false (BRIDGE.md 3.3)
 export interface SurfaceBridge {
   hooks(store: RunStore): Pick<RunHooks, 'onRequest' | 'onEvent'>;   // pass to client.run, for each run: applies the messages of each surface activity as it arrives
-  settled(result: RunResult): void;      // call before input(), however the run ended; it calls processor.complete() after a finished run, and settle() after any other
+  settled(result: RunResult): void;      // call before input(), however the run ended; it calls processor.complete() after a finished run, settle() after any other, and nothing after a replay or a paint that was refused with a 4xx (BRIDGE.md 2.7)
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;   // what the next request carries for A2UI
   statuses(): readonly SurfaceStatus[];  // tracked: the activities that hold a status instead of a surface
   trusted(): boolean;                    // false: the next request asks for a full paint; and while a run is open
@@ -2599,7 +2599,7 @@ The whole rule, entry by entry of what a context can hold. Each row is tried by 
 | The request for the thread and the one for the screen are asked again after `THREAD_BUSY`, `TOO_MANY_RUNS` and `TOO_MANY_REQUESTS`: after 200 ms, twice as long each time, at most 5 seconds, without an end while the other run is open. The time goes on growing from the first request to the second | The second met another tab's run as easily as the first, and the page gave up at once. One count for both keeps a page that has waited long from beginning to ask quickly again | A count for each of the two: another number, and more requests against the same limit |
 | A longer `Retry-After` counts, up to 30 seconds | To ask before that is refused again. A person should not sit before a page for the hour that a proxy may name | |
 | After `THREAD_CHANGED` the page begins again with the thread, and the fifth time it is `behind`. A wait for a run in between does not begin that count anew | What it has is older than the thread. A store that always says so would otherwise be asked for ever | To ask for the screen alone: the words of the other run would be right, and nothing says so by the protocol |
-| A refusal of one of the two puts no surface in doubt. What was typed waits for a request of the person, and is entered again in every field | Nothing was done on the server or on the page. In doubt, the next paint made the field anew in which a person was typing, and now that can be seconds later | To leave it to the rule for every failed request ([BRIDGE.md](BRIDGE.md), 2.7), which stays for those |
+| A refusal of one of the two with a status from 400 to 499 changes nothing for the bridge, which sees by the request that it was one of these. No surface is in doubt, and none is reported as not whole. What was typed waits for a request of the person, and is entered again in every field | Nothing was done on the server or on the page. In doubt, the next paint made the field anew in which a person was typing, and now that can be seconds later | To tell the bridge of a run that finished: the end of a run reports every component that did not come, so each try added a report for the agent. The rule for every other failed request ([BRIDGE.md](BRIDGE.md), 2.7) stays, also for a 5xx, which a proxy may give after the server has worked |
 
 **D77. `behind` and `missing` keep their sentence and their button whatever code stands beside them**, but for the codes that lead somewhere else: signed out, `stale`, `spent`, `unreadable` and `tooMuch`. A code says why one request failed, and the person sits before a page that is not whole. A sentence of the application's own for a code still goes first. `missing` has the rule too: a surface that was refused and a thread that changed gave the same dead end.
 
@@ -2607,10 +2607,22 @@ The whole rule, entry by entry of what a context can hold. Each row is tried by 
 
 | Decided | Why | Weighed and not taken |
 |---|---|---|
-| `said`, `working` and `form`, each may be left out, and a function that ends it, as `askPerson` has | Thirty lines that the starter, both examples and the guides had, each of which was wrong once in a review | A component that draws the markup too: the look is the page's |
+| `said`, `working` and `form`, each may be left out, and a function that ends it, as `askPerson` has | Thirty lines that the starter, both examples and the guides had, each of which was wrong once in a review | A component that draws the markup too: the look is the page's. An element or a class of a line as an argument: the line is an `li` or a `p` by what holds it, its class is the role, and the lines of an application's own are ten lines in the guide. 450 bytes have no room for it |
+| A message without a text has no line | One in which the agent only calls a tool of the page left an empty one, which a list numbers | |
+| The sentence follows the state of the store, so it goes while a tool of the page runs and is said again with its results | The store is all that this function has to go by, and the place has a mark for the whole request | One sentence for the whole request: the conversation would have to tell its subscribers when that begins and ends, which every page would carry |
 | The gate measures `./conversation` without it (`APART` in `scripts/agent-ui-size.mjs`), and the size test of the entry holds that a page which does not name it has nothing of it, and that one which does has under 450 bytes more | The allowance says what a page with a conversation pays. 19 bytes of it were left | To raise the allowance by 450: room that any other function could take |
 | It picks the messages itself, by their role, and a test holds that they are those of `selectMessages` | That function keeps what each message was and whether it is open, for a page that asks for it. This page does not, and it was 50 bytes | |
 | The sentence is the name `working` of `messages.json`, in a constant by itself. It has no mark of its language, as the sentences of `tellPerson` have none | A page that does not call it does not carry the word. The element is the page's | The mark that the renderer writes: 27 bytes, over the line |
+
+**D79. `conversation` hands its options on as they came**, to the engine, the client and the renderer. An option that one of them takes has its name there too. To name each one again was the same list three times, and bytes that the allowance does not have.
+
+| Of | Passed on, though `ConversationOptions` does not name it |
+|---|---|
+| `MessageProcessor` | `locale`, `now`, `validation` |
+| `createAgUiClient` | `middleware`, `store`. `families` is always the conversation's own |
+| `renderSurfaces` | `fallbacks`, `idPrefix`, `verbatim` |
+
+These work and are not promised: TypeScript refuses them where the options are written, and no guide names them. An option that two sides share has to mean the same on both. A test holds both lists, so a new option of a part is a choice, and not wired by its name alone.
 
 - Cost if wrong: an application with another look writes its own lines, which the guide shows. For D76, a person waits up to 5 seconds longer than they had to.
 

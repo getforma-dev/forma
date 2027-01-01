@@ -1,10 +1,10 @@
 // `showTalk`: what was said, that the agent works, and the field to talk, in elements of the page's own. What a person
 // with a screen reader hears is what changes in the page, so the changes are what most of these look at.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { selectMessages } from '../../../ag-ui/src/index.js';
+import { createToolRegistry, selectMessages } from '../../../ag-ui/src/index.js';
 import { cut, message, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createBasicCatalog } from '../../src/basic.js';
-import { conversation, showTalk, type Conversation } from '../../src/conversation.js';
+import { conversation, pageTools, showTalk, type Conversation, type ConversationOptions } from '../../src/conversation.js';
 import type { Fields } from '../bridge/support.js';
 
 const basicCatalog = createBasicCatalog();
@@ -16,10 +16,10 @@ afterEach(() => { for (const talk of open.splice(0)) talk.dispose(); vi.restoreA
 
 const PARTS = '<ol id="said" role="log"></ol><p id="working" role="status"></p><form><label for="words">Say it</label><input id="words"><button disabled>Send</button></form>';
 /** A page with these parts, and an agent that is the script. `more`: its thread has more than its document. */
-function page({ parts = PARTS, more = false, messages }: { parts?: string; more?: boolean; messages?: Record<string, string> }, ...answers: Answer[]) {
+function page({ parts = PARTS, more = false, messages, tools }: { parts?: string; more?: boolean; messages?: Record<string, string>; tools?: ConversationOptions['tools'] }, ...answers: Answer[]) {
   document.body.innerHTML = `<main><div data-forma-place="list"><template data-forma-thread="shopping.1f"${more ? ' data-more' : ''}></template></div>${parts}</main>`;
   const agent = scriptAgent(...answers);
-  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place]'), fetch: agent.fetch, tell: () => undefined, ...(messages && { messages }) });
+  const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: document.querySelector('[data-forma-place]'), fetch: agent.fetch, tell: () => undefined, ...(messages && { messages }), ...(tools && { tools }) });
   open.push(talk);
   const [said, working, form] = [document.querySelector('#said'), document.querySelector('#working'), document.querySelector('form')];
   return { agent, talk, said, working, form, field: document.querySelector<HTMLInputElement>('#words')!, button: document.querySelector<HTMLButtonElement>('form button')!, lines: () => [...said?.children ?? []].map(({ localName, className, textContent }) => `${localName}.${className} ${textContent}`) };
@@ -54,12 +54,12 @@ describe('what was said', () => {
     }
   });
 
-  it('is text and never HTML, and what is no text is left out', async () => {
+  it('is text and never HTML, and a message without a text has no line', async () => {
     const attack = '<img src=x onerror="alert(1)"><b>bold</b>';
-    const { talk, said, lines } = page({ more: true }, thread({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Look' }] }, { id: 'a', role: 'assistant', content: attack }, { id: 's', role: 'reasoning', content: 'hm' }), []);
+    const { talk, said, lines } = page({ more: true }, thread({ id: 'u', role: 'user', content: [{ type: 'text', text: 'Look' }] }, { id: 'a', role: 'assistant', content: attack }, { id: 'e', role: 'assistant', content: '' }, { id: 's', role: 'reasoning', content: 'hm' }, { id: 'v', role: 'user', content: 'Thanks' }), []);
     showTalk(talk, { said });
     await talk.opened;
-    expect(lines()).toEqual(['li.user ', `li.assistant ${attack}`]);
+    expect(lines()).toEqual([`li.assistant ${attack}`, 'li.user Thanks']);
     expect(said!.querySelectorAll('img, b')).toHaveLength(0);
   });
 
@@ -80,12 +80,17 @@ describe('what was said', () => {
     const { talk, said } = page({}, answer.answer);
     showTalk(talk, { said });
     const done = talk.say('Count');
+    // A message that has begun has no words yet, and no line.
+    answer.go();
+    await vi.waitFor(() => expect(talk.client.store.conversation()).toHaveLength(2));
+    expect(said!.children).toHaveLength(1);
     answer.go();
     await vi.waitFor(() => expect(said!.children).toHaveLength(2));
     const line = said!.children[1]!;
     const text = line.firstChild;
+    expect(line.textContent).toBe('One ');
     const changes = changesOf(said!);
-    for (const words of ['One ', 'One two ', 'One two three.']) {
+    for (const words of ['One two ', 'One two three.']) {
       answer.go();
       await vi.waitFor(() => expect(line.textContent).toBe(words));
       expect(changes(), words).toEqual(['characterData']);
@@ -128,7 +133,7 @@ describe('what was said', () => {
 });
 
 describe('that the agent works', () => {
-  it('is said from a press or a sentence until the agent is done, once, and not while the page opens', async () => {
+  it('is said from a press or a sentence until its request is done, once, and not while the page opens', async () => {
     const [thread, screen, answer] = [held([]), held([]), held(message('m1', 'One.'), message('m2', 'Two.'))];
     const { agent, talk, working } = page({ more: true }, thread.answer, screen.answer, answer.answer);
     const changes = changesOf(working!);
@@ -149,6 +154,23 @@ describe('that the agent works', () => {
     answer.go();
     await said;
     expect([working!.textContent, changes().length]).toEqual(['', 1]);
+  });
+
+  it('is said again with the request that carries the results of a tool of the page, whose call has no line', async () => {
+    const results = held(message('m1', 'It is 12:00.'));
+    const registry = createToolRegistry();
+    registry.register({ name: 'clock', description: 'The time.', parameters: { type: 'object', properties: {} } }, () => '12:00', 'read-only');
+    const { agent, talk, said, working, lines } = page({ tools: pageTools(registry) }, steps({ type: 'TOOL_CALL_START', toolCallId: 'c1', toolCallName: 'clock' }, { type: 'TOOL_CALL_ARGS', toolCallId: 'c1', delta: '{}' }, { type: 'TOOL_CALL_END', toolCallId: 'c1' }), results.answer);
+    showTalk(talk, { said, working });
+    const changes = changesOf(working!);
+    const asked = talk.say('What time is it?');
+    await vi.waitFor(() => expect(agent.requests).toHaveLength(2));
+    expect([working!.textContent, lines()]).toEqual([WORKS, ['li.user What time is it?']]);
+    results.go();
+    expect(await asked).toMatchObject({ kind: 'done', afterTool: true });
+    // There, gone, there and gone.
+    expect([working!.textContent, changes()]).toEqual(['', Array.from({ length: 4 }, (_, at) => (at % 2 ? '+0 -1' : '+1 -0'))]);
+    expect([talk.client.store.conversation().map(({ role }) => role), lines()]).toEqual([['user', 'assistant', 'tool', 'assistant'], ['li.user What time is it?', 'li.assistant It is 12:00.']]);
   });
 
   it('is said at once when it is called while the agent works', async () => {
@@ -289,7 +311,7 @@ it('an element that is missing is named by a build for development, and no page 
     stop();
     return warned.mock.calls.flat();
   };
-  const { talk, said, working, form } = page({}, [], [], []);
+  const { talk, said, working, form } = page({}, [], [], [], [], []);
   // What is left out is no mistake.
   expect(await call(talk, { said, form })).toEqual([]);
   expect(await call(talk, { said: null, working, form: null })).toEqual(['[forma] showTalk: `said` is no element, `form` is no element. The page goes without it.']);
@@ -299,6 +321,18 @@ it('an element that is missing is named by a build for development, and no page 
   showTalk(talk, { form });
   form!.dispatchEvent(event);
   expect(event.defaultPrevented).toBe(true);
+
+  // An element of the application's own that belongs to the form stands among its controls, and has no `type`.
+  form!.innerHTML = '<input id="words"><button disabled>Send</button>';
+  const [field, button] = [form!.querySelector('input')!, form!.querySelector('button')!];
+  Object.defineProperty(form, 'elements', { configurable: true, value: [document.createElement('my-rating'), field, button] });
+  warned.mockClear();
+  showTalk(talk, { form });
+  expect([button.disabled, warned.mock.calls]).toEqual([false, []]);
+  field.value = 'Eggs';
+  send(form);
+  await vi.waitFor(() => expect(talk.client.store.conversation().at(-1)).toMatchObject({ content: 'Eggs' }));
+  await vi.waitFor(() => expect(field.value).toBe(''));
 
   vi.stubEnv('NODE_ENV', 'production');
   try { expect(await call(talk, { said: null, working: null, form: null })).toEqual([]); } finally { vi.unstubAllEnvs(); }

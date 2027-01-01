@@ -113,8 +113,9 @@ it('messages.json of the package lists every sentence with its name, and a trans
   expect(untold({ ...translated, icons: { home: 'ש', send: 'ש' } }, all)).toEqual(all.filter(name => name !== 'home' && name !== 'send').map(name => `icons.${name}`));
   expect(untold({ ...translated, icons: {} }, all)).toEqual(['icons']);
   expect(untold({ ...translated, icons: {} }, [])).toEqual([]);
-  for (const name of names) {
-    const { text, lang: said } = name === 'working' ? { text: translated.working ?? WORKING, lang: translated.lang } : questionWords(name, translated, { label: 'ת', number: 1, all: 2, left: 1, answer: 'ת', limit: 3 });
+  // `working` is no sentence of a surface or a form: tests/conversation/talk.test.ts has its words.
+  for (const name of names.filter(name => name !== 'working')) {
+    const { text, lang: said } = questionWords(name, translated, { label: 'ת', number: 1, all: 2, left: 1, answer: 'ת', limit: 3 });
     expect([name, /[a-z]{2}/i.test(text), said]).toEqual([name, false, 'he']);
   }
   // One that leaves names out says which, with the icons as one name.

@@ -115,7 +115,7 @@ function run<T>(file: string): T {
 
 it('lines of your own in place of `showTalk` show who says what, as text and once, and the field keeps its words until the agent has them', async () => {
   const { showLines } = run<{ showLines(talk: talking.Conversation, said: Element, form: HTMLFormElement): void }>('lines.ts');
-  const { agent, talk } = page(`${marked()}<ol></ol><form><input><button disabled></button></form>`, message('m', 'On the ', '<b>list</b>.'), refuse(503, 'STORE_FAILED'));
+  const { agent, talk } = page(`${marked()}<ol></ol><form><input><button disabled></button></form>`, [...[{ type: 'TEXT_MESSAGE_START', messageId: 'e', role: 'assistant' }, { type: 'TEXT_MESSAGE_END', messageId: 'e' }] as unknown as ScriptStep[], ...message('m', 'On the ', '<b>list</b>.')], refuse(503, 'STORE_FAILED'));
   const [said, form, field] = [document.querySelector('ol')!, document.querySelector('form')!, document.querySelector('input')!];
   showLines(talk, said, form);
   for (const [words, left] of [[' Milk ', ''], ['Eggs', 'Eggs']]) {
@@ -126,6 +126,7 @@ it('lines of your own in place of `showTalk` show who says what, as text and onc
     await vi.waitFor(() => expect(talk.client.store.status()).not.toBe('running'));
     await vi.waitFor(() => expect(field.value).toBe(left));
   }
+  // A message without words has no line.
   expect([...said.children].slice(0, 2).map(({ textContent, childElementCount }) => [textContent, childElementCount])).toEqual([['You: Milk', 0], ['Assistant: On the <b>list</b>.', 0]]);
 });
 

@@ -362,11 +362,15 @@ const write = <K extends string>(node: Record<K, string | null>, name: K, text: 
 /** The elements of `showTalk`. Each may be left out. Give what `querySelector` gave. */
 export interface TalkParts {
   /**
-   * Gets one child for each message, in order, with the role of whoever said it as its class: an `li` in a list, and a
+   * Gets one child for each message that has a text, in order, with the role of whoever said it as its class: an `li` in a list, and a
    * `p` elsewhere. It holds these and nothing else, so send it empty. With `role="log"` a screen reader says what is new.
    */
   said?: Element | null;
-  /** Has a sentence while the agent works, and not while the page opens: nobody has asked for anything then. With `role="status"` a screen reader says it. */
+  /**
+   * Has a sentence while a request is on its way, and not while the page opens: nobody has asked for anything then. With
+   * `role="status"` a screen reader says it. When the agent calls a tool of the page the sentence goes while that runs, and
+   * comes again with the request that carries the results.
+   */
   working?: Element | null;
   /** Its first field for text, an `input` or a `textarea`, and its submit button. Send the button disabled: it works only from this call on. */
   form?: HTMLFormElement | null;
@@ -380,7 +384,7 @@ export interface TalkWords {
 
 /**
  * Shows what was said and that the agent works, and sends what a person writes, in elements of the page's own. What is
- * said is text and never HTML, and what is no text in a message is left out. The same words again change nothing, so a
+ * said is text and never HTML, and a message without a text has no line. The same words again change nothing, so a
  * screen reader says each once, and a message that grows while it comes changes its one text.
  *
  * The words of the person stay in the field until the agent has them, and after that too when they typed on meanwhile.
@@ -391,7 +395,7 @@ export interface TalkWords {
  */
 export function showTalk({ client: { store }, say, opened, messages }: Pick<Conversation, 'client' | 'messages' | 'opened' | 'say'>, { said, working, form }: TalkParts, words?: Partial<TalkWords>): () => void {
   const controls = [...form?.elements ?? []] as HTMLInputElement[];
-  const field = controls.find(({ type }) => type.startsWith('text'));
+  const field = controls.find(({ type }) => /^text/.test(type));
   const button = controls.find(({ type }) => type === 'submit');
   if (process.env.NODE_ENV !== 'production') {
     const missing = Object.entries({ said, working, form }).flatMap(([name, element]) => (element === null ? [`\`${name}\` is no element`] : []));
@@ -403,12 +407,13 @@ export function showTalk({ client: { store }, say, opened, messages }: Pick<Conv
   let isOpen = false;
   const draw = (): void => {
     // What `selectMessages` of `@getforma/ag-ui` gives, without what that keeps for a page that asks more of a message.
-    const all = said ? store.conversation().filter(({ role }) => !['tool', 'reasoning', 'activity'].includes(role)) : [];
+    // And without those that have no text, as one in which the agent only calls a tool has none.
+    const all = said ? store.conversation().filter(({ role, content }) => typeof content === 'string' && content && !['tool', 'reasoning', 'activity'].includes(role)) : [];
     if (working) write(working, 'textContent', isOpen && store.status() === 'running' ? words?.working ?? messages?.working ?? WORKING : '');
     all.forEach(({ role, content }, at) => {
       const line = said!.children[at] ?? said!.appendChild(document.createElement(said!.matches('ol,ul') ? 'li' : 'p'));
       write(line, 'className', role);
-      write(line.firstChild ?? line.appendChild(new Text()), 'nodeValue', typeof content === 'string' ? content : '');
+      write(line.firstChild ?? line.appendChild(new Text()), 'nodeValue', content as string);
     });
     while (said?.children[all.length]) said.children[all.length]?.remove();
   };

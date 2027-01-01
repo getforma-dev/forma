@@ -246,11 +246,9 @@ export function conversation(options: ConversationOptions): Conversation {
 
   /** One request, and what became of it. Whoever calls holds the door. */
   const once = async (asks: BridgeRequest = {}, more: Partial<RunRequest> = {}): Promise<Outcome> => {
-    /** For the thread or the screen: nobody asked for anything. */
-    const isOwn = asks.replay || asks.paint;
-    // What was typed goes with the request. One that is the page's own carries nothing of the person's, so there it waits.
+    // What was typed goes with the request. One for the thread or the screen carries nothing of the person's, so there it waits.
     const carried = typed;
-    if (!isOwn) typed = new Map();
+    if (!asks.replay && !asks.paint) typed = new Map();
     const runId = crypto.randomUUID();
     let refused: string | undefined;
     let isRun = false;
@@ -274,9 +272,7 @@ export function conversation(options: ConversationOptions): Conversation {
       },
     });
     const { status, failure: { code, status: http = 0 } = {} } = result;
-    // Where the server refused to say the thread or the screen again, all is as it was. So the surfaces are as sure as
-    // before, and the next try keeps their nodes, with the field in which a person types.
-    bridge.settled(isOwn && http && !isRun ? { status: 'finished' } : result);
+    bridge.settled(result);
     hasStarted ||= isRun;
     // The bridge trusts nothing after a request that failed. Before any run the page shows what the server painted.
     if (!hasStarted) tellBridge();

@@ -21,7 +21,7 @@ waits.
 import '@getforma/a2ui/basic.css';
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
+import { askPerson, conversation, showTalk, tellPerson } from '@getforma/a2ui/conversation';
 
 const main = document.querySelector('main')!;
 export const talk = conversation({
@@ -32,20 +32,13 @@ export const talk = conversation({
   tell: tellPerson(main.querySelector('#notice')!),         // hears what became of everything
 });
 askPerson(talk, main.querySelector('#question')!);          // whatever the agent asks, as a form
-
-// What a person says in words. The words stay in the field until the agent has them.
-const form = main.querySelector('form')!;
-const field = form.querySelector('input')!;
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  const words = field.value;
-  if ((await talk.say(words)).kind === 'done' && field.value === words) field.value = '';
-});
+showTalk(talk, { form: main.querySelector('form') });       // what a person says in words
 ```
 
-The markup of the page has three elements for it: `<div data-forma-place="list"></div>`, outside every island, which
-you leave empty and the server fills, `<p id="notice" role="status"></p>`, and
-`<div id="question" role="group" aria-label="The assistant asks"></div>`. In the Forma build,
+The markup of the page has four elements for it: `<div data-forma-place="list"></div>`, outside every island, which
+you leave empty and the server fills, `<p id="notice" role="status"></p>`,
+`<div id="question" role="group" aria-label="The assistant asks"></div>`, and a form with a labelled `input` and
+`<button disabled>Send</button>`, which works from `showTalk` on. In the Forma build,
 [`@getforma/build`](../build/README.md), this script is an entry of its own with `ssr: false`, named after the page's,
 and the build needs `codeSplitting: true`. `basic.css` arranges the screen, and
 [How it looks](../../docs/agent-ui/look.md) has where your own stylesheet stands beside it. On the server, one trait
