@@ -309,7 +309,7 @@ turn.show().await?;
 
 The state is the server's. It is loaded from the thread, `reply` changes it, and `turn.show()` saves it and then
 sends its screen, in that order. So a person never sees what is not kept. A page that has the last screen gets what
-changed, and any other page gets all of it.
+changed, and any other page gets all of it, as one that was just loaded does, once.
 
 `screen` gets a `Showing`, and `reply` gets a `Turn`:
 
@@ -483,7 +483,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
 | `cut` | The answer broke off, or the page ended the request after [five minutes](#a-lost-connection). The agent may have done it all the same. The same for the answer to a question whose request failed without a refusal of the server, as with a network that failed or a server that is down: nobody knows whether the agent has it | The connection was lost. Look at the page before you try again. | Yes |
 | `failed` | The agent did not get it, or had begun: then the person reads another sentence, which stands below. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
-| `failed`, without a status | No server answered, as while yours is down. What the person typed is still there, and loading the page would lose it | The assistant did not get that. Try again. | No |
+| `failed`, without a status | No server answered, as while yours is down and no proxy answers for it. What the person typed is still there, and loading the page would lose it | The assistant did not get that. Try again. | No |
 | `failed`, without a network | The request did not leave the page, and the browser says that it has no network | There is no network connection. What you typed is still here. | No |
 | `failed`, with a status from 400 to 499 | The server refuses the request as it is, so the same one again changes nothing. Not 408, 409 and 429: those read as `failed` alone. And not 401, which reads as signed out | That cannot be done from this page right now. | Yes |
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
@@ -511,9 +511,9 @@ With [tools of the page](questions.md#a-tool-of-the-page) a sentence can take se
 nobody is told to try again, because the agent may have acted already:
 [What a person is told after a tool](questions.md#what-a-person-is-told-after-a-tool) has which sentences change.
 
-The button stands only where loading the page can help. No sentence has it while the browser says that it has no
-network, and `failed` has none when no server answered: the page would be gone, with what was typed. The page never
-loads itself again.
+No sentence has the button while the browser says that it has no network, and the sentence of `failed` has none when no
+server answered: the page would be gone, with what was typed. `cut` and the sentence after a tool keep it also then,
+because there the page is what the person has to look at. The page never loads itself again.
 
 Give each code of your own agent its sentence. Until you do, the person reads that it was not done, and not why. For
 more than a sentence, write a `tell` of your own, and name it in place of `tellPerson(..)` in the call of

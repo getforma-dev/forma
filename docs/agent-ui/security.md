@@ -114,7 +114,7 @@ agent's route over TLS, as the rest of your application.
 
 | A sign-in that answers the agent's route with | What the person reads | Do this |
 |---|---|---|
-| A redirect to another origin, as to a sign-in of its own host | `The assistant did not get that. Try again.` A browser refuses such a redirect to a script, and no page can tell it from a network that failed | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` |
+| A redirect to another origin, as to a sign-in of its own host | `The assistant did not get that. Try again.` A browser refuses such a redirect to a script, and no page can tell it from a network that failed. So no button stands there either, and the person has to load the page themselves | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` |
 
 ### Whose thread, and for how long
 
