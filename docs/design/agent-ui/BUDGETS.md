@@ -69,7 +69,7 @@ A `MutationObserver` counts what one message writes into the frame of a surface,
   - A cell has its number twice: as the data has it, which is what a server writes and the page compares when it takes over, and as a person reads it, `7,654`.
   - A button that is turned off gets `aria-disabled` and the sentence that says why.
   - Without a key a row is known by its place, as the standard has it. So a row in the middle is 50 texts that move down by one, and one new row at the end. A list that names its key writes the new row alone.
-- **More:** the failure lists what was written, record for record. Look for a value that is written though it did not change, or a list that is made anew. Accept it only if a person gets something for it.
+- **More:** the failure lists what was written, and how often. Look for a value that is written though it did not change, or a list that is made anew. Accept it only if a person gets something for it.
 - **Fewer:** good. `node scripts/agent-ui-budgets.mjs --measure` lowers the budget, so that it stays.
 
 ## 4. Memory
@@ -97,7 +97,7 @@ What is drawn is a screen of the Basic Catalog with a list, a field and a button
 - **Chosen:** the median of ten runs, and the distance between the least and the most, and a quarter on top of both, in full hundreds. `--measure` works it out. The ten runs differ by less than 100 bytes, so the quarter is for another build of the browser: an installed Chrome was within 1,100 bytes of Playwright's Chromium.
 - **Without compiled code.** The browser runs with `--jitless`. With its compiler the heap also has the code that it made of ours and its notes for it. They come in steps for as long as a page runs, some 500 KB over these 9,000 changes, and a small leak would be lost in them. What our code keeps does not depend on it.
 - **The surfaces** are one step of 64 KB, which comes once between the 100th and the 200th: one table of the engine that got larger. From 500 to 2,000 surfaces the heap grew by 300 bytes.
-- **What it finds:** one object that is kept for every change, or 40 bytes for every surface.
+- **What it finds:** one number that is kept for every change, which is 4 bytes, or 40 bytes for every surface.
 - **What it does not see:** what the browser itself keeps for styles, pictures and layout. That is not in the heap of a script.
 - **Over it:** if nodes or listeners grew too, something was not let go of when its component left. The failure prints the trees that are still held. If only bytes grew, look for a `Map` or a list that is written for each change and never read again. Compare two heap snapshots of `packages/a2ui/e2e/pages/budgets.ts` in the browser's own tools. Accept more only if a page needs what is kept, and say in the pull request what it is.
 

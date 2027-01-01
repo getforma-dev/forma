@@ -53,7 +53,8 @@ const WRITES: [name: ChangeName, what: string, before: string, after: string][] 
 for (const [name, what, before, after] of WRITES) test(`writes no more than it has to: ${what}`, async ({ page }) => {
   const { records, shown } = await page.evaluate(name => budgets.written(name), name);
   expect(shown).toEqual([before, after]);
-  holdCount(name, records.length, `It wrote:\n  ${records.join('\n  ')}`);
+  const lines = [...new Set(records)].map(record => `${records.filter(each => each === record).length} x ${record}`);
+  holdCount(name, records.length, `It wrote:\n  ${lines.join('\n  ')}`);
 });
 
 /** What the page holds once all that can go has gone: bytes of the heap, nodes, and listeners. */
