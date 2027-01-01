@@ -4,14 +4,17 @@
 // CHECK-001 on an app that builds. Both layers, the session and the test for a
 // missing program now take the copy that the build loads.
 
-import { mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { checkCommand } from '../../src/commands/check.js';
 import { loadEsbuild } from '../../src/core/compiler.js';
 import { sessionToolchain } from '../../src/core/toolchain.js';
+import { ownVersion } from '../../src/core/versions.js';
 import { installRealEsbuild } from '../check-fixtures.js';
 import { write } from '../fixtures.js';
 import { check, DOORS, lintApp } from '../lint-app.js';
+import { pidsNaming, POSIX } from './r2-fixtures.js';
 import { checkBin } from './r3-fixtures.js';
 
 const BUILD = 'node_modules/@getforma/build';
@@ -95,4 +98,24 @@ describe('BB-294: check bundles with the esbuild that the build loads', () => {
     // A refusal, and no answer with findings.
     expect(await DOORS[0][1](root)).toMatchObject({ code: 'CLI-003', message: expect.stringContaining('package-lock.json was made on another platform') });
   });
+
+  // The compiler asks the copy that it finds itself for its transforms, the one on top: as in the locked install of each template.
+  it.skipIf(!POSIX)("the service of the compiler's copy ends with the run, and with the session", async () => {
+    const root = lintApp('export {};\n', { ssr: true });
+    for (const dir of ['.', BUILD]) installRealEsbuild(at(root, dir), { copy: true });
+    const compiler = at(root, 'node_modules/@getforma/compiler/dist/index.js');
+    write(compiler, `import { transformSync } from 'esbuild';\n${readFileSync(compiler, 'utf8').replace('export function formaSsrPlugin(options) {', "$&\n  transformSync('1');")}`);
+    const running = () => pidsNaming(at(root, 'node_modules/@esbuild')).length + pidsNaming(at(root, `${BUILD}/node_modules/@esbuild`)).length;
+    const none = () => expect.poll(running, { timeout: 5_000 }).toBe(0);
+
+    const { data } = await checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: ownVersion() });
+    expect(data).toMatchObject({ ok: true, layers: { compiler: 'ran' } });
+    await none();
+
+    const session = sessionToolchain();
+    await checkCommand.run({ noTypes: true }, { cwd: root, cliVersion: ownVersion(), toolchain: session });
+    expect(running()).toBeGreaterThan(0);
+    await session.close!();
+    await none();
+  }, 60_000);
 });

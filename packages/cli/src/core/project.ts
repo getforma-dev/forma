@@ -466,13 +466,13 @@ export interface RunsIn {
  * not: Node's own lookup from the real folder of the installed
  * @getforma/build, so the copy that npm or pnpm keeps for it. Only inside the
  * app's node_modules: else, and where @getforma/build is not there, the one on
- * top.
+ * top. `of`: that of another package of Forma's.
  */
-export function esbuildFolder(npmDir: string): string {
+export function esbuildFolder(npmDir: string, of = 'build'): string {
   const modules = path.join(npmDir, 'node_modules');
   try {
     const top = realpathSync.native(modules);
-    for (let dir = realpathSync.native(path.join(modules, '@getforma', 'build')); isInsideRel(path.relative(top, dir)); dir = path.dirname(dir)) {
+    for (let dir = realpathSync.native(path.join(modules, '@getforma', of)); isInsideRel(path.relative(top, dir)); dir = path.dirname(dir)) {
       const copy = path.join(dir, 'node_modules', 'esbuild');
       if (existsSync(path.join(copy, 'package.json'))) return path.join(modules, path.relative(top, copy));
     }

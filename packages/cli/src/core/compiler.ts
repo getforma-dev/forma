@@ -23,6 +23,7 @@
 // [code, file, line, column, message], as the plugin does.
 
 import { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -339,6 +340,21 @@ export async function compilerReportsReactiveReads(npmDir: string): Promise<stri
   }
 }
 
+/**
+ * Stops the copy of esbuild that the compiler loaded for its transforms, where
+ * npm keeps two and it is not the build's, `own` (BB-294): a program of its own,
+ * which would stay as long as this process.
+ */
+function stopCompilers(npmDir: string, own: string): unknown {
+  try {
+    const file = realpathSync.native(path.join(esbuildFolder(npmDir, 'compiler'), 'lib', 'main.js'));
+    const loaded = createRequire(file).cache[file]?.exports as { stop?: () => unknown } | undefined;
+    return file === own ? undefined : loaded?.stop?.();
+  } catch {
+    return undefined; // Not installed.
+  }
+}
+
 /** The app's own esbuild: the one that its build loads (esbuildFolder). */
 export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEsbuild> {
   const found = resolveInstalled(npmDir, 'esbuild', true, at, esbuildFolder(npmDir));
@@ -347,7 +363,7 @@ export async function loadEsbuild(npmDir: string, at?: RunsIn): Promise<LoadedEs
   const build = (mod.build ?? mod.default?.build) as EsbuildBuild | undefined;
   const stop = (mod.stop ?? mod.default?.stop) as (() => unknown) | undefined;
   if (typeof build !== 'function') throw reinstall(npmDir, at, 'the installed esbuild has no build()');
-  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop } : {}) };
+  return { version: found.version, file: found.file, build, ...(typeof stop === 'function' ? { stop: () => Promise.all([stop(), stopCompilers(npmDir, found.file)]) } : {}) };
 }
 
 const CONSOLE_METHODS = ['log', 'info', 'warn', 'error', 'debug'] as const;
