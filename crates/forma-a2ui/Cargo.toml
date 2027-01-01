@@ -133,7 +133,7 @@ required-features = ["conversation", "testing", "agent"]
 # The Rust of the guides in docs/agent-ui, word for word.
 [[test]]
 name = "guides"
-required-features = ["basic", "conversation", "testing"]
+required-features = ["agent", "basic", "conversation", "data", "testing"]
 
 [[example]]
 name = "served_surface"
