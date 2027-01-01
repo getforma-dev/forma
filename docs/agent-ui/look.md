@@ -263,7 +263,9 @@ reader. Four things it cannot know:
 ### Listen to your page
 
 On a Mac, Command and F5 turns VoiceOver on and off. VO below is Control and Option together. Look away from the
-screen, and write down where you had to look.
+screen, and write down where you had to look. If only links and fields take the Tab key in Safari, turn on
+`Press Tab to highlight each item on a webpage` in its settings, under Advanced. Without it Tab passes over your
+buttons, and that is no fault of your page.
 
 1. **Find the surface.** Press VO and U, and choose Landmarks with the arrow keys. Your label is in the list.
 2. **Go through the fields with the Tab key.** Each says its label, and then its hint or its error. While you type you

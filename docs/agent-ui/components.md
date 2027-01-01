@@ -427,7 +427,8 @@ name.
 
 **The thread is as it was, but `reply` has run.** What it wrote to a database of yours before `turn.show()` is done,
 and a person who tries again does it twice. Where that matters, begin `reply` with `turn.show().await?`. On such a page
-the run ends there, before anything is done.
+the run ends there, before anything is done. That helps only if the component is on the screen already. Where it comes
+with the answer, such as a receipt, write to the database in a way that a second try does not repeat.
 
 A page that has no catalog at all in common with the server is refused before `reply`, with `A2UI_CATALOG_MISMATCH`.
 Its person reads `This page is out of date.`, with the same button.

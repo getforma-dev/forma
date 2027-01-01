@@ -455,6 +455,10 @@ test('the guide on the look: its names, its numbers and its sentences are those 
     assert(contrast(pairs['--accent'][scheme], scheme ? '#000000' : '#ffffff') >= 4.5, `the words on --accent, ${scheme ? 'dark' : 'light'}`);
   }
   says('need a contrast of 4.5 to 1');
+  // Whoever listens with the Tab key needs a setting of Safari first. The check of the package names the same one.
+  const [, setting] = /take the Tab key in Safari, turn on "([^"]+)" in its settings, under Advanced/.exec(read('docs/design/agent-ui/A11Y-CHECK.md'));
+  says(`take the Tab key in Safari, turn on \`${setting}\` in its settings, under Advanced`);
+  assert(text.indexOf(setting) < text.indexOf('1. **Find the surface.**'), 'before the first step');
 });
 
 test('the guide on testing: the numbers and the names that it gives are those of the packages', () => {

@@ -411,6 +411,8 @@ struct Ledger {
     written: Arc<AtomicU32>,
     /// Whether `reply` begins with `turn.show()`.
     shows_first: bool,
+    /// Whether the goal is on the screen only when something came in, as a receipt is.
+    comes_later: bool,
 }
 
 impl Conversation for Ledger {
@@ -418,6 +420,9 @@ impl Conversation for Ledger {
     type State = Fund;
 
     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        if self.comes_later && showing.state.raised == 0 {
+            return Ok(Screen::empty());
+        }
         Ok(fund(showing.state.raised, showing.catalogs)?.into())
     }
 
@@ -439,16 +444,19 @@ impl Conversation for Ledger {
 async fn on_an_older_page_reply_has_run_before_show_fails_and_one_that_shows_first_has_done_nothing() {
     says("**The thread is as it was, but `reply` has run.**");
     says("begin `reply` with `turn.show().await?`");
-    for (shows_first, wanted) in [(false, 1), (true, 0)] {
+    says("That helps only if the component is on the screen already.");
+    for (shows_first, comes_later, wanted) in [(false, false, 1), (true, false, 0), (true, true, 1)] {
         let written = Arc::new(AtomicU32::new(0));
-        let server = start_with(Ledger { written: Arc::clone(&written), shows_first });
+        let server = start_with(Ledger { written: Arc::clone(&written), shows_first, comes_later });
         let standard = Arc::clone(&server.talk.catalogs()[0]);
         let mut older = page_with(&server, vec![standard, second_version()]).await;
         older.reload().await.expect("the thread");
         let before = server.state("fund").await;
+        // A first `show` that succeeds saves the thread, which has no gift in it yet.
+        let before = if comes_later { json!({ "raised": 0 }) } else { before };
         let events = older.run(older.saying("20 for the roof")).await.expect("a run");
         assert!(events.iter().any(|event| json!(event)["code"] == "REPLY_FAILED"), "{events:?}");
-        assert_eq!(written.load(Ordering::SeqCst), wanted, "shows first: {shows_first}");
+        assert_eq!(written.load(Ordering::SeqCst), wanted, "shows first: {shows_first}, comes later: {comes_later}");
         assert_eq!(server.state("fund").await, before, "the thread is as it was");
 
         // With no catalog in common the request is refused before `reply`.

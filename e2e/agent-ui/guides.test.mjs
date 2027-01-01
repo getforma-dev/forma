@@ -611,7 +611,7 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   const shown = blocksOf(guide('testing.md')).filter(({ language }) => language === 'rust').map(({ code }) => code);
   const [names, shed, tab] = ['use forma_a2ui::testing::SurfacePage;', 'fn shed()', 'async fn tab('].map(name => shown.find(code => code.includes(name)).replaceAll('Shed', 'Agent').replaceAll('"shelf"', '"bill"'));
   const main = readFileSync(join(app, 'src/main.rs'), 'utf8');
-  write('src/main.rs', `${main}\n#[cfg(test)]\nmod tests {\n    use super::*;\n    use serde_json::json;\n${names}${shed}${tab}
+  write('src/main.rs', `${main}\n#[cfg(test)]\nmod tests {\n    use super::*;\n${names}${shed}${tab}
     #[tokio::test]
     async fn the_share_follows_the_bill() {
         let talk = shed();

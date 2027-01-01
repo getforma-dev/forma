@@ -247,11 +247,12 @@ replay still draws the same components. Each run ends as it did: also one that w
 On the server, a page for a test is a struct, `SurfacePage`. It sends what the page's package sends, to your router
 and without a socket, and holds what a page would show. One line under `[dev-dependencies]` of `Cargo.toml` brings it:
 `forma-a2ui = { version = "=0.1.0", features = ["testing"] }`. The server carries the page that was built, so run
-`npm run build` in `admin` first. In the module with the tests, two names are new:
+`npm run build` in `admin` first. In the module with the tests, three names are new:
 
 ```rust
 use forma_a2ui::testing::SurfacePage;
 use forma_ag_ui::testing::TestPage;
+use serde_json::json;
 ```
 
 `src/main.rs` of the starter makes the page and its conversation in one function, `app`. `main` gives it the address
