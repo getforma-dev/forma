@@ -405,6 +405,33 @@ describe('FORMA-642: the stand-in of a file keeps each import in the form that t
   });
 });
 
+describe('FORMA-642: a style sheet that is left out for its mistake keeps only the @imports that the build takes', () => {
+  const SHEETS = { 'src/a.css': '.a {}\n', 'src/b.css': '.b {}\n', 'src/c.css': '.c {}\n', 'src/data.json': '{}\n' };
+  /** The errors, and the sheets that src/page.css leads to: those it imports in the build, or those that its stand-in keeps. */
+  const page = async (text: string) => {
+    const given = app({ ...SHEETS, 'src/main.tsx': "import './page.css';\n", 'src/page.css': text });
+    const found = await bundled(given);
+    return { errors: said(given, found).map(([, , words]) => words), imports: found.inputs!.find((input) => input.file === given.at('src/page.css'))!.imports.filter((to) => !to.external).map((to) => from(given.admin, to.file)) };
+  };
+
+  it.each([
+    ['the first rules', "@import './a.css';\n@import url(./b.css) screen;\n@import url( \"./c.css\" ) layer(x) supports(display: grid);", ['a', 'b', 'c']],
+    ['after a comment, @charset and @layer statements', '/* page */\n@charset "utf-8";\n@layer base, page.x;\n@layer more;\n@import "./a.css" layer(base);\n/* and */ @IMPORT \'./b.css\';', ['a', 'b']],
+    ['after a rule', ".y { color: red }\n@import './a.css';", []],
+    ['one before a rule, and one after it', "@import './a.css';\n@media print { .y { color: red } }\n@import './b.css';", ['a']],
+    ['after a @layer block', "@layer base { .y { color: red } }\n@import './a.css';", []],
+    ['after a @layer statement that comes after an @import', "@import './a.css';\n@layer base;\n@import './b.css';", ['a']],
+    ['after another at-rule', "@namespace svg url(http://www.w3.org/2000/svg);\n@import './a.css';", []],
+    ['in a comment, and in a string', "/* @import './a.css'; */\n.y::after { content: \"@import './b.css';\" }", []],
+    ['one that names nothing, before another', "@import a.css;\n@import './b.css';", []],
+    ['a semicolon in a string, and an escape in a name', "@import './a.css' supports(content: ';');\n@import './\\62.css';\n@import './c.css';", ['a', 'b', 'c']],
+  ])('%s', async (_what, head, names) => {
+    const imports = names.map((name) => `src/${name}.css`);
+    expect(await page(`${head}\n.x { color: red }\n`)).toEqual({ errors: [], imports });
+    expect(await page(`${head}\n.x { background: url(./data.json) }\n`)).toEqual({ errors: ['Cannot use "src/data.json" as a URL'], imports });
+  });
+});
+
 const NODE_MODULES = ['fs', 'os', 'path', 'net', 'tls', 'http', 'https', 'zlib', 'util', 'url', 'dns', 'vm', 'tty', 'dgram', 'cluster', 'crypto', 'stream', 'events', 'assert', 'child_process'];
 /** A page that imports a package whose file is one line of 3 MB, as a minified bundle is, with twenty modules of Node.js in it. */
 const ONE_LINE = {

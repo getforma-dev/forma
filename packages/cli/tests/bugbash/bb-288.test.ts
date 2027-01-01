@@ -469,6 +469,12 @@ describe('FORMA-642: one mistake is one finding, whatever the file with the mist
       { 'src/home/part.js': "import './names';\nrequire('./data.json');\n" },
       ['part.js', 3, 'Cannot assign to "q" because it is a constant'],
     ],
+    [
+      'a style sheet, and after a rule an @import that the build passes over, of a sheet with a mistake of its own',
+      { 'src/home/part.css': ".a { background: url(./data.json) }\n@import './late.css';\n", 'src/home/late.css': '.l { background: url(./gone.png) }\n', 'src/home/data.json': '{}\n' },
+      { 'src/home/part.css': ".a { color: red }\n@import './late.css';\n" },
+      ['part.css', 1, 'Cannot use "src/home/data.json" as a URL'],
+    ],
   ];
 
   it.each(CASES)('%s', async (_what, files, repair, [file, line, message]) => {
