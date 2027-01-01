@@ -62,7 +62,7 @@ import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
-import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type Lost, type Reach } from './bundle.js';
+import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
 import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, SERVER_ROOT } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -152,6 +152,8 @@ interface RequiredImport {
   attributes?: boolean;
   /** The code handles its failure. */
   handled?: boolean;
+  /** The call that loads it; absent: a statement. */
+  call?: KeptImport['call'];
   /** The file uses none of its names as a value: the build drops it, unless tsconfig.json keeps it (BB-249). */
   unused?: Unused;
 }
@@ -175,7 +177,7 @@ interface FileAnalysis {
   mount: { line: number; column: number } | null;
   /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
   serverFunctions?: Array<{ line: number; column: number }>;
-  /** Every import that it writes out as a plain string, with the place of that string: `import`, `export … from`, import() and require(). */
+  /** Every import whose name it writes out in full, by the value of its strings, with the place of that name: `import`, `export … from`, import() and require(). */
   written?: Array<{ specifier: string; line: number; column: number }>;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
@@ -605,12 +607,15 @@ function knownStart(node: Node): { text: string; whole: boolean } {
   return { text, whole: parts.length > 0 };
 }
 
+/** What an import() or a require() may be given, as far as its text is known (knownStart): esbuild resolves both branches of a condition. */
+function mayBeGiven(node: Node): Array<{ at: Node; text: string; whole: boolean }> {
+  const at = unwrap(node);
+  return at?.type === 'ConditionalExpression' ? [...mayBeGiven(at.consequent), ...mayBeGiven(at.alternate)] : [{ at, ...knownStart(at) }];
+}
+
 /** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts: each has ./ or ../ in front and is not known in full. */
 function patternStarts(node: Node): string[] {
-  const at = unwrap(node);
-  if (at?.type === 'ConditionalExpression') return [...patternStarts(at.consequent), ...patternStarts(at.alternate)];
-  const { text, whole } = knownStart(at);
-  return !whole && /^\.\.?\//.test(text) ? [text] : [];
+  return mayBeGiven(node).flatMap(({ text, whole }) => (!whole && /^\.\.?\//.test(text) ? [text] : []));
 }
 
 /** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
@@ -654,13 +659,15 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     const value = arg?.type === 'TemplateLiteral' && arg.expressions.length === 0 ? arg.quasis[0].value.cooked : arg?.type === 'StringLiteral' ? arg.value : null;
     const options = call.options ?? call.arguments?.[1];
     if (typeof value !== 'string') {
+      // A name that is known in full is written here, though not as one plain string.
+      for (const { at, text, whole } of mayBeGiven(arg)) if (whole) wrote({ value: text, loc: at.loc });
       // In a branch that is not taken as well: esbuild expands a pattern before it drops the code.
       if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const start of patternStarts(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, start });
       return;
     }
     imports.push(value);
     wrote({ value, loc: arg.loc });
-    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, handled: scope.failureHandled(call) });
+    if (!scope.mayBeDropped(call)) must({ value, loc: arg.loc }, { attributes: !!options, handled: scope.failureHandled(call), call: call.callee?.name === 'require' ? 'require' : 'import' });
   };
   const must = (source: Node, more: Partial<RequiredImport>) => {
     if (source.loc) required.push({ specifier: source.value, ...more });
@@ -761,19 +768,19 @@ function analyzeCached(file: string): FileAnalysis | null {
 }
 
 /**
- * The imports that the build keeps of a file of the app's own, as they are
- * written: what the bundle of the pages gives the stand-in of a file that it
- * leaves out for a mistake, so that what the file imports stays in the graph
- * (bundle.ts). Not an import that the build drops or may drop (unused in
- * TypeScript, in a branch that is not taken), and not one with attributes,
- * which choose a loader that the stand-in does not write. Null where this
- * parser could not read the file.
+ * The imports that the build keeps of a file of the app's own, each once in
+ * each form that the file has it: what the bundle of the pages gives the
+ * stand-in of a file that it leaves out for a mistake, so that what the file
+ * imports stays in the graph (bundle.ts). Not an import that the build drops
+ * or may drop (unused in TypeScript, in a branch that is not taken), and not
+ * one with attributes, which choose a loader that the stand-in does not write.
+ * Null where this parser could not read the file.
  */
-export function keptImports(file: string): string[] | null {
+export function keptImports(file: string): KeptImport[] | null {
   const analysis = analyzeCached(file);
   if (analysis === null || (analysis.parseError && !analysis.widened)) return null;
-  const plain = new Set((analysis.required ?? []).filter((at) => at.unused === undefined && !at.attributes).map((at) => at.specifier));
-  return [...new Set(analysis.imports.filter((specifier) => plain.has(specifier)))];
+  const plain = (analysis.required ?? []).filter((at) => at.unused === undefined && !at.attributes);
+  return [...new Map(plain.map(({ specifier, call }) => [`${call} ${specifier}`, { specifier, call }])).values()];
 }
 
 /** Whether the build finds a file at `p`; a path that may not be looked at counts as one, unless `sure` asks for a file that is there. */
@@ -1436,7 +1443,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         refuse(placed(e), e);
         continue;
       }
-      refuse(placed(e), e, noLoaderFor(e.text) !== null ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      // What is not resolved here is a pattern of files.
+      const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
+      refuse(placed(e), e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
     for (const { from, errors } of inPackages.values()) {
       const [first, ...more] = errors;
