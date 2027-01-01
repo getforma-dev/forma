@@ -1,13 +1,13 @@
 name: CI
 
-# One CI for the whole stack (FORMA-113; v2 R17, G6). The jobs `check` and
-# `check-agent-ui` run scripts/check.sh, the one command that builds every
-# package in both languages and runs every test from a clean clone, each its
-# part of it; the jobs beside them are the builds that need another toolchain,
-# target or operating system, and the release-workflow lint. No job checks out
-# another repository: the compiler, the walker and the client runtime are all in
-# this tree, so the FMIR contract and the e2e lanes that used to clone forma and
-# formajs build from the workspace (A2 audit F5).
+# One CI for the whole stack (FORMA-113; v2 R17, G6). The jobs `check`,
+# `check-agent-ui` and `check-agent-ui-pages` run scripts/check.sh, the one
+# command that builds every package in both languages and runs every test from a
+# clean clone, each its part of it; the jobs beside them are the builds that
+# need another toolchain, target or operating system, and the release-workflow
+# lint. No job checks out another repository: the compiler, the walker and the
+# client runtime are all in this tree, so the FMIR contract and the e2e lanes
+# that used to clone forma and formajs build from the workspace (A2 audit F5).
 on:
   push:
     branches: [main]
@@ -43,40 +43,41 @@ env:
 # repository. The cache and artifact steps authenticate with the runner's own
 # service token, which `permissions:` does not govern.
 jobs:
-  # R17's command, in two jobs side by side (FORMA-613): `check` runs the
-  # framework's part of the list in scripts/check-scheduler-workload.json and
-  # `check-agent-ui` the agent UI's. Together they are the whole list, which
-  # scripts/check-parts.test.mjs holds. A job that needs `check` waits for both,
-  # and the longer of the two is the number G6 bounds.
+  # R17's command, in three jobs side by side (FORMA-613, FORMA-643): `check`
+  # runs the framework's part of the list in scripts/check-scheduler-workload.json,
+  # `check-agent-ui` what the agent UI has without a browser, and
+  # `check-agent-ui-pages` its browser tests, the starter and the examples.
+  # Together they are the whole list, which scripts/check-parts.test.mjs holds. A
+  # job that needs `check` waits for all three, and the longest is the number G6
+  # bounds.
+  #
+  # MEASURED on GitHub in the run of forma#344, where the last two were one job:
+  # `check` took 17 minutes 13, and that job 22 minutes 33. The seconds of its
+  # stages, by the part that has them now:
+  #
+  #   both            install 7, build 40
+  #   agent-ui        crates 249, unit tests 181, s32 without a browser 148
+  #   agent-ui-pages  s32 in Chromium 359, s33 280, and the crates that s33 uses,
+  #                   which the first part had compiled for it
+  #
+  # 25 minutes bound a cold cache on a slow runner; the two browser install steps
+  # are bounded on their own.
   check:
     permissions:
       contents: read
     strategy:
-      # The other part goes on after a failure, so that one run shows both.
+      # The other parts go on after a failure, so that one run shows all.
       fail-fast: false
       matrix:
         include:
-          # MEASURED in the last runs of the one job (2026-12-25): the stages of
-          # this part took 13 minutes with a warm cache, and a minute of setup. 25
-          # bounds a cold cache on a slow runner; the two browser install steps
-          # are bounded on their own.
           - job: check
             part: framework
             minutes: 25
-          # From the same runs: 10 to 13 minutes and a minute of setup, with two
-          # browser tests at once. Since FORMA-527 this part also takes the
-          # starter `agent-surface` out of the repository and builds it there,
-          # and builds the two examples. MEASURED on a ten-core Mac with two
-          # Cargo jobs (2026-12-26): 4 minutes 16 for both test files with
-          # nothing compiled before, of which the starter is 2 minutes 50, and
-          # about 2 minutes 20 when the lanes before them have compiled the
-          # crates. e2e/agent-ui/starter.test.mjs prints where its time goes.
-          # scripts/agent-ui-features.test.mjs builds each feature of the two
-          # crates by itself (FORMA-628): 2 minutes 22 on the same Mac, busy
-          # with other work, with two Cargo jobs and nothing compiled before.
-          # The runner's own time is still to be read from its first run.
           - job: check-agent-ui
             part: agent-ui
+            minutes: 25
+          - job: check-agent-ui-pages
+            part: agent-ui-pages
             minutes: 25
     name: ${{ matrix.job }}
     runs-on: ubuntu-24.04
@@ -114,8 +115,10 @@ jobs:
       # timeout. Both caches are keyed on the resolved Playwright version,
       # which decides the browser build and the package list; the packages'
       # key also names the runner image, whose package versions they must
-      # match. The version is read from the lockfile, before `npm ci`.
+      # match. The version is read from the lockfile, before `npm ci`. The part
+      # `agent-ui` has no browser test and leaves all five steps out.
       - name: Resolve Playwright version and runner image
+        if: matrix.part != 'agent-ui'
         id: pw
         run: |
           echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
@@ -123,10 +126,12 @@ jobs:
       # apt checks each restored archive against the signed package index
       # before it installs it, and downloads again any that differs.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.part != 'agent-ui'
         with:
           path: ~/.cache/playwright-apt
           key: playwright-apt-${{ steps.pw.outputs.image }}-${{ steps.pw.outputs.version }}-chromium
       - name: Install chromium's system packages, retried once
+        if: matrix.part != 'agent-ui'
         # Normally seconds (formajs measured 22 MB in 2s); each attempt is cut
         # at 4 minutes, with a bounded lock wait and dpkg recovery between
         # attempts: about 9m45s at worst, including signal escalation.
@@ -170,10 +175,12 @@ jobs:
           if [ "${#fresh[@]}" -gt 0 ]; then cp "${fresh[@]}" ~/.cache/playwright-apt/; fi
           echo "${#fresh[@]} archives kept for the cache"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: matrix.part != 'agent-ui'
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
       - name: Install chromium, retried once
+        if: matrix.part != 'agent-ui'
         # A no-op on a cache hit; each attempt is cut at 2 minutes.
         timeout-minutes: 5
         env:
@@ -255,7 +262,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 30
 
-  # The agent UI in Firefox and WebKit, beside `check-agent-ui`, which runs
+  # The agent UI in Firefox and WebKit, beside `check-agent-ui-pages`, which runs
   # every browser test of it in Chromium (FORMA-534). In each of the other two
   # this runs what can differ between engines: the files that
   # packages/a2ui/playwright.engines.config.ts names, the browser tests of
@@ -276,10 +283,9 @@ jobs:
         browser: [firefox, webkit]
     name: agent-ui-engines (${{ matrix.browser }})
     runs-on: macos-15
-    # MEASURED on an Apple M-series with two tests at once (2026-12-26): the
-    # three test steps together take under six minutes in each engine, see the
-    # table in CONFORMANCE.md. 25 bounds a cold cache of Cargo and of the
-    # browser on a slower runner; the install step is bounded on its own.
+    # MEASURED on GitHub in the run of forma#344: Firefox took 9 minutes 28 and
+    # WebKit 6 minutes 49. 25 bounds a cold cache of Cargo and of the browser on a
+    # slower runner; the install step is bounded on its own.
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -329,7 +335,7 @@ jobs:
       - name: The served example, behind forma-server and its policy
         env:
           FORMA_BROWSER: ${{ matrix.browser }}
-        # Without the server's own tests, which say nothing of a browser: `check-agent-ui` runs them.
+        # Without the server's own tests, which say nothing of a browser: `check-agent-ui-pages` runs them.
         run: node --test --test-skip-pattern='the tests of the server pass' e2e/agent-ui/served.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
