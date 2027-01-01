@@ -184,3 +184,53 @@ fn the_table_of_the_readme_names_every_feature_and_every_module_that_the_crate_g
         );
     }
 }
+
+/// A heading as an address: lower case, without what is neither a letter, a digit, `_`, `-` nor a space, and a `-`
+/// for each space. It is the rule that `scripts/agent-ui-guides.mjs` holds the guides to.
+fn address_of(heading: &str) -> String {
+    let shown = heading.replace(['`', '*'], "").to_lowercase();
+    let kept = shown
+        .chars()
+        .filter(|letter| letter.is_alphanumeric() || "_- ".contains(*letter));
+    kept.map(|letter| if letter == ' ' { '-' } else { letter })
+        .collect()
+}
+
+#[test]
+fn every_link_of_the_readme_leads_to_a_file_and_to_a_heading_that_is_there() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut followed = 0;
+    for link in README.split("](").skip(1) {
+        let href = link.split(')').next().expect("a link ends");
+        if href.starts_with("https://") {
+            continue;
+        }
+        let (file, anchor) = href
+            .split_once('#')
+            .map_or((href, None), |(file, anchor)| (file, Some(anchor)));
+        let target = folder.join(file);
+        assert!(target.exists(), "{href}: there is no such file");
+        if let Some(anchor) = anchor {
+            let text = std::fs::read_to_string(&target).expect("a text");
+            let mut headings = text.lines().filter_map(|line| {
+                line.trim_start_matches('#')
+                    .strip_prefix(' ')
+                    .filter(|_| line.starts_with('#'))
+            });
+            assert!(
+                headings.any(|heading| address_of(heading) == anchor),
+                "{href}: there is no such heading"
+            );
+        }
+        followed += 1;
+    }
+    assert!(followed >= 15, "{followed} links were followed");
+    assert_eq!(
+        address_of("A surface in the runs of `forma-ag-ui`"),
+        "a-surface-in-the-runs-of-forma-ag-ui"
+    );
+    assert_eq!(
+        address_of("What became of it: the outcomes"),
+        "what-became-of-it-the-outcomes"
+    );
+}

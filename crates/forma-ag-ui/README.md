@@ -91,8 +91,8 @@ data: {"type":"RUN_FINISHED","threadId":"t1","runId":"r1","outcome":{"type":"suc
 ```
 
 Without the `origin` the answer is a 403: a request has to say that it comes from your own site. The thread `t1` now
-has both sentences, so the next request brings only what the person says next. Nothing of the request was believed
-but that sentence.
+has both sentences, in the store of the server. Of a request only what the person says now is taken, so a page cannot
+write the history that your agent reads.
 
 ## What it has
 
@@ -123,6 +123,6 @@ Nothing is on crates.io yet, so depend on a commit that you name, as above.
 
 ## License, and security
 
-MIT, as the rest of [the repository](https://github.com/getforma-dev/forma). To report a weakness, write to the
+[MIT](LICENSE), as the rest of [the repository](https://github.com/getforma-dev/forma). To report a weakness, write to the
 address in [the security policy](../../SECURITY.md), and open no public issue.
 [The threat model](../../docs/design/agent-ui/SECURITY.md) says what the crate holds, and what it leaves to you.

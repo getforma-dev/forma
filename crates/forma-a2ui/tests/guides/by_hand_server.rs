@@ -221,6 +221,12 @@ async fn planner(State(shop): State<Shop>, request: RunRequest<Session>) -> Resu
     let page = PageRequest::read(request.input(), &shop.served, &surfaces, SystemTime::now())?;
     request
         .respond(move |input, mut run| async move {
+            // A press on the plan, when it was written to its end, is an action like any other.
+            if let Asks::Action(action) = &page.asks {
+                eprintln!("pressed {} on {}", action.name, action.surface_id);
+                let _ = run.complete().await;
+                return;
+            }
             let shopping = read(input.state()).unwrap_or_default();
             let items: Vec<Value> = shopping.items.iter().map(|name| json!({ "name": name })).collect();
             let drawing =
@@ -406,7 +412,7 @@ async fn a_model_draws_in_a_run_part_by_part_and_the_surface_is_whole_and_usable
     let pressed = page.pressing("plan", "done");
     assert_eq!(json!(pressed.forwarded_props)["a2uiAction"]["userAction"]["name"], "plan_done");
     page.run(pressed).await.unwrap();
-    assert_eq!(page.refused(), None);
+    assert_eq!(logged(), ["pressed plan_done on plan"]);
 }
 
 #[tokio::test]

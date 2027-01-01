@@ -8,23 +8,28 @@ This page is for what does not fit it, or has outgrown a part of it: an agent th
 one run, a client that is no page, a handler of your own in front of the agent's route. It is a reference. Each part
 has the code that runs, and no example grows from one part to the next.
 
-A conversation stands on two crates, and each part of them can be used by itself.
+A conversation stands on two crates, and each part of them can be used by itself. The first six rows are of
+`forma-ag-ui` with its feature `axum`, and the last four of `forma-a2ui`.
 
-| A conversation | By hand | Of the crate |
+| A conversation | By hand | Feature |
 |---|---|---|
-| Takes a request, and ends each run | [The endpoint and its run](#the-endpoint-and-its-run) | `forma-ag-ui`, feature `axum` |
-| Lets in the surfaces of a page, and nothing else | [What counts of a request](#what-counts-of-a-request) | |
-| `turn.ask` | [An approval](#an-approval) | |
-| The record of the endpoint | [The record, and where it goes](#the-record-and-where-it-goes) | |
-| Catches a page up after a reload | [A lost connection, a reload, a second tab](#a-lost-connection-a-reload-a-second-tab) | |
-| Keeps the state, and knows whose thread it is | [The state is the server's](#the-state-is-the-servers-and-whose-thread-it-is) | |
-| `turn.show` | [A surface in the runs of `forma-ag-ui`](#a-surface-in-the-runs-of-forma-ag-ui) | `forma-a2ui`, feature `agui` |
-| `turn.pressed`, `turn.entered` | [A press, returned data, and a function](#a-press-returned-data-and-a-function) | `forma-a2ui`, and `eval` |
-| `turn.draw` | [A kit without `turn.write`](#a-kit-without-turnwrite) | `forma-a2ui`, feature `agent` |
-| `serve` | [The first HTML](#the-first-html) | `forma-a2ui`, features `ssr` and `server` |
+| Takes a request, and ends each run | [The endpoint and its run](#the-endpoint-and-its-run) | `axum` |
+| Lets in the surfaces of a page, and nothing else | [What counts of a request](#what-counts-of-a-request) | `axum` |
+| `turn.ask` | [An approval](#an-approval) | `axum` |
+| The record of the endpoint | [The record, and where it goes](#the-record-and-where-it-goes) | `axum` |
+| Catches a page up after a reload | [A lost connection, a reload, a second tab](#a-lost-connection-a-reload-a-second-tab) | `axum` |
+| Keeps the state, and knows whose thread it is | [The state is the server's](#the-state-is-the-servers-and-whose-thread-it-is) | `axum` |
+| `turn.show` | [A surface in the runs of `forma-ag-ui`](#a-surface-in-the-runs-of-forma-ag-ui) | `agui` |
+| `turn.pressed`, `turn.entered` | [A press, returned data, and a function](#a-press-returned-data-and-a-function) | None, and `eval` |
+| `turn.draw` | [A kit without `turn.write`](#a-kit-without-turnwrite) | `agent` |
+| `serve` | [The first HTML](#the-first-html) | `ssr` and `server` |
 
-The documentation of the two crates has every item with its cases: `cargo doc -p forma-ag-ui -p forma-a2ui
---all-features --open` in your clone. This page has what you need to know before you read there.
+Three parts are of no conversation: [a job with one run](#a-job-with-one-run-and-no-thread), and
+[a run without the endpoint, and a client that is no page](#a-run-without-the-endpoint-and-a-client-that-is-no-page).
+
+The documentation of the two crates has every item with its cases. In your clone it is
+`cargo doc -p forma-ag-ui -p forma-a2ui --all-features --open`. This page has what you need to know before you read
+there.
 
 ## The endpoint and its run
 
@@ -174,8 +179,8 @@ happen without its record, write that yourself in the transaction of the act. Wh
 `audit.flush(Duration::from_secs(10))` blocks its thread until all is written. The documentation of `AuditEvent` has
 how to read each record: one that is missing, one with a code, and a call that stayed open.
 
-A sink is a function that may block, on a thread of its own. For `tracing` it is one line, `tracing::info!(target:
-"audit", %json)`, after the first line of this one, which writes to a database with a second try:
+A sink is a function that may block, on a thread of its own. This one writes to a database, with a second try. For
+`tracing`, the line after its first one is `tracing::info!(target: "audit", %json)`.
 
 ```rust
 struct Table {
@@ -223,8 +228,8 @@ Where the page sends its state, which `allow_state` lets in, two things are your
   name nothing of the thread, and its empty state replaces what the first one made. Have such a page ask for its
   thread once more before its first words.
 
-A thread is one value in your `ThreadStore`: the messages, the state, what the runs drew, and what `run.keep("notes",
-value)` put beside them for `input.kept("notes")` of the next run, which no page gets. The documentation of `Thread`
+A thread is one value in your `ThreadStore`: the messages, the state, and what the runs drew. A run puts something of
+its own beside them with `run.keep("notes", value)`, for `input.kept("notes")` of the next run, and no page gets that. The documentation of `Thread`
 has what it keeps, and that of `MemoryThreadStore` when it lets a thread go. `store.delete(owner, thread_id)` deletes
 one conversation and `store.delete_owner(owner)` those of a person. A run that is still open then ends with
 `THREAD_NOT_SAVED`, and does not bring the thread back. A page that still shows the conversation can: it sends its
@@ -233,7 +238,7 @@ new thread id.
 
 ## The state is the server's, and whose thread it is
 
-The two warnings above go with one call. With `state_from_thread`, each run starts from the state that the thread has,
+One call takes the two warnings above away. With `state_from_thread`, each run starts from the state that the thread has,
 and only a run changes it. What a request carries as `state` is not read, and no page gets the state: a run that sends
 a `STATE_SNAPSHOT` all the same is refused.
 

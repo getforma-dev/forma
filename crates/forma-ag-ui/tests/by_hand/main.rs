@@ -574,3 +574,90 @@ async fn the_notes_and_the_job_by_hand_refuse_what_they_say_and_run_the_rest() {
     again.run(again.saying("orders.csv")).await.unwrap();
     assert_eq!(again.messages().count(), 2);
 }
+
+/// The page whose Rust this file has.
+const PAGE: &str = include_str!("../../../../docs/agent-ui/by-hand-server.md");
+
+#[tokio::test]
+async fn a_client_that_is_no_page_is_answered_as_the_table_of_the_page_says() {
+    use axum::body::Body;
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    const BODY: &str = r#"{"threadId":"t1","runId":"r1","state":{},"messages":[{"id":"m1","role":"user","content":"orders.csv"}],"tools":[],"context":[],"forwardedProps":{}}"#;
+    async fn status(router: Router, headers: &[(&str, &str)]) -> u16 {
+        let mut request = Request::post("/import").header("host", "jobs.example");
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = router.oneshot(request.body(Body::from(BODY)).unwrap()).await.unwrap();
+        response.status().as_u16()
+    }
+    let (json, origin) = (("content-type", "application/json"), ("origin", "https://jobs.example"));
+    assert_eq!(status(jobs(), &[json, origin]).await, 200);
+    assert_eq!(status(jobs(), &[origin]).await, 415);
+    assert_eq!(status(jobs(), &[json]).await, 403);
+    assert_eq!(status(jobs(), &[json, ("origin", "https://elsewhere.example")]).await, 403);
+    // Callers that sign in with a token, and never with a cookie, may leave the origin out.
+    let endpoint = RunEndpoint::new(NoThreadStore).allow_requests_without_origin();
+    let open = Router::new().route("/import", post(import)).with_state(endpoint);
+    assert_eq!(status(open, &[json]).await, 200);
+    for row in ["| `Content-Type` | `application/json` | 415 |", "or one that you named with `allow_origin` | 403 |"] {
+        assert!(PAGE.contains(row), "the page has no row {row}");
+    }
+}
+
+#[test]
+fn the_events_and_the_outcomes_that_the_page_lists_are_those_of_the_record() {
+    use forma_ag_ui::{AnswerOutcome, ToolOutcome};
+
+    let source = include_str!("../../src/audit.rs");
+    let table = PAGE.split("| `event` | When | Says |\n").nth(1).and_then(|rest| rest.split("\n\n").next());
+    let rows: Vec<&str> = table.expect("the table of the events").lines().skip(1).collect();
+    // Each event of the table is one that a record can say, and each that a record can say has its row.
+    let named = |cell: &str| cell.split('`').skip(1).step_by(2).map(str::to_owned).collect::<Vec<_>>();
+    let events: Vec<String> = rows.iter().flat_map(|row| named(row.split(" | ").next().unwrap_or_default())).collect();
+    for event in &events {
+        assert!(source.contains(&format!("#[serde(rename = \"{event}\")]")), "no record says {event}");
+    }
+    let renamed = source.split("#[serde(rename = \"").skip(1).filter_map(|rest| rest.split('"').next());
+    assert_eq!(events.len(), renamed.filter(|name| name.contains('.')).count(), "{events:?}");
+    // Every outcome of an answer and of a tool is in its row, as the record writes it.
+    let written = |outcome: serde_json::Value| outcome.as_str().expect("a word").to_owned();
+    let answers = {
+        use AnswerOutcome::*;
+        [Approved, Changed, Declined, Expired, Unjudged, TooLate, AnsweredBefore, NotAsked, Incomplete]
+    };
+    let answered = rows.iter().find(|row| row.starts_with("| `approval.answered`")).expect("a row");
+    for outcome in answers {
+        let word = written(json!(outcome));
+        assert!(answered.contains(&format!("`{word}`")), "the page does not name {word}");
+    }
+    let tools = {
+        use ToolOutcome::*;
+        [Ran, Failed, NotRun, Unknown, Answered]
+    };
+    let settled = rows.iter().find(|row| row.starts_with("| `tool.settled`")).expect("a row");
+    for outcome in tools {
+        let word = written(json!(outcome));
+        assert!(settled.contains(&format!("`{word}`")), "the page does not name {word}");
+    }
+    // And no outcome is left out of the two lists here: the record has as many as they name.
+    let variants = |of: &str| {
+        let body = source.split(&format!("pub enum {of} {{")).nth(1).and_then(|rest| rest.split("\n}").next());
+        body.expect("the enum")
+            .lines()
+            .filter(|line| line.trim().ends_with(',') && !line.trim().starts_with("//"))
+            .count()
+    };
+    assert_eq!((variants("AnswerOutcome"), variants("ToolOutcome")), (answers.len(), tools.len()));
+    // The codes and the names that the page gives are the ones that the crate writes.
+    assert_eq!(forma_ag_ui::INPUT_DROPPED, "forma.input.dropped");
+    for code in ["THREAD_BUSY", "THREAD_NOT_SAVED", "RUN_TOO_LARGE", "THREAD_NOT_YOURS", "STATE_UNREADABLE"] {
+        let sources =
+            [include_str!("../../src/input.rs"), include_str!("../../src/record.rs"), include_str!("../../src/run.rs")];
+        assert!(sources.iter().any(|source| source.contains(&format!("\"{code}\""))), "no code {code}");
+        assert!(PAGE.contains(&format!("`{code}`")), "the page does not name {code}");
+    }
+    assert!(PAGE.contains("`forma.input.dropped`"));
+}

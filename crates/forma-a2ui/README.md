@@ -105,6 +105,6 @@ whole application built that way.
 
 ## License, and security
 
-MIT, as the rest of [the repository](https://github.com/getforma-dev/forma). To report a weakness, write to the
+[MIT](LICENSE), as the rest of [the repository](https://github.com/getforma-dev/forma). To report a weakness, write to the
 address in [the security policy](../../SECURITY.md), and open no public issue.
 [The threat model](../../docs/design/agent-ui/SECURITY.md) says what the crate holds, and what it leaves to you.
