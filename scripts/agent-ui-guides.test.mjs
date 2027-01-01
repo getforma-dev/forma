@@ -65,6 +65,12 @@ test('each guide is a page that the site can import: one title, two levels below
   }
 });
 
+test('git leaves the line ends of every guide as they are committed, so a test that reads one line by line reads the same on Windows', () => {
+  const files = [...guides().keys()].map(name => `${FOLDER}/${name}`);
+  const said = execFileSync('git', ['check-attr', 'text', 'eol', '--', ...files], { cwd: ROOT, encoding: 'utf8' });
+  assert.deepEqual(said.trim().split(/\r?\n/), files.flatMap(file => [`${file}: text: set`, `${file}: eol: lf`]));
+});
+
 test('every link inside of the repository leads to a file, and to a heading that is there', () => {
   let followed = 0;
   for (const [name, text] of guides()) {

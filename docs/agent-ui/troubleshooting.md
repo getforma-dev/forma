@@ -59,9 +59,12 @@ person loses the focus and what they typed before the script ran.
 ## A request that the server refuses
 
 The server answers such a request with an HTTP status and a code, and no run starts. On the page the outcome has
-both. It is `busy` for `THREAD_BUSY`, `TOO_MANY_RUNS` and `TOO_MANY_REQUESTS`, and `failed` for every other code. A
-page that is still opening waits and asks again after those three. After any other code it does not ask again: the
-outcome is `behind`, or `missing` when a surface that the server drew is not live.
+both. It is `busy` for `THREAD_BUSY`, `TOO_MANY_RUNS` and `TOO_MANY_REQUESTS`, and `failed` for every other code.
+
+A page that opens without all of its thread asks for the thread, and then for the screen as it is now. When the request
+for the thread is refused with one of those three codes, the page waits and asks again. After any other code, and after
+every code to the request for the screen, it does not ask again: the outcome is `behind`, or `missing` when a surface
+that the server drew is not live.
 
 These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-in or proxy reads as its status alone.
 
@@ -78,7 +81,7 @@ These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-i
 
 | Code | Status | What it means | What to do |
 |---|---|---|---|
-| `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that opens waits and asks again. By hand, ask again and wait longer each time, up to five seconds |
+| `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that asks for its thread as it opens waits and asks again. By hand, ask again and wait longer each time, up to five seconds |
 | `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that was opening has `behind`, and does not ask again by itself: it has to be loaded again |
 | `TOO_MANY_REQUESTS` | 429 | The person made more requests than the server takes in a minute. | The answer says when the next one is taken, in `Retry-After`, and `tellPerson` reads it out. The endpoint sets how many a person may make |
 | `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. | Wait for one of them to end |
