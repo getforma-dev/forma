@@ -42,7 +42,16 @@ export function layerWarnings(config: BuildConfig, manifest: AssetManifest, meta
     if (losing.length === 0) continue;
     const isTailwind = config.cssEntries?.some(entry => entry.tailwind && css.includes(basename(entry.outfile, '.css'))) === true;
     // One that is only named goes with them, so that the library's own order stays.
-    const wanted = orderFor(order, layer => losing.includes(layer) || (!own.has(layer) && !filled.has(layer)), isTailwind);
+    const isOnlyNamed = (layer: string): boolean => !own.has(layer) && !filled.has(layer), moves = (layer: string): boolean => losing.includes(layer) || isOnlyNamed(layer);
+    const wanted = orderFor(order, moves, isTailwind);
+    // A statement with a layer of the application is no library's own.
+    const stated = pages.flatMap(({ orders }) => orders).filter(names => !names.some(name => own.has(name)));
+    /** Losing layers of one sheet, and those that are in an order with them: what goes first where they are meant to lose. */
+    const togetherWith = (layers: readonly string[], sheet: string | undefined): string[] => {
+      const together = new Set([...layers, ...(sheet === undefined ? [] : layersOf(sheet).named.filter(isOnlyNamed))]);
+      for (const layer of together) for (const names of stated) if (names.includes(layer)) names.filter(moves).forEach(name => together.add(name)); // It grows while it is read.
+      return order.filter(layer => layer !== '' && together.has(layer));
+    };
     const entries = js.flatMap(name => config.entryPoints.find(entry => entry.outfile === `${name}.js`)?.entry ?? []);
     const bySheet = new Map<string, { origin: Origin | undefined; layers: string[] }>();
     for (const layer of losing) {
@@ -52,7 +61,7 @@ export function layerWarnings(config: BuildConfig, manifest: AssetManifest, meta
       bySheet.set(sheet, found);
     }
     for (const { origin, layers } of bySheet.values()) {
-      const words = wordsFor(layers, winnersOver, wanted, origin);
+      const words = wordsFor(layers, winnersOver, { ...wanted, first: togetherWith(layers, origin?.sheet) }, origin);
       routesOf.set(words, [...routesOf.get(words) ?? [], route]);
     }
   }
@@ -60,7 +69,7 @@ export function layerWarnings(config: BuildConfig, manifest: AssetManifest, meta
 }
 
 /** What a warning says of the losing layers of one sheet, behind the routes. */
-function wordsFor(layers: readonly string[], winnersOver: (layer: string) => string[], wanted: Order, origin: Origin | undefined): string {
+function wordsFor(layers: readonly string[], winnersOver: (layer: string) => string[], wanted: Lines, origin: Origin | undefined): string {
   const named = layers.filter(Boolean), one = layers.length === 1;
   const called = (some: readonly string[]): string => {
     const names = some.filter(Boolean);
@@ -80,6 +89,8 @@ function wordsFor(layers: readonly string[], winnersOver: (layer: string) => str
 const TAILWIND = ['properties', 'theme', 'base', 'components', 'utilities'];
 
 interface Order { names: string[]; hasReset: boolean }
+/** With the layers that go first where those of the warning are meant to lose. */
+interface Lines extends Order { first: string[] }
 
 /** The order to write: the layers that move, in their own order, behind the application's reset. Where no layer has the name of one, nothing says what the library should win over, and the order stays as it is. */
 function orderFor(order: readonly string[], moves: (layer: string) => boolean, isTailwind: boolean): Order {
@@ -125,7 +136,7 @@ function originOf(layer: string, entries: readonly string[], metafiles: readonly
 }
 
 /** What to write, in the files of the application: one statement, in a sheet that comes before the library's. */
-function repair(layers: readonly string[], { names, hasReset }: Order, origin: Origin | undefined): string {
+function repair(layers: readonly string[], { names, hasReset, first }: Lines, origin: Origin | undefined): string {
   const one = layers.length === 1, it = one ? layers[0]! : 'one of them';
   const statement = `@layer ${names.join(', ')};`;
   const from = origin?.from, file = from && shownPath(resolve(from.file));
@@ -137,7 +148,7 @@ function repair(layers: readonly string[], { names, hasReset }: Order, origin: O
     write(`To say the order, write ${existsSync(sheet) ? 'as the first line of' : 'into'} ${shownPath(sheet)}`, statement);
     write(from ? `and in ${file}, before the line that imports '${from.specifier}'` : 'and in the page, before its other imports', "import './layers.css';");
   }
-  if (hasReset) write(`If ${one ? it : 'they'} ${one ? 'is' : 'are'} meant to lose to all of them, write ${one ? 'it' : 'them'} first in that line`, `@layer ${[...layers, ...names.filter(name => !layers.includes(name))].join(', ')};`);
+  if (hasReset) write(`If ${one ? it : 'they'} ${one ? 'is' : 'are'} meant to lose to all of them, write ${one ? 'it' : 'them'} first in that line${first.length > layers.length ? `, with what ${one ? 'it is' : 'they are'} in an order with` : ''}`, `@layer ${[...first, ...names.filter(name => !first.includes(name))].join(', ')};`);
   else text.push(`   No layer of the application has the name of a reset, so this line leaves the order as it is. If ${it} is meant to win over a layer, write it behind that one.`);
   return text.join('\n');
 }

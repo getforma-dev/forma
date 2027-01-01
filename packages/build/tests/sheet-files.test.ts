@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { application, from } from './helpers/application';
+import { buildInChild } from './helpers/child-build';
 import { build } from './helpers/named-build';
 import { tailwind } from './helpers/tailwind';
 import { watching } from './helpers/watch';
@@ -199,6 +200,26 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect(secret.css).toContain(hashed('pin.png', 'pin'));
   });
 
+  it('have the bundler say what it finds in a sheet of cssEntries only where its output is what gets written', async () => {
+    const app = application();
+    app.write('src/pin.png', 'pin');
+    const old = '.a { *zoom: 1; }\n.b { background: url(./pin.png); }\n.c { background: url(./gone.png); }\n';
+    // The bundler writes to the console past this process, so the build runs in one of its own.
+    const said = async (css: string): Promise<string> => {
+      const { manifest, stderr } = await buildInChild(entries(app, app.write('src/old.css', css)), app.root, app.root);
+      expect(manifest).toBeDefined();
+      return stderr;
+    };
+    const left = await said(old.replace('./pin.png', './lost.png'));
+    expect(left.trim().split('\n').filter(line => !line.startsWith('Warning: BUILD-809 no Cargo.lock'))).toEqual([
+      'Warning: cssEntries: the build has no file for these addresses, and leaves them as they are written',
+      expect.stringContaining('src/old.css:2  ./lost.png'), expect.stringContaining('src/old.css:3  ./gone.png'), expect.stringContaining('  Where your server answers'),
+    ]);
+    const bundled = await said(old);
+    expect(bundled.split('[css-syntax-error]')).toHaveLength(2);
+    expect(bundled).toMatch(/Expected identifier but found "\*"[^]*src\/old\.css:1/);
+  }, 60_000);
+
   it('are pictures and fonts, and a package can name files of packages alone, also not through a link', async () => {
     const app = application();
     app.write('secret.png', 'of the project');
@@ -319,6 +340,27 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect((many - one) / 100).toBeLessThan(65);
     sheet(200);
     await expect(build(config(app))).rejects.toThrow(/BUILD-819 .*, the largest parts \(estimated\) sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B, /);
+  }, 60_000);
+
+  it('of cssEntries can take a route over its limit where 3.2 brought none, and both ways out that the README names build', async () => {
+    const app = application();
+    vi.stubEnv('FORMA_SIZE_POLICY', 'application');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const sheet = (folder: string): string => Array.from({ length: 200 }, (_, i) => `.f${i} { background: url(${folder}/f/${i}.svg); }\n`).join('');
+    for (let i = 0; i < 200; i++) app.write(`f/${i}.svg`, `<svg id="${i}"/>`);
+    const made = (css: string, javascript: { warning?: number; error: number | null }) => build({ ...entries(app, app.write('src/flags.css', css)), sizeBudgets: { version: 1, defaults: { javascript } } });
+
+    await expect(made(sheet('..'), { error: 9000 })).rejects.toThrow(/BUILD-819 .* sw\.js \(with a row for each of 200 pictures and fonts that style sheets name\) 1\d,\d{3} B/);
+    // The server answers the same addresses as with 3.2, and the sheet is as it is written.
+    const slashes = await made(sheet(''), { error: 9000 });
+    expect(app.text(slashes.manifest.routes['/'].css[0]!)).toBe(sheet(''));
+    expect(slashes.warnings.filter(warning => warning.startsWith('cssEntries'))).toEqual([]);
+    expect(app.text('sw.js')).not.toContain('.svg');
+    expect(brought(app)).toEqual([]);
+    const { sizes } = await made(sheet('..'), { warning: 9000, error: null });
+    expect(sizes[0]!.javascript.gzip).toBeGreaterThan(9000);
+    expect(brought(app)).toHaveLength(200);
   }, 60_000);
 
   it('have one name whatever the case of an address, and it is the name of the file that is there', async () => {

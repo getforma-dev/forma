@@ -43,7 +43,7 @@ function project({ sheet = TAILWIND, isTailwind = true, script = "import 'lib/li
   };
   /** Does what the warning says, line by line. With `last`, it writes the line for a layer that is meant to lose. */
   const follow = (warning: string, last = false): void => {
-    const [, lowest = ''] = /write it first in that line:\n {6}(.+)$/.exec(warning) ?? [];
+    const [, lowest = ''] = /write (?:it|them) first in that line(?:, with what .+ in an order with)?:\n {6}(.+)$/.exec(warning) ?? [];
     const steps = [...warning.matchAll(/^ {3}(\S.*):\n {6}(.+)$/gm)].filter(([, where]) => !where!.startsWith('If '));
     expect(steps.length).toBeGreaterThan(0);
     for (const [, where = '', given = ''] of steps) {
@@ -208,6 +208,32 @@ it("keeps the library's own order, which its blocks may not have, and says so on
   withReset.follow(warning!);
   expect(await withReset.warned()).toEqual([]);
   expect(withReset.order()).toEqual(['properties', 'theme', 'base', 'reset-lib', 'tokens', 'parts', 'components', 'utilities']);
+
+  // Where the library is meant to lose, its order is the same one, in whichever way and file it says it.
+  const ways: [name: string, files: Record<string, string>, expected: string[]][] = [
+    ['one sheet', { 'lib.css': library }, ['reset-lib', 'tokens', 'parts']],
+    ['the empty one first', { 'lib.css': '@layer tokens, reset-lib, parts;\n@layer parts { .b { color: red; } }\n@layer reset-lib { .c { color: red; } }\n' }, ['tokens', 'reset-lib', 'parts']],
+    ['no statement of all', { 'lib.css': '@layer tokens;\n@layer reset-lib { .c { color: red; } }\n@layer parts { .b { color: red; } }\n' }, ['tokens', 'reset-lib', 'parts']],
+    ['a sheet for each layer', { 'lib.css': '@layer reset-lib, tokens;\n@layer tokens, parts;\n@import "./parts.css";\n@import "./reset.css";\n', 'parts.css': '@layer parts { .b { color: red; } }\n', 'reset.css': '@layer reset-lib { .c { color: red; } }\n' }, ['reset-lib', 'tokens', 'parts']],
+  ];
+  for (const [name, files, expected] of ways) {
+    const loses = project();
+    for (const [file, text] of Object.entries(files)) loses.write(`node_modules/lib/${file}`, text);
+    const [first] = await loses.warned();
+    expect(first, name).toContain(`:\n      @layer ${expected.join(', ')}, properties, theme, base, components, utilities;`);
+    loses.follow(first!, true);
+    expect(await loses.warned(), name).toEqual([]);
+    expect(loses.order(), name).toEqual([...expected, 'properties', 'theme', 'base', 'components', 'utilities']);
+  }
+
+  // Another library beside it stays where the first line has it.
+  const two = project({ script: "import 'lib/lib.css';\nimport 'other/other.css';\n" });
+  two.write('node_modules/lib/lib.css', library);
+  two.write('node_modules/other/package.json', '{"name":"other","version":"1.0.0"}');
+  two.write('node_modules/other/other.css', '@layer other { .o { color: red; } }\n');
+  const [ofLibrary, ofOther] = await two.warned();
+  expect(ofLibrary).toContain('   If they are meant to lose to all of them, write them first in that line, with what they are in an order with:\n      @layer reset-lib, tokens, parts, properties, theme, base, other, components, utilities;');
+  expect(ofOther).toContain('   If other is meant to lose to all of them, write it first in that line:\n      @layer other, properties, theme, base, reset-lib, tokens, parts, components, utilities;');
 
   // Without a reset in the application the line leaves the order as it is, also where a layer of the application is before the library's.
   const without = project({ isTailwind: false, sheet: '@layer first, app;\n@layer app { .a { color: red; } }\n@layer first { .a { color: blue; } }\n', script: "import './first.css';\nimport 'lib/lib.css';\n" });

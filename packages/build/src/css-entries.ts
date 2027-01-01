@@ -1,8 +1,8 @@
 /**
  * @getforma/build: the application's own sheets, `cssEntries` (the files that they name: FORMA-655).
  *
- * What built before 3.3 builds: an address or an `@import` that no file answers stays as it is written, and is in `left`,
- * for one warning.
+ * An address or an `@import` that no file answers stops no build, because 3.2 left every one alone: it stays as it is
+ * written, and is in `left`, for one warning.
  *
  * Verified by: packages/build/tests/sheet-files.test.ts > "what built with 3.2 builds: what no file answers stays as it is written, and one warning says so"
  */
@@ -39,9 +39,9 @@ async function joined(inputs: readonly string[], files: SheetFiles, left: Unansw
   if (!texts.some(css => addressesIn(css).some(({ value }) => isRelative(value)))) return plain;
   const endings = new Set(['.css', ...inputs.map(input => extname(input)).filter(Boolean)]);
   let isAnswered = false;
-  const { outputFiles } = await esbuild.build({
+  const { outputFiles, warnings } = await esbuild.build({
     stdin: { contents: inputs.map((_, i) => `@import "forma-input:${i}";`).join('\n'), loader: 'css', resolveDir: process.cwd() },
-    bundle: true, write: false, target: 'es2022', minifyWhitespace: true, logLevel: 'warning',
+    bundle: true, write: false, target: 'es2022', minifyWhitespace: true, logLevel: 'silent',
     plugins: [{
       name: 'forma-css-inputs',
       setup(builder) {
@@ -70,7 +70,10 @@ async function joined(inputs: readonly string[], files: SheetFiles, left: Unansw
       },
     }],
   });
-  return isAnswered ? outputFiles[0]!.text : plain;
+  if (!isAnswered) return plain;
+  // What the bundler has to say of the sheets is only of use where its output is what gets written.
+  for (const text of await esbuild.formatMessages(warnings, { kind: 'warning', color: process.stderr.isTTY })) console.warn(text.trimEnd());
+  return outputFiles[0]!.text;
 }
 
 /**
