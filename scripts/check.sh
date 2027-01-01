@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # R17: one command, from a clean clone, builds every package in both languages
 # and runs every test (FORMA-113; v2 R17, G6). `npm run check` runs it; CI
-# runs it on every push and pull request, in three jobs, and the target is under
+# runs it on every push and pull request, in four jobs, and the target is under
 # ten minutes there. It is the per-merge gate of the four repositories this one
 # replaced, in one place:
 #
@@ -28,9 +28,10 @@
 #           100 generated states where a declared schema exists, with no exceptions
 #
 # With the name of a part (`npm run check -- framework`, `-- agent-ui`,
-# `-- agent-ui-pages`) it runs that part's stages alone. CI does so in three jobs
-# side by side, `check`, `check-agent-ui` and `check-agent-ui-pages`, and only the
-# second needs no browser. The parts are taken from the list of the one command
+# `-- agent-ui-pages`, `-- agent-ui-apps`) it runs that part's stages alone. CI
+# does so in four jobs side by side, `check`, `check-agent-ui`,
+# `check-agent-ui-pages` and `check-agent-ui-apps`, and only the second needs no
+# browser. The parts are taken from the list of the one command
 # (scripts/check-scheduler-workload.json), and scripts/check-parts.test.mjs holds
 # that together they are the whole of it.
 #
@@ -47,7 +48,7 @@ set -euo pipefail
 export FORMA_SIZE_POLICY=framework
 cd "$(dirname "$0")/.."
 node -e 'if (!process.features.typescript) { console.error(`::error::scripts/check.sh needs a Node that strips types (.node-version: 24) for the parity harness; this is ${process.version}`); process.exit(1); }'
-[ "$#" -le 1 ] || { echo "usage: scripts/check.sh [framework|agent-ui|agent-ui-pages]" >&2; exit 2; }
+[ "$#" -le 1 ] || { echo "usage: scripts/check.sh [framework|agent-ui|agent-ui-pages|agent-ui-apps]" >&2; exit 2; }
 part="${1:-}"
 started=$(date +%s)
 step() { echo; echo "### $* ($(( $(date +%s) - started ))s)"; }

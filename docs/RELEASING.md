@@ -162,7 +162,7 @@ packs, records, audits or publishes them. Until their first release they are
   the 3.2 profiles do not contain the files.
 - **Gates.** `npm run check` builds and tests the five with everything else, then
   checks types, packed exports, sizes, the source rules and an install of the packed
-  archives. In CI they have two jobs of their own, `check-agent-ui` and, for what runs in a browser, `check-agent-ui-pages`. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
+  archives. In CI they have three jobs of their own: `check-agent-ui`, `check-agent-ui-pages` for the browser tests, and `check-agent-ui-apps` for the official client, the starter, the examples and the guides. CI adds the Rust 1.85 floor, Windows, 32-bit and `cargo-deny`.
 - **Sizes.** `scripts/agent-ui-size.mjs` holds each public entry to its line in
   `scripts/agent-ui-size.json` and `@getforma/ag-ui` and `@getforma/a2ui` together to 68,500 B gzip. What
   `@getforma/a2ui-data` may add to that has a limit of its own there. To accept
@@ -396,7 +396,7 @@ the immutable release record's original zero-credit statement.
 
 Only tag pushes trigger release.yml. `check` requires the latest readable,
 successful main-push CI run for the exact commit, including the executed R17
-command in all three of its jobs (`check`, `check-agent-ui` and `check-agent-ui-pages`) and release workflow probes. A skipped required job, failed run, missing
+command in all four of its jobs (`check`, `check-agent-ui`, `check-agent-ui-pages` and `check-agent-ui-apps`) and release workflow probes. A skipped required job, failed run, missing
 run or API failure refuses the release. It does not silently wait forever;
 rerun after CI completes if the tag arrived first.
 

@@ -249,7 +249,7 @@ Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-5
 | Command | Runs |
 |---|---|
 | `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
-| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third |
+| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third. `npm run check` runs it in Chromium, in the job `check-agent-ui-apps` of CI |
 | `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui-pages` of CI |
 | `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
 

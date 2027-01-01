@@ -393,22 +393,23 @@ outcome, without mixing serial fallbacks or replacing failed observations.
 The maintainer [waived the extra campaign for 3.2.0](release/3.2-PERFORMANCE-DECISION.md);
 ordinary CI still runs every stage of this entrypoint, and no N7 pass is claimed.
 
-**In CI the command runs in three jobs side by side**, `check`, `check-agent-ui` and `check-agent-ui-pages`.
+**In CI the command runs in four jobs side by side**, `check`, `check-agent-ui`, `check-agent-ui-pages` and `check-agent-ui-apps`.
 `npm run check` alone stays the whole of it, for a person and for a release.
 
 | Job | Command | Stages |
 |---|---|---|
 | `check` | `npm run check -- framework` | everything but the rows below |
 | `check-agent-ui` | `npm run check -- agent-ui` | the crates `forma-ag-ui` and `forma-a2ui` with all features; the unit tests of `packages/ag-ui`, `packages/a2ui` and `packages/a2ui-data`; their types, sizes and guards. No browser |
-| `check-agent-ui-pages` | `npm run check -- agent-ui-pages` | the browser tests of `packages/a2ui` and `packages/a2ui-data`; `e2e/agent-ui`, which has the interop tests, the starter and the examples |
+| `check-agent-ui-pages` | `npm run check -- agent-ui-pages` | the browser tests of `packages/a2ui` and `packages/a2ui-data` |
+| `check-agent-ui-apps` | `npm run check -- agent-ui-apps` | `e2e/agent-ui`: the official client, the starter, the examples, the guides and the served page |
 
-A fourth job, `agent-ui-engines`, runs in Firefox and in WebKit, on macOS, what can differ between engines. Here
+A fifth job, `agent-ui-engines`, runs in Firefox and in WebKit, on macOS, what can differ between engines. Here
 `npm run test:engines -w packages/a2ui -w packages/a2ui-data` runs all browser tests of the agent UI in the three
 engines, after `npx playwright install`. See ["Three engines"](design/agent-ui/CONFORMANCE.md#three-engines).
 
-The first three install and build the npm packages. There is one list, the `stages` of
+The first four install and build the npm packages, `create-app` only where a test runs it. There is one list, the `stages` of
 [check-scheduler-workload.json](../scripts/check-scheduler-workload.json): each stage
-names its part or parts, and one that does work of two is split into a piece for each.
+names its part or parts, and one whose work is not all for the same parts is split into pieces.
 A stage in no part, or in no list, is refused before any work starts, and
 [check-parts.test.mjs](../scripts/check-parts.test.mjs) holds that the parts together
 are what the one command runs. A part always runs its stages one after the other: the

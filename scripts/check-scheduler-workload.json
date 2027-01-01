@@ -4,7 +4,7 @@
     {
       "id": "s00",
       "label": "npm ci --ignore-scripts",
-      "parts": ["framework", "agent-ui", "agent-ui-pages"]
+      "parts": ["framework", "agent-ui", "agent-ui-pages", "agent-ui-apps"]
     },
     {
       "id": "s01",
@@ -69,8 +69,19 @@
     },
     {
       "id": "s11",
-      "label": "npm run build (compiler, build, core, router, ag-ui, a2ui, create-app)",
-      "parts": ["framework", "agent-ui", "agent-ui-pages"]
+      "label": "npm run build (compiler, build, core, router, ag-ui, a2ui, a2ui-data, create-app)",
+      "split": [
+        {
+          "id": "s11-packages",
+          "label": "npm run build (compiler, build, core, router, ag-ui, a2ui, a2ui-data)",
+          "parts": ["framework", "agent-ui", "agent-ui-pages", "agent-ui-apps"]
+        },
+        {
+          "id": "s11-create-app",
+          "label": "npm run build (create-app)",
+          "parts": ["framework", "agent-ui-apps"]
+        }
+      ]
     },
     {
       "id": "s12",
@@ -202,7 +213,7 @@
     {
       "id": "s33",
       "label": "agent UI: the official AG-UI schema and client against our producer and reader",
-      "parts": ["agent-ui-pages"]
+      "parts": ["agent-ui-apps"]
     }
   ],
   "serial": [
