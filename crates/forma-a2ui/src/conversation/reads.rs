@@ -6,7 +6,7 @@
 //! What depends on the moment of a press is decided there, in `press`: what the screen once placed, and whether the
 //! page has the thread's last run.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -67,25 +67,24 @@ impl Mark {
     }
 }
 
-/// The mark of one entry, from the letters that an offer was kept with: see [`Writes::marks`].
+/// The mark of each entry of a context, from the letters that its offer was kept with: see [`Writes::marks`].
 ///
 /// An offer without letters was kept by an older release, or by a build without a conversation. Then nobody can say,
-/// and so for a letter that is not known here.
-pub(crate) fn mark_of(
+/// and so for a letter that is not known here, and for an entry that is not among these.
+pub(crate) fn marks_of<'a>(
     marks: Option<&str>,
-    context: &Map<String, Value>,
-    entry: &str,
-) -> Option<Mark> {
-    let at = names(context).iter().position(|name| *name == entry);
-    let letter = marks
-        .zip(at)
-        .and_then(|(marks, at)| marks.as_bytes().get(at));
-    match letter {
+    context: &'a Map<String, Value>,
+) -> BTreeMap<&'a str, Option<Mark>> {
+    let letters = marks.unwrap_or_default().bytes().map(Some);
+    let letters = letters.chain(std::iter::repeat(None));
+    let mark = |letter| match letter {
         Some(b'.') => None,
         Some(b'a') => Some(Mark::App),
         Some(b'w') => Some(Mark::Written),
         _ => Some(Mark::Unknown),
-    }
+    };
+    let names = names(context).into_iter().map(String::as_str);
+    names.zip(letters.map(mark)).collect()
 }
 
 /// The names of the entries in the order of the letters, which is the same however a map keeps them.
@@ -472,7 +471,10 @@ mod tests {
         let context = context.as_object().unwrap();
         let marks = writes.marks(context, Some(&top()));
         assert_eq!(marks.as_deref(), Some(".awu."));
-        let of = |marks: Option<&str>, entry: &str| mark_of(marks, context, entry);
+        let of = |marks: Option<&str>, entry: &str| {
+            let marks = marks_of(marks, context);
+            marks.get(entry).copied().unwrap_or(Some(Mark::Unknown))
+        };
         assert_eq!(of(marks.as_deref(), "a"), None);
         assert_eq!(of(marks.as_deref(), "b"), Some(Mark::App));
         assert_eq!(of(marks.as_deref(), "c"), Some(Mark::Written));
@@ -604,6 +606,38 @@ mod tests {
         }
         // Outside of an action no function writes.
         assert!(!writes_of("/mine/rows", json!({ "label": copy }), go).anywhere);
+    }
+
+    #[test]
+    fn a_component_in_the_rows_of_more_lists_than_are_named_reads_from_a_row_what_nobody_can_say() {
+        for (lists, letters) in [(8, "."), (9, "u")] {
+            let ids: Vec<String> = (0..lists).map(|n| format!("l{n}")).collect();
+            let go = json!({ "event": { "name": "go", "context": { "x": { "@path": "name" } } } });
+            let mut surface = Surface::new("answer", &[basic()]).unwrap();
+            surface
+                .component("root", "Column", json!({ "children": ids }))
+                .unwrap()
+                .component("go", "Button", json!({ "child": "label", "action": go }))
+                .unwrap()
+                .component("label", "Text", json!({ "text": "Go" }))
+                .unwrap();
+            for (n, id) in ids.iter().enumerate() {
+                let children = json!({ "componentId": "go", "path": format!("/m{n}/rows") });
+                let list = json!({ "children": children });
+                surface.component(id, "List", list).unwrap();
+            }
+            let state = surface.state().unwrap();
+            let mut ways = Ways::new();
+            let rows = state.rows_of("go", &mut ways);
+            assert_eq!(
+                rows.as_ref().map(Rows::len),
+                Some(lists).filter(|_| lists == 8)
+            );
+            let writes = Writes::of(state, &mut ways);
+            let context = json!({ "x": { "@path": "name" } });
+            let marks = writes.marks(context.as_object().unwrap(), rows.as_ref());
+            assert_eq!(marks.as_deref(), Some(letters));
+        }
     }
 
     #[test]

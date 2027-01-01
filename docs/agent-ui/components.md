@@ -186,6 +186,9 @@ the agent gets the event `give` with `{ "amount": 20 }`.
 
 `input` and `click` hear those events anywhere in the markup of this component. There are six: `click`, `change`,
 `input`, `focusout`, `keydown` and `close`. `set` writes the place in the data that the agent bound the setting to.
+What a view writes there is yours, whether it is a number that a person typed or the key of the row that they pressed
+in a table of your own, so a model that drew the component reads that a press brought it, and not what it is
+([a press, as a model is told it](models.md#a-change-to-a-screen-that-is-up)).
 `raise` runs what the agent put into `give`, and with `'once'` a double click is one press. A handler also gets `props`,
 the settings as they are now, and `key`, the nearest `data-key` in the markup, for a view with rows.
 

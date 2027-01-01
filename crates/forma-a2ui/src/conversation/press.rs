@@ -13,19 +13,20 @@
 //! |---|---|---|
 //! | Written out, with no binding and no call in it | Told | Named |
 //! | Marked, for whichever reason (`reads::Mark`): it reads `/app`, a member that a component outside of the Basic Catalog and Forma Data is bound to, or something that nobody can say | Named | Named |
-//! | Kept without a mark at all, by an older release | Named | Named |
+//! | A binding or a call of an offer that was kept without letters, by an older release | Named | Named |
 //! | A binding to a whole member of the data, and nothing else, where the screen never placed anything, that brings a text, which is also what the page returned from there | As the next row | Told |
 //! | Any other entry with a binding or a call: a part of a member, a path from the top or from a row, a text with `${…}`, a call of the Basic Catalog | Told on a page that has the thread's last run. Else named as what an older screen may have brought | Named |
 //! | `userMessage`, and the name of the component | Never in the sentence | Never in the sentence |
 //!
-//! A press that fits two offers is told what both of them tell.
+//! A press that fits two offers is told what both of them tell. The decision D73 of the architecture has the rule
+//! entry by entry, each with the test that tries it.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::reads::mark_of;
+use super::reads::{marks_of, Mark};
 use crate::action::{DecodedAction, IssuedActions, Offered};
 use crate::agent::{one_line, quoted, APP, MAX_SHAPE};
 use crate::check::holds_binding;
@@ -202,12 +203,17 @@ enum Telling {
 }
 
 impl Whose<'_> {
-    /// Whether a model may be told the `value` that a press brought for the `entry` of this offer.
-    fn tells(&self, offer: &Offered, entry: &str, value: &Value) -> Telling {
-        let Some(written) = offer.context.get(entry) else {
+    /// Whether a model may be told the `value` that a press brought for an entry, which an offer has as `written`
+    /// and with this mark. An entry that the offer does not have is not told.
+    fn tells(
+        &self,
+        written: Option<&Value>,
+        mark: Option<&Option<Mark>>,
+        value: &Value,
+    ) -> Telling {
+        let (Some(written), Some(mark)) = (written, mark) else {
             return Telling::Named;
         };
-        let mark = mark_of(offer.marks.as_deref(), &offer.context, entry);
         match self {
             // What is written out came back as it was written, whatever the page shows.
             Self::Models { .. } if !holds_binding(written) => Telling::Told,
@@ -242,8 +248,14 @@ pub(super) fn sentence(press: &DecodedAction, offered: &[Offered], whose: &Whose
     let mut stale = Vec::new();
     let mut size = 0;
     // Only what came: an entry that stood for nothing is not in the context.
+    let marks = offered
+        .iter()
+        .map(|offer| marks_of(offer.marks.as_deref(), &offer.context));
+    let marks: Vec<_> = marks.collect();
     for (entry, value) in &press.context {
-        let tellings = offered.iter().map(|offer| whose.tells(offer, entry, value));
+        let tellings = offered.iter().zip(&marks).map(|(offer, marks)| {
+            whose.tells(offer.context.get(entry), marks.get(entry.as_str()), value)
+        });
         let tellings: Vec<Telling> = tellings.collect();
         if tellings.is_empty() || tellings.contains(&Telling::Named) {
             named.push(entry.as_str());
@@ -667,6 +679,47 @@ mod tests {
         assert!(sentence(&action, &offered, &screen).starts_with(
             "The person pressed \"go\\u2028on\". It also brought \"how\", \"lit\", from"
         ));
+    }
+
+    /// The table of Forma Data writes the key of the column that a person sorted by where its setting is bound.
+    #[test]
+    fn the_key_of_a_column_that_a_person_sorted_by_is_told_and_no_value_of_a_row() {
+        let document: Value = serde_json::from_str(include_str!("../data/catalog.json")).unwrap();
+        let catalog = std::sync::Arc::new(crate::Catalog::from_json(&document).unwrap());
+        let sentence_of = |by: &str, whose: &Whose<'_>| {
+            let context = json!({ "by": { "@path": by }, "descending": { "@path": "/down" } });
+            let sort = json!({ "event": { "name": "sort_rows", "context": context } });
+            let table = json!({ "title": "Takings", "data": { "@path": "/app/t" },
+                "sortBy": { "@path": by }, "descending": { "@path": "/down" }, "sort": sort });
+            let mut surface = Surface::new("answer", std::slice::from_ref(&catalog)).unwrap();
+            surface.component("root", "Table", table).unwrap();
+            let mut issued = IssuedActions::default();
+            issued.issue(&surface);
+            let action = json!({ "name": "sort_rows", "surfaceId": "answer", "sourceComponentId": "root",
+                "timestamp": "2027-01-01T00:00:00Z", "context": { "by": "takings", "descending": true } });
+            let catalogs = std::slice::from_ref(&catalog);
+            let (action, offered) =
+                crate::action::decode_offered(&action, &issued, catalogs).unwrap();
+            sentence(&action, &offered, whose)
+        };
+        assert_eq!(
+            sentence_of("/by", &CURRENT),
+            r#"The person pressed "sort_rows" with {"by":"takings","descending":true}."#
+        );
+        // Not where the model bound the setting into the rows: then the press brings a cell.
+        assert_eq!(
+            sentence_of("/app/t/rows/0/name", &CURRENT),
+            r#"The person pressed "sort_rows" with {"descending":true}. It also brought "by", from the application's data, which you are not shown."#
+        );
+        // On the application's own screen the key is a text where the screen wrote none, and a yes or no is named.
+        let screen = Whose::Screens {
+            placed: Some(&[]),
+            returned: None,
+        };
+        assert_eq!(
+            sentence_of("/by", &screen),
+            r#"The person pressed "sort_rows" with {"by":"takings"}. It also brought "descending", from the application's data, which you are not shown."#
+        );
     }
 
     /// Two actions of one table that raise the same name, each with its own context.
