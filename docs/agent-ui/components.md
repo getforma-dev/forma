@@ -337,8 +337,9 @@ tests run the Rust of this page.
 
 ## What a model reads
 
-A model is told of your catalog with the text that the build wrote, `generated/instructions.md`. The model kit of
-`forma-a2ui` takes it beside the document, with `with_catalog`. This is all that the text says of the component:
+A model is told of your catalog with the text that the build wrote, `generated/instructions.md`. The kit takes it
+beside the document, with `with_catalog`, as in [a model draws the screen](models.md#a-second-catalog-a-table-from-your-records).
+This is all that the text says of the component:
 
 ```text
 // How far a collection is: what came in, of what is needed. One for each thing that is collected for.
@@ -381,8 +382,9 @@ export const basic = createBasicCatalog({ components: { Text: { impl: plainText 
 ```
 
 `plainText` shows a text as it is written, where the Text of the package reads Markdown. Tell the server the same,
-with `plain: &["Text"]` in the `Options` of its `Setup`. Without that it writes headings into the first HTML, and the
-page draws the surface again without them. A whole component of your own in place of one of the 18 is written against
+with `plain: &["Text"]` in the `Options` of its `Setup`, as
+[the first response](first-response.md#what-both-sides-have-to-say-the-same) has it. Without that it writes headings
+into the first HTML, and the page draws the surface again without them. A whole component of your own in place of one of the 18 is written against
 the layer below:
 [the README of the package](../../packages/a2ui/README.md#parts-of-the-basic-catalog-in-your-own-way).
 
