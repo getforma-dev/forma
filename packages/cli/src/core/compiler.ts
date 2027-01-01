@@ -98,6 +98,14 @@ export const NODE_ONLY = 'a module of Node.js, which a browser does not have';
 export const SERVER_ROOT = "a path from the server's root";
 /** What a CHECK-001 says of a package that is installed where the importing file does not find it. */
 export const NOT_REACHED = 'does not reach';
+/**
+ * What to write in place of a page's import of a style sheet: tried with
+ * @getforma/build 3.2.0 and the templates' server. That build takes the first
+ * input alone with `tailwind: true`, so each sheet has an entry of its own; it
+ * copies a sheet as it is; and the server's policy allows data: for pictures
+ * and not for fonts.
+ */
+export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries of build.ts, and 'uplot' in the css list of its routes. It is copied as it is: write its pictures as data: URLs, and its fonts as url("/_assets/<file>.woff2"), with the files in fontDir.`;
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
@@ -227,7 +235,7 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     // What the bundle of the pages refuses (bundle.ts): esbuild's words, or forma's own after them.
     code: BUNDLE_FAILURE,
     message: 'No loader is configured for',
-    fix: "The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only. A package's style sheet can be copied into the app without the rules that name pictures or fonts, or with them as data: URLs.",
+    fix: `The build takes .ts, .tsx, .js, .jsx, .json, .css and .txt files only. ${SHEET_FIX}`,
   },
   {
     code: BUNDLE_FAILURE,
@@ -238,7 +246,7 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     // Tried with @getforma/build 3.2.0: a style sheet of cssEntries is not bundled, and keeps such a path.
     code: BUNDLE_FAILURE,
     message: SERVER_ROOT,
-    fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written. A style sheet that a page imports may name only files that are on this disk, by a relative path.",
+    fix: "Put the rule in a style sheet of build.ts's cssEntries: the build does not bundle those, and the path stays as it is written.",
   },
   {
     code: BUNDLE_FAILURE,
