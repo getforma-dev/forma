@@ -19,6 +19,8 @@ import { ownVersion } from '../../src/core/versions.js';
 
 const TEMPLATES = ['minimal', 'native-router'] as const;
 type Template = (typeof TEMPLATES)[number];
+/** What check finds in a starter as it comes: create-app 3.2.0 makes native-router with router 3.2.0 (FORMA-680). */
+const OWN = { minimal: [], 'native-router': [{ code: 'CHECK-105', severity: 'note' }] };
 
 const keep = process.env.FORMA_CLI_SLOW_WORK;
 const work = keep ? path.join(path.resolve(keep), 'scaffold') : mkdtempSync(path.join(tmpdir(), 'forma-cli-scaffold-'));
@@ -84,11 +86,11 @@ describe('forma add --write, then check and verify full, on the 3.2.0 templates'
         { cwd: app, cliVersion: ownVersion() },
       );
       // With the app's own toolchain, the check in the answer has its three layers.
-      expect(added).toMatchObject({ exit: 0, data: { written: true, check: { total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } } } });
+      expect(added).toMatchObject({ exit: 0, data: { written: true, check: { diagnostics: OWN[template], layers: { compiler: 'ran', lint: 'ran', types: 'ran' } } } });
       const island = await addCommand.run({ kind: 'island', name: 'Clock', page: 'settings', write: true }, { cwd: app, cliVersion: ownVersion() });
-      expect(island).toMatchObject({ exit: 0, data: { written: true, check: { total: 0 } } });
+      expect(island).toMatchObject({ exit: 0, data: { written: true, check: { diagnostics: OWN[template] } } });
       const checked = await checkCommand.run({}, { cwd: path.join(app, 'admin'), cliVersion: ownVersion() });
-      expect(checked.data.diagnostics).toEqual([]);
+      expect(checked.data.diagnostics).toMatchObject(OWN[template]);
       expect(checked.exit).toBe(0);
       const verified = await verifyCommand.run({ level: 'full' }, { cwd: path.join(app, 'admin'), cliVersion: ownVersion(), env });
       expect(verified.data.diagnostics).toEqual([]);
@@ -101,7 +103,7 @@ describe('forma add --write, then check and verify full, on the 3.2.0 templates'
     it(`${template}: an island in its page ${page}; check clean, verify full exit 0`, async () => {
       const app = copy(template);
       const added = await addCommand.run({ kind: 'island', name: 'Clock', page, write: true }, { cwd: app, cliVersion: ownVersion() });
-      expect(added).toMatchObject({ exit: 0, data: { written: true, check: { total: 0 } } });
+      expect(added).toMatchObject({ exit: 0, data: { written: true, check: { diagnostics: OWN[template] } } });
       const verified = await verifyCommand.run({ level: 'full' }, { cwd: app, cliVersion: ownVersion(), env });
       expect(verified.data.diagnostics).toEqual([]);
       expect(verified.exit).toBe(0);

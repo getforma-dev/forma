@@ -429,6 +429,17 @@ const CLEAN_CHECK = {
   'ts-only': { compiler: 'n/a' }, // its one entry is ssr: false
 };
 
+/**
+ * The note on router 3.2.0 (FORMA-680) in the apps that create-app 3.2.0 makes
+ * with it, as the findings of a row; forma new's own apps have router 3.2.1.
+ */
+const ROUTER_NOTE = { 'native-router': ['admin/package.json:11:5 CHECK-105'], dashboard: ['admin/package.json:12:5 CHECK-105'] };
+const notes = (app) => ROUTER_NOTE[app] ?? [];
+/** How the text of a check counts them. */
+const counted = (app) => (notes(app).length ? '1 finding' : 'no findings');
+/** The line of forma verify and forma info on it; one string of `info` holds it. */
+const routerLine = (app) => (notes(app).length ? ['@getforma/router 3.2.0 has faults that visitors see'] : []);
+
 /** What a clean `verify full` states on each app (plan §5; §4 for TS-only). */
 const CLEAN_VERIFY = {
   minimal: { dist_mode: 'ssr', 'steps.cargo': 'ok', 'steps.bind': 'ok', 'steps.pages': 'ok' },
@@ -455,15 +466,15 @@ for (const app of PRIMARY_APPS) {
     {
       id: `${app}/info/clean/text`,
       app, door: 'cli-text', launch: 'node', command: 'info', args: [],
-      expect: { exit: 0, text: [mode === 'stack' ? 'Forma Stack app at' : 'Forma TypeScript-only app at', 'core 3.2.0', 'match: yes'] },
+      expect: { exit: 0, text: [mode === 'stack' ? 'Forma Stack app at' : 'Forma TypeScript-only app at', 'core 3.2.0', 'match: yes', ...routerLine(app).map((line) => `info: ${line}`)] },
     },
     {
       id: `${app}/check/clean/json`,
       app, door: 'cli-json', launch: 'node', command: 'check', args: [],
       expect: {
         exit: 0,
-        findings: [],
-        json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, level: 'fast', 'layers.compiler': CLEAN_CHECK[app].compiler } },
+        findings: notes(app),
+        json: { ...CHECK_JSON, equal: { ok: true, done: false, total: notes(app).length, level: 'fast', 'layers.compiler': CLEAN_CHECK[app].compiler } },
         forbid: [NO_ABS_PATH],
       },
       timing: 'check',
@@ -471,7 +482,7 @@ for (const app of PRIMARY_APPS) {
     {
       id: `${app}/check/clean/text`,
       app, door: 'cli-text', launch: 'npx', command: 'check', args: [],
-      expect: { exit: 0, findings: [], text: [BANNER, 'no findings', 'done: no', 'next: forma verify full'] },
+      expect: { exit: 0, findings: notes(app), text: [BANNER, counted(app), 'done: no', 'next: forma verify full', ...(notes(app).length ? ['fix: Run `npm i @getforma/router@3.2.1`, then build and deploy the app again'] : [])] },
       timing: 'check',
     },
     {
@@ -480,8 +491,8 @@ for (const app of PRIMARY_APPS) {
       app, door: 'cli-json', launch: 'npx', command: 'check', args: ['--log', '-'], stdin: BENIGN_LOG,
       expect: {
         exit: 0,
-        findings: [],
-        json: { ...CHECK_JSON, equal: { ok: true, total: 0, 'layers.log': 'ran', 'layers.compiler': CLEAN_CHECK[app].compiler } },
+        findings: notes(app),
+        json: { ...CHECK_JSON, equal: { ok: true, total: notes(app).length, 'layers.log': 'ran', 'layers.compiler': CLEAN_CHECK[app].compiler } },
         forbid: [NO_ABS_PATH],
       },
       timing: 'check',
@@ -503,7 +514,7 @@ for (const app of PRIMARY_APPS) {
       expect: {
         exit: 0,
         findings: [],
-        json: { ...VERIFY_JSON, equal: { done: true, ok: true, level: 'full', stale: false, total: 0, 'steps.build': 'ok', ...CLEAN_VERIFY[app] } },
+        json: { ...VERIFY_JSON, equal: { done: true, ok: true, level: 'full', stale: false, total: 0, 'steps.build': 'ok', ...CLEAN_VERIFY[app] }, contains: { info: routerLine(app) } },
         forbid: [NO_ABS_PATH],
       },
       timeoutMs: VERIFY_TIMEOUT_MS,
@@ -577,7 +588,7 @@ main.push(
   {
     id: 'native-router/check/dup-outlet',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'nr-dup-outlet',
-    expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610'], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
+    expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610', ...notes('native-router')], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
   },
   // check --log (step 2.4, D59): the BIND-101 log from verify's corpus, with
   // both locations, from a file and from stdin; a path outside the root.
@@ -968,7 +979,7 @@ main.push(
         exit: 0,
         json: {
           ...ADD_JSON,
-          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': 0, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full' },
+          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': notes(app).length, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full' },
         },
         files: { contains: { 'admin/src/settings/app.tsx': ['await activateIslands({ Toggle });'], 'admin/build.ts': ["    settings: 'src/settings/app.tsx',"], 'src/main.rs': ['pub struct SettingsProps {'] } },
         forbid: [NO_ABS_PATH],
@@ -979,11 +990,11 @@ main.push(
       app, door: 'cli-text', launch: 'node', command: 'add', args: ['island', 'Clock', '--page', 'about', '--write'], plant: 'forma-add-writes',
       expect: {
         exit: 0,
-        findings: [],
+        findings: notes(app),
         text: [
           'forma add island: added Clock to the page about',
           'edited admin/src/about/app.tsx',
-          'check: no findings (layers run: compiler, lint, types)',
+          `check: ${counted(app)} (layers run: compiler, lint, types)`,
           'done: no',
           'next: forma verify full',
         ],
@@ -1158,8 +1169,8 @@ main.push(
     app: 'native-router', door: 'mcp', launch: 'node', command: 'check', args: [], arguments: {},
     expect: {
       exit: 0,
-      findings: [],
-      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, 'next.0': 'forma verify full' }, firstKeys: DONE_NEXT },
+      findings: notes('native-router'),
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'next.0': 'forma verify full' }, contains: { 'diagnostics.0.fix': ['npm --prefix admin i @getforma/router@3.2.1'] }, firstKeys: DONE_NEXT },
       forbid: [NO_ABS_PATH],
     },
   },
@@ -1548,7 +1559,7 @@ const adversarial = [
     // check reads no main.rs: a broken server never fails the frontend check.
     id: 'hand-edited/check/main-rs',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'hand-edited-main-rs',
-    expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: [INJECTION] },
+    expect: { exit: 0, findings: notes('native-router'), text: [BANNER, counted('native-router')], forbid: [INJECTION] },
   },
   {
     // A build.ts that does not parse reports the syntax error at its location.
