@@ -272,9 +272,10 @@ jobs:
   # `check-agent-ui-apps`, which run all of it in Chromium (FORMA-534). In each
   # of the other two this runs what can differ between engines: the files that
   # packages/a2ui/playwright.engines.config.ts names, the browser tests of
-  # packages/a2ui-data, and the served example behind forma-server with its
-  # policy. docs/design/agent-ui/CONFORMANCE.md, "Three engines", has the table
-  # of what runs where. All of it in all three is `npm run test:engines`.
+  # packages/a2ui-data, the served example behind forma-server with its policy,
+  # and six tests of the two examples. docs/design/agent-ui/CONFORMANCE.md,
+  # "Three engines", has the table of what runs where. All of it in all three is
+  # `npm run test:engines` and the tests of e2e/agent-ui with FORMA_BROWSER.
   #
   # On macOS: WebKit there is the engine of Safari, and its Linux build is
   # another port, with other fields, keys and players. The tests were written
@@ -289,11 +290,12 @@ jobs:
         browser: [firefox, webkit]
     name: agent-ui-engines (${{ matrix.browser }})
     runs-on: macos-15
-    # MEASURED on GitHub on 2027-01-02, in six runs, without the tests of the
-    # examples: Firefox took 9 minutes 25 in the middle and 11 minutes 28 at the
-    # most, WebKit 7 minutes 34 and 8 minutes 12. Those tests take 28 to 48 seconds
-    # on an Apple M-series, and up to three times that here. The job is to stay
-    # under 12 minutes. 25 bounds a cold cache of Cargo and of the browser on a
+    # MEASURED on GitHub on 2027-01-02, in eight runs, without the tests of the
+    # examples: Firefox took 9 minutes 46 in the middle and 11 minutes 28 at the
+    # most, WebKit 7 minutes 34 and 8 minutes 33. EXPECTED of those tests, and not
+    # measured here yet: about 80 seconds, twice what they take on an Apple
+    # M-series. So Firefox stays under 12 minutes in the middle, and its slowest
+    # runs take about 13. 25 bounds a cold cache of Cargo and of the browser on a
     # slower runner; the install step is bounded on its own.
     timeout-minutes: 25
     steps:

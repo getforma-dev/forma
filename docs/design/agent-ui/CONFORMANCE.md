@@ -330,7 +330,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 | The files that say "yes" | | 3.0 min | 2.1 min |
 | `packages/a2ui-data` | 8 s | 35 s | 13 s |
 | The served example, without the server's own tests | 28 s | 52 s | 44 s |
-| The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
+| The first three steps of tests in the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
 
 How many tests there are, `npx playwright test --list` says in the folder of a package.
 
@@ -361,7 +361,7 @@ Measured on an Apple M-series, each file by itself, with what it builds first (2
 | `guides.test.mjs` | 81 s | 86 s |
 | `served.test.mjs`, with the server's own tests | 69 s | 63 s |
 
-GitHub's machines may take three times as long. On 2027-01-02 the job took 9.4 minutes there in Firefox, the middle of six runs, and 11.5 at the most, and it is to stay under 12. So the whole of the examples and the starter does not fit: that would be 11 minutes more. The job runs the six tests of the examples where an engine could differ: a form by keyboard alone, a question and a half filled form after a reload and after Back, and the three on a telephone.
+GitHub's machines take up to two and a half times as long. On 2027-01-02, before it had the tests of the examples, the job took 9.8 minutes there in Firefox, the middle of eight runs, and 11.5 at the most, and the aim is 12. The whole of the examples and the starter does not fit: that would be 5 to 9 minutes more. The six tests are expected to take about 80 seconds, which is an estimate until they have run there: then Firefox takes about 11 minutes in the middle, and about 13 in the slowest runs. The job runs the six tests of the examples where an engine could differ: a form by keyboard alone, a question and a half filled form after a reload and after Back, and the three on a telephone.
 
 | Left out of the job | Why |
 |---|---|

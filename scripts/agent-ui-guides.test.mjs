@@ -568,6 +568,13 @@ test('troubleshooting.md has one row for every code that the packages and the cr
     assert.equal(file, code.startsWith('BUILD-') ? '../../packages/compiler/docs/subset.md' : '../DIAGNOSTICS.md', code);
     assert(heading.startsWith(`${code.toLowerCase()}-`), `${code} leads to #${heading}`);
   }
+  // The catalogue speaks of a page. Its advice at BUILD-615 stops the build of a view, which e2e/agent-ui/guides.test.mjs
+  // holds, so the words under the table say which of the two counts, and where every other code is.
+  const under = text.split('## When you build\n')[1].split('\n## ')[0].split('\n\n').slice(1).join(' ').replaceAll('\n', ' ');
+  assert.match(read('packages/compiler/docs/subset.md').split('\n### BUILD-615 ')[1].split('\n### ')[0], /\*\*Fix\.\*\* Compare explicitly/);
+  assert(under.includes('Where it gives other advice than the row here, as at `BUILD-615`, follow the row'), under);
+  for (const link of ['../../packages/build/README.md#the-codes-that-a-build-stops-or-warns-with', '../../packages/compiler/docs/subset.md#diagnostic-catalogue']) assert(under.includes(`](${link})`), link);
+  assert.doesNotMatch(under, /message that the build prints/, 'five of the sections have no message');
   // And each row says what to do, or what it means, in a sentence.
   for (const [code, cells] of rows) for (const cell of cells.slice(cells.length === 3 ? 1 : 0)) assert(cell.trim().length > 3, `${code} has an empty cell`);
 });

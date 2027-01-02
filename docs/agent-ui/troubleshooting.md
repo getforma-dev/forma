@@ -32,8 +32,13 @@ row has a code that is gone.
 | [`BUILD-828`](../../packages/compiler/docs/subset.md#build-828--cascade-layer-of-an-imported-sheet-that-loses-to-the-applications-warning) | A warning. The sheet that a page imports, such as `basic.css`, is in a layer, and every layer of your own sheet wins over it, the reset too: fields and buttons have no edge | Write the lines that the warning gives. They say the order of the layers: [How it looks](look.md#beside-tailwind) |
 | [`FORMA_E_CATALOG_PUBLISHED`](../DIAGNOSTICS.md#forma_e_catalog_published-a-published-catalog-changed-without-a-new-id) | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
 
-Each of these codes leads to its explanation, with the message that the build prints. The build has more of them:
-[its list](../../packages/build/README.md#the-codes-that-a-build-stops-or-warns-with) has each.
+Each of these codes leads to its explanation. For a `BUILD-` code that is the catalogue of the compiler, which speaks
+of a page and not of a view of a catalog. Where it gives other advice than the row here, as at `BUILD-615`, follow
+the row.
+
+A build can stop with other codes too. The build has
+[a list of its own](../../packages/build/README.md#the-codes-that-a-build-stops-or-warns-with), and
+[the catalogue](../../packages/compiler/docs/subset.md#diagnostic-catalogue) has the rest.
 
 ## When the server starts, and when it draws a page
 

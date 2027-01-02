@@ -12,6 +12,9 @@ const rows = new Map([...(section ?? '').matchAll(/^\| `([\w./-]+\.(?:spec\.ts|t
 const differ = [...(/export const DIFFER = \[([^\]]*)\]/.exec(read('packages/a2ui/playwright.engines.config.ts'))?.[1] ?? '').matchAll(/'([\w-]+)'/g)].map(([, name]) => `packages/a2ui/e2e/${name}.spec.ts`);
 const specs = folder => readdirSync(new URL(`../${folder}`, import.meta.url)).filter(name => name.endsWith('.spec.ts')).map(name => `${folder}/${name}`);
 
+/** The steps of a job that run `node --test` and do not name the engine of the job: their tests would start Chromium. */
+const withoutEngine = job => job.split(/^ {6}- /m).slice(1).filter(step => /^ {8}run: node --test /m.test(step) && !/^ {8}env:\n {10}FORMA_BROWSER: \$\{\{ matrix\.browser \}\}$/m.test(step)).map(step => step.split('\n')[0]);
+
 /** The files of the folder with the applications that start the engine which `FORMA_BROWSER` names. */
 const applications = readdirSync(new URL('../e2e/agent-ui', import.meta.url)).filter(name => name.endsWith('.test.mjs') && read(`e2e/agent-ui/${name}`).includes("from './engine.mjs'")).map(name => `e2e/agent-ui/${name}`);
 
@@ -29,6 +32,7 @@ test('what the table gives to every pull request in Firefox and WebKit is what t
   const job = read('.github/workflows/ci.yml').split(/^  agent-ui-engines:$/m)[1]?.split(/^  [a-z][a-z0-9-]*:$/m)[0] ?? '';
   for (const command of ['npm run test:engines:differ -w packages/a2ui -- --project=${{ matrix.browser }}', 'npm run test:engines -w packages/a2ui-data -- --project=${{ matrix.browser }}', 'e2e/agent-ui/served.test.mjs']) assert.ok(job.includes(command), command);
   assert.match(job, /browser: \[firefox, webkit\]/);
+  assert.deepEqual(withoutEngine(job), []);
   // A pattern that no title has any more would run nothing, and say that all is well.
   const [, pattern] = /--test-name-pattern='([^']+)' e2e\/agent-ui\/examples\.test\.mjs/.exec(job) ?? assert.fail('the job names the tests of the examples');
   const titles = [...read('e2e/agent-ui/examples.test.mjs').matchAll(/^test\('([^']+)'/gm)].map(([, title]) => title);
@@ -36,12 +40,19 @@ test('what the table gives to every pull request in Firefox and WebKit is what t
   const numbers = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
   const some = numbers[titles.filter(title => new RegExp(pattern).test(title)).length];
   assert.ok(section.includes(`| \`e2e/agent-ui/examples.test.mjs\` | yes, ${some} of its tests |`), `the job runs ${some} tests of the examples`);
+  // The decision and the words above the job count them too.
+  assert.ok(read('docs/design/agent-ui/ARCHITECTURE.md').split('**D62. ')[1].split('\n**D')[0].includes(`and ${some} tests of the two examples: the job`), 'D62');
+  assert.ok(read('.github/workflows/ci.yml').split(/^  agent-ui-engines:$/m)[0].slice(-1500).includes(`and ${some} tests of the two examples.`), 'the comment above the job');
 });
 
-test('red: a file that the table leaves out, and one that the job does not run', () => {
+test('red: a file that the table leaves out, one that the job does not run, and a step that does not name its engine', () => {
   const without = new Map(rows);
   without.delete('packages/a2ui/e2e/adoption.spec.ts');
   assert.notDeepEqual([...without.keys()].sort(), [...rows.keys()].sort());
   assert.equal(rows.get('packages/a2ui/e2e/adoption.spec.ts'), true);
   assert.equal(rows.get('packages/a2ui/e2e/kernel.spec.ts'), false);
+  const step = '      - name: A\n        env:\n          FORMA_BROWSER: ${{ matrix.browser }}\n        run: node --test a.test.mjs\n';
+  assert.deepEqual(withoutEngine(step), []);
+  assert.deepEqual(withoutEngine(step + step.replace('A', 'B').replace(/ {8}env:\n.*\n/, '')), ['name: B']);
+  assert.deepEqual(withoutEngine(step.replace('${{ matrix.browser }}', 'chromium')), ['name: A']);
 });

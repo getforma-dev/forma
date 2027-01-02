@@ -18,7 +18,8 @@ const ROW = /^\| \[`(BUILD-\d{3})`\]\((\S+)\) \| (.+) \|$/gm;
 const named = (sources: readonly string[]): string[] => [...new Set(sources.flatMap(source =>
   source.split('\n').filter(line => !/^\s*(?:\/\/|\/?\*)/.test(line)).flatMap(line => line.match(/\bBUILD-\d{3}\b/g) ?? [])))].sort();
 const sources = (): string[] => readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.ts')).map(name => readFileSync(join(SRC, name), 'utf8'));
-const rows = [...read('../README.md').split('### The codes that a build stops or warns with\n')[1]!.split('\n### ')[0]!.matchAll(ROW)].map(([, code, link, title]) => ({ code: code!, link: link!, title: title! }));
+const LIST = read('../README.md').split('### The codes that a build stops or warns with\n')[1]!.split('\n### ')[0]!;
+const rows = [...LIST.matchAll(ROW)].map(([, code, link, title]) => ({ code: code!, link: link!, title: title! }));
 
 describe('the codes of the build in its README', () => {
   it('has one row for every code that the sources name, in their order, and none for a code that is gone', () => {
@@ -33,6 +34,12 @@ describe('the codes of the build in its README', () => {
       expect(link, code).toMatch(new RegExp(`^\\.\\./compiler/docs/subset\\.md#${code.toLowerCase()}--`));
       expect(brokenLink('packages/build/README.md', link), code).toBeUndefined();
     }
+  });
+
+  it('promises of each section what each has: what to do, and not an input or a message, which some have not', () => {
+    expect(LIST).toContain('Each leads to the one place where it is explained, with\nwhat to do.');
+    const sections = new Map(read('../../compiler/docs/subset.md').split('\n### ').map(section => [section.slice(0, 9), section]));
+    expect(rows.filter(({ code }) => !/^\*\*Fix\.\*\* \S/m.test(sections.get(code) ?? ''))).toEqual([]);
   });
 
   it('red: a code in a comment is none of the sources, and one in a message is', () => {

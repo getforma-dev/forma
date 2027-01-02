@@ -1059,8 +1059,8 @@ SSR expression cannot opt out of the gate merely by setting `strict: false`.
 ### The codes that a build stops or warns with
 
 Every code that the sources of this package name, and no other. Each leads to the one place where it is explained, with
-an input that causes it and the message that the build prints. The codes below `BUILD-800` are the compiler's: the
-build reports them where it finds the same fault itself, or says what the author of a catalog's view can do about one.
+what to do. The codes below `BUILD-800` are the compiler's: the build reports them where it finds the same fault
+itself, or says what the author of a catalog's view can do about one.
 The [catalogue](../compiler/docs/subset.md#diagnostic-catalogue) has the compiler's other codes, which a build prints too.
 
 | Code | What it is |
