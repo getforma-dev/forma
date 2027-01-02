@@ -77,8 +77,8 @@ describe('BB-306: codeSplitting, by which no sheet takes the place of another', 
   const message = async (options: string) => said(await check(app(IMPORT, options))).map(([code, severity, , , , , text]) => [code, severity, text]);
   const UNLINKED = ['CHECK-104', 'note', "'../extra.css' brings the style sheet admin/src/extra.css, which no route links"];
 
-  it('on, with cssEntries that are not read: no route links the sheet', async () => {
-    expect(await message(`${COMPUTED[1][1]}\n  codeSplitting: true,`)).toEqual([UNLINKED]);
+  it('on, with cssEntries that are not read: one of them may have the rules of the sheet, and nothing is said (BB-327)', async () => {
+    expect(await message(`${COMPUTED[1][1]}\n  codeSplitting: true,`)).toEqual([]);
   });
 
   it('not read: it takes the place of the one in cssEntries where it is off', async () => {

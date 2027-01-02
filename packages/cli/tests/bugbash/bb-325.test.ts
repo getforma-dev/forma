@@ -2,7 +2,7 @@
 // sheet, in an app whose own Tailwind sheet takes that one by an @import. The
 // rules are in the sheet that the route links, and CHECK-104 said "which no
 // route links". An entry of cssEntries with tailwind: true has the sheets that
-// its file @imports; one level of them is read. Tried with @tailwindcss/cli
+// its file @imports, at any level (BB-328). Tried with @tailwindcss/cli
 // 4.3: it takes a name in quotes, also with a layer or a media query, and
 // leaves url(…) in the sheet as it is. Without tailwind no @import is followed.
 
@@ -23,7 +23,7 @@ function app(sheet: string, { more = ', tailwind: true', lists = "['site']", out
       'node_modules/widget/index.js': "import './dist/w.css';\nexport const widget = 1;\n",
       'node_modules/widget/dist/w.css': '.w {}\n',
       'src/styles/site.css': sheet,
-      'src/styles/next.css': "@import 'widget/dist/w.css';\n",
+      'src/styles/next.css': "@import url('widget/dist/w.css');\n",
       'src/extra.css': '.extra {}\n',
     },
   });
@@ -56,7 +56,7 @@ describe("BB-325: a style sheet that the app's Tailwind sheet takes by an @impor
   it.each([
     ['in a comment', '/* @import "widget/dist/w.css"; */\n'],
     ['by url(…)', '@import url("widget/dist/w.css");\n'],
-    ['two levels down', '@import "./next.css";\n'],
+    ['by url(…) two levels down', '@import "./next.css";\n'],
     ['another sheet', '@import "../extra.css";\n'],
   ])('control: %s: the note stays', async (_what, sheet) => {
     expect(await said(app(sheet))).toEqual([NOTE]);
