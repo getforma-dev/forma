@@ -103,6 +103,7 @@ MIT. Report a vulnerability privately, as [SECURITY.md](../../SECURITY.md) says.
 
 - [The guides](../../docs/agent-ui/README.md), from what agent UI is to testing it without a model.
 - [Two examples](../../examples/README.md): an assistant that asks before it acts, and a board with tables and figures.
+- [Which other software it works with](../../docs/agent-ui/compatibility.md): other renderers, and agents of others.
 - [The profile](../../docs/design/agent-ui/PROFILE.md): what the package does with each part of the two standards.
 - `npm run gallery -w packages/a2ui` in the repository shows every component in each state, light, dark and from right
   to left.

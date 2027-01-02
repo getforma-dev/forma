@@ -31,6 +31,7 @@ The root install comes first: it has the schema validator and the build tools. T
 | `examples.test.mjs` | The two applications of [`examples/agent-ui`](../../examples/README.md) in Chromium. The assistant: a question that is open, a second screen that is being written, and an agent that takes long, each after a reload, after Back and in a second tab. The board: figures and a table from the application's store, sorted and continued by a press, and with a model an answer that is drawn with both catalogs |
 | `outside.test.mjs` | A small application in a folder outside of the repository, with the packed crate `forma-a2ui` and the packed packages: a model's recorded answer with a table of Forma Data becomes the first HTML |
 | `model-server.mjs` | No test: a stand-in for the Anthropic Messages API on this machine, which answers a request as the documentation of the API says a stream with a tool call does. The two files above use it. Nothing in this lane calls a real model |
+| [`interop/`](interop/README.md) | No check runs it: our screens in the renderers of others, and the streams of others in ours. `npm run interop:agent-ui` |
 | `page-tool.test.mjs` | The page-tool round trip of `packages/ag-ui`, against this server |
 | `pin.test.mjs` | The official client is pinned, and no published package has it |
 

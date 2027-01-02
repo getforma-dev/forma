@@ -162,8 +162,9 @@ processor.complete();
 ## The bridge, and its requests
 
 `createSurfaceBridge` joins the engine to a client. It draws the surfaces that a run brings, and it writes what the
-next request says for A2UI. The server's half is the feature `agui` of `forma-a2ui`, and any agent behind upstream's
-A2UI middleware works too. This is a whole page:
+next request says for A2UI. The server's half is the feature `agui` of `forma-a2ui`. Any agent behind upstream's A2UI
+middleware works too, if the page also has the family `tools`, as [Other software](compatibility.md) says. This is a
+whole page:
 
 ```ts
 // page.ts

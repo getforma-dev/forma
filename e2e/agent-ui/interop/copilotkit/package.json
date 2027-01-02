@@ -1,0 +1,14 @@
+{
+  "name": "agent-ui-interop-copilotkit",
+  "private": true,
+  "description": "CopilotKit's A2UI renderer and its middleware, for e2e/agent-ui/interop. Installed on demand by its build.mjs, with install scripts off, and read only by a bundler. No other package.json names any of it.",
+  "devDependencies": {
+    "@ag-ui/a2ui-middleware": "0.0.16",
+    "@ag-ui/client": "1.0.5",
+    "@ag-ui/encoder": "1.0.5",
+    "@copilotkit/a2ui-renderer": "1.93.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "rxjs": "7.8.1"
+  }
+}

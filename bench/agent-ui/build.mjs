@@ -7,7 +7,7 @@ import { build } from 'esbuild';
 
 const HERE = import.meta.dirname;
 const ROOT = resolve(HERE, '../..');
-const FOLDER = join(HERE, 'contestants');
+export const FOLDER = join(HERE, 'contestants');
 const MODULES = join(FOLDER, 'node_modules');
 const STYLES = join(ROOT, 'node_modules/@getforma/a2ui/dist/basic.css');
 
@@ -22,22 +22,23 @@ export const CONTESTANTS = {
 
 const lock = file => JSON.parse(readFileSync(file, 'utf8')).packages;
 
-/** Installs exactly what the lock file says, unless it is there. */
-export function install() {
-  const wanted = lock(join(FOLDER, 'package-lock.json'));
+/** Installs exactly what the lock file of the folder says, unless it is there. */
+export function install(folder = FOLDER) {
+  const modules = join(folder, 'node_modules');
+  const wanted = lock(join(folder, 'package-lock.json'));
   const isThere = () => {
-    if (!existsSync(join(MODULES, '.package-lock.json'))) return false;
-    const found = lock(join(MODULES, '.package-lock.json'));
+    if (!existsSync(join(modules, '.package-lock.json'))) return false;
+    const found = lock(join(modules, '.package-lock.json'));
     return Object.entries(wanted).every(([path, { version, integrity }]) => path === '' || (found[path]?.version === version && found[path].integrity === integrity));
   };
-  if (!isThere()) execFileSync('npm', ['ci', '--prefix', FOLDER, '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { stdio: 'inherit' });
-  if (!isThere()) throw new Error(`${MODULES} is not what its lock file says`);
+  if (!isThere()) execFileSync('npm', ['ci', '--prefix', folder, '--include=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { stdio: 'inherit' });
+  if (!isThere()) throw new Error(`${modules} is not what its lock file says`);
 }
 
 /** Our pages are built from the published files, so those have to be as new as the source. */
 export function assertBuilt() {
   const newest = folder => Math.max(...readdirSync(join(ROOT, 'packages', folder), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => statSync(join(entry.parentPath, entry.name)).mtimeMs));
-  for (const [name, ...sources] of [['core', 'core/src'], ['a2ui', 'a2ui/src', 'shared']]) {
+  for (const [name, ...sources] of [['core', 'core/src'], ['ag-ui', 'ag-ui/src', 'shared'], ['a2ui', 'a2ui/src', 'shared']]) {
     if (Math.max(...sources.map(newest)) > newest(`${name}/dist`)) throw new Error(`packages/${name}/dist is older than its source. Run: npm run build`);
   }
 }
