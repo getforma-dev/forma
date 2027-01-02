@@ -464,8 +464,8 @@ test('with the feature and a key, a model draws the screen: the request is the o
   await refused.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
   assert.match(wrong.output(), /the model's API answered 401[^\n]*authentication_error/);
   assert(!wrong.output().includes('another-key-that-opens-nothing'));
-  // The page gets a fixed sentence, and nothing of what the API said.
-  assert.doesNotMatch(await refused.page.content(), /authentication_error|x-api-key|401/);
+  // The page gets a fixed sentence, and nothing of what the API said. A digest in the page may have the three digits in it.
+  assert.doesNotMatch(await refused.page.content(), /authentication_error|x-api-key|\b401\b/);
   assert.equal(model.requests.at(-1).body.model, 'claude-haiku-5-5');
   await refused.context.close();
   await wrong.stop();
