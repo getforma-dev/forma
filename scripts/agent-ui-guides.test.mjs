@@ -11,6 +11,8 @@ import test from 'node:test';
 import ts from 'typescript';
 import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, sectionOf, slugOf } from './agent-ui-guides.mjs';
 
+/** A guide whose codes do not lead to troubleshooting.md, for a test that looks for a sentence around one. */
+const withoutLinks = text => text.replaceAll(/\[(`[^`\n]+`)\]\(troubleshooting\.md#[^)]+\)/g, '$1');
 /** The guides of the plan, in the order of the index. One that is not written yet stands there without a link. */
 const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'compatibility', 'by-hand-page', 'by-hand-server'];
 /** The blocks that no test runs, each with the reason that its fence gives. A new one is a decision: add it here. */
@@ -294,7 +296,7 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const sentence = table.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
     for (const words of ['nobody is told to try again', '(questions.md#what-a-person-is-told-after-a-tool)']) assert(sentence.includes(words), `conversation.md: ${words}`);
     assert(!/exception|Nothing in an outcome says|afterTool/.test(table), 'conversation.md has no exception for the tools of a page, and says the rule once');
-    const toldAfter = sectionOf(guide('questions.md'), 'what-a-person-is-told-after-a-tool').trimEnd().replaceAll(/[ \t]*\n(?!\n|\|)/g, ' ');
+    const toldAfter = withoutLinks(sectionOf(guide('questions.md'), 'what-a-person-is-told-after-a-tool')).trimEnd().replaceAll(/[ \t]*\n(?!\n|\|)/g, ' ');
     for (const words of ['the outcome is that of the request which carried its results', '`outcome.afterTool`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'to try again']) assert(toldAfter.includes(words), `questions.md: ${words}`);
     assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(toldAfter)[1], 'questions.md');
     // Its table has two rows: the outcomes whose sentence is replaced, with that sentence, and what holds all the same.
@@ -602,7 +604,7 @@ function unexplained(text) {
 }
 
 /** Guides that still name codes without a link (FORMA-662). Each goes from here with its last one. */
-const WITHOUT_LINKS = ['conversation.md', 'questions.md', 'security.md'];
+const WITHOUT_LINKS = ['conversation.md'];
 
 test('a guide that names a code leads, under the same heading, to where troubleshooting.md explains it', () => {
   for (const [name, text] of guides()) {

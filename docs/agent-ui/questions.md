@@ -200,15 +200,17 @@ and has one button, **Continue without an answer**, which sends a no. The line a
 screen reader reads it out. A yes or a no of `askYesOrNo` reads
 `The time for this question is over.`, and only its no is left.
 
-The server holds to the time too. A yes that comes late is refused with the code `INTERRUPT_EXPIRED`, `reply` is not
-called, and the question still waits for its no. A question without `expires_at` waits as long as the thread lives.
+The server holds to the time too. A yes that comes late is refused with the code
+[`INTERRUPT_EXPIRED`](troubleshooting.md#an-answer-to-a-question), `reply` is not called, and the question still waits
+for its no. A question without `expires_at` waits as long as the thread lives.
 
 ### An answer from another tab
 
 A second tab on the thread gets the question when it opens, and with whatever it sends next. The first answer counts.
-The other tab is refused with `INTERRUPT_ANSWERED` when it sends another answer: its form goes, and where it stood the
-person reads `This was answered already.` The notice of the page says `This question is not open any more.`, with the
-button that loads the page again. That tab still shows the screen from before the answer.
+The other tab is refused with [`INTERRUPT_ANSWERED`](troubleshooting.md#an-answer-to-a-question) when it sends another
+answer: its form goes, and where it stood the person reads `This was answered already.` The notice of the page says
+`This question is not open any more.`, with the button that loads the page again. That tab still shows the screen from
+before the answer.
 
 ### Two questions at once
 
@@ -297,7 +299,7 @@ askPerson(talk, main.querySelector('#question')!);
 | What it may return | Text, or anything that is JSON. All results that wait may have 1 MiB together. For more, return an address or a part |
 | A tool that throws | The page hears the error through `reportError`, and the agent only that the tool failed |
 | The person says no | The tool does not run, and the agent hears `the person did not allow it` |
-| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS` |
+| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code [`TOOL_ROUNDS`](troubleshooting.md#what-the-page-says-of-a-request) |
 
 The server has a description of its own of each tool that a page may answer, and a type that the result has to
 read as:
@@ -376,8 +378,8 @@ same where `outcome.afterTool` is there.
 
 | The outcome after a tool | What the person reads |
 |---|---|
-| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and `NOT_FINISHED`. So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code `TOOL_ROUNDS`, and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again, but not while there is no network |
-| `cut` and `asked`, a person who is signed out, `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`, `BUDGET_SPENT` and `STATE_UNREADABLE`, and a code that has your own sentence in `codes` | What they read without a tool |
+| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and [`NOT_FINISHED`](troubleshooting.md#what-the-page-says-of-a-request). So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code [`TOOL_ROUNDS`](troubleshooting.md#what-the-page-says-of-a-request), and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again, but not while there is no network |
+| `cut` and `asked`, a person who is signed out, [`THREAD_NOT_YOURS`](troubleshooting.md#who-asks-and-from-where), [`A2UI_CATALOG_MISMATCH`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read), [`BUDGET_SPENT`](troubleshooting.md#not-now) and [`STATE_UNREADABLE`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read), and a code that has your own sentence in `codes` | What they read without a tool |
 
 ## The record: who approved what
 
