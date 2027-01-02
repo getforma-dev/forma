@@ -56,8 +56,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - The note of `CHECK-104` stays until a route of that page lists the style sheet.
   It ended as soon as `cssEntries` had it, and the page was still without it.
 - `CHECK-104` says nothing of a widget's style sheet that the app's own Tailwind
-  sheet takes by an `@import`: its rules are on the page. It said that no route
-  links it.
+  sheet takes by an `@import`, or by way of other sheets: its rules are on the
+  page. It said that no route links it.
 - Where a package's own script imports its style sheet, and the page is in a
   navigation group, `CHECK-104` says to put the widget on a page outside the
   group. An entry in `cssEntries`, which it named, does not help there.
@@ -67,6 +67,11 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - A name in the `js` or `css` list of a route that no entry of `build.ts` makes is
   `CHECK-001` at that name, in the build's own words. The build stops there, and
   the check said "no findings".
+- A name in `build.ts` is read where it stands. Where a function that calls
+  `build()` has a parameter with the name of a list at the top of the file, or a
+  loop or a block has such a name, forma took the list at the top, and checked
+  other pages and style sheets than the build makes. It says now that it cannot
+  read that one without running `build.ts`.
 - The advice on style sheets says what an `@apply` needs in an entry with
   `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
 - For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
@@ -102,7 +107,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where there is no app, and where a command needs a Forma Stack app, the CLI gives
   its own line to start one:
   `npx -y @getforma/cli@3.2.8 new <name> --template minimal`. It named create-app
-  3.2.0, and `npm install` breaks the apps that come from there.
+  3.2.0, and `npm install` breaks the apps that come from there. `forma mcp` gives
+  it too: its line ran a file that is not there. In an open session whose app was
+  deleted or renamed, `explain` and `docs` say so, and no longer "internal error".
 - Smaller repairs of what the CLI says. The command for a Babel that compiler 3.2.0
   misreads, and those for a version mismatch, go to `admin/` by themselves. In an app
   without a CLI of its own, `forma verify` and `forma agents --check` give the
