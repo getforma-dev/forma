@@ -68,6 +68,8 @@ describe('BB-320: a pattern that matches style sheets', () => {
   it('the fix line: what a pattern does, and how to have themes', async () => {
     const { fix } = (await check(app(PATTERN))).data.diagnostics[0];
     expect(fix).toMatch(/^A pattern brings every style sheet that it matches, all at once\..*cssEntries of build\.ts.*\.$/);
+    // BB-330: [data-theme="dark"] :root, as the line before had it with the rules of a theme behind it, matches nothing: the attribute is on <html>, which is :root.
+    expect(fix).toContain('begin the rules of each with :root and an attribute of its own, such as :root[data-theme="dark"], and set that on <html>.');
   });
 
   it('computed cssEntries: the note of BB-306 is at the pattern', async () => {

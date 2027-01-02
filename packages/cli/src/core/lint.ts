@@ -150,7 +150,7 @@ const TAKE_OUT = 'Take this import out. cssEntries of build.ts makes the style s
 /** What a fix line that sends a sheet to cssEntries says besides, for a page in a navigation group (BB-321): tried with the native-router starter, its server and a browser. */
 const SAME_LISTS = "In a navigation group every route, the layout's too, needs the same css list, or the build stops (BUILD-827).";
 /** The fix line of sheets that a pattern brings (BB-320): tried with the dashboard starter, its server and a browser. */
-const PATTERN_FIX = `A pattern brings every style sheet that it matches, all at once. In its place, put them into one entry of cssEntries of build.ts, { input: ['src/themes/dark.css', 'src/themes/light.css'], outfile: 'themes.css' }, with its name in the css list of the page's routes. To choose between them, begin the rules of each with an attribute of its own, such as [data-theme="dark"], and set that on <html>.`;
+const PATTERN_FIX = `A pattern brings every style sheet that it matches, all at once. In its place, put them into one entry of cssEntries of build.ts, { input: ['src/themes/dark.css', 'src/themes/light.css'], outfile: 'themes.css' }, with its name in the css list of the page's routes. To choose between them, begin the rules of each with :root and an attribute of its own, such as :root[data-theme="dark"], and set that on <html>.`;
 
 const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
@@ -1764,9 +1764,12 @@ interface MadeSheet {
   tailwind: boolean;
   /** Those that the entry names; null for one that build.ts computes. */
   input: Array<string | null>;
-  /** Those that Tailwind takes by an @import of its file (BB-325): one level of them, and by a name in quotes, as url(…) stays in the sheet as it is. */
+  /** Those that Tailwind takes: its file, and by an @import of one of them (BB-325, BB-328), with a name in quotes, as url(…) stays in the sheet as it is. */
   taken: string[];
 }
+
+/** The most sheets that are read for what one Tailwind sheet takes. */
+const TAKEN_CAP = 200;
 
 const realPath = (file: string): string => realOrNull(file) ?? file;
 
@@ -1777,14 +1780,17 @@ function madeSheets(config: BuildConfig, root: string, leads: AppImports): MadeS
     const files = (tailwind ? input.slice(0, 1) : input).map((name) => name && realPath(path.resolve(path.dirname(config.file), name)));
     const sheet = tailwind ? files[0] : null;
     if (!sheet) return { outfile, tailwind, input: files, taken: [] };
-    // One outside the app root is not read: nobody knows what it takes.
-    if (!isInsideRel(path.relative(root, sheet))) return { outfile, tailwind, input: [sheet, null], taken: [] };
-    const taken = cssHead(sheet).flatMap((statement) => {
-      const name = /^\s*@import\s+(["'])(.+?)\1/.exec(statement)?.[2];
-      const lead = name === undefined ? null : leads(path.dirname(sheet), name);
-      return lead !== null && 'file' in lead ? realPath(lead.file) : [];
-    });
-    return { outfile, tailwind, input: files, taken };
+    const taken = new Set([sheet]);
+    for (const file of taken) {
+      // One outside the app root is not read: nobody knows what it takes.
+      if (taken.size > TAKEN_CAP || !isInsideRel(path.relative(root, file))) return { outfile, tailwind, input: [sheet, null], taken: [...taken] };
+      for (const statement of cssHead(file)) {
+        const name = /^\s*@import\s+(["'])(.+?)\1/.exec(statement)?.[2];
+        const lead = name === undefined ? null : leads(path.dirname(file), name);
+        if (lead !== null && 'file' in lead) taken.add(realPath(lead.file));
+      }
+    }
+    return { outfile, tailwind, input: files, taken: [...taken] };
   });
 }
 
@@ -1827,7 +1833,8 @@ function broughtBy(page: string, written: readonly string[], config: BuildConfig
   const nameOf = ({ outfile }: MadeSheet) => path.posix.basename(outfile, '.css');
   /** Whether a route of the page lists it; where routes was not read, as if one does. */
   const listed = (sheet: MadeSheet) => !linked || !!linked[page]?.includes(nameOf(sheet));
-  const open = made?.some((sheet) => sheet.input.includes(null) && listed(sheet));
+  /** Whether one that is not read may have the rules of a sheet: of cssEntries as a whole too, with codeSplitting (BB-327). */
+  const open = !made || made.some((sheet) => sheet.input.includes(null) && listed(sheet));
   const about = (sheet: string): string | null => {
     const makers = madeOf(sheet, made);
     if (same && listed(same)) {
@@ -1850,8 +1857,11 @@ const fixFor = (page: string, config: BuildConfig, fix?: string): string | undef
 /** Whether esbuild has this name for a data: URL, which is no file. */
 const isDataUrl = (name: string): boolean => name.startsWith('<');
 
-/** The sheets of cssEntries that have the rules of a sheet. */
-const madeOf = (sheet: string, made: readonly MadeSheet[] | undefined): MadeSheet[] => made?.filter(({ input, taken }) => input.includes(sheet) || taken.includes(sheet)) ?? [];
+/** The sheets of cssEntries that have the rules of a sheet, which an import may name in other letters than the disk does (BB-329). */
+function madeOf(sheet: string, made: readonly MadeSheet[] | undefined): MadeSheet[] {
+  const file = realPath(sheet);
+  return made?.filter(({ input, taken }) => input.includes(file) || taken.includes(file)) ?? [];
+}
 
 /**
  * CHECK-104: the imports by which the app's scripts lead to a style sheet of
@@ -1871,7 +1881,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
   for (const [i, { page, file: entry, server }] of entries.entries()) {
     const written = sheets[i];
     if (server || written.length === 0 || bundled.errors.some((e) => written.includes(e.file))) continue;
-    const { level, about } = broughtBy(page, written, config, made, who);
+    const { level, about } = broughtBy(page, written.map(realPath), config, made, who);
     const reach = reaches(inputs, [realPath(entry)], own);
     /** One finding for an import (`key`): that of the first page of which there is most to say. */
     const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column'>, subject: string, sheet: string, fix?: string | false): void => {
