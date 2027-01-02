@@ -111,13 +111,17 @@ thread is made of a digest of it, and that id stands in the page and in your log
 
 `Staff` also implements `FromRequestParts` of Axum, which is your sign-in: a request without a session is answered
 as it answers, before anything of the agent runs. The page hears its status, as in `failed` with 401, and sends the
-person to your sign-in from `tell`. After a 401, and after a redirect to a page of your own origin, `tellPerson` says
-`You are signed out. Sign in to go on.`, and what the person typed is still in the field. Serve the page and the
-agent's route over TLS, as the rest of your application.
+person to your sign-in from `tell`. After a 401, and after a redirect to a page, on your own origin or
+another, `tellPerson` says `You are signed out. Sign in to go on.`, and what the person typed is still in the field.
+Serve the page and the agent's route over TLS, as the rest of your application.
 
 | A sign-in that answers the agent's route with | What the person reads | Do this |
 |---|---|---|
-| A redirect to another origin, as to a sign-in of its own host | `The assistant did not get that. Try again.` A browser refuses such a redirect to a script, and no page can tell it from a network that failed. So no button stands there either, and the person has to load the page themselves | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` |
+| A redirect to another origin, as to a sign-in of its own host | `You are signed out. Sign in to go on.` The page first asks without following, and hears that there is a redirect. Then it asks once more and follows, because an agent's route may have moved. To another origin a browser does not follow, so nothing arrives there. No button stands beside the sentence: loading the page again may lead to your sign-in, but what was typed would be gone | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` Then the page asks once |
+
+After any redirect your log has two requests to the agent's route, and a limit on requests counts both. No run takes
+place twice, because an address that redirects has run nothing. A 307 or a 308 on your own origin brings the run to the
+new address, once. After a 301, a 302 or a 303 the browser asks there with a GET, which is no run.
 
 ### Whose thread, and for how long
 

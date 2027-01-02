@@ -1,6 +1,6 @@
 import { ReaderError, messageOf } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
-import { isContainer } from './json.js';
+import { isContainer, present } from './json.js';
 import type { Limits } from './limits.js';
 import { placeMissing } from './messages.js';
 import type { RunFailure } from './store.js';
@@ -35,14 +35,12 @@ export function buildInput(request: RunRequest, offers: readonly Partial<RunAgen
   return enforce(input);
 }
 
-/** Whether `url` is on the page's own origin. Outside a page only an address without an origin is. */
+/** Whether `url` is on the page's own origin. Outside a page only an address without an origin is: `.invalid` is no host's name. */
 function isSameOrigin(url: string): boolean {
-  const page = globalThis.location?.href ?? 'http://localhost';
+  const { origin = 'http://page.invalid', href = origin } = (globalThis.location ?? {}) as Partial<Location>;
   try {
-    const { origin } = new URL(page);
     // An opaque origin, written "null", equals nothing.
-    return origin !== 'null' && new URL(url, globalThis.document?.baseURI ?? page).origin === origin
-      && (globalThis.location !== undefined || !URL.canParse(url));
+    return origin !== 'null' && new URL(url, globalThis.document?.baseURI ?? href).origin === origin;
   } catch {
     return false;
   }
@@ -107,9 +105,17 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   return failure;
 }
 
-/** Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws the failure for anything else. */
+/**
+ * Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws the failure for anything else.
+ *
+ * The first request follows no redirect, and so the page knows of one: a browser refuses a redirect to another origin with the
+ * error of a network that fails. An address that redirects has run nothing, so the same request goes out once more, and follows.
+ * `code` is set on that second one. If nothing answers it, the redirect is the reason, most often to a sign-in on a host of its own.
+ *
+ * The redirect is a sign of life, so `idleTimeoutMs` starts again with the second request. `responseTimeoutMs` is for both.
+ */
 export async function openStream(
-  url: string, body: string, limits: Limits, signal: AbortSignal, heard: () => void, send = fetch,
+  url: string, body: string, limits: Limits, signal: AbortSignal, heard: () => void, send = fetch, code?: 'REDIRECTED',
 ): Promise<ReadableStream<Uint8Array> | null> {
   if (!isSameOrigin(url)) throw new ReaderError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
   let response: Response;
@@ -118,15 +124,17 @@ export async function openStream(
       method: 'POST',
       headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
       body,
-      // The browser then refuses a redirect to another origin as well.
+      // The browser then refuses to follow a redirect to another origin as well.
       mode: 'same-origin',
+      redirect: code ? 'follow' : 'manual',
       signal,
     }), signal);
   } catch (error) {
-    throw new ReaderError({ kind: 'network', message: messageOf(error) });
+    throw new ReaderError(present({ kind: 'network', message: messageOf(error), code }));
   }
   // The head alone is a sign of life.
   heard();
+  if (!code && response.type === 'opaqueredirect') return openStream(url, body, limits, signal, heard, send, 'REDIRECTED');
   const isStream = /^text\/event-stream\s*(;|$)/i.test(response.headers.get('Content-Type') ?? '');
   if (!response.ok || !isStream) throw new ReaderError(await refusal(response, limits, signal, heard));
   return response.body;

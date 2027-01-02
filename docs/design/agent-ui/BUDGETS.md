@@ -34,7 +34,7 @@ This page has every budget once, and the main limits on what may come in. `node 
 | What `@getforma/a2ui-data` adds to that | 3,500 B | 3,335 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `showTalk` adds to a page with `conversation` and `tellPerson` | under 450 B | 445 B | `packages/a2ui/tests/conversation/size.test.ts` > "a page that does not name showTalk has nothing of it, and one that does stays under its line" |
 >>>>>>> e12/s10d
-| A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()` | 9,900 B | 9,898 B | `packages/ag-ui/tests/size.test.ts` > "text(), steps() and activities() together stay under the line of the byte plan" |
+| A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()` | 9,900 B | 9,891 B | `packages/ag-ui/tests/size.test.ts` > "text(), steps() and activities() together stay under the line of the byte plan" |
 | What the tools and a registry add to a page with `text()`, `activities()`, `snapshots()` and `interrupts()`, before the first call of a tool | 1,300 B | 1,226 B | `packages/ag-ui/tests/size.test.ts` > "what a page with tools and a registry carries from the start stays under its line" |
 | Each of the 17 entries by itself, raw, gzip and brotli | Its line in `scripts/agent-ui-size.json` | The same line | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 <!-- end -->

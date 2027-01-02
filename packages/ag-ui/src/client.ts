@@ -25,6 +25,10 @@ export interface ClientOptions {
   families: readonly EventFamily[];
   limits?: Partial<Limits>;
   middleware?: readonly Middleware[];
+  /**
+   * In place of the browser's. Hand on what it is given and give back what came, also an answer of the type
+   * `opaqueredirect`: a request goes out with `redirect: 'manual'` first, and after a redirect once more, to follow it.
+   */
   fetch?: typeof fetch;
   store?: RunStore;
 }
