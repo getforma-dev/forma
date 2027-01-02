@@ -15,11 +15,13 @@ declare const app: App;
 
 const SCRIPT = `
   import { basicCatalog } from '@getforma/a2ui/basic';
-  import { conversation, tellPerson } from '@getforma/a2ui/conversation';
+  import { askPerson, conversation, tellPerson } from '@getforma/a2ui/conversation';
   const main = document.querySelector('main');
   const app = globalThis.app = { told: [] };
   const say = tellPerson(main.querySelector('#notice'));
   const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place: main.querySelector('[data-forma-place]'), tell(outcome) { app.told.push({ kind: outcome.kind, ...(outcome.code !== undefined && { code: outcome.code }), ...(outcome.status !== undefined && { status: outcome.status }) }); say(outcome); } });
+  const question = main.querySelector('#question');
+  if (question) askPerson(talk, question);
   const form = main.querySelector('form');
   const field = form.querySelector('input');
   form.addEventListener('submit', async event => {
@@ -29,6 +31,8 @@ const SCRIPT = `
   });`;
 
 const DOCUMENT = '<!doctype html><html lang="en"><meta charset="utf-8"><title>A2UI</title><body><main><div data-forma-place="list"><template data-forma-thread="list.1f"></template></div><p id="notice" role="status"></p><form><label>Say <input name="words"></label><button>Send</button></form></main><script type="module" src="/app/main.js"></script>';
+/** The same of a thread that has a question for the person. */
+const ASKED = DOCUMENT.replace('"list.1f"', '"list.1f" data-more').replace('<p id="notice"', '<div id="question"></div><p id="notice"');
 const SIGN_IN = '<!doctype html><html lang="en"><meta charset="utf-8"><title>Sign in</title><body><h1>Sign in</h1><form method="post"><label>Name <input name="name"></label></form>';
 const SIGNED_OUT = 'You are signed out. Sign in to go on.';
 
@@ -39,6 +43,16 @@ type Answer = (request: IncomingMessage, response: ServerResponse) => void;
 const noting = (notes: string[], then: Answer): Answer => (request, response) => {
   let body = '';
   request.on('data', chunk => { body += String(chunk); }).on('end', () => { notes.push(`${request.method} ${body.includes('Two tickets for Friday') ? 'words' : body}`.trim()); then(request, response); });
+};
+/** An agent that waits for a yes or a no, and answers what the person says to that as `then` does. */
+const asking = (then: Answer): Answer => (request, response) => {
+  let body = '';
+  request.on('data', chunk => { body += String(chunk); }).on('end', () => {
+    const { threadId, runId, resume } = JSON.parse(body || '{"resume":[]}') as { threadId?: string; runId?: string; resume?: unknown };
+    if (resume) return then(request, response);
+    const outcome = { type: 'interrupt', interrupts: [{ id: 'q', reason: 'approval', message: 'Cancel Gym?' }] };
+    response.writeHead(200, { 'content-type': 'text/event-stream' }).end([{ type: 'RUN_STARTED', threadId, runId }, { type: 'RUN_FINISHED', threadId, runId, outcome }].map(event => `data: ${JSON.stringify(event)}\n\n`).join(''));
+  });
 };
 const answer = (status: number, headers: Record<string, string>, body = ''): Answer => (_request, response) => void response.writeHead(status, headers).end(body);
 
@@ -55,8 +69,9 @@ test.describe('a person whose sign-in has ended', () => {
     return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, saw, close() { server.closeAllConnections(); server.close(); } };
   }
 
-  /** Opens the page, whose agent's route answers as `agent` says. The person types and sends, and this gives what the page was told. `typed` is what the field holds then. */
-  async function send(page: Page, agent: Answer, { moved, typed = 'Two tickets for Friday', policy = `${SERVER_POLICY}; connect-src 'self'` }: { moved?: Answer; typed?: string; policy?: string } = {}): Promise<App['told']> {
+  interface Serves { moved?: Answer; policy?: string; document?: string }
+  /** Serves the page, whose agent's route answers as `agent` says. */
+  async function serve(page: Page, agent: Answer, { moved, policy = `${SERVER_POLICY}; connect-src 'self'`, document = DOCUMENT }: Serves): Promise<{ origin: string; close(): void }> {
     files ??= build({
       stdin: { contents: SCRIPT, resolveDir: resolve(import.meta.dirname, '..') }, bundle: true, splitting: true, write: false, outdir: '/app', entryNames: 'main', format: 'esm', target: 'es2022',
       conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
@@ -68,16 +83,22 @@ test.describe('a person whose sign-in has ended', () => {
       if (pathname === '/agent') return agent(request, response);
       if (pathname === '/moved' && moved) return moved(request, response);
       if (pathname === '/sign-in') return html(response, 200, SIGN_IN);
-      if (pathname === '/') return html(response, 200, DOCUMENT);
+      if (pathname === '/') return html(response, 200, document);
       const script = built.get(pathname.replace('/app/', ''));
       if (script === undefined) return void response.writeHead(404).end();
       response.writeHead(200, { 'content-type': 'text/javascript' }).end(script);
     });
     await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening));
     const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    // The other pages of these tests are answered by the tests. This one has a server.
+    await page.route(`${origin}/**`, route => route.continue());
+    return { origin, close() { server.closeAllConnections(); server.close(); } };
+  }
+
+  /** Opens the page. The person types and sends, and this gives what the page was told. `typed` is what the field holds then. */
+  async function send(page: Page, agent: Answer, { typed = 'Two tickets for Friday', ...more }: Serves & { typed?: string } = {}): Promise<App['told']> {
+    const { origin, close } = await serve(page, agent, more);
     try {
-      // The other pages of these tests are answered by the tests. This one has a server.
-      await page.route(`${origin}/**`, route => route.continue());
       await page.goto(`${origin}/`);
       await page.waitForFunction(() => 'app' in globalThis);
       await page.getByLabel('Say').fill('Two tickets for Friday');
@@ -86,8 +107,7 @@ test.describe('a person whose sign-in has ended', () => {
       await expect(page.getByLabel('Say')).toHaveValue(typed);
       return await page.evaluate(() => app.told);
     } finally {
-      server.closeAllConnections();
-      server.close();
+      close();
     }
   }
 
@@ -125,6 +145,36 @@ test.describe('a person whose sign-in has ended', () => {
         problems.splice(0);
       });
     }
+  }
+
+  for (const [name, answers] of [
+    ['answers 401', () => answer(401, {})],
+    ['sends the request to its page on the same origin', () => answer(302, { location: '/sign-in' })],
+    ['sends the request to another origin', (origin: string) => answer(302, { location: `${origin}/sign-in` })],
+  ] as const) {
+    test(`reads beside the question that their answer was not taken, and that they are signed out, when the sign-in ${name}`, async ({ page, problems }) => {
+      const signIn = await another();
+      const { origin, close } = await serve(page, asking(answers(signIn.origin)), { document: ASKED });
+      try {
+        await page.goto(`${origin}/`);
+        const question = page.locator('#question');
+        const yes = question.getByRole('button', { name: 'Approve' });
+        await expect(yes).toBeVisible();
+        // No form takes a press for half a second after it came.
+        await page.waitForTimeout(600);
+        await yes.click();
+        await expect(page.locator('#notice')).toHaveText(SIGNED_OUT);
+        // The two sentences say one thing, and the question is there for when the person is back.
+        await expect(question.locator('.a2ui-questions-text')).toHaveText('Your answer was not taken.');
+        await expect(yes).toBeVisible();
+        expect(signIn.saw).toEqual([]);
+      } finally {
+        close();
+        signIn.close();
+      }
+      // Each engine says in its own words that it refused.
+      problems.splice(0);
+    });
   }
 
   for (const status of [307, 308]) {
