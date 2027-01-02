@@ -58,7 +58,7 @@ test that proves it.
 | Run script, or put an element of its own on the page | A string of an agent becomes a text node. The packages have no place that reads HTML, and no `eval`. A `Text` reads a small part of Markdown: paragraphs, headings, lists, emphasis and code. No attribute comes from the text, a link is its words, and a picture is its description |
 | Draw a component that you did not build | A page draws only from the catalogs that it was built with. A component, a setting or a function outside of them refuses the whole message, on the server before it is sent and on the page again |
 | Leave half a change on the page | A message is applied whole or not at all. So a button never keeps its old words with a new action |
-| Look like your application | No message carries style: colours and fonts are your stylesheet's. Each surface stands in a frame of the page with your label, which a surface cannot change, cover or remove. A dialog stays inside of that frame |
+| Look like your application | No message carries style: colours and fonts are your stylesheet's. Each surface stands in a frame of the page with your label, which a surface cannot change, cover or remove. A dialog stays inside of that frame. A film is the one exception, and only when the person asks for it: [below](#what-can-happen-all-the-same) |
 | Send the person to an address that runs something | An address is `http:` or `https:` with a host, and for a link also a plain `mailto:` or `tel:`. Anything else is refused and not repaired. A page is left only by a press of the person, into a new window that has no handle on yours |
 | Load a picture from a host that you did not name | Pictures, sound and films come from the origins on your list, which is your own origin at first. So drawing a screen sends no request to anybody else |
 | Flood the page, or the server | Every size has a bound: an event, a response, how deep something nests, how many rows a list draws. Going over ends the run or refuses the message, before memory grows |
@@ -81,6 +81,7 @@ test that proves it.
 | **An instruction in the data**, as in the note above | Nothing detects that reliably, so nothing here claims to. The model kit keeps such text out of the system role, and the rows above bound what a model can cause when it follows one |
 | **A press that carries data out.** A link may have what is on the screen in its address, and a press opens it | The page can see each address first, and refuse it: `onOpenUrl`, below |
 | **A picture on your own origin is fetched**, with the cookies of the person | Have no `GET` that changes anything. The list of origins can be made narrower, or empty |
+| **A film on the whole screen.** With the browser's own control a person makes a film as large as the screen. It stands over your label until they leave, and may show what it likes. Nothing can be typed there, and nothing but a film gets there | Name only hosts whose films you trust. An application that wants none on the whole screen [says so](#a-film-on-the-whole-screen) |
 | **Markdown in a value that a third person wrote.** A customer named `# Paid` is drawn as a heading | Put a `\` before the signs of such a value, or draw it with a `Text` that reads no Markdown, as the desk does: `plain` in its `Options` and `plainText` in its page, both below |
 
 ## What is yours
@@ -306,7 +307,9 @@ no word that a person said. What you log yourself is yours to keep clean: no pro
 A picture, a sound or a film of a surface is loaded when two lists name its origin: `media_origins` above, which the
 page has as `mediaOrigins`, and the `img-src` and `media-src` of the page's policy, which a route widens with
 `PolicyExtensions` of `forma-server`. An address on no list draws nothing. Sound and film need `media-src` also for
-files of your own origin.
+files of your own origin. An entry of `mediaOrigins` may end in a path, and then counts for what is below it. `%2f` in
+an address is no slash there, so a host that reads it as one may serve another folder: give such files a host of their
+own.
 
 A link opens only on a press, and the page can see it first:
 
@@ -340,6 +343,25 @@ encodes them anew, because [some mail programs](https://nvd.nist.gov/vuln/detail
 a quote as the start of another field, such as a file to add. Whoever writes the address still writes a percent sign
 in both as `%25` and an `&` as `%26`, as in `mailto:desk@shop.example?subject=50%25 off for Tom %26 Ann`. With the
 bare sign in its place the press opens nothing, or a text that says something else.
+
+### A film on the whole screen
+
+A film may fill the screen, because there are people who need the larger picture. An application that wants none says
+so twice. Chrome, Edge and the other browsers made of Chromium heed a header of the page, beside what the page sends
+under that name already:
+
+```text
+Permissions-Policy: fullscreen=()
+```
+
+Firefox and Safari ignore it. There the page sends a film back as soon as it fills the screen:
+
+```ts
+// no-fullscreen.ts
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+});
+```
 
 ## Tools and questions
 

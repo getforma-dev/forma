@@ -98,7 +98,8 @@ its colours with the `--a2ui-color-` names.
 Every surface stands in a frame with a label, here **Front desk**. The frame and the label are the page's own. They
 say which part of the page an agent drew, and no agent can change them, cover them or take the name for something of
 its own. The label stays in sight at the top of the window while any of its surface is, so a long screen never
-scrolls away from its name.
+scrolls away from its name. Only a film that a person makes as large as the screen stands over it, until they leave:
+[what to do if you want none](security.md#a-film-on-the-whole-screen).
 
 | Class | What it is |
 |---|---|

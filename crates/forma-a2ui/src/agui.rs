@@ -108,6 +108,8 @@ pub struct PageRequest {
     /// this thread does not have, or did not create to return its data, is not in it.
     pub data: Option<RendererDataModel>,
     /// What went wrong on the page since its last request, such as a message it refused. The words are the page's.
+    /// Whether an error is there can depend on the data of the page, also of a surface that does not return it. So it
+    /// is for your log, and not for a model or a remote agent that was not told that data.
     pub errors: Vec<RendererError>,
     /// What was not taken of the request, each with the reason. For the log: none of it fails the request.
     pub ignored: Vec<String>,

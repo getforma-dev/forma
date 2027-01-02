@@ -16,6 +16,8 @@ it('a list of origins takes its place, and a path in it counts as in the policy 
   for (const address of ['https://media.example/any/x.png', 'https://media.example:443/x.png', 'https://cdn.example/shop/a/b.png', 'https://one.example/logo.png?v=2']) expect(media(address), address).toBe(address);
   for (const address of ['/a.png', `${here}/a.png`, 'http://media.example/x.png', 'https://media.example:8443/x.png', 'https://media.example.evil.example/x.png', 'https://cdn.example/x.png', 'https://cdn.example/shop',
     'https://cdn.example/shop/../x.png', 'https://cdn.example/shop/%2e%2e/x.png', 'https://cdn.example/shopping/x.png', 'https://one.example/logo.png/x', 'https://one.example/']) expect(media(address), address).toBeUndefined();
+  // An encoded slash is none, as in a content security policy. The documentation of `mediaOrigins` says so.
+  expect(media('https://cdn.example/shop/..%2fx.png')).toBe('https://cdn.example/shop/..%2fx.png');
   expect(mediaFrom([])('a.png')).toBeUndefined();
   expect(() => mediaFrom(['media.example'])).toThrow();
 });
