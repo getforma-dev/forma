@@ -328,6 +328,8 @@ export const PLANTS = Object.freeze({
   // source, so forma agents' version gate has a non-semver version to show.
   'installed-core-version-shell-source': (fx) =>
     fx.editJson('admin/node_modules/@getforma/core/package.json', (pkg) => ({ ...pkg, version: '3.1.0 $(touch e2e-pwned) `id`' })),
+  // FORMA-680: the repaired router, as far as check looks: the version that is installed.
+  'router-3.2.1': (fx) => fx.editJson('admin/node_modules/@getforma/router/package.json', (pkg) => ({ ...pkg, version: '3.2.1' })),
   // BB-048: @getforma/core is not installed (its package.json is gone), so the
   // version gate refuses with CLI-003 and names the folder in `dir`.
   'core-not-installed': (fx) => fx.remove('admin/node_modules/@getforma/core/package.json'),
@@ -589,6 +591,12 @@ main.push(
     id: 'native-router/check/dup-outlet',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'nr-dup-outlet',
     expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610', ...notes('native-router')], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
+  },
+  {
+    // FORMA-680: with the repaired router there is nothing to say; the clean rows above have the note.
+    id: 'dashboard/check/router-3.2.1',
+    app: 'dashboard', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'router-3.2.1',
+    expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: ['CHECK-105', '@getforma/router'] },
   },
   // check --log (step 2.4, D59): the BIND-101 log from verify's corpus, with
   // both locations, from a file and from stdin; a path outside the root.
@@ -1141,6 +1149,26 @@ main.push(
       forbid: [NO_ABS_PATH],
     },
   },
+  // FORMA-680: an app with the router gets the repaired one, in the two files that npm ci compares.
+  ...['native-router', 'dashboard'].map((template) => ({
+    id: `cli-host/new/${template}`,
+    app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['e2e-router', '--template', template], cleanup: ['e2e-router'],
+    expect: {
+      exit: 0,
+      json: {
+        ...NEW_JSON,
+        equal: { ok: true, template, client: null, 'files.length': 2, 'files.0': 'e2e-router/admin/package.json', 'files.1': 'e2e-router/admin/package-lock.json', 'steps.length': 2, 'next.length': 3 },
+        contains: { 'steps.0': ['admin/package.json and admin/package-lock.json have @getforma/router 3.2.1'] },
+      },
+      files: {
+        contains: {
+          'e2e-router/admin/package.json': ['"@getforma/core": "^3.2.0"', '"@getforma/router": "^3.2.1"'],
+          'e2e-router/admin/package-lock.json': ['"@getforma/router": "^3.2.1"', 'https://registry.npmjs.org/@getforma/router/-/router-3.2.1.tgz'],
+        },
+      },
+      forbid: [NO_ABS_PATH],
+    },
+  })),
   {
     id: 'cli-host/new/CLI-018',
     app: 'cli-host', door: 'cli-text', launch: 'node', command: 'new', args: ['taken', '--template', 'minimal'], plant: 'new-target-exists',
