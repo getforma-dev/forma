@@ -37,10 +37,11 @@
 //
 // CHECK-001, what the app's build refuses of a page: check makes the build's
 // first pass itself, one bundle of every entry with the app's own esbuild,
-// installed packages included (bundle.ts, FORMA-586), and what esbuild refuses
-// there is the finding, for a browser page and a server-rendered one: a file
-// or an import that is not there, a file type with no loader, a name that the
-// other file does not export, syntax that the build does not take, JSON that
+// installed packages included, and the second, which minifies, where that one
+// may take something else (bundle.ts, FORMA-586, BB-302); and what esbuild
+// refuses there is the finding, for a browser page and a server-rendered one: a
+// file or an import that is not there, a file type with no loader, a name that
+// the other file does not export, syntax that the build does not take, JSON that
 // is not strict, a package that cannot be bundled for a browser, or that is not
 // installed while package.json does not name it (D36, BB-301: one that it names
 // is an install away, and no finding). The layer guesses nothing of this. It
@@ -48,10 +49,14 @@
 // is not installed, or did not answer) one line says so and CHECK-101 is looked
 // for in the files of the layer's own walk, which judges nothing. Also
 // CHECK-001: an entry that is not there (BB-126), and on build.ts a navigation
-// group's client file that is not there (BB-169).
+// group's client file that is not there (BB-169), an outfile that two entries
+// have (BB-127) and a name in a route that nothing makes (BB-324).
 //
-// BUILD-808: a 'use server' directive in a file of the app's own that the
-// bundle took. The build's first pass refuses it with this code.
+// BUILD-808: a 'use server' directive in a file that the bundle took, the app's
+// or an installed package's (where the packages have few files, bundle.ts). The
+// build refuses it with this code, by a guard of its own that reads each file
+// with those words by Babel: one that Babel cannot read stops the build too, and
+// is CHECK-001 (serverWords).
 //
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it
@@ -59,23 +64,24 @@
 // answer with no other finding says nothing about pages nobody read, and
 // forma verify build runs the real build.
 //
-// CHECK-104 (BB-297): a style sheet that a page imports, from what the build's
-// second step writes beside each entry (BB-302). @getforma/build 3.2 links only
-// those of cssEntries: an error where the imported one replaces one of them, or
-// stops the build, and else a note. forma verify gives the error too, after a
-// build that passed.
+// CHECK-104 (BB-297): a style sheet that a page imports, by its name or by a
+// pattern, from what the build's second step writes beside each entry (BB-302).
+// @getforma/build 3.2 links only those of cssEntries: an error where the imported
+// one replaces one of them, or stops the build, and else a note. forma verify
+// gives the error too, after a build that passed.
 
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
-import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
+import { cssHead, noLoaderFor, reaches, SCRIPT, subjectOf, unresolvedName, type Bundled, type BundleError, type BundleInput, type KeptImport, type Lost, type Reach } from './bundle.js';
 import { buildIsFrom, catalogListProblems, catalogSources, isWritten } from './catalogs.js';
-import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, PICTURE_FIX, SERVER_ROOT, SHEET_FIX } from './compiler.js';
-import { BUILD_FILE_CAP, isolatedOwners, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES, TAILWIND_FIX } from './compiler.js';
+import { BUILD_FILE_CAP, isolatedOwners, isPageSheet, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
+import { OLD_ROUTER, OLD_ROUTER_ENTRY } from './router-release.js';
 import { ODD_REASON, oddSourceFrom } from './source-guard.js';
 import { versionInText } from './versions.js';
 import {
@@ -98,6 +104,13 @@ export const REACTIVE_READ = 'CHECK-101';
 /** The build's own code for a 'use server' directive, which its first pass refuses. */
 export const SERVER_FUNCTION = 'BUILD-808';
 const SERVER_FUNCTION_MESSAGE = 'Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.';
+/** The fix line of a package that holds one. */
+const OTHER_PACKAGE = 'Use another package, or an entry of this one without server functions. Work for the server goes into a route of your server, which the page calls with fetch.';
+/** A file with their words that the build's guard cannot read, and its fix line in the app and in a package. */
+const GUARD = 'the build looks for server functions by the words "use server", and cannot read this file';
+const guardStops = (why: string): string => `${GUARD}: ${why}`;
+const WITHOUT_WORDS = 'Take the words use server out of the file, also from a comment or a string: the build then leaves it to esbuild, which knows more of the syntax.';
+const OTHER_VERSION = 'Use another package, or another version or entry of this one.';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
 export const PAGES_NOT_FOUND = 'CHECK-103';
 /** A style sheet that a page imports (BB-297). */
@@ -117,14 +130,28 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   [PAGES_NOT_FOUND]: {
     title: 'Pages not found without running build.ts',
     why: 'forma check reads build.ts without running it, to find the pages it checks. If parsing fails, the build configuration has a syntax error. When it parses but uses dynamic entries or its build() call has no entryPoints, the check could not find those pages statically.',
-    fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to check every page, or write entryPoints as a literal array of { entry, outfile } objects with string values.',
+    fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to build every page, or write entryPoints as a literal array of { entry, outfile } objects with string values: only then does forma see a style sheet that a page imports (CHECK-104).',
   },
   [IMPORTED_SHEET]: {
     title: 'A page imports a style sheet',
     why: '@getforma/build 3.2 links only the style sheets of cssEntries. Those that a page imports go into <page>.css: no route links it, and it replaces the one that cssEntries makes with that name. In a navigation group the build stops.',
     fix: `${SHEET_FIX} Write a CSS module's classes as plain ones. Where a package's script imports the sheet, give the app's own another outfile.`,
   },
+  // Found by router-release.ts: it asks nothing of build.ts.
+  [OLD_ROUTER]: OLD_ROUTER_ENTRY,
 });
+
+/** The fix line of a sheet that a package's own script brings into a navigation group (BB-308): tried with the native-router starter, its server and a browser. */
+const GROUP_WIDGET_FIX = "A package's script brings this sheet, so an entry in cssEntries does not help here: put the widget on a page outside the navigation group. There, the sheet goes into cssEntries of build.ts, with its name in the css list of that page's route.";
+
+/** The fix line of a name in a route that nothing in build.ts makes (BB-324). */
+const ROUTE_NAMES = 'Each name in the js and css lists of a route is an outfile of build.ts without its .js or .css: correct the name, or add the entry of entryPoints or cssEntries that makes it.';
+/** The fix line of an import of a sheet that cssEntries makes already (BB-322). */
+const TAKE_OUT = 'Take this import out. cssEntries of build.ts makes the style sheet already, and a page has it by its name in the css list of its routes.';
+/** What a fix line that sends a sheet to cssEntries says besides, for a page in a navigation group (BB-321): tried with the native-router starter, its server and a browser. */
+const SAME_LISTS = "In a navigation group every route, the layout's too, needs the same css list, or the build stops (BUILD-827).";
+/** The fix line of sheets that a pattern brings (BB-320): tried with the dashboard starter, its server and a browser. */
+const PATTERN_FIX = `A pattern brings every style sheet that it matches, all at once. In its place, put them into one entry of cssEntries of build.ts, { input: ['src/themes/dark.css', 'src/themes/light.css'], outfile: 'themes.css' }, with its name in the css list of the page's routes. To choose between them, begin the rules of each with :root and an attribute of its own, such as :root[data-theme="dark"], and set that on <html>.`;
 
 const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
@@ -174,11 +201,12 @@ interface RequiredImport {
   unused?: Unused;
 }
 
-/** An import by a pattern, and the text that it starts with. */
+/** An import by a pattern, and the texts that it starts and ends with. */
 interface PatternImport {
   line: number;
   column: number;
   start: string;
+  end: string;
 }
 
 interface FileAnalysis {
@@ -191,14 +219,22 @@ interface FileAnalysis {
   patterns?: PatternImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
-  /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
-  serverFunctions?: Array<{ line: number; column: number }>;
+  /** The bytes of the file's own statement of that call, which the compiler takes out of a server-rendered page's entry. */
+  mountStatement?: { start: number; end: number };
+  /** What the build's guard makes of it, where it holds the words "use server". */
+  server?: ServerWords;
   /** Every import whose name it writes out in full, by the value of its strings, with the place of that name: `import`, `export … from`, import() and require(). */
   written?: Array<{ specifier: string; line: number; column: number }>;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
   /** It was read with more syntax than the build takes for its extension: `parseError` is where that begins. */
   widened?: boolean;
+}
+
+/** Where a source has a 'use server' directive, of the file or of a function; or where the build's guard cannot read on (`stops`), and why. */
+export interface ServerWords {
+  at: Array<{ line: number; column: number }>;
+  stops?: { line: number; column: number; why: string };
 }
 
 function isFunction(node: Node): boolean {
@@ -608,30 +644,30 @@ function propertyName(node: Node): string | undefined {
   return undefined;
 }
 
-/** The text that a string is known to start with, and whether that is all of it. */
-function knownStart(node: Node): { text: string; whole: boolean } {
+/** The text that a string is known to start with, or else to end with (`end`), and whether that is all of it. */
+function knownText(node: Node, end = false): { text: string; whole: boolean } {
   const at = unwrap(node);
   if (at?.type === 'StringLiteral') return { text: at.value, whole: true };
   const joined = at?.type === 'BinaryExpression' && at.operator === '+';
   const parts: Node[] = joined ? [at.left, at.right] : at?.type === 'TemplateLiteral' ? at.quasis.flatMap((q: Node, i: number) => [q, ...at.expressions.slice(i, i + 1)]) : [];
   let text = '';
-  for (const part of parts) {
-    const start = part.type === 'TemplateElement' ? { text: part.value.cooked ?? '', whole: true } : knownStart(part);
-    text += start.text;
-    if (!start.whole) return { text, whole: false };
+  for (const part of end ? parts.reverse() : parts) {
+    const found = part.type === 'TemplateElement' ? { text: part.value.cooked ?? '', whole: true } : knownText(part, end);
+    text = end ? found.text + text : text + found.text;
+    if (!found.whole) return { text, whole: false };
   }
   return { text, whole: parts.length > 0 };
 }
 
-/** What an import() or a require() may be given, as far as its text is known (knownStart): esbuild resolves both branches of a condition. */
+/** What an import() or a require() may be given, as far as its text is known (knownText): esbuild resolves both branches of a condition. */
 function mayBeGiven(node: Node): Array<{ at: Node; text: string; whole: boolean }> {
   const at = unwrap(node);
-  return at?.type === 'ConditionalExpression' ? [...mayBeGiven(at.consequent), ...mayBeGiven(at.alternate)] : [{ at, ...knownStart(at) }];
+  return at?.type === 'ConditionalExpression' ? [...mayBeGiven(at.consequent), ...mayBeGiven(at.alternate)] : [{ at, ...knownText(at) }];
 }
 
-/** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts: each has ./ or ../ in front and is not known in full. */
-function patternStarts(node: Node): string[] {
-  return mayBeGiven(node).flatMap(({ text, whole }) => (!whole && /^\.\.?\//.test(text) ? [text] : []));
+/** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts and ends: each has ./ or ../ in front and is not known in full. */
+function patternsIn(node: Node): Array<Pick<PatternImport, 'start' | 'end'>> {
+  return mayBeGiven(node).flatMap(({ at, text, whole }) => (!whole && /^\.\.?\//.test(text) ? [{ start: text, end: knownText(at, true).text }] : []));
 }
 
 /** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
@@ -642,8 +678,35 @@ function parserPlugins(filename: string): ParserPlugin[] {
   return ext === '.ts' || ext === '.mts' || ext === '.cts' ? ['typescript'] : ['typescript', 'jsx'];
 }
 
+/** A parser's error: its place, and its words without that. */
+function parserStop(err: unknown): { line: number; column: number; why: string } {
+  const { loc, message } = (err ?? {}) as { loc?: { line?: unknown; column?: unknown }; message?: unknown };
+  return { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1, why: String(message).replace(/\s*\(\d+:\d+\)\s*$/, '') };
+}
+
+/**
+ * What the build's guard against server functions makes of a file
+ * (@getforma/build 3.2 serverDirectiveGuard): it reads only one that holds the
+ * words, by Babel with these options, and the build stops at a directive, and
+ * where Babel does. Null for a file that it passes over.
+ */
+export function serverWords(source: string, filename: string): ServerWords | null {
+  if (!source.includes('use server') || !SCRIPT.test(filename)) return null;
+  const syntax: ParserPlugin[] = [...(/\.[cm]?tsx?$/.test(filename) ? (['typescript'] as const) : []), ...(/\.[jt]sx$/.test(filename) ? (['jsx'] as const) : []), 'decorators-legacy'];
+  const at: ServerWords['at'] = [];
+  try {
+    walk(parse(source, { sourceType: 'unambiguous', allowReturnOutsideFunction: true, plugins: syntax }).program, (node) => {
+      if (node.type === 'Directive' && node.value?.value === 'use server') at.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
+    });
+    return { at };
+  } catch (err) {
+    return { at, stops: parserStop(err) };
+  }
+}
+
 /** One file: its CHECK-101 findings, its relative imports and its mount() call. */
 export function analyzeFile(source: string, filename: string): FileAnalysis {
+  const server = serverWords(source, filename);
   const read = (plugins: ParserPlugin[]): Node => parse(source, { sourceType: 'module', plugins, errorRecovery: false });
   // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
   const script = /\.[cm]?jsx?$/i.test(filename);
@@ -655,19 +718,21 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     // A syntax error is the compiler's or TypeScript's to report, with its own
     // position. Where neither reads the file (a browser entry, BB-073), the
     // layer's caller needs to know this one was not read: findings stay empty.
-    const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
-    parseError = { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 };
+    const { line, column } = parserStop(err);
+    parseError = { line, column };
     // A script with JSX or types in it, which the build refuses (BB-267), is read all the same, for what it imports.
     try {
       if (script) ast = read(['typescript', 'jsx']);
     } catch { /* Another syntax error. */ }
   }
-  if (ast === null) return { findings: [], imports: [], mount: null, parseError };
+  if (ast === null) return { findings: [], imports: [], mount: null, parseError, ...(server ? { server } : {}) };
   const program: Node = ast.program;
   const scope = new FileScope(program);
   const findings: ReactiveReadFinding[] = [];
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
+  let mountStatement: FileAnalysis['mountStatement'];
+  const bytesTo = (at: number) => Buffer.byteLength(source.slice(0, at));
   const required: RequiredImport[] = [];
   const patterns: NonNullable<FileAnalysis['patterns']> = [];
   /** The module of an import() or a require(), which the build looks for unless it drops the call. */
@@ -678,7 +743,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       // A name that is known in full is written here, though not as one plain string.
       for (const { at, text, whole } of mayBeGiven(arg)) if (whole) wrote({ value: text, loc: at.loc });
       // In a branch that is not taken as well: esbuild expands a pattern before it drops the code.
-      if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const start of patternStarts(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, start });
+      if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const pattern of patternsIn(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, ...pattern });
       return;
     }
     imports.push(value);
@@ -697,12 +762,8 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const ownJsx = /@jsx(?:Frag)?\s/.test(source);
   let used: Set<Node> | null = null;
   const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(program, scope)).has(specifier);
-  const serverFunctions: NonNullable<FileAnalysis['serverFunctions']> = [];
   walk(program, (node) => {
     switch (node.type) {
-      case 'Directive':
-        if (node.value?.value === 'use server' && node.loc) serverFunctions.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
-        break;
       case 'TSImportEqualsDeclaration':
         if (node.moduleReference?.type === 'TSExternalModuleReference') wrote(node.moduleReference.expression);
         break;
@@ -735,6 +796,9 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
         }
         if (mount === null && callee?.type === 'Identifier' && scope.coreImport(callee, node) === 'mount' && node.loc) {
           mount = { line: node.loc.start.line, column: node.loc.start.column + 1 };
+          const statement = scope.parents.get(node);
+          // A byte that is no UTF-8 is read as another character, of more bytes.
+          if (statement.type === 'ExpressionStatement' && scope.parents.get(statement) === program && !source.includes('\ufffd')) mountStatement = { start: bytesTo(statement.start), end: bytesTo(statement.end) };
         }
         if (args.length > 0 || callee?.type !== 'Identifier') break;
         const kind = scope.getterKind(scope.resolve(callee.name, node));
@@ -749,7 +813,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, patterns, mount, ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
+  return { findings, imports, required, patterns, mount, ...(mountStatement ? { mountStatement } : {}), ...(server ? { server } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -945,12 +1009,18 @@ export interface UnparsedFile {
   column: number;
 }
 
-/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered; `server`: the file is that of ssrEntryPoints alone. */
+/**
+ * A file that build.ts declares as an entry, with its page. `browser`: the page
+ * is not server-rendered; `server`: the file is that of ssrEntryPoints alone.
+ * `mount`: the bytes that the compiler takes out of it, where every page that it
+ * is the entry of is server-rendered (bundle.ts).
+ */
 export interface PageFile {
   page: string;
   file: string;
   browser: boolean;
   server?: boolean;
+  mount?: FileAnalysis['mountStatement'];
 }
 
 /** The bundle of the pages (bundle.ts), as check hands it to the layer. */
@@ -985,6 +1055,8 @@ export interface LintLayer {
   /** What the bundle of the pages refused, and where among `diagnostics` it belongs. Empty once onceOnly has run. */
   refused: Refused[];
   refusedAt: number;
+  /** The style sheets whose mistakes stand at the import of a sheet of cssEntries (BB-322), by real path: what the compiler layer says at their own lines is left out. Absent: none. */
+  moved?: Set<string>;
   /**
    * The files that this parser rejected and of which the build says nothing,
    * each once: CHECK-101 was not looked for in them. Each gets a line, unless
@@ -1081,13 +1153,14 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
  * syntax tree, so that no comment and no other string counts; in a style
  * sheet, the first spot outside a comment that holds it in quotes or in
  * `url(…)`. Null when the file does not write the name. A script that this
- * parser cannot read is searched as text.
+ * parser cannot read is searched as text. A pattern, as esbuild writes it
+ * (BundleImport), is where the script has one with its start and its end.
  */
 function placeOfName(file: string, name: string): { line: number; column: number } | null {
   if (name === '') return null;
   const analysis = SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()) ? analyzeCached(file) : null;
   if (analysis !== null && !(analysis.parseError && !analysis.widened)) {
-    const at = analysis.written?.find((w) => w.specifier === name);
+    const at = analysis.written?.find((w) => w.specifier === name) ?? analysis.patterns?.find(({ start, end }) => start === name.slice(0, name.indexOf('*')) && end === name.slice(name.lastIndexOf('*') + 1));
     return at ? { line: at.line, column: at.column } : null;
   }
   const lines = isSheet(file) ? sheetLines(file) : (() => {
@@ -1139,10 +1212,22 @@ export function esbuildWords(text: string, file: string, project: Project, ctx: 
   return text.replace(/"((?:[^"\\]|\\.)*)"/g, (whole, inner: string) => (/[\\/]/.test(inner) && isFile(path.resolve(npmDir, inner)) ? inQuotes(shown(inner)) : whole));
 }
 
-/** The fix line of its own that a picture has which a page of the app imports (BB-305): one that a style sheet or a package names has the code's. */
-export function pictureFix(text: string, file: string): { fix?: string } {
-  const ext = noLoaderFor(text)?.ext ?? '';
-  return /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/i.test(ext) && !isSheet(file) && !inNodeModules(file) ? { fix: PICTURE_FIX } : {};
+/**
+ * The fix line of its own of what a file of the app imports and the build does
+ * not take: a picture (BB-305), which the Rust server gives, or the app's own
+ * (BB-311); a style sheet in another language (BB-310); Tailwind, in a sheet that
+ * a page imports (BB-322); and any file that a sheet of a page in a navigation
+ * group names (BB-321). All else, and what a package names, has the code's.
+ */
+export function importFix(text: string, file: string, project: Project, page: string, config: BuildConfig): { fix?: string } {
+  if (inNodeModules(file)) return {};
+  const ext = noLoaderFor(text)?.ext.toLowerCase() ?? '';
+  const language = SHEET_LANGUAGES.get(ext);
+  const fix = isSheet(file) && /^tailwindcss(?:\/|$)/.test(unresolvedName(text) ?? '') ? fixFor(page, config, TAILWIND_FIX)
+    : /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file) ? (project.mode === 'stack' ? PICTURE_FIX : OWN_SERVER_PICTURE_FIX)
+    : language !== undefined || (ext !== '' && isSheet(file)) ? fixFor(page, config, language && compiledSheetFix(language))
+    : undefined;
+  return fix ? { fix } : {};
 }
 
 /** What esbuild says of linking two files that both parse: a name that is not exported, or that two files export, an assignment to an import or a constant. */
@@ -1238,8 +1323,14 @@ export function bundleEntries(project: Project, config: BuildConfig, ctx: PathCo
   // A server-rendered page's files exist where the compiler layer bundles them; a file that is not there is its finding.
   const files = declaredFiles(project, config, ctx, listed).files.filter(({ file }) => existsSync(file) && listed(file));
   for (const entry of files) if (!left.has(entry.page) && !readable(entry)) left.add(entry.page);
-  const entries = files.filter(({ page }) => !left.has(page));
   const base = path.dirname(config.file);
+  const inBrowser = new Set(config.entryPoints.filter((e) => config.ssrMode === 'off' || !e.ssr).map((e) => path.resolve(base, e.entry)));
+  const entries = files
+    .filter(({ page }) => !left.has(page))
+    .map((entry) => {
+      const mount = entry.server || inBrowser.has(entry.file) ? undefined : analyzeCached(entry.file)?.mountStatement;
+      return { ...entry, ...(mount ? { mount } : {}) };
+    });
   for (const { client } of config.ssrMode !== 'off' ? (config.navigationClients ?? []) : []) {
     // As esbuild finds an entry: by the path, with the extensions that it adds.
     const file = filesTried(path.resolve(base, client)).find((p) => isFile(p) && listed(p));
@@ -1248,6 +1339,26 @@ export function bundleEntries(project: Project, config: BuildConfig, ctx: PathCo
     if (readable(entry)) entries.push(entry);
   }
   return { entries, info };
+}
+
+/**
+ * For a file of the bundle that is a style sheet of cssEntries (`made`), or that
+ * only such a sheet leads to, the imports of that sheet in the app's own files:
+ * the page has it by its route, so what does not bundle of it is to be mended
+ * there, and not in the sheet (BB-322). None for any other file, nor where only a
+ * package's script imports the sheet.
+ */
+function importsOfMade(graph: readonly BundleInput[], starts: readonly string[], own: ReadonlySet<string>, made: ReadonlySet<string>): (file: string) => Array<{ file: string; original: string }> {
+  if (!graph.some(({ file }) => made.has(file))) return () => [];
+  const reached = reaches(graph, starts, own);
+  /** What is reached without those sheets. */
+  const beside = reaches(graph.map(({ file, imports }) => ({ file, imports: made.has(file) ? [] : imports })), starts, own);
+  const sheetOf = (file: string) => (made.has(file) ? file : beside.has(file) ? undefined : [...made].find((sheet) => reaches(graph, [sheet], own).has(file)));
+  return (file) => {
+    const sheet = sheetOf(file);
+    const found = graph.filter((input) => own.has(input.file) && !made.has(input.file) && reached.has(input.file)).flatMap((input) => input.imports.filter((to) => to.file === sheet).map(({ original }) => ({ file: input.file, original })));
+    return [...new Map(found.map((at) => [`${at.file}\0${at.original}`, at])).values()];
+  };
 }
 
 /** The lint layer over the entries build.ts declares (`config` null: there is no build.ts). */
@@ -1292,6 +1403,12 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // FORMA-501: the build refuses an isolated navigation owner, in these words.
   for (const { page, line, column, message } of isolatedOwners(config)) {
     add({ layer: 'lint', code: 'BUILD-827', strict: true, page, file: config.file, line, column, message });
+  }
+
+  // BB-324: so does a name in a route that nothing in build.ts makes, in the build's words.
+  for (const { route, list, name, line, column } of config.unmade ?? []) {
+    const message = `routes[${named(route)}].${list} names ${named(name)}, but no ${list === 'css' ? 'cssEntry' : 'entryPoint'} produces ${named(`${name}.${list}`)}`;
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message, fix: ROUTE_NAMES });
   }
 
   // BB-169: a navigation group's client file, which the build bundles with the
@@ -1403,6 +1520,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const own = new Set(taken.own);
     const starts = bundle.entries.map(({ file }) => realOrNull(file) ?? file);
     const reach = taken.inputs ? reaches(taken.inputs, starts, own) : new Map<string, Reach>();
+    // What only the build's second step takes.
+    if (taken.second) for (const [file, at] of reaches(taken.second.inputs, starts, own)) if (!reach.has(file)) reach.set(file, at);
     const entryOf = (file: string): number => reach.get(file)?.entry ?? starts.indexOf(file);
     /**
      * The first page, in the order of build.ts, that reaches a file. For one
@@ -1440,8 +1559,18 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const inWords = (e: BundleError): string => esbuildWords(e.text, e.file, project, ctx);
     /** esbuild's error as a finding at its own place, which the engine gives as the compiler layer has it: the authored line, the column in characters. */
     const placed = (e: BundleError, message: string = inWords(e)): RawDiagnostic => ({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(e.file), file: e.file, line: e.line, column: e.column, message, quotes: e.file });
-    /** The errors in the files of installed packages, by the import of the app that leads to them. */
-    const inPackages = new Map<string, { from: NonNullable<Reach['from']>; errors: BundleError[] }>();
+    /** What the build refuses in the files of installed packages, and in the sheets that cssEntries makes (`made`), by the code that it has and by the import of the app that leads to them. */
+    const atImports = new Map<string, { code: string; from: NonNullable<Reach['from']>; errors: BundleError[]; made: boolean }>();
+    const atImport = (e: BundleError, from: Reach['from'], code = BUNDLE_FAILURE, made = false) => {
+      if (from === undefined) return refuse({ ...placed(e), code }, e);
+      const key = [code, from.file, from.original].join('\0');
+      if (!atImports.has(key)) atImports.set(key, { code, from, errors: [], made });
+      atImports.get(key)!.errors.push(e);
+    };
+    const both = new Map<string, BundleInput>();
+    for (const { file, imports } of [...(taken.inputs ?? []), ...(taken.second?.inputs ?? [])]) both.set(file, { file, imports: [...(both.get(file)?.imports ?? []), ...imports] });
+    const sheets = taken.errors.length > 0 ? madeSheets(config, project.root, leads) : [];
+    const madeImports = importsOfMade([...both.values()], starts, own, new Set(sheets?.flatMap((sheet) => [...sheet.input, ...sheet.taken]).filter((file) => file !== null)));
     /** The files of the bundle in the order of the pages that reach them, which is the order of the findings. */
     const order = new Map([...starts, ...reach.keys()].map((file, i) => [file, i]));
     const ordered = <T>(list: T[], fileOf: (item: T) => string): T[] => list.map((item, i) => ({ item, at: order.get(fileOf(item)) ?? Infinity, i })).sort((a, b) => a.at - b.at || a.i - b.i).map(({ item }) => item);
@@ -1453,23 +1582,23 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: '', line: 0, column: 0, message: e.text }, e);
         continue;
       }
+      // An error in a sheet that cssEntries makes stands where a page imports the sheet; any other at its own place.
+      const madeAt = madeImports(e.file);
+      const give: (...args: Parameters<typeof refuse>) => void = madeAt.length === 0 ? refuse : () => {
+        (layer.moved ??= new Set()).add(e.file);
+        for (const from of madeAt) atImport(e, from, BUNDLE_FAILURE, true);
+      };
       if (installed(e.file)) {
         // A package.json of an installed package that npm would not take is a broken install, not the page's (D36).
         if (!own.has(e.file) && path.basename(e.file) === 'package.json' && !taken.inputs?.some((input) => input.file === e.file)) continue;
-        const from = reach.get(e.file)?.from;
-        if (from === undefined) {
-          refuse(placed(e), e);
-          continue;
-        }
-        const key = `${from.file}\0${from.original}`;
-        if (!inPackages.has(key)) inPackages.set(key, { from, errors: [] });
-        inPackages.get(key)!.errors.push(e);
+        if (madeAt.length > 0) give(placed(e), e);
+        else atImport(e, reach.get(e.file)?.from);
         continue;
       }
       const name = unresolvedName(e.text);
       if (name !== null) {
         if (placeOfName(e.file, name) === null) {
-          if (!unwritten.has(name)) refuse(placed(e, e.text), e);
+          if (!unwritten.has(name)) give(placed(e, e.text), e);
           unwritten.add(name);
           continue;
         }
@@ -1485,7 +1614,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             const shown = (name: string) => projectPath(path.join(project.npmDir, name), ctx);
             if (packages.folder(project.npmDir, pkg) !== null) {
               // BB-295: the app has it, in a folder that an import from there does not reach.
-              refuse({ ...words(`it is installed in ${shown('node_modules')}, which an import from ${projectPath(dir, ctx)}/ does not reach`), fix: 'Move the file into admin/.' }, e);
+              give({ ...words(`it is installed in ${shown('node_modules')}, which an import from ${projectPath(dir, ctx)}/ does not reach`), fix: 'Move the file into admin/.' }, e);
             } else if (![path.join(project.npmDir, 'package.json'), above(dir, 'package.json')].some((file) => file && declaresPackage(file, (name) => name === pkg) !== false)) {
               // BB-301: neither the app's package.json nor the nearest one above the file names it, and both were read.
               // BB-304: no command that installs it. A name that somebody made up can be anybody's package.
@@ -1494,7 +1623,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
                 : /(?:^|[@/-])(?:react(?!iv)|vue)/.test(pkg) ? 'Forma is not React: React or Vue component libraries do not work.'
                 : 'Correct the name. If it is a package that you know and want, install it.';
               const also = folder ? `; ${projectPath(folder, ctx)} is a folder of the app, and a path needs ./ or an alias` : '';
-              refuse({ ...words(`${pkg} is not installed, and ${shown('package.json')} does not name it${also}`), fix }, e, 'link');
+              give({ ...words(`${pkg} is not installed, and ${shown('package.json')} does not name it${also}`), fix }, e, 'link');
             }
             continue;
           }
@@ -1503,23 +1632,36 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             continue;
           }
         }
-        refuse(placed(e), e);
+        give({ ...placed(e), ...importFix(e.text, e.file, project, pageOf(e.file), config) }, e);
         continue;
       }
       // What is not resolved here is a pattern of files.
       const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
-      refuse({ ...placed(e), ...pictureFix(e.text, e.file) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      give({ ...placed(e), ...importFix(e.text, e.file, project, pageOf(e.file), config) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
-    for (const { from, errors } of inPackages.values()) {
+    for (const file of taken.serverWords ?? []) {
+      const read = readRegular(file, LINT_FILE_CAP);
+      const { at, stops } = (read.ok && serverWords(read.text, file)) || { at: [] };
+      const from = reach.get(file)?.from;
+      for (const place of at) atImport({ ...place, file, text: 'it holds a server function ("use server"), and server functions were removed' }, from, SERVER_FUNCTION);
+      // One that esbuild refuses too has that error alone.
+      if (stops && !refusedFiles.has(file)) atImport({ line: stops.line, column: stops.column, file, text: guardStops(stops.why) }, from);
+    }
+    for (const { code, from, errors, made } of atImports.values()) {
       const [first, ...more] = errors;
       const at = placeOfName(from.file, from.original) ?? { line: 0, column: 0 };
-      const shown = projectText(from.original);
-      const outsideRoot = !isInsideRel(path.relative(project.root, first.file));
-      // BB-177: no word of a file outside the app root is shown.
-      const reason = outsideRoot
-        ? 'it is in a package outside the app root, so the reason is not shown; forma verify build shows it'
-        : `${inWords(first)} (${projectPath(first.file, ctx)}${first.line > 0 ? `:${first.line}` : ''}${more.length > 0 ? `; ${more.length} more error${more.length === 1 ? '' : 's'} in its files` : ''})`;
-      refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(from.file), file: from.file, ...at, message: `${shown} cannot be bundled: ${reason}` }, first);
+      const server = code === SERVER_FUNCTION;
+      const where = `${projectPath(first.file, ctx)}${first.line > 0 ? `:${first.line}` : ''}`;
+      const others = more.length === 0 ? '' : `; ${more.length} more ${server ? '' : more.length === 1 ? 'error ' : 'errors '}in its files`;
+      // BB-177: no word of a file outside the app root is shown, and no path of it.
+      const reason = isInsideRel(path.relative(project.root, first.file))
+        ? `${inWords(first)} (${where}${others})`
+        : server ? first.text : 'it is in a package outside the app root, so the reason is not shown; forma verify build shows it';
+      const page = pageOf(from.file);
+      // A package's sheet that a page imports by its name, with a file that the build has no loader for.
+      const sheet = isSheet(from.original) && noLoaderFor(first.text) !== null;
+      const fix = made ? fixFor(page, config, TAKE_OUT) : server ? OTHER_PACKAGE : first.text.startsWith(GUARD) ? OTHER_VERSION : sheet ? fixFor(page, config) : undefined;
+      refuse({ layer: 'lint', code, strict: true, page, file: from.file, ...at, message: `${projectText(from.original)} cannot be bundled: ${reason}`, ...(fix ? { fix } : {}) }, first, server ? 'server' : 'other');
     }
 
     // What was left out because it is outside the app root, whatever kind of file it is (m2): named as the walk names it.
@@ -1537,7 +1679,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     // One line for one file: not one that the compiler layer has named.
     for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
 
-    for (const d of importedSheets(config, bundle, ctx)) add(d);
+    for (const d of importedSheets(config, bundle, ctx, leads)) add(d);
 
     // The files of the app's own that the bundle took.
     for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
@@ -1547,12 +1689,18 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         continue;
       }
       const page = pageOf(file);
-      if (analysis.parseError && !analysis.widened && !refusedFiles.has(file) && !unparsed.has(file)) {
+      const { at: directives, stops } = analysis.server ?? { at: [] };
+      const stopped = stops !== undefined && !refusedFiles.has(file);
+      if (analysis.parseError && !analysis.widened && !refusedFiles.has(file) && !unparsed.has(file) && !stopped) {
         unparsed.add(file);
         layer.unparsed.push({ page, file, ...analysis.parseError });
       }
-      for (const at of analysis.serverFunctions ?? []) {
+      for (const at of directives) {
         layer.refused.push({ d: { layer: 'lint', code: SERVER_FUNCTION, strict: true, page, file, ...at, message: SERVER_FUNCTION_MESSAGE }, kind: 'server', raw: SERVER_FUNCTION_MESSAGE, parsed: true });
+      }
+      if (stopped) {
+        const message = guardStops(stops.why);
+        layer.refused.push({ d: { layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file, line: stops.line, column: stops.column, message, fix: WITHOUT_WORDS }, kind: 'syntax', raw: message, parsed: true });
       }
       if (reactive) for (const f of analysis.findings) reactiveRead(page, file, f);
     }
@@ -1574,9 +1722,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         const under = path.dirname(file) + path.sep;
         d.page = walkPages.get(file) ?? [...walkPages].find(([other]) => other.startsWith(under))?.[1] ?? '';
       }
-      // What the passes found stands (m6), and the line says why there are no more.
-      layer.info.push(notBundledInfo(taken.lost ? lostWords(taken.lost) : 'esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
     }
+    // What the passes found stands (m6), and the line says why there are no more.
+    if (taken.inputs === null || taken.second === null) layer.info.push(notBundledInfo(taken.lost ? lostWords(taken.lost) : 'esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
   } else {
     const none = bundle?.bundled.kind === 'none' ? bundle.bundled : null;
     const why =
@@ -1629,40 +1777,152 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   return layer;
 }
 
-/**
- * CHECK-104: the imports by which the app's scripts lead to a style sheet, one
- * finding for each, by what @getforma/build 3.2.0 was seen to do in each mode.
- * It writes the sheets of a page to <page>.css, which no route links: an error
- * where that is an outfile of cssEntries, whose sheet is then lost, or where the
- * page is in a navigation group, at which the build stops; else a note. Not for
- * a sheet that cssEntries makes too, and not while one of them has a CHECK-001.
- */
-export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext): RawDiagnostic[] {
-  const found = new Map<string, RawDiagnostic>();
-  const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
-  // From 3.3 on the build links such a sheet on the routes of its page, under a name of its own (FORMA-650).
-  if (!made || bundled.kind !== 'bundle' || !bundled.second || buildIsFrom(path.dirname(config.file), '3.3')) return [];
-  const { inputs, sheets } = bundled.second;
-  const own = new Set(bundled.own);
-  for (const [i, { page, file: entry, server }] of entries.entries()) {
-    const written: Array<string | null> = sheets[i];
-    // The client of a navigation group is of no page.
-    const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
-    const lost = made.find(([outfile]) => outfile === `${page}.css`);
-    // Where the page imports all that the lost one is made of, its rules are there.
-    if (server || (!stops && lost?.slice(1).every((file) => written.includes(file))) || bundled.errors.some((e) => written.includes(e.file))) continue;
-    const error = stops ? ' into a navigation group: the build stops (BUILD-827)' : lost && `, which replaces ${projectText(`${page}.css`)} of cssEntries`;
-    const reach = reaches(inputs, [realOrNull(entry) ?? entry], own);
-    for (const { file, imports } of inputs) {
-      if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
-      for (const { file: to, original } of imports) {
-        // The sheet itself, or that of a package whose script imports one: each import of that package. For a note, one that cssEntries does not make.
-        const sheet = written.find((name) => (error || !made.flat().includes(name)) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
-        const key = `${file}\0${original}`;
-        if (!sheet || (!error && found.has(key))) continue;
-        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${error ?? ', which no route links'}` });
+/** A sheet that cssEntries makes, and the files that it has the rules of, by real path. */
+interface MadeSheet {
+  outfile: string;
+  tailwind: boolean;
+  /** Those that the entry names; null for one that build.ts computes. */
+  input: Array<string | null>;
+  /** Those that Tailwind takes: its file, and by an @import of one of them (BB-325, BB-328), with a name in quotes, as url(…) stays in the sheet as it is. */
+  taken: string[];
+}
+
+/** The most sheets that are read for what one Tailwind sheet takes. */
+const TAKEN_CAP = 200;
+
+const realPath = (file: string): string => realOrNull(file) ?? file;
+
+/** The sheets that cssEntries makes; undefined where their names were not read. */
+function madeSheets(config: BuildConfig, root: string, leads: AppImports): MadeSheet[] | undefined {
+  return config.cssEntries?.map(({ outfile, input, tailwind }) => {
+    // Tailwind takes the first file alone.
+    const files = (tailwind ? input.slice(0, 1) : input).map((name) => name && realPath(path.resolve(path.dirname(config.file), name)));
+    const sheet = tailwind ? files[0] : null;
+    if (!sheet) return { outfile, tailwind, input: files, taken: [] };
+    const taken = new Set([sheet]);
+    for (const file of taken) {
+      // One outside the app root is not read: nobody knows what it takes.
+      if (taken.size > TAKEN_CAP || !isInsideRel(path.relative(root, file))) return { outfile, tailwind, input: [sheet, null], taken: [...taken] };
+      for (const statement of cssHead(file)) {
+        const name = /^\s*@import\s+(["'])(.+?)\1/.exec(statement)?.[2];
+        const lead = name === undefined ? null : leads(path.dirname(file), name);
+        if (lead !== null && 'file' in lead) taken.add(realPath(lead.file));
       }
     }
+    return { outfile, tailwind, input: files, taken: [...taken] };
+  });
+}
+
+/** A CHECK-104; `unsure` where it says what may be, by what was not read of build.ts (BB-306): verify gives such a note as a line. */
+export type ImportedSheet = RawDiagnostic & { unsure?: true };
+
+/** What becomes of the style sheets that a page brings. */
+interface Brought {
+  /** 3: one is lost, or the build stops; 2: one may be lost, and what would say so was not read; 1: none is. */
+  level: 1 | 2 | 3;
+  /** What there is to say of a sheet, after its name; null where the page has its rules, or where nobody knows. */
+  about(sheet: string): string | null;
+}
+
+/**
+ * What becomes of the sheets that a page brings (`written`), by what
+ * @getforma/build 3.2.0 was seen to do in each mode. It writes them to
+ * <page>.css, which no route links: one is lost where that is an outfile of
+ * cssEntries, unless the page brings all that it is made of; and in a navigation
+ * group the build stops. Else a page has the rules of a sheet where one of
+ * cssEntries has them and a route of the page lists it (BB-307). Where cssEntries
+ * or codeSplitting was not read, or an input of the one that is replaced, nobody
+ * knows whether one is lost: `who` is the command that did not read it. Where only
+ * the input of a sheet by another name was not read, it may be this one (BB-323).
+ */
+function broughtBy(page: string, written: readonly string[], config: BuildConfig, made: readonly MadeSheet[] | undefined, who: string): Brought {
+  const { codeSplitting, linked } = config;
+  const shownPage = projectText(page);
+  if (inGroup(page, config)) return { level: 3, about: () => ' into a navigation group: the build stops (BUILD-827)' };
+  const mayTake = (outfile: string, why: string): Brought => ({ level: 2, about: () => `, which takes the place of ${projectText(outfile)} ${why} without running build.ts` });
+  if (!made && !codeSplitting) return mayTake(`${page}.css`, `if cssEntries makes one by that name; ${who} cannot read cssEntries`);
+  const same = codeSplitting ? undefined : made?.find(({ outfile }) => isPageSheet(config, outfile, page));
+  if (same && (same.tailwind || same.input.some((file) => file !== null && !written.includes(file)))) {
+    return codeSplitting === false ? { level: 3, about: () => `, which replaces ${projectText(same.outfile)} of cssEntries` } : mayTake(same.outfile, `of cssEntries if codeSplitting is off; ${who} cannot read codeSplitting`);
+  }
+  if (same?.input.includes(null)) return mayTake(same.outfile, `of cssEntries; ${who} cannot read the input of that one`);
+
+  // Nothing is lost: `same` has its rules, beside those of the page's other sheets.
+  /** The name of a sheet of cssEntries in the css list of a route. */
+  const nameOf = ({ outfile }: MadeSheet) => path.posix.basename(outfile, '.css');
+  /** Whether a route of the page lists it; where routes was not read, as if one does. */
+  const listed = (sheet: MadeSheet) => !linked || !!linked[page]?.includes(nameOf(sheet));
+  /** Whether one that is not read may have the rules of a sheet: of cssEntries as a whole too, with codeSplitting (BB-327). */
+  const open = !made || made.some((sheet) => sheet.input.includes(null) && listed(sheet));
+  const about = (sheet: string): string | null => {
+    const makers = madeOf(sheet, made);
+    if (same && listed(same)) {
+      const other = codeSplitting === false && linked && makers.find((maker) => maker !== same && listed(maker));
+      return other ? ` a second time: a route of ${shownPage} links it in ${projectText(other.outfile)}, and now in ${projectText(same.outfile)} too` : null;
+    }
+    if (open || makers.some(listed)) return null;
+    const [maker] = makers;
+    return maker ? `: cssEntries makes ${projectText(maker.outfile)} of it, and no route of ${shownPage} has ${named(nameOf(maker))} in its css list` : `, which no route ${same ? `of ${shownPage} ` : ''}links`;
+  };
+  return { level: 1, about };
+}
+
+/** Whether a page is in a navigation group: one of its pages, or its client, which is of no page. */
+const inGroup = (page: string, { navigationGroups }: BuildConfig): boolean => (page === '' ? navigationGroups.length > 0 : navigationGroups.some(({ owners }) => owners.includes(page)));
+
+/** The fix line of a sheet that an import of a page's own brings: `fix`, or else the code's own; with what a navigation group needs besides. */
+const fixFor = (page: string, config: BuildConfig, fix?: string): string | undefined => (inGroup(page, config) ? `${fix ?? SHEET_FIX} ${SAME_LISTS}` : fix);
+
+/** Whether esbuild has this name for a data: URL, which is no file. */
+const isDataUrl = (name: string): boolean => name.startsWith('<');
+
+/** The sheets of cssEntries that have the rules of a sheet, which an import may name in other letters than the disk does (BB-329). */
+function madeOf(sheet: string, made: readonly MadeSheet[] | undefined): MadeSheet[] {
+  const file = realPath(sheet);
+  return made?.filter(({ input, taken }) => input.includes(file) || taken.includes(file)) ?? [];
+}
+
+/**
+ * CHECK-104: the imports by which the app's scripts lead to a style sheet of
+ * which there is something to say (broughtBy), one finding for each: an error
+ * where a sheet is lost or the build stops, and else a note. Nothing while one of
+ * the page's sheets has a CHECK-001. Where a page may lose a sheet, that is always
+ * said: where no import leads to the one that takes its place, at the page's
+ * entry (BB-320).
+ */
+export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext, leads: AppImports, who = 'check'): ImportedSheet[] {
+  const found = new Map<string, ImportedSheet>();
+  const levels = new Map<string, number>();
+  if (bundled.kind !== 'bundle' || !bundled.second?.sheets.some((written) => written.length > 0)) return [];
+  // From 3.3 on the build links such a sheet on the routes of its page, under a name of its own (FORMA-650).
+  if (buildIsFrom(path.dirname(config.file), '3.3')) return [];
+  const { inputs, sheets } = bundled.second;
+  const own = new Set(bundled.own);
+  const made = madeSheets(config, ctx.root, leads);
+  for (const [i, { page, file: entry, server }] of entries.entries()) {
+    const written = sheets[i];
+    if (server || written.length === 0 || bundled.errors.some((e) => written.includes(e.file))) continue;
+    const { level, about } = broughtBy(page, written.map(realPath), config, made, who);
+    const reach = reaches(inputs, [realPath(entry)], own);
+    /** One finding for an import (`key`): that of the first page of which there is most to say. */
+    const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column'>, subject: string, sheet: string, fix?: string | false): void => {
+      if (level <= (levels.get(key) ?? 0)) return;
+      levels.set(key, level);
+      found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: level === 3, page, ...at, message: `${subject} brings ${isDataUrl(sheet) ? 'a style sheet' : `the style sheet ${projectPath(sheet, ctx)}`}${about(sheet)}`, ...(fix ? { fix } : {}), ...(level === 2 ? { unsure: true } : {}) });
+    };
+    let pointed = false;
+    for (const { file, imports } of inputs) {
+      if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
+      for (const { file: to, original, pattern } of imports) {
+        // The sheet itself, or that of a package whose script imports one: each import of that package.
+        const sheet = written.find((name) => (name === to || (!own.has(to) && reach.get(name)?.from?.original === original)) && about(name) !== null);
+        if (!sheet) continue;
+        pointed = true;
+        const fix = sheet !== to ? inGroup(page, config) && GROUP_WIDGET_FIX : fixFor(page, config, pattern ? PATTERN_FIX : madeOf(sheet, made).length > 0 ? TAKE_OUT : undefined);
+        say(`${file}\0${original}`, { file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }) }, isDataUrl(to) ? 'a data: URL' : `${pattern ? 'the pattern ' : ''}${named(original)}`, sheet, fix);
+      }
+    }
+    if (!pointed && level > 1) say(entry, { file: entry, line: 0, column: 0 }, 'the page', written[0]);
   }
   return [...found.values()];
 }

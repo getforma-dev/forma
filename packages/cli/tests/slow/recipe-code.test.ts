@@ -94,11 +94,11 @@ describe('recipe-code: add-island (BB-084)', () => {
     expect(r.exit).toBe(0);
   });
 
-  it('in the form the recipe gives for native-router, on that template\'s About page: no findings', async () => {
+  it('in the form the recipe gives for native-router, on that template\'s About page: no findings but the starter\'s own, the note on its router', async () => {
     seed(apps['native-router'], 'src/about/app.tsx', islandPageForNativeRouter(text));
     const r = await check(apps['native-router']);
-    expect(where(r.data)).toEqual([]);
-    expect(r.data).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
+    expect(where(r.data)).toEqual(['CHECK-105 admin/package.json:11']);
+    expect(r.data).toMatchObject({ ok: true, total: 1, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
     expect(r.exit).toBe(0);
   });
 

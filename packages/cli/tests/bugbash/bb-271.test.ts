@@ -11,7 +11,7 @@ import { makeCheckApp } from '../check-fixtures.js';
 import { tempDir, write } from '../fixtures.js';
 import { call, connect } from '../mcp-client.js';
 import { forma } from '../scaffold-app.js';
-import { stackApp, verify } from './r3-verify-app.js';
+import { CLI, stackApp, verify } from './r3-verify-app.js';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -62,7 +62,7 @@ describe('BB-271: a lockfile without the esbuild program of this machine', () =>
   it('forma verify build', async () => {
     const root = lock(stackApp(`console.error('Error: The package "${HERE}" could not be found, and is needed by esbuild.'); process.exitCode = 1;`), [OTHER]);
     const { data } = await verify(root, 'build');
-    expect(data.next).toEqual([`cd admin && ${LINE}`, 'cd admin && npx --offline --no-install @getforma/cli verify build']);
+    expect(data.next).toEqual([`cd admin && ${LINE}`, `npx -y @getforma/cli@${CLI} verify build`]);
     expect(data.diagnostics).toMatchObject([{ code: 'CLI-003', message: expect.stringContaining(CAUSE) }]);
   }, 60_000);
 });

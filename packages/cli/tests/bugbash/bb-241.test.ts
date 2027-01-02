@@ -9,7 +9,7 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CODES } from '../../src/core/codes.js';
-import { STACK_APP_LINE } from '../../src/core/project.js';
+import { stackAppLine } from '../../src/core/project.js';
 import { install, makeStack, makeTsOnly, tempDir, write } from '../fixtures.js';
 import { forma } from '../scaffold-app.js';
 import { installCli } from './r3-fixtures.js';
@@ -96,10 +96,10 @@ describe('BB-241: CLI-015 in an app without the CLI', () => {
     });
   });
 
-  it('guard: one line, as before, in an app that has the CLI and in none; in a TypeScript-only app, which has no admin/, the way to a Stack app (BB-296)', async () => {
+  it('guard: one line, as before, in an app that has the CLI; in no app (BB-331) and in a TypeScript-only one, which has no admin/ (BB-296), the way to a Stack app', async () => {
     const root = makeStack(tempDir());
     installCli(root);
-    for (const cwd of [root, tempDir()]) expect(await refused(cwd)).toEqual([LAUNCH]);
-    expect(await refused(makeTsOnly(tempDir()))).toEqual([STACK_APP_LINE]);
+    expect(await refused(root)).toEqual([LAUNCH]);
+    for (const cwd of [tempDir(), makeTsOnly(tempDir())]) expect(await refused(cwd)).toEqual([stackAppLine()]);
   });
 });

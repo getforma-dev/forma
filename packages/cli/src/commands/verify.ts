@@ -40,7 +40,8 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE, esbuildColumn, sourceLine, withMessageFix } from '../core/compiler.js';
-import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { appImports } from '../core/app-imports.js';
+import { callsInfo, givenInfo, mayReplaceSheet, pagesUnread, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   blankRoutesForUnroutedPages,
@@ -90,8 +91,9 @@ import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
 import { ADMIN_LINKED_NEXT } from '../core/install-links.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
+import { linkedPackages } from '../core/linked-packages.js';
 import { importedSheets, LINT_CATALOGUE } from '../core/lint.js';
-import { CONFIG_FILE_CAP, findProject, linkNote, notReadReason, npxLine, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
+import { againLine, CONFIG_FILE_CAP, findProject, linkNote, notReadReason, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
@@ -113,10 +115,11 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
+import { oldRouter } from '../core/router-release.js';
 import { embedDirs, embedReport, readInPart, routeRegistered, scanRust, type RustScan } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
-import { assertVersionsMatch, babelMisread, fileAbove, readVersions } from '../core/versions.js';
+import { assertVersionsMatch, babelMisread, fileAbove, lostPackage, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { runToolchain } from '../core/toolchain.js';
 import { pagesBundle, rootAliases } from './check.js';
@@ -450,7 +453,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, none ships beside node, and PATH has none', [
       // npx ships with npm: its line runs once there is one.
       'Install the npm that ships with Node.js, or put the one you have on PATH',
-      npxLine(project, cwd, `verify ${level}`),
+      againLine(project, cwd, `verify ${level}`),
     ]);
   }
   // Taken before the script runs: what it leaves is compared with this.
@@ -489,11 +492,21 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       const install = reinstallLine(project.npmDir, { project, cwd }, env);
       if (install.cause !== '') {
         st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${install.says(`run ${install.run}${install.why}`)}`));
-        st.next.push(install.next, npxLine(project, cwd, `verify ${level}`));
+        st.next.push(install.next, againLine(project, cwd, `verify ${level}`));
         return false;
       }
       st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${projectText(program)}`));
       st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project), restoreCommand(project.npmDir, env).line));
+      return false;
+    }
+    // FORMA-684: @getforma/compiler or @getforma/build cannot load, so the build never began.
+    const lost = lostPackage(project.npmDir, env);
+    if (lost) {
+      st.steps.build = 'failed';
+      const install = reinstallLine(project.npmDir, { project, cwd }, env, true, lost.command);
+      const fix = lost.command === undefined ? {} : { fix: 'Run the next line: npm install and npm ci do not help here.' };
+      st.diagnostics.push(cliFinding('CLI-003', 'build', `${lost.why}; ${install.says(`run ${install.run}${install.why}`)}`, fix));
+      st.next.push(install.next, againLine(project, cwd, `verify ${level}`));
       return false;
     }
     const npmFailed = npmEnvironmentFailure(r.stderr);
@@ -506,7 +519,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     }
   }
   // BB-121: a Babel the compiler misreads makes its refusals false, so one finding of ours stands in their place.
-  const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`) : null;
+  const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`, cwd) : null;
   if (misread !== null) {
     findings.splice(0, findings.length, cliFinding('CLI-001', 'build', misread.message));
     st.next.push(misread.next);
@@ -572,16 +585,25 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
  * After a build that passed: whether the app's own style sheets are still there
  * (CHECK-104, BB-297). The build writes the one that a page imports over the one
  * of cssEntries without a word, so check's own bundle of the pages is asked; only
- * where a page and a sheet of cssEntries share a name, which takes esbuild's start
- * and some milliseconds. Where check would refuse (esbuild is a link to another
- * folder), nothing is said of a build that passed.
+ * where a page and a sheet of cssEntries share a name, or may (BB-306), which
+ * takes esbuild's start and some milliseconds. What verify cannot read of
+ * build.ts is one line, and no finding: a sheet may be lost, or none. Where check
+ * would refuse (esbuild is a link to another folder), nothing is said of a build
+ * that passed.
  */
 async function sheetsLevel(project: Project, config: BuildConfig | null, st: RunState): Promise<boolean> {
-  if (!config?.cssEntries?.some(([outfile]) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
+  // Nothing can be lost where cssEntries makes nothing, or no page's file has such a name.
+  if (!config || config.cssEntries?.length === 0 || config.codeSplitting) return true;
+  const unread = pagesUnread(config);
+  if (unread.length > 0) st.info.push(`build.ts: ${unread.join(', ')} is not a literal verify can read without running build.ts; the style sheets that the pages import were not checked (CHECK-104)`);
+  if (!mayReplaceSheet(config)) return true;
   const toolchain = runToolchain();
-  const lost = await pagesBundle(project, config, project, toolchain)
-    .then((bundle) => importedSheets(config, bundle, project).filter((d) => d.strict), () => [])
+  const found = await pagesBundle(project, config, project, toolchain)
+    .then((bundle) => importedSheets(config, bundle, project, appImports(project.root, linkedPackages(project)), 'verify'), () => [])
     .finally(() => toolchain.close());
+  const [maybe, ...more] = found.filter((d) => d.unsure);
+  if (maybe) st.info.push(`${projectPath(maybe.file, project)}${maybe.line > 0 ? `:${maybe.line}` : ''}: ${maybe.message}${more.length > 0 ? `; ${more.length} more such import${more.length === 1 ? '' : 's'}` : ''}`);
+  const lost = found.filter((d) => d.strict);
   st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
   if (lost.length > 0) st.steps.dist = 'failed';
   return lost.length === 0;
@@ -1278,7 +1300,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const server = level === 'full' ? serverNear(project) : null;
-    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
+    const router = oldRouter(project, report, ctx.cwd);
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(router ? [router.line] : []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
     // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
     if (config?.outputUnknown) {
       const why =

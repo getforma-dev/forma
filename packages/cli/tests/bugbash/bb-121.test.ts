@@ -16,8 +16,8 @@ import { install, makeTsOnly, tempDir, write } from '../fixtures.js';
 import { checkBin, installCli, mcpChild } from './r3-fixtures.js';
 import { CLI, MANIFEST, stackApp, tsOnlyApp, verify, WRITES_MANIFEST } from './r3-verify-app.js';
 
-const NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
-const says = (version: string, rest: string) => `@babel/traverse ${version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); run the next line in ${rest}`;
+const NEXT = 'cd admin && npm install --save-dev --save-exact @babel/traverse@7.29.15';
+const says = (version: string, rest: string) => `@babel/traverse ${version} does not work with @getforma/compiler 3.2.0: it refuses pages that are right (BUILD-611); run the next line${rest}`;
 const PAGE = "import { mount } from '@getforma/core';\n";
 const REFUSED = `${PAGE}// throw: BUILD-611 3 7 the core mount import must be called directly\n`;
 
@@ -52,7 +52,7 @@ describe('BB-121: check, with a Babel the compiler misreads', () => {
     const { root } = checkApp(version);
     const err = (await check(root)) as CliRefusal;
     expect([err.code, err.exit]).toEqual(['CLI-001', 3]);
-    expect(err.message).toBe(says(version, 'admin/, then forma check again'));
+    expect(err.message).toBe(says(version, ', then forma check again'));
     expect(err.message.length).toBeLessThan(MESSAGE_CAP);
     expect(err.next).toEqual([NEXT]);
     const bin = checkBin(root);
@@ -97,7 +97,7 @@ describe('BB-121: check, with a Babel the compiler misreads', () => {
     write(path.join(root, 'src', 'home', 'app.tsx'), REFUSED);
     write(path.join(root, 'src', 'about', 'app.tsx'), PAGE);
     babel(root, '7.29.18');
-    expect(((await check(root)) as CliRefusal).message).toBe(says('7.29.18', 'the app root, then forma check again'));
+    expect(((await check(root)) as CliRefusal).message).toBe(says('7.29.18', ' in the app root, then forma check again'));
   });
 
   it('forma mcp: the same, and the check after the next line answers in the same session', async () => {
@@ -113,7 +113,7 @@ describe('BB-121: check, with a Babel the compiler misreads', () => {
       for (let i = 0; i < 2; i++) {
         const refused = await session.call('check', { noTypes: true });
         expect(refused.isError).toBe(true);
-        expect(refused.structuredContent).toMatchObject({ code: 'CLI-001', message: says('7.29.18', 'admin/, then forma check again'), next: [NEXT] });
+        expect(refused.structuredContent).toMatchObject({ code: 'CLI-001', message: says('7.29.18', ', then forma check again'), next: [NEXT] });
       }
       babel(admin, '7.29.15');
       write(path.join(modules, ...HOISTED, 'index.js'), "module.exports = '';\n");
@@ -153,9 +153,9 @@ function pnpm(npmDir: string, version: string, lockDir = npmDir): void {
 
 describe('BB-121: an app installed with pnpm or yarn, which do not read package-lock.json', () => {
   const PNPM_NEXT =
-    "Add overrides: { '@babel/traverse': 7.29.15 } to the workspace's pnpm-workspace.yaml (in no pnpm workspace: to one beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile (pnpm 10.6 or later)";
-  const YARN_NEXT = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
-  const follow = (rest: string) => says('7.29.18', rest).replace('run the next line', 'follow the next line');
+    "Add overrides: { '@babel/traverse': 7.29.15 } to the workspace's pnpm-workspace.yaml (in no pnpm workspace: to one beside package.json; make the file if there is none), then run pnpm install --no-frozen-lockfile in admin/ (pnpm 10.6 or later)";
+  const YARN_NEXT = 'cd admin && npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
+  const follow = (rest: string) => says('7.29.18', ` in ${rest}`).replace('run the next line', 'follow the next line');
   const pnpmApp = (version: string) => {
     const root = makeCheckApp(tempDir(), { home: REFUSED });
     pnpm(path.join(root, 'admin'), version);
@@ -203,7 +203,7 @@ describe('BB-121: an app installed with pnpm or yarn, which do not read package-
     const { root, admin } = checkApp('7.29.18');
     write(path.join(admin, 'yarn.lock'), '# yarn lockfile v1\n');
     const err = (await check(root)) as CliRefusal;
-    expect(err.message).toBe(says('7.29.18', 'admin/, then forma check again'));
+    expect(err.message).toBe(says('7.29.18', ', then forma check again'));
     expect(err.next).toEqual([YARN_NEXT]);
   });
 
@@ -230,7 +230,7 @@ describe('BB-121: verify, with a Babel the compiler misreads', () => {
     const root = stackApp(BUILD_FAILS);
     babel(path.join(root, 'admin'), '7.29.18');
     const r = await verify(root, level);
-    expect(r.data.diagnostics.map((d) => [d.layer, d.code, d.severity, d.message])).toEqual([['build', 'CLI-001', 'error', says('7.29.18', `admin/, then forma verify ${level} again`)]]);
+    expect(r.data.diagnostics.map((d) => [d.layer, d.code, d.severity, d.message])).toEqual([['build', 'CLI-001', 'error', says('7.29.18', `, then forma verify ${level} again`)]]);
     expect(r.data.diagnostics[0].title).toBe('Version mismatch');
     expect(r.data.diagnostics[0].fix).toBeTruthy();
     expect(r.data.next).toEqual([NEXT]);
@@ -243,7 +243,7 @@ describe('BB-121: verify, with a Babel the compiler misreads', () => {
     install(root, { compiler: '3.2.0' });
     babel(root, '7.29.18');
     const r = await verify(root, 'build');
-    expect(r.data.diagnostics.map((d) => d.message)).toEqual([says('7.29.18', 'the app root, then forma verify build again')]);
+    expect(r.data.diagnostics.map((d) => d.message)).toEqual([says('7.29.18', ' in the app root, then forma verify build again')]);
   }, 60_000);
 
   it.each([
@@ -264,7 +264,7 @@ describe('BB-121: info, with a Babel the compiler misreads', () => {
     const { root, admin } = checkApp('7.29.18');
     const data = await info(root);
     expect(data.match).toBe(true);
-    expect(data.info?.filter((line) => line.includes('@babel/'))).toEqual([says('7.29.18', 'admin/')]);
+    expect(data.info?.filter((line) => line.includes('@babel/'))).toEqual([says('7.29.18', '')]);
     expect(data.next).toEqual([NEXT]);
     expect(infoText(data)).toContain(`\nnext: ${NEXT}`);
     // Before the SSR build line of a page the last build left in browser mode (CLI-007).
