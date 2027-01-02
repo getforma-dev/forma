@@ -254,9 +254,9 @@ How many of you
 └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘
 ```
 
-This is the form while it is empty. Each rule that does not hold yet shows its sentence as a hint, which comes when the
-script of the page runs, and the button is dashed and says why. When every rule holds, the sentences are gone, and the
-button has the colour of your page's accent.
+This is the form while it is empty. Each rule that does not hold yet shows its sentence as a hint, and the button is
+dashed and says why. All of it is in the first HTML. When every rule holds, the sentences are gone, and the button has
+the colour of your page's accent.
 
 The box is the `Card`. The colours, the corners and the font are your page's: the
 [quickstart](quickstart.md#4-a-colour) changes one. `Check` is of `forma_a2ui::typed`, `Entered` of

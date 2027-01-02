@@ -104,6 +104,9 @@ pub(super) struct Compiled {
     /// The text settings that are read as Markdown, each with the slots that the view shows it in: `markdown` of the
     /// notes. Empty for a page that shows the texts as they are written.
     pub(super) markdown: Vec<(String, Vec<u16>)>,
+    /// The values that are first what the checks say while a setting holds nothing, each with that setting: `missing` of
+    /// the notes.
+    pub(super) missing: Vec<(String, String)>,
     /// Its children stand where HTML takes no block: `phrasing` of the notes.
     pub(super) phrasing: bool,
 }
@@ -290,6 +293,7 @@ fn compiled(
         );
     }
     let shape = shape(document, schema, own_keys, notes)?;
+    let missing = missing(&shape, notes)?;
     let slots = declared(&module, &shape, notes)?;
 
     let unreadable = |error| format!("its view cannot be read. {error}");
@@ -367,6 +371,7 @@ fn compiled(
         root,
         control,
         markdown,
+        missing,
         phrasing: notes.get("phrasing") == Some(&Value::Bool(true)),
     })
 }
@@ -455,6 +460,33 @@ fn markdown(
             ));
         }
         found.push((name.to_owned(), slots));
+    }
+    Ok(found)
+}
+
+/// The derived values whose first value is `{"missing": setting}`, each with the setting.
+fn missing(shape: &Shape, notes: &Value) -> Result<Vec<(String, String)>, String> {
+    let derive = notes.get("derive").and_then(Value::as_object);
+    let mut found = Vec::new();
+    for (target, rule) in derive.into_iter().flatten() {
+        let Some(setting) = rule.pointer("/inPage/missing") else {
+            continue;
+        };
+        let setting = setting.as_str().unwrap_or_default();
+        let is_value = shape.settings.iter().any(|each| {
+            each.named.name == setting
+                && each.source != Source::Action
+                && !matches!(
+                    each.named.kind,
+                    Declared::Child { .. } | Declared::Object(_)
+                )
+        });
+        if !shape.checks || !is_value || target.contains('.') {
+            return Err(format!(
+                "the notes say that {target:?} is what a check says while {setting:?} is missing. That takes a component with checks, a setting of it that holds a value and is no object, and no row of a list"
+            ));
+        }
+        found.push((target.clone(), setting.to_owned()));
     }
     Ok(found)
 }

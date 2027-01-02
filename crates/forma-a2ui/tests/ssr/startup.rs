@@ -340,3 +340,40 @@ fn a_setting_that_can_hold_any_value_needs_a_component_that_the_page_draws() {
         "Trend: \"points\" can hold any value or one of several shapes, so a view cannot draw it"
     );
 }
+
+#[test]
+fn a_note_on_a_missing_value_that_no_check_can_say_is_refused_at_startup() {
+    let refused = |component: &str, value: &str, setting: Value| {
+        let mut document = basic_document();
+        if setting == "range" {
+            // No component of the Basic Catalog has checks and an object.
+            document["components"][component]["properties"]["range"] =
+                json!({ "type": "object", "properties": { "length": { "type": "number" } } });
+        }
+        let catalog = Arc::new(Catalog::from_json(&document).expect("a catalog"));
+        let (mut notes, modules) = built(catalog.id());
+        notes[component]["derive"][value] = json!({ "inPage": { "missing": setting } });
+        refusal(Views::new(catalog, &notes, modules))
+    };
+    let needs = "That takes a component with checks, a setting of it that holds a value and is no object, and no row of a list";
+    assert_eq!(
+        refused("TextField", "quiet", json!("valeu")),
+        format!("TextField: the notes say that \"quiet\" is what a check says while \"valeu\" is missing. {needs}")
+    );
+    // A picture takes no checks, a row has none of its own, and a list is no name.
+    for (component, value, setting) in [
+        ("Image", "alt", json!("url")),
+        ("ChoicePicker", "options.hidden", json!("value")),
+        ("TextField", "quiet", json!(["value"])),
+        // A state is no setting: no agent gives it.
+        ("TextField", "quiet", json!("stage")),
+        // Nobody could say when an object holds nothing.
+        ("Slider", "quiet", json!("range")),
+    ] {
+        let said = refused(component, value, setting);
+        assert!(
+            said.contains(&format!("{value:?} is what a check says")) && said.ends_with(needs),
+            "{said}"
+        );
+    }
+}

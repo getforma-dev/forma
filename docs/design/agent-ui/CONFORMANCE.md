@@ -151,13 +151,15 @@ Each must find no difference:
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
 | The gallery of Forma Data | 33 | 33 | 33 | 33 | 33 |
 | Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
+| Fields that a rule asks something of | 38 | 38 | 38 | 38 | 38 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 721 | 710 | 710 | 710 | 710 |
+| All | 759 | 748 | 748 | 748 | 748 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
+- **Fields that a rule asks something of** (FORMA-681) are each kind of field with a rule that fails or holds, for an empty value and for one that the data has, in rows, in a closed dialog and in another language, and a field of an application's own. A test reads the sentence under each with scripts off, and that the page writes none over it, but where a rule or the value itself is late.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 763 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
 - **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,404 faults in all.
@@ -168,6 +170,7 @@ Each must find no difference:
 | Left out | Decided by |
 |---|---|
 | What a late function gives, and the sentence of a check rule that reaches one | [SSR.md](SSR.md) section 3 |
+| The place of the sentence under a field whose own value is late: the field counts as empty until the page has the value, and then the sentence is said in the line of an error | [SSR.md](SSR.md) section 3, D89 in [ARCHITECTURE.md](ARCHITECTURE.md) |
 | A value that only the page works out (`inPage`) | [DEFINITION.md](DEFINITION.md) sections 8 and 9 |
 | The mark on every option but the first that the data chooses, where one can be chosen. The server marks each, so a browser shows the last one until the page takes over, and with scripts off | [DEFINITION.md](DEFINITION.md) section 9, ChoicePicker |
 | What only a page knows, such as whether a picture is there, and the words of the package | [SSR.md](SSR.md) section 2 |
@@ -188,43 +191,42 @@ Each must find no difference:
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 286 | 279 | `aria-describedby`, `aria-description`, a text |
 | Card | 127 | 127 | Nothing |
-| CheckBox | 17 | 14 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
-| ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-label`, `aria-labelledby`, `checked`, `id`, a text |
-| Column | 368 | 368 | Nothing |
-| DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
+| CheckBox | 23 | 20 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| ChoicePicker | 30 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-label`, `aria-labelledby`, `checked`, `id`, a text |
+| Column | 370 | 370 | Nothing |
+| DateTimeInput | 19 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
 | Figure | 26 | 0 | `data-direction`, `data-tone`, `dir`, `lang`, a text |
 | Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
-| List | 19 | 19 | Nothing |
-| Modal | 14 | 8 | `role`, `tabindex` |
+| List | 20 | 20 | Nothing |
+| Modal | 15 | 8 | `role`, `tabindex` |
 | Panels | 2 | 2 | Nothing |
 | PeriodPicker | 1 | 1 | Nothing |
 | Photo | 2 | 1 | `alt` |
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
+| Question | 3 | 2 | `value`, a text |
 | Reference | 1 | 1 | Nothing |
 | Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
-| Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
+| Slider | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
 | SummaryTable | 1 | 1 | Nothing |
 | Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 1154 | 1118 | a text |
-| TextField | 40 | 29 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| Text | 1155 | 1119 | a text |
+| TextField | 62 | 53 | `aria-describedby`, `aria-description`, `aria-invalid`, `value`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 
-**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 151 have all their words. When the page takes over, nothing moves in 172 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
+**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 154 have all their words. When the page takes over, nothing moves in 174 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
 
 | Screen | Layout shift | Why |
 |---|---|---|
-| `example-advanced-form-validator` | 0.0276 | a late value; a value that only the page works out |
-| `example-login-form` | 0.0087 | a value that only the page works out |
-| `form-default` | 0.0083 | a value that only the page works out |
+| `example-advanced-form-validator` | 0.0068 | a late value; a value that only the page works out |
 | `example-live-invitation-builder` | 0.0032 | a value that only the page works out; a late value; what only a page knows, and the words of the package |
 | `example-account-balance` | 0.0018 | a late value |
 | `example-product-card` | 0.0012 | a late value; what only a page knows, and the words of the package |

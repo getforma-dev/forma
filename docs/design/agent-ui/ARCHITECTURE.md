@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D88, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D89, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1977,7 +1977,7 @@ What `Validator` gives for a refused message:
 | `eval/functions.rs`, `eval/checks.rs` | Who may call and with what, and the nine functions; `evaluate_checks` |
 | `eval/template.rs`, `eval/pattern.rs` | The parts of a `${...}` template; the match of `regex` |
 | `eval/value.rs` | `Resolved`, and the text, the truth and the number of a value as JavaScript has them |
-| `eval/view.rs` | `fit`: a value in its declared type. `derive`: keys, states, `keyIn`, `when` and the first value of `inPage` |
+| `eval/view.rs` | `fit`: a value in its declared type. `derive`: keys, states, `keyIn`, `when` and the first value of `inPage`. One that is `missing` is worked out with the checks, in `ssr/draw.rs` (D89) |
 | `eval/budget.rs` | What one drawing and one binding may spend |
 
 - **What holds the two together** is `spec/agent-ui/corpus/expressions/`: cases written by hand, 21,000 random expressions, 25,000 patterns each against a value, and random props of a view. The page's answers are recorded, and what each expression cost is part of its answer. So the caps end the same expression on both sides.
@@ -2695,7 +2695,7 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **A choice is judged at once, a slider when the hand lets go and at each key** | A choice is whole. That the hand let go is the `pointerup` as well as the `change`, which WebKit does not send under a finger. A screen reader chooses without the focus, and Safari gives no focus to what the mouse presses, so to wait for the focus to go is to wait forever | To wait until the focus has left the group: another behaviour in Safari than elsewhere |
 | **Another value of the agent's takes back that a person was there**, and the same value again does not. The state `stage` says with one number what the person did and which value it is about: the renderer counts the values of a field that has rules (`@value` in `renderer/compiled.ts`), and a handler writes the value and the stage in one `batch` | An empty text looks the same whoever wrote it, and the mark never comes and goes in between | A flag while a person's value is written: 46 bytes more for a second field on the same data, and a member of `WritableBinding` that everybody sees. To compare with the value that they left: one that comes, goes and comes back is the agent's |
 | **A press on an option does not leave the field**, though it takes the focus away for as long as the button is down. Who is in the field gets the focus at once on the option that they press, so the field is left when they go, also if they let go beside it. A slider needs the press for itself, and there what the press takes away is not held against them. A press on the legend, or on the sentence under the field, leaves it as one outside does | Else a person who goes from the filter to an option with the mouse is told of a mistake in the middle of it | To wait for some time after the focus has gone. To forget at each press that they were there: who then went on without choosing was told nothing |
-| **The server writes no mark and no sentence under a field.** `wrong`, `problem`, `advice` and `quiet` are `inPage` in all five | One source for both sides, and a server knows nothing of the person | The sentence in the first HTML by a third rule of a declaration: [DEFINITION.md](DEFINITION.md) section 8 has two, and what it saves is one line that comes with the script |
+| **The server writes no mark.** `wrong`, `problem`, `advice` and `quiet` are `inPage` in all five. Since D89 it writes what the checks say of an empty field, and no other sentence under a field | One source for both sides, and a server knows nothing of the person | |
 
 - It costs 35 bytes gzip of the page with every component. The five fields share one rule and one piece of markup for their sentences (`basic/notes.ts`), and a check that only speaks in a build for development, whether a value fits its type, is no longer made in a page.
 - The forms for an agent's questions keep their own rule: nothing is wrong before the press that sends, and then each field with something wrong is marked, also one that nobody touched. A field with options holds `""` from the start, which no option is called: so it is not empty, and the mark comes with the rule that fails.
@@ -2768,6 +2768,23 @@ Only a page that still has the answer sends it again. A person who says yes and 
 - **An application's own `fetch`, or a service worker**, that follows by itself, makes a request of its own or throws for an answer that is not `ok` works as it did, and the person then reads "The assistant did not get that. Try again." for a redirect to another origin. `fetch(event.request)` hands it on.
 - **Bytes**: 61 more, found in the client: a page with `text()`, `steps()` and `activities()` has 9,898 of its 9,900.
 - Cost if wrong: one more request after a network that failed, which a limit on requests counts. Taking it back is the inside of one `catch` in `transport.ts`.
+
+### 9.23 What the checks say of an empty field, in the first HTML (FORMA-681)
+
+**D89. The first HTML has the sentence of the first check that fails under each empty field, and the page that takes it over finds the one that it would write, but where the value is late.** The hint of D84 came with the script, so a person without scripts did not read what a field asks for, and for everybody else the line came a moment later and moved what stands under it.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **A server writes it under every field that holds nothing, whatever the check looks at**: a value that is required, a pattern, a length, or something elsewhere in the data | For an empty field nobody has to know what a person did there: the hint is right from the start. And the server works the sentence out in any case, as it does for a Button | Only the sentence of a call of `required`, or of a check that has the field's own path as its condition. Both sides then need a second question about each check, which costs bytes in the page and has to be answered alike, and the hint of an address or of a pattern would still come late |
+| **A field that holds something has no sentence until the page runs.** To hold nothing is `""`, an empty list, `false` or no value, and 0 is a number | The page judges such a value as if the person had left it: it marks the field and has the sentence read out | |
+| **A value that is late counts as nothing until the page has it** ([SSR.md](SSR.md) section 3): what `formatDate` gives, or a function of an application's own. The sentence of a check that fails on something else is in the first HTML then. When the value comes, the page says it as of a value: it empties that line, writes the sentence in the line of an error and marks the field | Until then the field looks empty and both sides read it as empty. The sentence is true before and after, and only its line changes | No sentence under such a field. Both sides would have to tell a late value from none, and a person without scripts would not read what is true |
+| **Of two checks the first that fails is said, on both sides.** One that only the page can work out is passed over by both | The page says one sentence, and the line must not change when the page takes over | |
+| **A declaration says it as the first value of a function: `inPage(missing('value'))`** | The line changes when a person enters something, so it takes a function in any case, and what was absent was only its first value. Any catalog can say it for its own fields, under any name | A third rule beside `keyIn` and `when`: it could only say what stands there before a person does anything, and would then be wrong |
+| **The page works the sentence out again while it takes over**, and does not believe the HTML | Core compares each text, and refuses a surface with another one. A page that took the sentence from the HTML would have no comparison left | |
+| **`missing` names no object**: the generator refuses it, and `Views::new` too | Nobody could say when an object holds nothing, and the two sides must not answer that differently | To count an object without members as nothing, on both sides: code for a field that nobody has |
+
+- The sentence stands in the line that is no live region, so nothing is read out when the page takes over, and `aria-describedby` names it already.
+- Cost if wrong: where a check that only the page can work out comes first and fails too, its sentence takes the place of the one that was there, as on a Button ([SSR.md](SSR.md) section 3). And an empty field with a pattern now needs the file that reads one before the page takes over, as such a Button does: `hydrateWhenReady` waits for it, and `hydrateSurfaces` alone draws the surface again ([SSR.md](SSR.md) section 4.2).
 
 ## 10. Seams for tickets that own no module above
 

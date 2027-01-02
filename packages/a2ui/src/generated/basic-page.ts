@@ -116,7 +116,7 @@ export const parts: CatalogParts = {
         secret: props => props.variant === 'longText' ? false : props.variant === 'number' ? false : props.variant === 'shortText' ? false : true,
         keyboard: props => props.variant === 'longText' ? 'text' : props.variant === 'number' ? 'decimal' : props.variant === 'shortText' ? 'text' : 'text',
       },
-      first: { wrong: false, problem: '', advice: '', quiet: '' },
+      first: { wrong: false, problem: '', advice: '', quiet: { missing: 'value' } },
       later: textFieldDerive,
     }),
     CheckBox: /* @__PURE__ */ componentParts<CheckBoxProps>({
@@ -124,7 +124,7 @@ export const parts: CatalogParts = {
       draw: CheckBox,
       on: checkBoxOn,
       state: { stage: 0 },
-      first: { wrong: false, problem: '', advice: '', quiet: '' },
+      first: { wrong: false, problem: '', advice: '', quiet: { missing: 'value' } },
       later: checkBoxDerive,
     }),
     ChoicePicker: /* @__PURE__ */ componentParts<ChoicePickerProps>({
@@ -140,7 +140,7 @@ export const parts: CatalogParts = {
         type: props => props.variant === 'multipleSelection' ? 'checkbox' : 'radio',
         role: props => props.variant === 'multipleSelection' ? 'group' : 'radiogroup',
       },
-      first: { wrong: false, problem: '', advice: '', quiet: '', group: '', picked: '', 'options.spare': false, 'options.hidden': false },
+      first: { wrong: false, problem: '', advice: '', quiet: { missing: 'value' }, group: '', picked: '', 'options.spare': false, 'options.hidden': false },
       later: choicePickerDerive,
     }),
     Slider: /* @__PURE__ */ componentParts<SliderProps>({
@@ -149,7 +149,7 @@ export const parts: CatalogParts = {
       on: sliderOn,
       defaults: { min: 0 },
       state: { stage: 0 },
-      first: { wrong: false, problem: '', advice: '', quiet: '', step: 'any', empty: false, said: '' },
+      first: { wrong: false, problem: '', advice: '', quiet: { missing: 'value' }, step: 'any', empty: false, said: '' },
       later: sliderDerive,
     }),
     DateTimeInput: /* @__PURE__ */ componentParts<DateTimeInputProps>({
@@ -160,7 +160,7 @@ export const parts: CatalogParts = {
       derive: {
         type: props => props.enableDate ? (props.enableTime ? 'datetime-local' : 'date') : (props.enableTime ? 'time' : 'date'),
       },
-      first: { shown: '', earliest: '', latest: '', wrong: false, problem: '', advice: '', quiet: '' },
+      first: { shown: '', earliest: '', latest: '', wrong: false, problem: '', advice: '', quiet: { missing: 'value' } },
       later: dateTimeInputDerive,
     }),
   },

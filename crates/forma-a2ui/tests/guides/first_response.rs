@@ -276,8 +276,9 @@ async fn what_only_a_browser_knows_is_left_empty_and_the_block_says_what_the_ser
     assert_eq!(block["messages"][0]["createSurface"]["dataModel"]["at"], "2027-03-06T18:30:00Z");
     // So the line gets its text only when the script runs, and what stands under it moves. The guide says so.
     let guide = GUIDE.split_whitespace().collect::<Vec<_>>().join(" ");
-    let says = "A line that the server left empty, such as a date or the hint under a field, gets its text when the \
-                script runs, and what stands under it moves down.";
+    let says =
+        "A line that the server left empty, such as a date, gets its text when the script runs, and what stands \
+                under it moves down.";
     assert!(guide.contains(says), "{says}");
     // What both sides have to say the same stands in the block, and the page compares it with its own.
     let said = |block: &Value| (block["locale"].clone(), block["timeZone"].clone(), block["mediaOrigins"].clone());

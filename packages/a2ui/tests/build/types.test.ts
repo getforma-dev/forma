@@ -41,7 +41,7 @@ it('the example catalog, its views and its generated page pass the compiler', ()
 }, 60_000);
 
 it('so do the controls, with children in rows, addresses and values of every type', () => {
-  const views = ['Entry', 'Amount', 'Sections', 'Panels', 'Popup', 'Photo', 'Sheet'].map(name => `${name}.tsx`);
+  const views = ['Entry', 'Question', 'Amount', 'Sections', 'Panels', 'Popup', 'Photo', 'Sheet'].map(name => `${name}.tsx`);
   expect(said([], ['catalog.ts', 'generated/page.ts', ...views].map(file => join(CONTROLS, file)))).toEqual([]);
 }, 60_000);
 
@@ -57,6 +57,7 @@ it('each of these mistakes is found in the editor, before anything runs', () => 
     'a default is not one of the values': [[[CATALOG, "'plain'), 'plain')", "'plain'), 'level')"]], /^catalog\.ts: Argument of type '"level"' is not assignable to parameter of type '"good" \| "bad" \| "plain"/],
     'a default that a shared type does not have': [[[CATALOG, 'tone: Tone,\n    apply', "tone: optional(Tone, 'level'),\n    apply"]], /^catalog\.ts: Argument of type '"level"' is not assignable to parameter of type '"good" \| "bad" \| "plain"/],
     'a rule names no setting': [[[CATALOG, "keyIn('selected')", "keyIn('selectd')"]], /^catalog\.ts: .*"selectd".* is not assignable to type/],
+    'what is missing is no setting': [[[CATALOG, 'inPage(false)', "inPage({ missing: 'serch' })"]], /^catalog\.ts: .*"serch".* is not assignable to type/],
     'the function of an inPage value is misspelt': [[[PICKER, "'periods.hidden': (props, period)", "'periods.hiden': (props: PeriodPickerProps, period: PeriodPickerProps['periods'][number])"]], /'periods\.hiden'' does not exist in type 'PeriodPickerDerive'/],
     'the function of an inPage value gives another type': [[[PICKER, '!period.name.toLowerCase().includes(props.search.toLowerCase())', 'period.name']], /Type 'string' is not assignable to type 'boolean'/],
     // After the files are generated again, which is what a build does on each save.

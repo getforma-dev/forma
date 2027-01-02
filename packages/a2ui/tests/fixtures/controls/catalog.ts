@@ -1,7 +1,7 @@
 // What a person uses to fill in a form, and what a form shows beside it. Each component is the smallest one that needs
 // what the renderer does for it: two-way binding, checks, children in rows, media, and values of every type.
 import {
-  boolean, bound, child, children, choice, defineCatalog, defineComponent, inPage, integer, keyIn, listOf, media, number, object, optional, rows, string, when,
+  boolean, bound, child, children, choice, defineCatalog, defineComponent, inPage, integer, keyIn, listOf, media, missing, number, object, optional, rows, string, when,
 } from '@getforma/a2ui/define';
 
 const Entry = defineComponent({
@@ -13,6 +13,16 @@ const Entry = defineComponent({
     secret: [optional(boolean), 'Hides what is typed.'],
   },
   derive: { type: when('secret', { true: 'password', false: 'text' }), length: inPage(0) },
+});
+
+const Question = defineComponent({
+  description: 'A question with one line for its answer.',
+  checks: true,
+  props: {
+    question: [bound(string), 'What is asked.'],
+    answer: [optional(bound(string)), 'What was answered. Bind it: typing writes it.'],
+  },
+  derive: { needs: inPage(missing('answer')) },
 });
 
 const Amount = defineComponent({
@@ -129,5 +139,5 @@ const Sheet = defineComponent({
 export default defineCatalog({
   catalogId: 'https://example.com/catalogs/controls/v1/catalog.json',
   title: 'Controls', description: 'A form, and what it shows.',
-  components: { Entry, Amount, Level, Reference, Player, Sections, Panels, Popup, Photo, Sheet },
+  components: { Entry, Question, Amount, Level, Reference, Player, Sections, Panels, Popup, Photo, Sheet },
 });
