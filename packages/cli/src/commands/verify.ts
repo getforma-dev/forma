@@ -40,7 +40,8 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE, esbuildColumn, sourceLine, withMessageFix } from '../core/compiler.js';
-import { callsInfo, givenInfo, pagesUnread, readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { appImports } from '../core/app-imports.js';
+import { callsInfo, givenInfo, mayReplaceSheet, pagesUnread, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   blankRoutesForUnroutedPages,
@@ -90,6 +91,7 @@ import { DEFAULT_TIMEOUT_MS, execDisabled, ExecTimeout, LOCK_WAIT_LINE, NO_EXEC_
 import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges, snapshotInputs, type InputSnapshot, type InputSources, type Unwatched } from '../core/inputs.js';
 import { ADMIN_LINKED_NEXT } from '../core/install-links.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
+import { linkedPackages } from '../core/linked-packages.js';
 import { importedSheets, LINT_CATALOGUE } from '../core/lint.js';
 import { againLine, CONFIG_FILE_CAP, findProject, linkNote, notReadReason, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
@@ -590,18 +592,17 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
  * that passed.
  */
 async function sheetsLevel(project: Project, config: BuildConfig | null, st: RunState): Promise<boolean> {
-  const css = config?.cssEntries;
   // Nothing can be lost where cssEntries makes nothing, or no page's file has such a name.
-  if (!config || css?.length === 0 || config.codeSplitting) return true;
+  if (!config || config.cssEntries?.length === 0 || config.codeSplitting) return true;
   const unread = pagesUnread(config);
   if (unread.length > 0) st.info.push(`build.ts: ${unread.join(', ')} is not a literal verify can read without running build.ts; the style sheets that the pages import were not checked (CHECK-104)`);
-  if (css && !css.some(({ outfile }) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
+  if (!mayReplaceSheet(config)) return true;
   const toolchain = runToolchain();
   const found = await pagesBundle(project, config, project, toolchain)
-    .then((bundle) => importedSheets(config, bundle, project, 'verify'), () => [])
+    .then((bundle) => importedSheets(config, bundle, project, appImports(project.root, linkedPackages(project)), 'verify'), () => [])
     .finally(() => toolchain.close());
   const [maybe, ...more] = found.filter((d) => d.unsure);
-  if (maybe) st.info.push(`${projectPath(maybe.file, project)}:${maybe.line}: ${maybe.message}${more.length > 0 ? `; ${more.length} more such import${more.length === 1 ? '' : 's'}` : ''}`);
+  if (maybe) st.info.push(`${projectPath(maybe.file, project)}${maybe.line > 0 ? `:${maybe.line}` : ''}: ${maybe.message}${more.length > 0 ? `; ${more.length} more such import${more.length === 1 ? '' : 's'}` : ''}`);
   const lost = found.filter((d) => d.strict);
   st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
   if (lost.length > 0) st.steps.dist = 'failed';

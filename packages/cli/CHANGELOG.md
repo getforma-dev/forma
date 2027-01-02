@@ -31,18 +31,42 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   updates the router and leaves every other package as it is. `forma verify` and
   `forma info` say it in one line. The exit status and "done" do not depend on it.
 - The package is about 29 KB smaller: its program files have no spaces to spare.
+- `CHECK-104` finds the style sheets that come by a pattern, such as
+  ``import(`./themes/${name}.css`)``, or in a file that a pattern loads. The build
+  puts them into `<page>.css` like any other, and they took the place of the app's
+  own without a word from `forma check` and `forma verify`.
+  `./home.css` in `cssEntries` is the page's `home.css` too, and so is `Home.css`
+  on macOS and Windows: where it is replaced, that is an error, and was a note.
+- An import with a query, such as `./page.css?inline` in Vite, is an import of
+  `page.css`. `CHECK-104` took the app's own sheet, imported that way, for another
+  one that replaces it.
 - Where `build.ts` computes `cssEntries`, `forma check` does not know which style
   sheets it makes. For one that a page imports, `CHECK-104` is now a note that
   says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
   name. `forma verify` has the same in an info line. Both said nothing, also
-  where the app's own style sheet was gone. Where the entries are computed,
+  where the app's own style sheet was gone. Where only an `input` is computed, the
+  names say whether one is replaced. Where the entries are computed,
   `CHECK-103` says that `forma verify build` does not check the style sheets of
   those pages either.
+- A page that imports the app's own style sheet, as in Vite, where `cssEntries`
+  makes that sheet already: the finding is at the import now, and says to take it
+  out. For the dashboard's Tailwind sheet it was "Could not resolve tailwindcss" at
+  the sheet's first line, which is right there. Any other sheet that begins with
+  Tailwind gets advice on `cssEntries` of its own.
 - The note of `CHECK-104` stays until a route of that page lists the style sheet.
   It ended as soon as `cssEntries` had it, and the page was still without it.
+- `CHECK-104` says nothing of a widget's style sheet that the app's own Tailwind
+  sheet takes by an `@import`: its rules are on the page. It said that no route
+  links it.
 - Where a package's own script imports its style sheet, and the page is in a
   navigation group, `CHECK-104` says to put the widget on a page outside the
   group. An entry in `cssEntries`, which it named, does not help there.
+- For a page in a navigation group, the advice on style sheets says that every route
+  of the group needs the same `css` list. With the name in the lists of that page
+  alone, the build stopped (`BUILD-827`).
+- A name in the `js` or `css` list of a route that no entry of `build.ts` makes is
+  `CHECK-001` at that name, in the build's own words. The build stops there, and
+  the check said "no findings".
 - The advice on style sheets says what an `@apply` needs in an entry with
   `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
 - For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
@@ -58,8 +82,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `CHECK-104` any more. The compiler takes that call out, so the build writes no
   such style sheet and replaces none.
 - `CHECK-104` finds a style sheet that an installed package brings in code for
-  production alone, or in a file that it loads there, where the packages of the
-  app's pages have up to 1,000 script files.
+  production alone. Where it may take the place of the app's own, and on a page in
+  a navigation group, it is always found; else where the package loads it there,
+  or in the next file, and the packages of the app's pages have up to 1,000 script
+  files.
 - `'use server'` inside an installed package is `BUILD-808` at the app's import of
   the package, up to the same number of files. The build stops at it, and the
   check said "no findings".

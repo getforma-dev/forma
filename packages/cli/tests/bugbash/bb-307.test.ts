@@ -71,17 +71,17 @@ describe('BB-307: a sheet that cssEntries makes, and that no route of the page l
 
   it('with Tailwind, which makes a sheet of the first file alone', async () => {
     const tailwind = "{ input: ['src/extra.css', 'src/second.css'], outfile: 'extra.css', tailwind: true }";
-    expect(await said(app(IMPORT, tailwind, routes(['extra'])))).toEqual([]);
-    expect(await said(app("import '../second.css';\n", tailwind, routes(['extra'])))).toEqual([['CHECK-104', 'note', HOME, 1, "'../second.css' brings the style sheet admin/src/second.css, which no route links"]]);
+    expect(await said(app(IMPORT, tailwind, routes(['extra'], [])))).toEqual([]);
+    expect(await said(app("import '../second.css';\n", tailwind, routes(['extra'], [])))).toEqual([['CHECK-104', 'note', HOME, 1, "'../second.css' brings the style sheet admin/src/second.css, which no route links"]]);
   });
 
   it('with codeSplitting, by which the sheet of the page has another name', async () => {
     const same = "{ input: 'src/extra.css', outfile: 'home.css' }";
     const SPLIT = { more: '\n  codeSplitting: true,' };
-    expect(await said(app(IMPORT, same, routes(['home']), SPLIT))).toEqual([]);
-    expect(await said(app(IMPORT, same, routes([]), SPLIT))).toEqual([['CHECK-104', 'note', HOME, 1, HALF('home.css', "'home'")]]);
+    expect(await said(app(IMPORT, same, routes(['home'], []), SPLIT))).toEqual([]);
+    expect(await said(app(IMPORT, same, routes([], []), SPLIT))).toEqual([['CHECK-104', 'note', HOME, 1, HALF('home.css', "'home'")]]);
     // Here home.css does not hold the second one.
-    expect((await said(app(`${IMPORT}import '../second.css';\n`, same, routes(['home']), SPLIT))).map(([, , , line]) => line)).toEqual([2]);
+    expect((await said(app(`${IMPORT}import '../second.css';\n`, same, routes(['home'], []), SPLIT))).map(([, , , line]) => line)).toEqual([2]);
   });
 });
 

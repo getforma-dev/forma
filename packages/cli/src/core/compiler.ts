@@ -119,6 +119,9 @@ export const SHEET_LANGUAGES: ReadonlyMap<string, string> = new Map([['.scss', '
 /** What to do with a file in one of them (BB-310): an entry of cssEntries copies it as it is, and no rule of it works. */
 export const compiledSheetFix = (language: string): string =>
   `The build knows no ${language}: compile the file to .css first, or take the .css that its package brings. In place of the import, put { input: 'src/styles/page.css', outfile: 'page.css' } in cssEntries of build.ts, and 'page' in the css list of its routes.`;
+/** What to do with a sheet that begins with Tailwind and that a page imports (BB-322): people took that line out. */
+export const TAILWIND_FIX =
+  "Only an entry of cssEntries with tailwind: true knows Tailwind. Where one makes this sheet already, take the import of it out of the page. Else put the sheet there in place of its import, with its name in the css list of the page's routes, and with an @reference to the app's Tailwind sheet in place of this line.";
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',

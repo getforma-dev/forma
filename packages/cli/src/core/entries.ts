@@ -12,6 +12,7 @@
 // declared is no literal (BB-105). What cannot be read statically is named in
 // `unread`.
 
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import { changesIn, propertyKey, type Changes, type Node } from './build-changes.js';
@@ -38,9 +39,9 @@ export interface NavigationGroup {
 /** One entry of cssEntries: a style sheet that the build makes. */
 export interface CssEntry {
   outfile: string;
-  /** The files that it is made of, as written. */
-  input: string[];
-  /** Tailwind makes another sheet, of the first file alone. */
+  /** The files that it is made of, as written; null for one that build.ts computes (BB-323). */
+  input: Array<string | null>;
+  /** Tailwind makes another sheet, of the first file alone and of what that one @imports. */
   tailwind: boolean;
 }
 
@@ -57,12 +58,14 @@ export interface BuildConfig {
   navigationClients?: Array<{ client: string; line: number; column: number }>;
   /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
-  /** The style sheets that the build makes; absent where build.ts does not write them out (CHECK-104). */
+  /** The style sheets that the build makes; absent where build.ts does not write their names out (CHECK-104). */
   cssEntries?: CssEntry[];
   /** `codeSplitting`, by which no file of a page has the name of one of cssEntries; absent where it was not read. */
   codeSplitting?: boolean;
   /** For each page, the style sheets that the css lists of its routes name; absent where `routes` was not read whole (BB-307). Keyed by project text: no prototype (table.ts). */
   linked?: Record<string, string[]>;
+  /** Set when routes name what nothing in build.ts makes (BB-324), which the build refuses: each name, and where build.ts gives it. Only where entryPoints, cssEntries and routes are all written out. */
+  unmade?: Array<{ route: string; list: 'js' | 'css'; name: string; line: number; column: number }>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
   /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
@@ -368,6 +371,14 @@ function valueAt(object: object, key: string): { line: number; column: number } 
   return startOf(prop?.value ?? literal) ?? { line: 0, column: 0 };
 }
 
+/** Where build.ts gives an item of an object's list: at the item, where the list is written out there, else at the list. */
+function itemAt(object: object, key: string, index: number): { line: number; column: number } {
+  let list: Node = LITERAL.get(object)?.properties.find((p: Node) => p.type === 'ObjectProperty' && propertyKey(p) === key)?.value;
+  while (list?.expression) list = list.expression;
+  const items: Node[] = list?.type === 'ArrayExpression' ? list.elements : [];
+  return (items.every((item) => item && item.type !== 'SpreadElement') ? startOf(items[index]) : undefined) ?? valueAt(object, key);
+}
+
 /** The `entryPoints` key of the build options, when they are an object literal (or a const bound to one). */
 function entryPointsKey(options: Node, scope: Scope): Node {
   let node = options;
@@ -600,8 +611,13 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
-  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e) => (isObject(e) && !OPEN.has(e) ? { outfile: e.outfile, input: [e.input].flat(), tailwind: !!e.tailwind } : null));
-  if (known(value, 'cssEntries') && made.every((e) => e && [e.outfile, ...e.input].every((v) => typeof v === 'string'))) config.cssEntries = made as CssEntry[];
+  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e): CssEntry | null => {
+    if (!isObject(e) || !known(e, 'outfile') || typeof e.outfile !== 'string') return null;
+    const input = known(e, 'input') ? [e.input].flat().map((file) => (typeof file === 'string' ? file : null)) : [null];
+    // Where it is not known whether Tailwind makes another sheet of them, neither is what the sheet holds.
+    return known(e, 'tailwind') && e.tailwind !== UNKNOWN ? { outfile: e.outfile, input, tailwind: !!e.tailwind } : { outfile: e.outfile, input: [...input, null], tailwind: false };
+  });
+  if (known(value, 'cssEntries') && made.every((e) => e !== null)) config.cssEntries = made;
   if (known(value, 'codeSplitting') && value.codeSplitting !== UNKNOWN) config.codeSplitting = !!value.codeSplitting;
 
   const routes = value.routes;
@@ -623,6 +639,14 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   } else if (routes !== undefined) config.unread.push('routes');
   if (dropped('routes')) unreadOnce('routes');
   if (listsRead && known(value, 'routes') && !config.unread.includes('routes')) config.linked = linked;
+
+  if (config.linked && config.cssEntries && pagesUnread(config).length === 0) {
+    const made = { js: config.entryPoints.map(({ page }) => page), css: config.cssEntries.map(({ outfile }) => path.posix.basename(outfile, '.css')) };
+    const unmade = Object.entries(routes as Record<string, Record<'js' | 'css', string[]>>).flatMap(([route, lists]) =>
+      (['js', 'css'] as const).flatMap((list) => (lists[list] ?? []).flatMap((name, i) => (made[list].includes(name) ? [] : { route, list, name, ...itemAt(lists, list, i) }))),
+    );
+    if (unmade.length > 0) config.unmade = unmade;
+  }
 
   return config;
 }
@@ -750,6 +774,21 @@ export function pagesUnread(config: BuildConfig): string[] {
   if (config.unread.includes(PARSE_FAILURE)) return [];
   return [...new Set(config.unread.filter((k) => PAGE_KEYS.includes(k)))];
 }
+
+/**
+ * Whether the build writes the style sheets of a page over one of cssEntries
+ * (CHECK-104): their outfiles are one file, however build.ts writes its name, and
+ * in whatever letter case where the disk does not tell one from the other, which
+ * it says of build.ts itself (BB-320).
+ */
+export function isPageSheet(config: BuildConfig, outfile: string, page: string): boolean {
+  const [own, css] = [path.posix.normalize(outfile.replace(/\\/g, '/')), `${page}.css`];
+  return own === css || (own.toLowerCase() === css.toLowerCase() && existsSync(path.join(path.dirname(config.file), path.basename(config.file).toUpperCase())));
+}
+
+/** Whether the build may write the style sheets of a page over one of cssEntries, as far as build.ts was read. */
+export const mayReplaceSheet = (config: BuildConfig): boolean =>
+  !config.codeSplitting && (config.cssEntries?.some(({ outfile }) => config.entryPoints.some(({ page }) => isPageSheet(config, outfile, page))) ?? true);
 
 /** CHECK-103's message: why the pages of `unread` (pagesUnread) were not found, and what the real build does not say of them either (BB-306). */
 export function pagesNotFound(unread: string[]): string {

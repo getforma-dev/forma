@@ -54,13 +54,18 @@
 // has a guard of its own (lint.ts serverWords). Only where they are few
 // (PACKAGE_FILES_READ): a file costs 20 µs or more, and a page with the icons of
 // lucide and lodash-es has 2,900. A branch of a package that leads nowhere is not
-// looked for: the second step would be made for most packages.
+// looked for: the second step would be made for most packages. Where a style
+// sheet of a page may take the place of the app's own, or stop the build of a
+// navigation group, it is made without a look: that is never to be missed
+// (BB-320). It costs 20 ms, and 200 with those 2,900 files.
 //
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
 // leaves any other import of a computed name as it is. So no place in the file
 // moves, and what the pattern uses is still used: a TypeScript import of a name
-// that nothing uses is dropped, with all that lies below it.
+// that nothing uses is dropped, with all that lies below it. In esbuild's account
+// of a bundle a pattern is an import that leads nowhere; here it is one of each
+// file that it matches (BB-320).
 //
 // The stand-in re-exports everything from a name that is marked external, so
 // that every form of import of it links. Nothing else does: in a package with
@@ -147,6 +152,8 @@ export interface BundleRequest {
   server?: number[];
   /** What that step does not have of an entry: the statement of a server-rendered page's mount(), from one byte of the file to another. */
   mounts?: Array<{ entry: number; start: number; end: number }>;
+  /** The second step is made whatever the first one shows: a style sheet of a page may take the place of the app's own, or stop the build of its navigation group, and that step alone says so (BB-320). */
+  secondStep?: boolean;
   /** The deadline of all passes together; BUNDLE_DEADLINE_MS when absent. */
   deadlineMs?: number;
 }
@@ -179,9 +186,10 @@ export interface BundleError {
 export interface BundleImport {
   /** The file that it leads to, by its real path; '' when it was left outside the bundle. */
   file: string;
-  /** As it is written. */
+  /** As it is written; an import by a pattern (`pattern`) as esbuild writes it, `./themes/**\/*.css`, and there is one for each file that it matches. */
   original: string;
   external: boolean;
+  pattern?: true;
 }
 
 export interface BundleInput {
@@ -306,7 +314,7 @@ const CSS_COMMENT = /\/\*[^]*?(?:\*\/|$)/g;
  * @imports that the build takes are among them. It passes over others, by what
  * stands before each; in the stand-in esbuild does so again.
  */
-function cssHead(file: string): string[] {
+export function cssHead(file: string): string[] {
   const read = readRegular(file, SOURCE_FILE_CAP);
   if (!read.ok) return [];
   const [head] = `${read.text.replace(CSS_COMMENT, ' ').replace(/[\r\n]+/g, ' ')};`.split('{');
@@ -443,7 +451,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   /** A file of a message, as esbuild loaded it, which on some disks is the import's own letter case; a package.json that it read through a link, by its real path. */
   const fileOf = (named: unknown): string => {
     if (typeof named !== 'string' || named === '' || named.startsWith('<')) return '';
-    const placed = path.resolve(npmDir, named);
+    const placed = fileNamed(npmDir, named);
     return loaded.has(placed) ? placed : (realOrNull(placed) ?? placed);
   };
   const add = <T>(set: Set<T>, value: T): boolean => !set.has(value) && !!set.add(value);
@@ -591,7 +599,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   }
   const inputs = inputsOf(first.result, npmDir);
   if (inputs === null) return { kind: 'none', why: 'stand-in' };
-  if (!ownBranch && ![...loaded].some(differs)) return found(inputs);
+  if (!request.secondStep && !ownBranch && ![...loaded].some(differs)) return found(inputs);
 
   // A name that the first step did not resolve may stand in another place of the file, for production alone.
   external.clear();
@@ -607,8 +615,27 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   if (graph === null) return found(inputs, { second: null, ...lost(second) });
   const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
   // esbuild names a style sheet after those that it imports.
-  const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)).reverse());
+  const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => fileNamed(npmDir, name)).reverse());
   return found(inputs, { second: { inputs: graph, sheets } });
+}
+
+/** The file of a name that esbuild gives, without the query that an import may add to it (`./page.css?inline`). A name in angle brackets is no file (a data: URL), and stays as it is. */
+function fileNamed(npmDir: string, name: string): string {
+  if (name.startsWith('<')) return name;
+  const file = path.resolve(npmDir, name);
+  if (!/[?#]/.test(name) || isFile(file)) return file;
+  return [...file.matchAll(/[?#]/g)].map(({ index }) => file.slice(0, index)).find(isFile) ?? file;
+}
+
+/** An import by a pattern, in esbuild's account of a bundle: one that leads nowhere, by a path with a `*` in it. */
+const PATTERN = /^\.\.?\/.*\*/;
+
+/** Whether a file is one that a pattern in a file of the folder `dir` matches: its `**\/*` is any path, and its `*` a part of a name. */
+function matcher(dir: string, pattern: string): (file: string) => boolean {
+  const slashes = (file: string) => file.split(path.sep).join('/');
+  const whole = path.posix.join(slashes(dir), pattern).replace(/[\\^$+?.()|[\]{}]/g, '\\$&').replace(/\*\*\/\*|\*/g, (star) => (star === '*' ? '[^/]*' : '.*'));
+  const test = new RegExp(`^${whole}$`);
+  return (file) => test.test(slashes(file));
 }
 
 /** The files of a build's metafile with their imports, by real path; null when the build gave none. */
@@ -616,14 +643,16 @@ function inputsOf(result: unknown, npmDir: string): BundleInput[] | null {
   const metafile = (result as { metafile?: { inputs?: unknown } } | null)?.metafile;
   const inputs = metafile?.inputs;
   if (inputs === null || typeof inputs !== 'object') return null;
-  // A name in angle brackets is no file (a data: URL).
-  const fileOf = (name: string) => (name.startsWith('<') ? name : path.resolve(npmDir, name));
+  const fileOf = (name: string) => fileNamed(npmDir, name);
+  const files = Object.keys(inputs).map(fileOf);
   return Object.entries(inputs as Record<string, { imports?: Array<{ path?: unknown; original?: unknown; external?: unknown }> }>).map(([name, input]) => ({
     file: fileOf(name),
-    imports: (Array.isArray(input?.imports) ? input.imports : []).map((to) => {
+    imports: (Array.isArray(input?.imports) ? input.imports : []).flatMap((to): BundleImport[] => {
       const external = to.external === true;
       const named = typeof to.path === 'string' ? to.path : '';
-      return { file: external ? '' : fileOf(named), original: typeof to.original === 'string' ? to.original : external ? named : '', external };
+      const matched = external && PATTERN.test(named) ? files.filter(matcher(path.dirname(fileOf(name)), named)) : [];
+      if (matched.length > 0) return matched.map((file) => ({ file, original: named, external: false, pattern: true }));
+      return [{ file: external ? '' : fileOf(named), original: typeof to.original === 'string' ? to.original : external ? named : '', external }];
     }),
   }));
 }

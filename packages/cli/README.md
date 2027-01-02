@@ -584,17 +584,19 @@ without running it and reports three layers, in this order:
   first pass of the build itself, in memory, with the esbuild that the build
   loads and the installed packages, and the second where code for production
   alone or a style sheet may change it (`src/core/bundle.ts`). `CHECK-001` is
-  also an entry of `build.ts` that is not there, (a note) a navigation group's
-  client that is not there, and a package that is not installed, unless
-  `package.json` names it. `BUILD-808`: a `'use server'` directive, in the app
-  or in a package that it imports. `CHECK-101`: a signal or memo that can
-  change, read once as a JSX child or non-event attribute. `CHECK-102` (a
-  note): a mounted SSR page missing from `ssrEntryPoints`. `CHECK-103`: a
-  syntax error in `build.ts`, or (a note) entries that are not a plain literal
-  or not there. `CHECK-104`: a style sheet that a page imports, an error where
-  it replaces one of `cssEntries` (in `forma verify` too) or where the page is
-  in a navigation group, else a note: no route links it, or `cssEntries` is
-  computed and may make one that it replaces (an info line in `forma verify`).
+  also an entry of `build.ts` that is not there, a name in a route that no
+  entry makes, (a note) a navigation group's client that is not there, and a
+  package that is not installed, unless `package.json` names it. `BUILD-808`: a
+  `'use server'` directive, in the app or in a package that it imports.
+  `CHECK-101`: a signal or memo that can change, read once as a JSX child or
+  non-event attribute. `CHECK-102` (a note): a mounted SSR page missing from
+  `ssrEntryPoints`. `CHECK-103`: a syntax error in `build.ts`, or (a note)
+  entries that are not a plain literal or not there. `CHECK-104`: a style sheet
+  that a page imports, by its name or by a pattern, an error where it replaces
+  one of `cssEntries` (in `forma verify` too) or where the page is in a
+  navigation group, else a note: no route links it, the page has it twice, or
+  `cssEntries` is computed and may make one that it replaces (an info line in
+  `forma verify`).
   What is outside the app root is not read, and an info line names it;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>`; `--no-types`

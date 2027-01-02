@@ -49,10 +49,11 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { logListened, parseServerLog } from '../core/bind-parse.js';
-import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, mayReplaceSheet, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
+import { realOrNull } from '../core/linked-packages.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, loaderFix, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
+import { bundleEntries, esbuildWords, importFix, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -327,6 +328,7 @@ export async function pagesBundle(
     entries: entries.map(({ file }) => file),
     server: entries.flatMap(({ server }, entry) => (server ? [entry] : [])),
     mounts: entries.flatMap(({ mount }, entry) => (mount ? [{ entry, ...mount }] : [])),
+    secondStep: config.navigationGroups.length > 0 || mayReplaceSheet(config),
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };
@@ -462,12 +464,14 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
+      // A mistake that stands at the import of a sheet of cssEntries does not stand at the sheet's own line too (BB-322).
+      compiler.diagnostics = compiler.diagnostics.filter((d) => d.code !== BUNDLE_FAILURE || !lint.moved?.has(realOrNull(d.file) ?? d.file));
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
       // CHECK-105, also where there is no build.ts: what it says is of the installed router.
       const router = oldRouter(project, report, ctx.cwd);
       if (router !== null) lint.diagnostics.push(router.note);
       // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
-      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, loaderFix(d.message, d.quotes, project), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
+      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, config && importFix(d.message, d.quotes, project, d.page, config), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
