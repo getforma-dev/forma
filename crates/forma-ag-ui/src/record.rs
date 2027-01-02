@@ -826,7 +826,7 @@ impl Record {
         let in_order = matches!(end, Event::RunFinished(end)
             if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
         let mut thread = self.thread.clone();
-        thread.finish(in_order, self.painted, self.called.clone());
+        thread.finish(in_order, self.painted, self.called.clone(), &self.before);
         if let Some(interrupts) = asks(end) {
             thread.ask(interrupts);
         }

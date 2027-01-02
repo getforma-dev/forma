@@ -10,7 +10,7 @@ function Home() {
       <div data-forma-place="screen"></div>
       <section class="talk" aria-label="Conversation">
         <p>Tell it about the bill: what you paid, the tip, and how many of you there were.</p>
-        <ol id="said" role="log" aria-label="What was said"></ol>
+        <ol id="said" aria-label="What was said"></ol>
         <p id="notice" role="status"></p>
         <p id="working" role="status"></p>
         {/* The button is sent disabled, and works when the script listens. With one that works before, the browser

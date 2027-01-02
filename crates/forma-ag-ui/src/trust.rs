@@ -627,6 +627,7 @@ pub struct TrustedInput {
     pub(crate) repeated_answers: Vec<Answer>,
     pub(crate) activities: Vec<ActivityMessage>,
     pub(crate) kept: BTreeMap<String, Value>,
+    pub(crate) unfinished: Vec<String>,
     /// The state the thread's last run left.
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
@@ -759,6 +760,14 @@ impl TrustedInput {
     #[must_use]
     pub fn kept(&self, name: &str) -> Option<&Value> {
         self.kept.get(name)
+    }
+
+    /// The ids of the messages that the agent wrote in a run that never came to its end: the page went away or was
+    /// loaded again, or the run failed. They stand in the history as far as they came. Tell the person once that the
+    /// rest is missing: after the next run that ends in order there are none here.
+    #[must_use]
+    pub fn unfinished(&self) -> &[String] {
+        &self.unfinished
     }
 
     /// Whether a page whose activities were drawn from the state `shown` has what this

@@ -510,7 +510,7 @@ describe('what stands beside the question and above the form after an answer, on
     ['a sign-in that answers 403 where the request was sent on to', () => redirected(403), 'You are signed out. Sign in to go on.', untaken, true],
     ['408 BODY_TOO_SLOW', () => refuse(408, 'BODY_TOO_SLOW'), `The assistant did not get that. Try again.${reload}`, untaken, true],
     ['409 THREAD_BUSY', () => refuse(409, 'THREAD_BUSY'), 'The assistant is still answering. Try again in a moment.', untaken, true],
-    ['409 THREAD_CHANGED', () => refuse(409, 'THREAD_CHANGED'), 'The assistant is still answering. Try again in a moment.', untaken, true],
+    ['409 THREAD_CHANGED', () => refuse(409, 'THREAD_CHANGED'), `The assistant did not get that. Try again.${reload}`, untaken, true],
     ['422 A2UI_CATALOG_MISMATCH', () => refuse(422, 'A2UI_CATALOG_MISMATCH'), `This page is out of date.${reload}`, untaken, true],
     ['429 with a time', () => refuse(429, 'TOO_MANY_REQUESTS', { 'Retry-After': '30' }), 'Not right now. Try again in 30 seconds.', untaken, true],
     ['429 BUDGET_SPENT', () => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.', untaken, true],
@@ -618,8 +618,8 @@ describe('what stands beside the question and above the form after an answer, on
       expect(page.told.at(-1)?.kind).toBe('cut');
       online.mockReturnValue(true);
       dispatchEvent(new Event('online'));
-      // The network is back. What was said is of the answer, and as true as before.
-      expect([page.notice(), page.asked(), page.presses()]).toEqual([`The connection was lost. ${look}`, unsure, ['Approve', 'Decline']]);
+      // The network is back. What was said is of the answer, and as true as before, and now the page can be loaded again.
+      expect([page.notice(), page.asked(), page.presses()]).toEqual([`The connection was lost. ${look}${reload}`, unsure, ['Approve', 'Decline']]);
       page.talk.dispose();
     } finally {
       online.mockRestore();

@@ -619,7 +619,7 @@ test('the assistant: a second screen is written piece by piece while the first s
     } else await tab.reload();
     await tab.heard(1);
     await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
-    await tab.says('#notice', 'The assistant did not finish its last answer. Ask again.');
+    await tab.says('#notice', 'An earlier answer was not finished. Ask again if you still need it.');
     assert.deepEqual([await tab.said(), await tab.lines('plans')], [['what does a year cost'], rows], leave);
     // The steps that were meant for the run that ended are taken by nobody: the next run has its own.
     await tab.say('what does a year cost');

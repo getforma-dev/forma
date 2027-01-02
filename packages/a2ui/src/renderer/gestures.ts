@@ -83,16 +83,20 @@ const given = (field: HTMLInputElement): string => field.getAttribute('value') ?
  */
 export const hasFocus = (field: Element): boolean => isActive(field) || field.matches(':focus-within');
 
-/** Keeps what a person has entered into a field, and gives the function that enters it again, as if the person did it now. */
-export function keepEntry(field: HTMLInputElement | HTMLTextAreaElement): () => void {
+/**
+ * Keeps what a person has entered into a field, and gives the function that enters it again, as if the person did it now.
+ * With `isLost`, only where something else stands there.
+ */
+export function keepEntry(field: HTMLInputElement | HTMLTextAreaElement): (isLost?: boolean) => void {
   const { type, inputMode } = field;
   const key = /checkbox|radio/.test(type) ? 'checked' : 'value';
   const its = field as unknown as Record<string, unknown>;
   const value = its[key];
-  return () => {
+  return isLost => {
     // A field that asks for something else by now is the agent's. A text and a number are typed into the same `type`.
     if (!field.isConnected || field.type !== type || field.inputMode !== inputMode) return;
     const given = its[key];
+    if (isLost && given === value) return;
     // A date of which a part is missing has no value, and would lose the other parts.
     if (given !== value) its[key] = value;
     // A slider of another range may not take it. What the agent gave stands then.

@@ -603,14 +603,10 @@ function unexplained(text) {
   });
 }
 
-/** Guides that still name codes without a link (FORMA-662). Each goes from here with its last one. */
-const WITHOUT_LINKS = ['conversation.md'];
-
 test('a guide that names a code leads, under the same heading, to where troubleshooting.md explains it', () => {
   for (const [name, text] of guides()) {
     if (name === 'troubleshooting.md') continue;
-    if (WITHOUT_LINKS.includes(name)) assert.notDeepEqual(unexplained(text), [], `${name} has its links: take it from the list`);
-    else assert.deepEqual(unexplained(text), [], name);
+    assert.deepEqual(unexplained(text), [], name);
   }
   // Red: no link, a link to another section, and one that stands under another heading. A block needs none.
   const link = '[`THREAD_BUSY`](troubleshooting.md#not-now)';

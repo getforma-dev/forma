@@ -106,11 +106,13 @@ use crate::validate::Validator;
 /// [`Turn::refuse`] names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
 pub const REFUSED: &str = "forma.conversation.refused";
 
-/// The name of the custom event that says that this run took away a surface that an earlier run began to write and never
-/// ended, because nothing on it could be used, and did not write it anew. Its value is
-/// `{"version": 1, "surfaces": ["..."]}`, and it comes once, at the end of the run. What this run was asked for was done all
-/// the same. The page tells the person, unless the surface is there by then: the agent may call a tool of the page first,
-/// and write it in the run after.
+/// The name of the custom event that says that an earlier run never came to its end, as when its page was loaded again.
+/// Its value is `{"version": 1, "surfaces": ["..."], "messages": ["..."]}`. `surfaces` are those that it began to write:
+/// this run took them away, because nothing on them could be used, and did not write them anew. `messages` are the ids of
+/// what it had said so far, which stands there as it is. Where it had said nothing there is no such member. The event
+/// comes once, at the end of the run: that of a page that opens, or the next one. What this run was asked for was done
+/// all the same. The page tells the person, unless its own run is the one that broke off, which they know, or there are
+/// only surfaces and each is there by then: the agent may call a tool of the page first, and write it in the run after.
 pub const NOT_FINISHED: &str = "forma.conversation.not_finished";
 
 /// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
@@ -1063,13 +1065,14 @@ impl<C: Conversation> Turn<'_, C> {
             Ok(()) => {
                 // The page names this run from now on, and has not got all that the thread has.
                 self.run.keep(BEHIND, json!(self.is_behind.then_some(true)));
-                // A press on a surface that was never finished. It has gone, so nobody can do that once more, which is
-                // what the person would hear. That it was not finished says it.
+                // A press on a surface that was never finished. The page was not out of date, which is what the person
+                // would hear. That it was not finished says it.
                 let on = self.page.refused_on();
                 if self.unfinished.iter().any(|id| Some(id.as_str()) == on) {
                     self.refused.retain(|code| *code != "PRESS_REFUSED");
                 }
-                finish(self.run, self.unfinished, self.refused, self.questions).await
+                let halves = (self.unfinished, self.input.unfinished());
+                finish(self.run, halves, self.refused, self.questions).await
             }
         };
         match ended {
@@ -1084,16 +1087,19 @@ impl<C: Conversation> Turn<'_, C> {
     }
 }
 
-/// Ends a run in order: with what an earlier one left unfinished and what was not done, for the person, and with the
-/// questions.
+/// Ends a run in order: with the surfaces and the messages that an earlier one left unfinished and what was not done,
+/// for the person, and with the questions.
 async fn finish(
     mut run: Run<ThreadSink>,
-    unfinished: Vec<String>,
+    (surfaces, messages): (Vec<String>, &[String]),
     refused: Vec<&'static str>,
     questions: Vec<Interrupt>,
 ) -> Result<(), RunError<ThreadSinkError>> {
-    if !unfinished.is_empty() {
-        let told = json!({ "version": 1, "surfaces": unfinished });
+    if !(surfaces.is_empty() && messages.is_empty()) {
+        let mut told = json!({ "version": 1, "surfaces": surfaces });
+        if !messages.is_empty() {
+            told["messages"] = json!(messages);
+        }
         run.custom(NOT_FINISHED, told).await?;
     }
     for code in refused {

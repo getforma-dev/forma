@@ -170,7 +170,7 @@ tells the model to write in the order in which a person reads.
 | A piece of the answer ends in the middle of a word | Nothing of that word. Half a message never goes out, and each message has passed the checks before the page gets it. The whole answer is judged once more when it is over |
 | The answer is wrong | What the page shows stays while the model writes again. The repair is drawn whole, and the page gets the difference |
 | No answer is valid, or your provider fails | The page is taken back to where it was before the drawing. A screen that was new is gone, and one that was changed is as it was. Then the run ends with the error |
-| The person leaves, or loads the page again | The run ends with the page that asked, and the request to your provider with it. The next request takes the half screen away, and the person reads `The assistant did not finish its last answer. Ask again.` |
+| The person leaves, or loads the page again | The run ends with the page that asked, and the request to your provider with it. The next request takes the half screen away, and the person reads `An earlier answer was not finished. Ask again if you still need it.` |
 | A button is on the screen | It cannot be used before the drawing is over: its label may be the new one while its action is still the old one |
 
 ## A change to a screen that is up

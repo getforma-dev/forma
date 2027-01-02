@@ -64,6 +64,7 @@ fn scripted(endpoint: RunEndpoint) -> (Server, impl Fn(Value)) {
                 match value["end"].as_str() {
                     None => run.emit(event(value)).await.unwrap(),
                     Some("cut") => return,
+                    Some("failed") => return drop(run.fail("No.", "FAILED").await),
                     Some(_) => {
                         let interrupts = serde_json::from_value(value["asks"].clone()).unwrap();
                         run.interrupt(interrupts).await.unwrap();
@@ -766,6 +767,52 @@ async fn what_a_run_keeps_is_there_for_the_next_one_however_it_ended() {
         seen.push(server.last_input().kept("count").cloned());
     }
     assert_eq!(seen, [None, Some(json!(1)), Some(json!(2)), None]);
+}
+
+#[tokio::test]
+async fn what_the_agent_said_in_a_run_that_never_ended_is_named_to_the_next_ones_until_one_ends() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let (server, tell) = scripted(endpoint(&store));
+    let cut = || json!({"end": "cut"});
+    let half = |id: &str| text(id, "Half a sent").into_iter().take(2);
+    let failed = json!({"end": "failed"});
+    let asks = json!([{"id": "delete", "reason": "approval"}]);
+    // What each run does, and what the next one is told.
+    let runs: [(Value, &[&str]); 8] = [
+        (list(text("a1", "All of it.")), &[]),
+        // The run did not end, so nobody knows that its first message is all that it had to say.
+        (
+            list(
+                text("a2", "Well.")
+                    .into_iter()
+                    .chain(half("a3"))
+                    .chain([cut()]),
+            ),
+            &["a2", "a3"],
+        ),
+        // Another run that is cut adds its own, and one that said nothing adds nothing and takes none away.
+        (list(half("a4").chain([cut()])), &["a2", "a3", "a4"]),
+        (list([cut()]), &["a2", "a3", "a4"]),
+        (list(text("a5", "All of it.")), &[]),
+        (list([cut()]), &[]),
+        // One that failed did not come to its end either.
+        (list(half("a6").chain([failed])), &["a6"]),
+        // And a run that asks has ended.
+        (json!([{"end": "asks", "asks": asks}]), &[]),
+    ];
+    let mut before: &[&str] = &[];
+    for (n, (events, after)) in runs.into_iter().enumerate() {
+        tell(events);
+        server.run("ada", &ask("t", "go on")).await;
+        assert_eq!(server.last_input().unfinished(), before, "the run {n}");
+        // A replay is no run, and takes nothing away. It ends as the last run did.
+        server.run("ada", &replay("t")).await;
+        before = after;
+    }
+    let no = json!([{"interruptId": "delete", "status": "cancelled"}]);
+    let answer = with(ask("t", ""), json!({"messages": [], "resume": no}));
+    server.run("ada", &answer).await;
+    assert!(server.last_input().unfinished().is_empty());
 }
 
 #[tokio::test]

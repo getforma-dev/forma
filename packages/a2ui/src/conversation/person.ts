@@ -4,6 +4,7 @@
 // replaced. A page that says everything itself imports none of them, and docs/agent-ui/conversation.md shows how.
 import { selectAnswerable, type PendingInterrupt, type ResumeEntry } from '@getforma/ag-ui';
 import type { Catalog } from '../engine/catalog.js';
+import { own } from '../engine/json.js';
 import { rest } from '../renderer/focus.js';
 import { KIT } from '../renderer/forms-kit.js';
 import { WORKING } from '../renderer/messages.js';
@@ -49,10 +50,10 @@ const WORDS = {
   tooMuch: 'That is more than fits here. Nothing was changed.',
   /** `STATE_UNREADABLE`: what the thread holds is of another release of the application. */
   unreadable: 'What was saved here cannot be read right now.',
-  /** `PRESS_REFUSED`: a button that the server does not offer any more. The page has been drawn again. */
-  pressRefused: 'The page was out of date. Look at it, and do that once more.',
-  /** `NOT_FINISHED`: a surface that an earlier run began to write was taken away, because nothing on it could be used. */
-  notFinished: 'The assistant did not finish its last answer. Ask again.',
+  /** `PRESS_REFUSED`: a button that the server does not offer any more. The page has been drawn again, and another tab may have done it. */
+  pressRefused: 'The page was out of date. Look at it before you go on.',
+  /** `NOT_FINISHED`: an earlier answer never came to its end. What it had said stands there, and a surface that it began to write was taken away. */
+  notFinished: 'An earlier answer was not finished. Ask again if you still need it.',
   /** An answer to a question that is not open any more: another tab answered it, or its time is over. The page may show what stood there before that answer, so it has the button. */
   closed: 'This question is not open any more.',
   /** The button that loads the page again. The page never does that by itself. */
@@ -65,7 +66,7 @@ export type PersonWords = typeof WORDS & { codes: Readonly<Record<string, string
 type Word = Exclude<keyof typeof WORDS, 'wait'>;
 /** The codes of `forma-ag-ui` and `forma-a2ui` that have a sentence of their own. Every other one is `refused` when the agent said no, `failed`, `stopped` when a run ended with it or the page could not read its answer to the end, or `broken` when the server will say the same again. */
 const BY_CODE: Readonly<Record<string, Word>> = {
-  THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', REDIRECTED: 'signedOut', BUDGET_SPENT: 'spent', THREAD_CHANGED: 'busy',
+  THREAD_NOT_YOURS: 'stale', A2UI_CATALOG_MISMATCH: 'stale', NO_OWNER: 'signedOut', REDIRECTED: 'signedOut', BUDGET_SPENT: 'spent',
   TOO_LARGE: 'tooMuch', BODY_TOO_LARGE: 'tooMuch', TOO_COMPLEX: 'tooMuch', STATE_UNREADABLE: 'unreadable', PRESS_REFUSED: 'pressRefused', STATE_NOT_KEPT: 'broken', NOT_FINISHED: 'notFinished',
   INTERRUPT_ANSWERED: 'closed', INTERRUPT_NOT_PENDING: 'closed', INTERRUPT_EXPIRED: 'closed',
 };
@@ -78,7 +79,8 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
  * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Two go before that,
  * when they are not true any more and still stand there: that there is no network, when the browser says that it is
- * back, and how long to wait, when that time is over. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
+ * back, and how long to wait, when that time is over. A button that would load the page again comes when the network is
+ * back. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
  * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
  * Each code of the two crates has a sentence, and only what may work the next time says "try again". After a tool of
@@ -91,15 +93,16 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
   const all = { ...WORDS, ...words };
   /** Ends the sentence that says how long to wait. */
   let over: ReturnType<typeof setTimeout> | undefined;
+  /** What the sentence that stands there waits for, when it was told without a network. One listener, for the last one. */
+  let back: (() => void) | undefined;
   return ({ kind, code = '', status = 0, result, afterTool }) => {
-    const own = Object.hasOwn(all.codes ?? {}, code) ? all.codes?.[code] : undefined;
+    const theirs = own(all.codes ?? {}, code);
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
     // Only these two say that nothing of the agent came. After every other failure it may have done what it was asked.
     const hasBegun = kind === 'failed' && result && !/^(?:http|network)$/.test(result.failure?.kind ?? '');
-    const isOffline = kind === 'failed' && !status && !code && isCutOff();
     // Whatever way the application signs people in: its own 401 has no code of the crates, or none at all.
-    const found: Word | undefined = status === 401 ? 'signedOut' : Object.hasOwn(BY_CODE, code) ? BY_CODE[code] : kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : isOffline ? 'offline' : kind;
+    const found: Word | undefined = status === 401 ? 'signedOut' : own(BY_CODE, code) ?? (kind === 'done' || kind === 'sent' ? undefined : isRefusal ? 'broken' : hasBegun ? 'stopped' : kind === 'failed' && !status && !code && isCutOff() ? 'offline' : kind);
     // All of this is said of the last request. Once the agent has called a tool of the page, that is the one with the
     // results, and the agent had the person's words before it.
     // And a page that did not open, or is not whole, is helped by loading it again, whatever code came with that: but
@@ -107,21 +110,25 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const instead = afterTool ? 'stopped' : kind === 'behind' || kind === 'missing' ? kind : found;
     const word = found && !AFTER_TOOL.includes(found) && (afterTool || found !== 'tooMuch') ? instead : found;
     // An outcome of `busy` without a result was never sent, and has no such time.
-    const seconds = own === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
-    const sentence = own ?? (seconds ? all.wait(seconds) : word && all[word]);
+    const seconds = theirs === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
+    const sentence = theirs ?? (seconds ? all.wait(seconds) : word && all[word]);
     // No server answered, so most likely there is none to load the page from: what was typed would be gone.
-    const isUnanswered = word === 'failed' && !status;
-    const hasButton = own === undefined && word !== undefined && !seconds && !isUnanswered && WITH_BUTTON.includes(word) && !isCutOff();
+    const wantsButton = theirs === undefined && !seconds && (word !== 'failed' || status > 0) && WITH_BUTTON.includes(word as Word);
     clearTimeout(over);
+    if (back) removeEventListener('online', back);
     if (sentence === undefined) return element.replaceChildren();
-    if (element.firstChild?.nodeValue !== sentence || (element.childNodes.length > 1) !== hasButton) {
-      element.replaceChildren(sentence, ...(hasButton ? [button(all.reload, () => location.reload())] : []));
-    }
+    const stands = (): boolean => element.firstChild?.nodeValue === sentence;
+    const draw = (): void => {
+      const hasButton = wantsButton && !isCutOff();
+      if (!stands() || (element.childNodes.length > 1) !== hasButton) element.replaceChildren(sentence, ...(hasButton ? [button(all.reload, () => location.reload())] : []));
+    };
+    draw();
     // Neither is true for long. Each goes only while it is what stands there: another sentence may have come since.
-    const goes = (): void => { if (element.firstChild?.nodeValue === sentence) element.replaceChildren(); };
+    const goes = (): void => { if (stands()) element.replaceChildren(); };
     // One second is said as two.
     if (seconds) over = setTimeout(goes, Math.max(2, seconds) * 1000);
-    else if (word === 'offline') addEventListener('online', goes, { once: true });
+    // The network is back: that there is none is over. Every other sentence stays as it is, and a button that waited comes.
+    else if (isCutOff()) addEventListener('online', back = () => { if (word === 'offline') goes(); else if (stands()) draw(); }, { once: true });
     // A page that opens and waits stays where it is: nobody has asked for anything yet. Whoever did has no `result`.
     if (word !== 'waiting' || !result) show(element);
   };
@@ -365,7 +372,8 @@ const write = <K extends string>(node: Record<K, string | null>, name: K, text: 
 export interface TalkParts {
   /**
    * Gets one child for each message that has a text, in order, with the role of whoever said it as its class: an `li` in a list, and a
-   * `p` elsewhere. It holds these and nothing else, so send it empty. With `role="log"` a screen reader says what is new.
+   * `p` elsewhere. It holds these and nothing else, so send it empty, and without a role: once it has what the page
+   * opened with, which is no news, it gets `role="log"`, and a screen reader says what is new from then on.
    */
   said?: Element | null;
   /**
@@ -398,8 +406,8 @@ export interface TalkWords {
  */
 export function showTalk({ client: { store }, say, opened, messages }: Pick<Conversation, 'client' | 'messages' | 'opened' | 'say'>, { said, working, form }: TalkParts, words?: Partial<TalkWords>): () => void {
   const controls = [...form?.elements ?? []] as HTMLInputElement[];
-  const field = controls.find(({ type }) => /^text/.test(type));
-  const button = controls.find(({ type }) => type === 'submit');
+  const field = controls.find(({ type }) => /text/.test(type));
+  const button = controls.find(({ type }) => /submit/.test(type));
   if (process.env.NODE_ENV !== 'production') {
     const missing = Object.entries({ said, working, form }).flatMap(([name, element]) => (element === null ? [`\`${name}\` is no element`] : []));
     if (form && !field) missing.push('`form` has no field for text');
@@ -410,25 +418,29 @@ export function showTalk({ client: { store }, say, opened, messages }: Pick<Conv
   let isOpen = false;
   const draw = (): void => {
     // What `selectMessages` of `@getforma/ag-ui` gives, without what that keeps for a page that asks more of a message.
-    // And without those that have no text, as one in which the agent only calls a tool has none.
-    const all = said ? store.conversation().filter(({ role, content }) => typeof content === 'string' && content && !['tool', 'reasoning', 'activity'].includes(role)) : [];
-    if (working) write(working, 'textContent', isOpen && store.status() === 'running' ? words?.working ?? messages?.working ?? WORKING : '');
+    // And without those that have no text, as one in which the agent only calls a tool has none, or an activity.
+    const all = said ? store.conversation().filter(({ role, content }) => typeof content === 'string' && content && !/tool|reason/.test(role)) : [];
     all.forEach(({ role, content }, at) => {
       const line = said!.children[at] ?? said!.appendChild(document.createElement(said!.matches('ol,ul') ? 'li' : 'p'));
       write(line, 'className', role);
-      write(line.firstChild ?? line.appendChild(new Text()), 'nodeValue', content as string);
+      write(line.firstChild ?? line, 'textContent', content as string);
     });
+    if (working) write(working, 'textContent', isOpen && store.status() === 'running' ? words?.working ?? messages?.working ?? WORKING : '');
     while (said?.children[all.length]) said.children[all.length]?.remove();
   };
   draw();
   // Once for all that comes in one piece. A drawing looks at every line, so one for each event would take the messages times the events.
-  let isDue = false;
+  let heard = 0;
   const stop = store.subscribe(() => {
-    if (isDue) return;
-    isDue = true;
-    queueMicrotask(() => { isDue = false; draw(); });
+    if (!heard++) queueMicrotask(() => { heard = 0; draw(); });
   });
-  void opened.then(() => { isOpen = true; draw(); });
+  void opened.then(() => {
+    isOpen = true;
+    draw();
+    // A list that is live already is read out when it is filled with what was said before. So it is none until a little
+    // after that, whatever comes meanwhile: a browser may tell of a change a moment after it.
+    setTimeout(() => { if (said) said.role ||= 'log'; }, 150);
+  });
   const send = async (event: Event): Promise<void> => {
     event.preventDefault();
     const sent = field?.value.trim();

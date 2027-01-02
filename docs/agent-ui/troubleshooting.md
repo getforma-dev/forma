@@ -94,7 +94,7 @@ These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-i
 | Code | Status | What it means | What to do |
 |---|---|---|---|
 | `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that opens waits and asks again. The browser writes a red 409 into its console each time, every few seconds, and that is normal. By hand, ask again and wait longer each time, up to five seconds |
-| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that opens begins again by itself, and has `behind` after the fifth time: then it has to be loaded again |
+| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant did not get that. Try again.`, with the button that loads the page again, and sends it again. A page that opens begins again by itself, and has `behind` after the fifth time: then it has to be loaded again |
 | `TOO_MANY_REQUESTS` | 429 | The person made more requests than the server takes in a minute. | The answer says when the next one is taken, in `Retry-After`, and `tellPerson` reads it out. The endpoint sets how many a person may make |
 | `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. An answer counts as open until the page has read it to its end. | Wait for one of them to end. A page that is written by hand reads every answer to its end, or cancels it. [What it may cost](security.md#what-it-may-cost) has the limits |
 | `BUDGET_SPENT` | 429 | The person has used what the server allows for now. | The budget of the endpoint is yours to set: [What it may cost](security.md#what-it-may-cost) |
@@ -168,7 +168,7 @@ These three are on an outcome and come from no refusal.
 | Code | What it means | What to do |
 |---|---|---|
 | `PRESS_REFUSED` | The person pressed a button that the thread does not offer any more, as on a tab that is older than its thread. The outcome is `refused` | Nothing: the page has been sent the screen as it is, and the person reads that the page was out of date. In `reply`, act only on what `turn.said()` and `turn.pressed(..)` give |
-| `NOT_FINISHED` | The outcome is `done`, and a surface that an earlier answer began to write was taken away, because that answer never came to its end | Nothing: the person reads that the assistant did not finish its last answer, and asks again |
+| `NOT_FINISHED` | The outcome is `done`, and an earlier answer never came to its end, as when its page was loaded again. What it had said so far stands there, and a surface that it began to write was taken away | Nothing: the person reads that an earlier answer was not finished, and asks again if they still need it |
 | `TOOL_ROUNDS` | An agent called the tools of the page eight times in a row for one sentence, and the page stopped it. The outcome is `failed`, with no `outcome.result` | Have the agent end its run without a call once it has what it needs. The person is told to look at the page first: the agent may have acted |
 
 ### A page that cannot hold a conversation
