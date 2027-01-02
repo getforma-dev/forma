@@ -91,6 +91,16 @@ describe('an address that redirects', () => {
     expect((await settled).result).toEqual({ status: 'truncated', failure: { kind: 'timeout', message: 'over idleTimeoutMs (1000)', limit: 'idleTimeoutMs' } });
   });
 
+  it.each([
+    ['never answers', () => new Promise<void>(() => undefined)],
+    ['fails', () => Promise.reject(new Error('the body is gone'))],
+  ])('does not wait until the body of the second answer is cancelled: a cancel that %s', async (_how, answer) => {
+    const cancel = vi.fn(answer);
+    const { result, asked } = await run([refused, () => new Response(new ReadableStream({ cancel }))]);
+    expect(result).toStrictEqual({ status: 'rejected', failure: FAILED });
+    expect([asked.length, cancel.mock.calls.length]).toEqual([2, 1]);
+  }, 10_000);
+
   it.each([307, 308])('is followed outside a browser too, where a fetch shows a redirect as it came: a %s to a run', async status => {
     const saw: string[] = [];
     const server = createServer((request, response) => {

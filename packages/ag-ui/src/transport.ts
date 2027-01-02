@@ -134,8 +134,8 @@ export async function openStream(
     if (!signal.aborted) try {
       response = await ask();
       isRedirect = response.type === 'opaqueredirect';
-      // Nobody reads it, and it need not end.
-      await response.body?.cancel();
+      // Nobody reads it, and it need not end. Not awaited: a body need not answer.
+      response.body?.cancel().catch(() => undefined);
     } catch {
       // Nothing answers this either.
     }

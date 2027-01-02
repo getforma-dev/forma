@@ -2741,7 +2741,7 @@ Only a page that still has the answer sends it again. A person who says yes and 
 
 - **What it cannot tell**: a route of the agent that has moved on the same origin, and where nothing answers at the new address, reads as signed out too. The page does not learn where a redirect leads.
 - **An application's own `fetch`, or a service worker**, that follows by itself, makes a request of its own or throws for an answer that is not `ok` works as it did, and the person then reads "The assistant did not get that. Try again." for a redirect to another origin. `fetch(event.request)` hands it on.
-- **Bytes**: 62 more, found in the client: a page with `text()`, `steps()` and `activities()` has 9,899 of its 9,900.
+- **Bytes**: 61 more, found in the client: a page with `text()`, `steps()` and `activities()` has 9,898 of its 9,900.
 - Cost if wrong: one more request after a network that failed, which a limit on requests counts. Taking it back is the inside of one `catch` in `transport.ts`.
 
 ## 10. Seams for tickets that own no module above
