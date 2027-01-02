@@ -1756,7 +1756,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
             ? `, which takes the place of ${projectText(css)} ${made ? 'of cssEntries if codeSplitting is off' : 'if cssEntries makes one by that name'}; ${who} cannot read ${unread} without running build.ts`
             : maker
               ? `: cssEntries makes ${projectText(maker.outfile)} of it, and no route of ${projectText(page)} has ${named(nameOf(maker.outfile))} in its css list`
-              : ', which no route links');
+              : `, which no route ${whole ? `of ${projectText(page)} ` : ''}links`);
         found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(stops && sheet !== to ? { fix: GROUP_WIDGET_FIX } : {}), ...(unread ? { unsure: true } : {}) });
       }
     }

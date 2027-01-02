@@ -66,7 +66,7 @@ describe('BB-307: a sheet that cssEntries makes, and that no route of the page l
     // home.css holds all that the page imports, so the route that lists it links the second sheet too.
     const two = `${IMPORT}import '../second.css';\n`;
     expect(await said(app(two, `${OWN}, ${same}`, routes(['home'])))).toEqual([]);
-    expect((await said(app(two, `${OWN}, ${same}`, routes(['app'])))).map(([, , , line, message]) => [line, message])).toEqual([[1, HALF('home.css', "'home'")], [2, "'../second.css' brings the style sheet admin/src/second.css, which no route links"]]);
+    expect((await said(app(two, `${OWN}, ${same}`, routes(['app'])))).map(([, , , line, message]) => [line, message])).toEqual([[1, HALF('home.css', "'home'")], [2, "'../second.css' brings the style sheet admin/src/second.css, which no route of home links"]]);
   });
 
   it('with Tailwind, which makes a sheet of the first file alone', async () => {
