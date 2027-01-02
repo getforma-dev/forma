@@ -11,7 +11,7 @@ import type { Kit } from '../renderer/forms-kit.js';
 import type { MessageKey } from '../renderer/messages.js';
 import type { SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
-import { schemaReader, seen, type Form } from './response-schema.js';
+import { QUESTIONS, schemaReader, seen, type Form } from './response-schema.js';
 
 export interface InterruptOptions extends Pick<MountOptions, 'label' | 'messages'> {
   /** What the forms are drawn with: the Basic Catalog, or one with parts of your own in it. */
@@ -61,12 +61,13 @@ const isNamed = (text: string | undefined): boolean => text !== undefined && see
  */
 export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterrupt[], host: Element, { catalog, answer, label, messages }: InterruptOptions): () => void {
   // The first two are the reader's alone, and the signal is for `openForms`.
-  const [, , jsonEquals, questionWords, createEffect, createRoot, , createUnownedRoot, untrack, MAX_ROWS, MAX_SURFACES, MessageProcessor, byChance, ID, rest, sayWords, mountSurface, QUESTIONS] = kit;
+  const [, , jsonEquals, formWords, createEffect, createRoot, , createUnownedRoot, untrack, MAX_ROWS, MAX_SURFACES, MessageProcessor, byChance, ID, rest, sayWords, mountSurface, FRAME] = kit;
+  const questionWords = formWords(QUESTIONS);
   const formOf = schemaReader(kit);
   const name = label ?? questionWords('label', messages).text;
   const processor = new MessageProcessor<ComponentImplementation>({ catalogs: [catalog] });
   const element = document.createElement('div');
-  element.className = QUESTIONS;
+  element.className = FRAME;
   const sentence = document.createElement('p');
   sentence.className = 'a2ui-questions-text';
   sentence.setAttribute('role', 'status');

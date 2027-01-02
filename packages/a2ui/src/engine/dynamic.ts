@@ -1,7 +1,7 @@
 // What a value in a component stands for: a literal, a place in the data, or a call.
 import type { FunctionCall } from '../generated/types.js';
 import { isBinding } from './check.js';
-import { A2uiError } from './errors.js';
+import { A2uiError, NO_ROW } from './errors.js';
 import { callFunction, spend } from './functions.js';
 import { isObject, type Json } from './json.js';
 import { MAX_EXPRESSION_INPUT, MAX_EXPRESSION_LENGTH, MAX_EXPRESSION_NESTING, MAX_EXPRESSION_OUTPUT, MAX_EXPRESSION_PARTS, MAX_VALUES } from './limits.js';
@@ -141,7 +141,7 @@ function resolveBinding(value: Record<string, unknown>, evaluation: Evaluation):
 /** `@index`, the one system function: the number of the row around the value, plus an offset. */
 function rowNumber(args: unknown, evaluation: Evaluation): number {
   const { index } = evaluation.scope;
-  if (index === undefined) throw new A2uiError('EXPRESSION_ERROR', '@index function can only be evaluated inside a collection template iteration scope.');
+  if (index === undefined) throw new A2uiError('EXPRESSION_ERROR', NO_ROW);
   const offset = isObject(args) && args.offset !== undefined ? resolveDynamic(args.offset, evaluation) : 0;
   if (typeof offset !== 'number') throw new A2uiError('EXPRESSION_ERROR', 'The offset of @index must be a number.');
   return index + offset;

@@ -2,7 +2,7 @@
 // From spec/vendor/a2ui/upstream/{specification/v1_0,catalogs/basic/v1}: A2UI 1.0 at upstream commit c2e13e5a6018f0a4305a808212bcfe155e8262e0.
 
 import { componentParts, type CatalogParts } from '../renderer/parts.js';
-import { A2UI_BASIC_SCHEMA, TEXT_COMPONENT, IMAGE_COMPONENT, ICON_COMPONENT, VIDEO_COMPONENT, AUDIO_PLAYER_COMPONENT, ROW_COMPONENT, COLUMN_COMPONENT, LIST_COMPONENT, CARD_COMPONENT, TABS_COMPONENT, MODAL_COMPONENT, DIVIDER_COMPONENT, BUTTON_COMPONENT, TEXT_FIELD_COMPONENT, CHECK_BOX_COMPONENT, CHOICE_PICKER_COMPONENT, SLIDER_COMPONENT, DATE_TIME_INPUT_COMPONENT } from './basic-schema.js';
+import { A2UI_BASIC_MEMBERS, TEXT_COMPONENT, IMAGE_COMPONENT, ICON_COMPONENT, VIDEO_COMPONENT, AUDIO_PLAYER_COMPONENT, ROW_COMPONENT, COLUMN_COMPONENT, LIST_COMPONENT, CARD_COMPONENT, TABS_COMPONENT, MODAL_COMPONENT, DIVIDER_COMPONENT, BUTTON_COMPONENT, TEXT_FIELD_COMPONENT, CHECK_BOX_COMPONENT, CHOICE_PICKER_COMPONENT, SLIDER_COMPONENT, DATE_TIME_INPUT_COMPONENT } from './basic-schema.js';
 import type { TextProps, ImageProps, IconProps, VideoProps, AudioPlayerProps, RowProps, ColumnProps, ListProps, CardProps, TabsProps, ModalProps, DividerProps, ButtonProps, TextFieldProps, CheckBoxProps, ChoicePickerProps, SliderProps, DateTimeInputProps } from './basic-props.js';
 import { Text } from '../basic/Text.js';
 import { Image, derive as imageDerive } from '../basic/Image.js';
@@ -25,7 +25,7 @@ import { DateTimeInput, on as dateTimeInputOn, derive as dateTimeInputDerive } f
 
 export const parts: CatalogParts = {
   id: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json',
-  schema: A2UI_BASIC_SCHEMA,
+  schema: A2UI_BASIC_MEMBERS,
   components: {
     Text: /* @__PURE__ */ componentParts<TextProps>({
       at: TEXT_COMPONENT,

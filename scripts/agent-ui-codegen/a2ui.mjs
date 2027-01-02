@@ -128,8 +128,13 @@ export const A2UI = {
       roots: ['RendererCapabilities', 'AgentCapabilities', 'CatalogDefinition'],
     },
     {
-      file: 'basic-schema.ts', constant: 'A2UI_BASIC_SCHEMA', extends: 'schema.ts', holds: 'The components and the functions of the Basic Catalog',
+      file: 'basic-schema.ts', constant: 'A2UI_BASIC_MEMBERS', extends: 'schema.ts', holds: 'The components and the functions of the Basic Catalog, each by a row of its own,',
       roots: ['BasicComponent', 'BasicFunctionCall'], functions: 'BASIC_FUNCTIONS',
+      // A page checks a component by the row of its type and a call by the row of its function, as it does for every catalog.
+      apart: {
+        roots: ['BasicComponent', 'BasicFunctionCall'], constant: 'A2UI_BASIC_SCHEMA', rows: 'BASIC_CHOICES',
+        holds: 'The same with two more rows, which choose a component by its `component` and a call by its `@call`. No page names this table, so none carries those rows.',
+      },
     },
   ],
   rust: 'crates/forma-a2ui',

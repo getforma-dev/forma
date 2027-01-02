@@ -9,6 +9,7 @@ import { A2UI, errorCodes } from './agent-ui-codegen/a2ui.mjs';
 import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { functionsOf, generate, readSource, REPOSITORY, SOURCES } from './agent-ui-codegen/index.mjs';
 import { readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
+import { tableRows } from '../packages/a2ui/src/build/typescript.ts';
 
 const text = path => readFileSync(join(REPOSITORY, A2UI.vendor, path), 'utf8');
 const documents = () => A2UI.documents.map(({ path, ...entry }) => ({ ...entry, schema: JSON.parse(text(path)) }));
@@ -140,4 +141,52 @@ test('the marks reach the browser tables, and Rust and AG-UI have none', () => {
   const model = readSource(A2UI);
   assert.deepEqual(buildChecks(model, A2UI.roots).nodes.filter(node => node.role !== undefined || node.urlContext !== undefined), []);
   assert.deepEqual(SOURCES.map(source => source.marks === undefined), [true, false]);
+});
+
+test('the rows that only choose among the Basic Catalog stand apart, and a page that checks each component by its own row does not carry them', async () => {
+  const basic = A2UI.tables.find(({ file }) => file === 'basic-schema.ts');
+  assert.deepEqual(basic.apart.roots, ['BasicComponent', 'BasicFunctionCall']);
+  const model = readSource(A2UI);
+  const [first] = A2UI.tables;
+  const together = buildChecks(model, basic.roots, { extend: first.roots, marks: A2UI.marks });
+  const parted = buildChecks(model, basic.roots, { extend: first.roots, marks: A2UI.marks, apart: basic.apart.roots });
+  // The same rows, and the two that choose are the last. No other row names one of them.
+  assert.equal(parted.apart, 2);
+  assert.equal(parted.nodes.length, together.nodes.length);
+  const [components, calls] = parted.nodes.slice(-2);
+  assert.deepEqual([components.tag, calls.tag, parted.definitions.get('BasicComponent'), parted.definitions.get('BasicFunctionCall')], ['component', '@call', parted.nodes.length - 2, parted.nodes.length - 1]);
+  const named = parted.nodes.slice(0, -2).flatMap(node => [node.items, node.rest, node.otherwise, ...(node.properties ?? []).map(entry => entry[1]), ...(node.variants ?? []).map(entry => (Array.isArray(entry) ? entry[1] : entry))]);
+  assert.equal(named.some(place => place >= parted.nodes.length - 2), false);
+  // Each of them still chooses every component and every call, at the row that has its name.
+  assert.equal(components.variants.length, 18);
+  assert.equal(calls.variants.length, 14);
+  for (const [name, at] of [...components.variants, ...calls.variants]) assert.ok(parted.nodes[at].properties.some(entry => entry[1] === name), name);
+  // A root that a row names cannot stand apart, and neither can what is no root of the table.
+  assert.throws(() => buildChecks(model, basic.roots, { extend: first.roots, apart: ['TextComponent'] }), /a root that stands apart is not one of this table, or a row names it/);
+  assert.throws(() => buildChecks(model, basic.roots, { extend: first.roots, apart: ['Child'] }), /a root that stands apart/);
+
+  // A row that would have to say its type again comes after all others, so after those that stand apart.
+  const small = { nodes: [{ type: 'object', properties: [] }, { variants: [0] }], definitions: new Map(), named: new Set(), base: 1 };
+  assert.deepEqual(tableRows(small), ['/* 1 */ { u: [2] },\n', "/* 2 */ { t: 'object', p: {  } },\n"]);
+  assert.throws(() => tableRows({ ...small, apart: 1 }), /a table with rows apart has a union that is the first to choose a row of the other table by JSON type/);
+
+  const source = generate().get('packages/a2ui/src/generated/basic-schema.ts');
+  assert.match(source, /^export const BASIC_COMPONENT: Place<'A2UI_BASIC_SCHEMA'> = 132;$/m);
+  assert.match(source, /^export const TEXT_COMPONENT: Place<'A2UI_BASIC_MEMBERS'> = \d+;$/m);
+  const bundle = contents => buildSync({ stdin: { contents, resolveDir: REPOSITORY, loader: 'ts' }, bundle: true, write: false, minify: true, format: 'esm', target: 'es2022' }).outputFiles[0].text;
+  const from = './packages/a2ui/src/generated/basic-schema.ts';
+  // What chooses by `component` is in the whole table alone. The page of the Basic Catalog names the other one.
+  const [page, whole] = [bundle(`export { A2UI_BASIC_MEMBERS, BASIC_FUNCTIONS } from '${from}';`), bundle(`export { A2UI_BASIC_SCHEMA } from '${from}';`)];
+  assert.match(whole, /d:"component"/);
+  assert.doesNotMatch(page, /d:"component"|d:"@call",m:\{required/);
+  assert.match(page, /component:"AudioPlayer"/);
+  // The entry itself, with all that it imports: none of it names the whole table.
+  const entry = bundle("export * from './packages/a2ui/src/basic.ts';");
+  assert.match(entry, /component:"AudioPlayer"/);
+  assert.doesNotMatch(entry, /d:"component"|d:"@call",m:\{required/);
+  // The whole table is the page's own with the two rows after it.
+  const tables = await import(`data:text/javascript,${encodeURIComponent(bundle(`export { A2UI_BASIC_MEMBERS, A2UI_BASIC_SCHEMA, BASIC_COMPONENT } from '${from}';`))}`);
+  assert.equal(tables.A2UI_BASIC_SCHEMA.length, tables.A2UI_BASIC_MEMBERS.length + 2);
+  assert.deepEqual(tables.A2UI_BASIC_SCHEMA.slice(0, -2), tables.A2UI_BASIC_MEMBERS);
+  assert.equal(tables.A2UI_BASIC_SCHEMA[tables.BASIC_COMPONENT].d, 'component');
 });
