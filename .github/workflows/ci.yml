@@ -289,8 +289,11 @@ jobs:
         browser: [firefox, webkit]
     name: agent-ui-engines (${{ matrix.browser }})
     runs-on: macos-15
-    # MEASURED on GitHub in the run of forma#344: Firefox took 9 minutes 28 and
-    # WebKit 6 minutes 49. 25 bounds a cold cache of Cargo and of the browser on a
+    # MEASURED on GitHub on 2027-01-02, in six runs, without the tests of the
+    # examples: Firefox took 9 minutes 25 in the middle and 11 minutes 28 at the
+    # most, WebKit 7 minutes 34 and 8 minutes 12. Those tests take 28 to 48 seconds
+    # on an Apple M-series, and up to three times that here. The job is to stay
+    # under 12 minutes. 25 bounds a cold cache of Cargo and of the browser on a
     # slower runner; the install step is bounded on its own.
     timeout-minutes: 25
     steps:
@@ -343,6 +346,11 @@ jobs:
           FORMA_BROWSER: ${{ matrix.browser }}
         # Without the server's own tests, which say nothing of a browser: `check-agent-ui-apps` runs them.
         run: node --test --test-skip-pattern='the tests of the server pass' e2e/agent-ui/served.test.mjs
+      - name: What can differ between engines, of the two examples
+        env:
+          FORMA_BROWSER: ${{ matrix.browser }}
+        # CONFORMANCE.md, "The applications, in Firefox and WebKit", has the reason for each test that is left out.
+        run: node --test --test-name-pattern='with the keyboard alone|a question that is open is there after a reload|a form that is half filled in comes back empty after a reload|on a phone' e2e/agent-ui/examples.test.mjs
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
