@@ -7,8 +7,8 @@ import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'no
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { chromium } from '@playwright/test';
 import { TEMPLATES } from '../../packages/create-app/src/scaffold.ts';
+import { OF_A_DEBUG_BUILD, TAB, startBrowser } from './engine.mjs';
 import { startModel } from './model-server.mjs';
 import { ROOT, STARTER, answersToItsNames, buildServer, run, serve, stopServers, takeStarter, targetDir, wideRow } from './starter.mjs';
 
@@ -36,8 +36,7 @@ before(async () => {
   assert.equal(start, 'cargo run');
   built = timed('page', () => run('sh', ['-c', `(${install}) 2>&1`], app));
   rules = timed('server', () => buildServer(app, NAME));
-  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
-  browser = await chromium.launch({ channel });
+  browser = await startBrowser();
 });
 after(async () => {
   await browser?.close();
@@ -56,7 +55,7 @@ async function visit(server, { scripts = true, ...options } = {}) {
   page.setDefaultTimeout(30_000);
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+  page.on('console', message => { if (message.type() === 'error' && !OF_A_DEBUG_BUILD.test(message.text())) problems.push(message.text()); });
   const response = await page.goto(server.origin);
   /** What a test waits for may be on the page before the answer has ended, and a page sends nothing until then. */
   const over = () => page.waitForFunction(() => document.querySelector('#working').textContent === '');
@@ -156,7 +155,7 @@ test('a person changes a field and presses the button, then says a sentence, all
   await page.keyboard.type('120');
   // Past the two sliders, which move by one percent and by one person: what is shown and what is read out.
   for (const [label, id, from, to] of [['Tip, in percent', 'tip', '15', '16'], ['People', 'people', '4', '5']]) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(TAB);
     const slider = page.getByLabel(label), shown = page.locator(`[data-a2ui-id="${id}"] .a2ui-slider-value`);
     assert.equal(await slider.evaluate(slider => slider === document.activeElement), true, label);
     for (const [key, value] of [['ArrowRight', to], ['ArrowLeft', from]]) {
@@ -164,7 +163,7 @@ test('a person changes a field and presses the button, then says a sentence, all
       assert.deepEqual([await slider.inputValue(), await slider.getAttribute('aria-valuetext'), await shown.textContent()], [value, value, value], `${label}, ${key}`);
     }
   }
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(TAB);
   assert.equal(await page.evaluate(() => document.activeElement?.textContent), 'Split it');
   // What the press changes is read out: the line was live before it changed, and it is the same node after.
   const each = await person.each().elementHandle();

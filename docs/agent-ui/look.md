@@ -165,11 +165,11 @@ beside one. It changes nothing else of your page.
 
 Tailwind 4 has its reset in a layer, `base`. Unless the order is said first, that layer wins over all of `basic.css`:
 fields and buttons have no edge and no padding, and headings have the size of the text. For a page that imports
-`basic.css` the build warns of that with `BUILD-828`, and gives the lines for your files.
-With `tailwind: true` the build reads one file. Begin that file with
+`basic.css` the build warns of that with [`BUILD-828`](troubleshooting.md#when-you-build), and gives the lines for your
+files. With `tailwind: true` the build reads one file. Begin that file with
 `@layer properties, theme, base, a2ui, components, utilities;`, then `@import "tailwindcss";` and
-`@import "@getforma/a2ui/basic.css";`. A page that imports `basic.css` in its script puts that first line, and
-nothing else, in a file of its own, and imports it in the line before: `import './layers.css';`, and then
+`@import "@getforma/a2ui/basic.css";`. A page that imports `basic.css` in its script puts that first line, and nothing
+else, in a file of its own, and imports it in the line before: `import './layers.css';`, and then
 `import '@getforma/a2ui/basic.css';`.
 
 `properties` is a layer of Tailwind's own, its lowest. In older versions of Safari and Firefox it resets the

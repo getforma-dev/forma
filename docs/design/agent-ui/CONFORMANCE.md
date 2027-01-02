@@ -252,7 +252,7 @@ Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-5
 | Command | Runs |
 |---|---|
 | `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
-| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third. `npm run check` runs it in Chromium, in the job `check-agent-ui-apps` of CI |
+| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third. `examples.test.mjs`, `starter.test.mjs` and `guides.test.mjs` beside it take the same variable. `npm run check` runs the four in Chromium, in the job `check-agent-ui-apps` of CI |
 | `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui-pages` of CI |
 | `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
 
@@ -318,6 +318,9 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/working.spec.ts` | yes | The sign that a request of the page is on its way, and a browser without a network |  |
 | `packages/a2ui-data/e2e/table.spec.ts` | yes | Table and Figure of Forma Data | |
 | `e2e/agent-ui/served.test.mjs` | yes | The application that `forma-server` answers, under its policy | |
+| `e2e/agent-ui/examples.test.mjs` | yes, six of its tests | The two applications of `examples/agent-ui` | |
+| `e2e/agent-ui/starter.test.mjs` | no | The starter, as a person takes it | |
+| `e2e/agent-ui/guides.test.mjs` | no | The guides, as a newcomer does them | |
 
 Measured on an Apple M-series, two tests at once (2026-12-26):
 
@@ -327,7 +330,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 | The files that say "yes" | | 3.0 min | 2.1 min |
 | `packages/a2ui-data` | 8 s | 35 s | 13 s |
 | The served example, without the server's own tests | 28 s | 52 s | 44 s |
-| The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
+| The first three steps of tests in the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
 
 How many tests there are, `npx playwright test --list` says in the folder of a package.
 
@@ -343,6 +346,31 @@ A test ends early in Firefox and WebKit, and counts as skipped, where it needs s
 | It holds Chrome to its own way with a picture without an address, and it reads the count of what moves on a page, which only Chromium keeps | `server-parity.spec.ts`, two tests | Firefox, WebKit |
 | WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it | `style.spec.ts` > "in a forced palette the new parts keep their edges and their words, and lose only the drawn sign" | WebKit |
 | The keys of a player are the browser's own: in WebKit Space on the player does nothing | `media.spec.ts` > "is played and stopped from the keyboard", for Video and AudioPlayer | WebKit |
+
+### The applications, in Firefox and WebKit
+
+The starter, the two examples and the guides pass in all three engines, every test of them (FORMA-683). `e2e/agent-ui/engine.mjs` starts the browser for the four files, and has what the engines do each in their own way there: the key that goes to every control, how a day is typed, and a line that WebKit writes for a debug build of a server. No test of them is skipped in any engine.
+
+Measured on an Apple M-series, each file by itself, with what it builds first (2027-01-02):
+
+| File | Firefox | WebKit |
+|---|---|---|
+| `examples.test.mjs` | 148 s, with a first build of both servers | 104 s |
+| Its six tests that the job runs | 28 s, and some 20 s more with that build | 30 s |
+| `starter.test.mjs` | 79 s | 62 s |
+| `guides.test.mjs` | 81 s | 86 s |
+| `served.test.mjs`, with the server's own tests | 69 s | 63 s |
+
+GitHub's machines take up to two and a half times as long. On 2027-01-02, before it had the tests of the examples, the job took 9.8 minutes there in Firefox, the middle of eight runs, and 11.5 at the most, and the aim is 12. The whole of the examples and the starter does not fit: that would be 5 to 9 minutes more. The six tests are expected to take about 80 seconds, which is an estimate until they have run there: then Firefox takes about 11 minutes in the middle, and about 13 in the slowest runs. The job runs the six tests of the examples where an engine could differ: a form by keyboard alone, a question and a half filled form after a reload and after Back, and the three on a telephone.
+
+| Left out of the job | Why |
+|---|---|
+| `examples.test.mjs`, the other tests | They hold what the server answers, and what the page makes of a run, a lost response and a second tab. `served.test.mjs`, `conversation-pattern.spec.ts`, `second-tab.spec.ts` and `streaming.spec.ts` hold the part of the page in both engines, and `date-time-input.spec.ts` a day in another language and another time zone |
+| `examples.test.mjs`, the two tests with a model, and the one of Clippy | They build the servers again, and ask what the model is told and what a compiler says |
+| `starter.test.mjs` | It packs, installs and builds an application first. What a browser does in it is a field, two sliders and a button by keyboard, and a row on a small screen. The keyboard and the small screens of the examples, `slider.spec.ts` and `text-field.spec.ts` hold those |
+| `guides.test.mjs` | It runs the commands of the guides and builds after each change. The page is the starter's |
+
+`approval.test.mjs`, `browser.test.mjs` and `streaming.test.mjs` in the same folder start Chromium alone.
 
 ### What is compared where
 

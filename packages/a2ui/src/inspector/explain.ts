@@ -42,7 +42,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   internal: 'Code of the page threw while the run was read.',
 };
 
-/** What a server with `forma-ag-ui` and `forma-a2ui` says, by its code. */
+/** What a server with `forma-ag-ui` and `forma-a2ui` answers a request or ends a run with, by its code. */
 const SERVER: Readonly<Record<string, string>> = {
   A2UI_CATALOG_MISMATCH: 'The server has none of the page\'s catalogs. After a release the person has to load the page again.',
   INTERRUPT_ANSWERED: 'The question was answered already, and with another answer.',
@@ -68,7 +68,7 @@ const SERVER: Readonly<Record<string, string>> = {
   TOOL_RESULT_REFUSED: 'The server does not wait for the result of this tool call.',
   TOOL_RESULT_INVALID: 'The result of the tool call is not what the agent asked for.',
   TOO_MANY_REQUESTS: 'The person made more requests than the server takes in a minute.',
-  TOO_MANY_RUNS: 'The person has as many runs open as the server allows.',
+  TOO_MANY_RUNS: 'The person has as many runs open as the server allows. An answer counts as open until the page has read it to its end.',
   BODY_TOO_LARGE: 'The request is larger than the server takes. The history is the server\'s, so the page need not send all of it.',
   BUDGET_SPENT: 'The person has used what the server allows for now.',
   INVALID_INPUT: 'The server could not read the request.',
@@ -81,6 +81,12 @@ const SERVER: Readonly<Record<string, string>> = {
   BODY_UNREADABLE: 'The connection broke before the whole request was there.',
   BODY_TOO_SLOW: 'The request took longer to arrive than the server waits.',
   MESSAGE_ID_USED: 'Another message of the thread has this id. Each new message needs its own.',
+};
+/**
+ * Why a press was not taken. No answer of a `Conversation` has one of these: they are in its log and in `turn.refused()`, and
+ * the page gets `PRESS_REFUSED`. An agent that is written by hand may end a run with one.
+ */
+const PRESSES: Readonly<Record<string, string>> = {
   ACTION_MALFORMED: 'What the page sent for a press is not what the standard describes.',
   ACTION_NOT_ISSUED: 'The server never sent a component with this action, or has replaced it since.',
   ACTION_CONTEXT: 'The context of the action has not the entries that its component names.',
@@ -91,7 +97,7 @@ const SERVER: Readonly<Record<string, string>> = {
 const READER: Readonly<Record<string, string>> = {
   REDIRECTED: 'The request was redirected and got no run there, as with a sign-in that has ended. With a status, that is the answer of the other address. Without one, no answer came that a page may read: a browser refuses a redirect to another origin. Have the agent\'s route answer 401 and not a redirect.',
 };
-export const failureCodes: ReadonlySet<string> = new Set([...Object.keys(SERVER), ...Object.keys(READER)]);
+export const failureCodes: ReadonlySet<string> = new Set([SERVER, PRESSES, READER].flatMap(Object.keys));
 
 const WARNINGS: Readonly<Record<string, string>> = {
   stripped: 'A member that the standard does not have was removed from an event.',
@@ -118,5 +124,8 @@ const said = (table: Readonly<Record<string, string>>, name: unknown): string =>
 
 export const aboutReport = (code: string): string => said(REPORTS, code);
 export const aboutStatus = (status: string): string => said(STATUSES, status);
-export const aboutFailure = ({ kind, code }: Readonly<Record<string, unknown>>): string => said(SERVER, code) || said(READER, code) || said(FAILURES, kind);
+export const aboutFailure = ({ kind, code }: Readonly<Record<string, unknown>>): string => {
+  const press = kind === 'run-error' && said(PRESSES, code);
+  return press ? `The agent did not take a press. ${press}` : said(SERVER, code) || said(READER, code) || said(FAILURES, kind);
+};
 export const aboutWarning = (warning: string): string => said(WARNINGS, warning.split(':')[0]);

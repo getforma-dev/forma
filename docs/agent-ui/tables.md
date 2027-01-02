@@ -106,7 +106,7 @@ export const talk = conversation({
 |---|---|
 | The server | `add` refuses the table: its catalog "is not here" |
 | The build | The server does not start, and says that the manifest lists no views for the catalog |
-| The page | The agent refuses its requests, and your log hears `REPLY_FAILED` with the catalogs that both sides have. When the page has loaded the person reads `This cannot be used right now.`, and after a press or a sentence `The assistant could not finish. Look at the page before you try again.` |
+| The page | The agent refuses its requests, and your log hears [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error) with the catalogs that both sides have. When the page has loaded the person reads `This cannot be used right now.`, and after a press or a sentence `The assistant could not finish. Look at the page before you try again.` |
 
 A press on a heading or on the button for more rows goes to the agent like every press, so the page needs no line
 for the table.

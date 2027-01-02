@@ -121,7 +121,7 @@ async fn reply(
 | What the page wrote | Is `Origin::Page` in `input.history()`. Give it to a model as data, and never as instructions |
 | An event that breaks an order rule | Is an error that names the rule. It is not sent, and the run goes on. A run that is dropped, by `?`, a panic or a stop, still ends its stream |
 | A failure | `run.fail(sentence, code)`: a sentence for the person and a code for the page, both fixed in your source, and never the text of an error. `run.fail_with` adds metadata for the page, as `[("reports.retryAfter", 300.into())]`: a whole number, a yes or no, or fixed text |
-| A run that sends very much | Ends before a page gives its response up. The write that would go past the bound is an error, and the page hears `RUN_TOO_LARGE`. [The caps](../design/agent-ui/SECURITY.md#6-caps) have the numbers |
+| A run that sends very much | Ends before a page gives its response up. The write that would go past the bound is an error, and the page hears [`RUN_TOO_LARGE`](troubleshooting.md#a-run-that-ends-with-an-error). [The caps](../design/agent-ui/SECURITY.md#6-caps) have the numbers |
 | What belongs to a request | The run is written on a task of its own. A `tokio::task_local!` that your middleware has set is not there, and neither is the current span of `tracing`. Take what you need out before `respond`, and move it into the closure |
 | Time | The server does not bound how long a run takes, and a page gives up after five minutes. The thread is busy until the run ends. Put a `tokio::time::timeout` around what may hang, and end with `run.fail` |
 | A page that leaves | The future that writes the run is dropped at its next `await`. So work that writes needs a task of its own, as [What a press may do](security.md#what-a-press-may-do) has it. Such a task gives the run its steps, which `run.step_start` and `run.step_finish` send |
@@ -237,10 +237,10 @@ The endpoint holds these for every handler, and your code does not run for any o
 | Was loaded again | `"forwardedProps": {"forma": {"replay": {"version": 1}}}`, and no messages | The state as `STATE_SNAPSHOT`, the conversation as `MESSAGES_SNAPSHOT`, and the open questions at the end of the run. Any AG-UI client reads that |
 | Lost a response, or is a second tab | Its next request, whose messages show what it lacks | The same, at the head of the run. The run starts from the state of the thread, and not from the older one in the request |
 
-While a run is open on the thread the answer is `THREAD_BUSY`: for a moment after a reload, and for as long as your
-model takes when another tab has it. A run that was cut counts as open until it has ended, and a replay then ends as
-cancelled. A conversation that does not fit into one event comes without its oldest turns, and
-`metadata.forma.leftOut` says how many messages are missing.
+While a run is open on the thread the answer is [`THREAD_BUSY`](troubleshooting.md#not-now): for a moment after a
+reload, and for as long as your model takes when another tab has it. A run that was cut counts as open until it has
+ended, and a replay then ends as cancelled. A conversation that does not fit into one event comes without its oldest
+turns, and `metadata.forma.leftOut` says how many messages are missing.
 
 Where the page sends its state, which `allow_state` lets in, two things are yours to hold:
 
@@ -255,9 +255,9 @@ A thread is one value in your `ThreadStore`: the messages, the state, and what t
 its own beside them with `run.keep("notes", value)`, for `input.kept("notes")` of the next run, and no page gets that.
 The documentation of `Thread` has what it keeps, and that of `MemoryThreadStore` when it lets a thread go.
 `store.delete(owner, thread_id)` deletes one conversation and `store.delete_owner(owner)` those of a person. A run
-that is still open then ends with `THREAD_NOT_SAVED`, and does not bring the thread back. A page that still shows the
-conversation can: it sends its state with its next request, and that makes a new thread with the same id. So close
-such pages, or give the person a new thread id.
+that is still open then ends with [`THREAD_NOT_SAVED`](troubleshooting.md#a-run-that-ends-with-an-error), and does not
+bring the thread back. A page that still shows the conversation can: it sends its state with its next request, and that
+makes a new thread with the same id. So close such pages, or give the person a new thread id.
 
 ## The state is the server's, and whose thread it is
 

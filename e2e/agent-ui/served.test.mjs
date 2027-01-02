@@ -3,20 +3,17 @@
 // browser gets everything from that server. Where a test needs a document that a server would not write, it changes
 // the response on its way.
 //
-// `FORMA_BROWSER` names the engine: chromium (the default), firefox or webkit. Every page of every test is heard for
+// `FORMA_BROWSER` names the engine, as `engine.mjs` says. Every page of every test is heard for
 // what the policy refuses and for the Trusted Types policies that are made on it, and the last test holds both lists.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import * as engines from '@playwright/test';
+import { OF_A_DEBUG_BUILD, startBrowser } from './engine.mjs';
 import { SERVED, startServer } from './server.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const ENGINE = process.env.FORMA_BROWSER ?? 'chromium';
-if (!['chromium', 'firefox', 'webkit'].includes(ENGINE)) throw new Error(`FORMA_BROWSER is chromium, firefox or webkit, and not ${ENGINE}`);
-const engine = engines[ENGINE];
 /** What the policy of the server refused on any page of this file, and each Trusted Types policy that a page made. */
 const heard = { refused: [], policies: [] };
 let server;
@@ -26,20 +23,12 @@ before(async () => {
   const run = (command, args) => execFileSync(command, args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build']);
   run(process.execPath, ['e2e/agent-ui/served-page/build.mjs']);
-  // An installed Chrome stands in for a Chromium that Playwright has not installed. The other two have no stand-in.
-  const channel = ENGINE === 'chromium' ? process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(engine.executablePath()) ? undefined : 'chrome') : undefined;
-  [server, browser] = await Promise.all([startServer(SERVED), engine.launch({ channel })]);
+  [server, browser] = await Promise.all([startServer(SERVED), startBrowser()]);
 });
 after(async () => {
   await browser?.close();
   await server?.stop();
 });
-
-/**
- * What WebKit says on every page of a debug build of forma-server: such a build sends the Trusted Types policy a second
- * time, to report only and to nobody (`report_only_policy` in crates/forma-server/src/csp.rs). A release build does not.
- */
-const OF_A_DEBUG_BUILD = /was delivered in report-only mode, but does not specify a 'report-to'/;
 
 let visitors = 0;
 /** A person with a browser of their own. `scripts: false` is one who has them turned off. `at` is another server than the one of most tests. */

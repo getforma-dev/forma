@@ -21,18 +21,24 @@ row has a code that is gone.
 
 | Code | What it means | What to do |
 |---|---|---|
-| `BUILD-809` | `catalogs` of the build names a catalog, and the package that brings it is not installed where the build looks: `@getforma/a2ui`, or the package that is named | Install the package in the application, or take the name out of `catalogs`. Until the first release the packages come from a clone: the [quickstart](quickstart.md#before-the-first-release) has the lines |
-| `BUILD-602` | The file of a view cannot be read, or does not export its component as a function | Correct the file, and export the component from it as a function with the name of the component. A component that draws itself, as an `impl`, needs `browserOnly: true` in `catalog.ts` |
-| `BUILD-606` | The compiler made no module of a view, so a server could not draw the component | Read what the compiler printed above it, for the view that the line names |
-| `BUILD-610` | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). A list in a view has [one form](components.md#a-list-in-a-view). Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
-| `BUILD-612` | The key of a `createList` is no field of its row, such as a position in the list, or two fields put together | Give every row a field that tells it apart, and name that one, as in `gift => gift.id`: [Components](components.md#a-list-in-a-view) |
-| `BUILD-613` | A row of a `createList` is not one element: it is a text, two elements, or nothing | Put what the row draws into one element, such as a `li`: [Components](components.md#a-list-in-a-view) |
-| `BUILD-615` | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
-| `BUILD-819` | A route loads more script than a page may. With an agent that is most often the whole of the agent UI code in one file | Build with `codeSplitting: true`, and name the script of the page as an entry of its own with `ssr: false`. What few visits need is then a file that a page asks for when it needs it |
-| `BUILD-828` | A warning. The sheet that a page imports, such as `basic.css`, is in a layer, and every layer of your own sheet wins over it, the reset too: fields and buttons have no edge | Write the lines that the warning gives. They say the order of the layers: [How it looks](look.md#beside-tailwind) |
-| `FORMA_E_CATALOG_PUBLISHED` | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
+| [`BUILD-809`](../../packages/compiler/docs/subset.md#build-809--package-or-renderer-compatibility-cannot-be-satisfied) | `catalogs` of the build names a catalog, and the package that brings it is not installed where the build looks: `@getforma/a2ui`, or the package that is named | Install the package in the application, or take the name out of `catalogs`. Until the first release the packages come from a clone: the [quickstart](quickstart.md#before-the-first-release) has the lines |
+| [`BUILD-602`](../../packages/compiler/docs/subset.md#build-602--page-component-the-compiler-cannot-resolve) | The file of a view cannot be read, or does not export its component as a function | Correct the file, and export the component from it as a function with the name of the component. A component that draws itself, as an `impl`, needs `browserOnly: true` in `catalog.ts` |
+| [`BUILD-606`](../../packages/compiler/docs/subset.md#build-606--module-emission-failed) | The compiler made no module of a view, so a server could not draw the component | Read what the compiler printed above it, for the view that the line names |
+| [`BUILD-610`](../../packages/compiler/docs/subset.md#build-610--invalid-declared-page-props) | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). A list in a view has [one form](components.md#a-list-in-a-view). Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
+| [`BUILD-612`](../../packages/compiler/docs/subset.md#build-612--list-key-that-is-not-a-property-path-of-its-row) | The key of a `createList` is no field of its row, such as a position in the list, or two fields put together | Give every row a field that tells it apart, and name that one, as in `gift => gift.id`: [Components](components.md#a-list-in-a-view) |
+| [`BUILD-613`](../../packages/compiler/docs/subset.md#build-613--list-row-without-one-stable-owned-root) | A row of a `createList` is not one element: it is a text, two elements, or nothing | Put what the row draws into one element, such as a `li`: [Components](components.md#a-list-in-a-view) |
+| [`BUILD-615`](../../packages/compiler/docs/subset.md#build-615--condition-that-is-not-boolean-typed) | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
+| [`BUILD-819`](../../packages/compiler/docs/subset.md#build-819--a-route-is-over-its-size-policy) | A route loads more script than a page may. With an agent that is most often the whole of the agent UI code in one file | Build with `codeSplitting: true`, and name the script of the page as an entry of its own with `ssr: false`. What few visits need is then a file that a page asks for when it needs it |
+| [`BUILD-828`](../../packages/compiler/docs/subset.md#build-828--cascade-layer-of-an-imported-sheet-that-loses-to-the-applications-warning) | A warning. The sheet that a page imports, such as `basic.css`, is in a layer, and every layer of your own sheet wins over it, the reset too: fields and buttons have no edge | Write the lines that the warning gives. They say the order of the layers: [How it looks](look.md#beside-tailwind) |
+| [`FORMA_E_CATALOG_PUBLISHED`](../DIAGNOSTICS.md#forma_e_catalog_published-a-published-catalog-changed-without-a-new-id) | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
 
-The build's own documentation has its other codes: [`@getforma/build`](../../packages/build/README.md).
+Each of these codes leads to its explanation. For a `BUILD-` code that is the catalogue of the compiler, which speaks
+of a page and not of a view of a catalog. Where it gives other advice than the row here, as at `BUILD-615`, follow
+the row.
+
+A build can stop with other codes too. The build has
+[a list of its own](../../packages/build/README.md#the-codes-that-a-build-stops-or-warns-with), and
+[the catalogue](../../packages/compiler/docs/subset.md#diagnostic-catalogue) has the rest.
 
 ## When the server starts, and when it draws a page
 
@@ -49,7 +55,8 @@ server.
 
 A build for development says on the console why the page drew a surface again in place of taking it over. That is
 which setting differs, with what each side has, or one of these. Nobody sees a wrong screen, but in that surface the
-person loses the focus and what they typed before the script ran.
+person loses the focus and what they typed before the script ran. [Diagnostics](../DIAGNOSTICS.md#examples) has an
+example of each.
 
 | Code | What it means | What to do |
 |---|---|---|
@@ -89,7 +96,7 @@ These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-i
 | `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that opens waits and asks again. The browser writes a red 409 into its console each time, every few seconds, and that is normal. By hand, ask again and wait longer each time, up to five seconds |
 | `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that opens begins again by itself, and has `behind` after the fifth time: then it has to be loaded again |
 | `TOO_MANY_REQUESTS` | 429 | The person made more requests than the server takes in a minute. | The answer says when the next one is taken, in `Retry-After`, and `tellPerson` reads it out. The endpoint sets how many a person may make |
-| `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. | Wait for one of them to end |
+| `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. An answer counts as open until the page has read it to its end. | Wait for one of them to end. A page that is written by hand reads every answer to its end, or cancels it. [What it may cost](security.md#what-it-may-cost) has the limits |
 | `BUDGET_SPENT` | 429 | The person has used what the server allows for now. | The budget of the endpoint is yours to set: [What it may cost](security.md#what-it-may-cost) |
 
 ### A page of another release, and a thread that cannot be read

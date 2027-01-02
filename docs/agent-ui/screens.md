@@ -71,8 +71,9 @@ A mistake is found as early as it can be.
 
 The last two cannot be seen at one line, because a child may be added after its parent. They are found before
 anything is sent, so no page gets half a screen. A page that is loaded comes without the surface, and your log hears
-`NOT_DRAWN` with the sentence of the table. A press is answered with an error: the page keeps what it had, the
-person reads that the assistant could not finish, and your log hears `REPLY_FAILED` with the same sentence.
+[`NOT_DRAWN`](troubleshooting.md#only-in-your-log) with the sentence of the table. A press is answered with an error:
+the page keeps what it had, the person reads that the assistant could not finish, and your log hears
+[`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error) with the same sentence.
 
 ## Data beside the components
 

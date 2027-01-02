@@ -58,8 +58,9 @@ of the server's `Retry-After`. It is absent when the server sent none, one that 
 - **After a lost connection, send the same request again**, with a new `runId`. That holds for a question, for tool
   results and for answers: a server with `forma-ag-ui` counts each of them once.
 - **A request has a limit too.** With that server it is 2 MiB, and past it every request fails with
-  `BODY_TOO_LARGE`. The server has the history, so a page with a long conversation may send only its latest
-  messages: what the person said last and all that follows it. Go by bytes, and not by the number of messages.
+  [`BODY_TOO_LARGE`](troubleshooting.md#the-request-itself). The server has the history, so a page with a long
+  conversation may send only its latest messages: what the person said last and all that follows it. Go by bytes, and
+  not by the number of messages.
 - **One client serves one thread**, because its store holds that thread's messages and state. A page with many
   single runs, each on a thread of its own, makes a client for each:
 
@@ -216,7 +217,7 @@ await run(); // the first paint
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
 | What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
-| An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
+| An old page | `failure.code` is [`A2UI_CATALOG_MISMATCH`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read) when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | An option of the bridge, and off. Turn it on only for an agent that you know takes catalogs from a page |
 
@@ -429,7 +430,8 @@ export async function decide(open: readonly PendingInterrupt[]): Promise<ResumeE
 - If the connection is lost, the answers go out again with a new `runId`, before their run has started and after.
   The same answers count once. Other ones are refused, because the first may have been carried out already.
 - If the page never heard that run start and the time is over by now, it can only cancel. So keep a way to ask the
-  person again. If the server did take the first answer, it says `INTERRUPT_ANSWERED`.
+  person again. If the server did take the first answer, it says
+  [`INTERRUPT_ANSWERED`](troubleshooting.md#an-answer-to-a-question).
 - If the page never heard the question, it does not know that the thread waits. Whatever it sends next, the server
   asks again, and the run finishes with the interrupts. A second tab on the thread learns of the question in the
   same way.
@@ -609,9 +611,10 @@ export async function openThread(run: (asks: BridgeRequest) => Promise<RunResult
 }
 ```
 
-- `failure.code` is `THREAD_BUSY` while a run is open: for a moment when the page was loaded again during one, and
-  as long as the agent takes when another tab has it. A run of another tab can take a minute with a slow model, so
-  show that the page waits. When it ends with another failure, say so, and offer to load the page again.
+- `failure.code` is [`THREAD_BUSY`](troubleshooting.md#not-now) while a run is open: for a moment when the page was
+  loaded again during one, and as long as the agent takes when another tab has it. A run of another tab can take a
+  minute with a slow model, so show that the page waits. When it ends with another failure, say so, and offer to load
+  the page again.
 - `store.outcome()?.type` is `cancelled` if the last run was cut. The person may want to ask again.
 - After a lost connection, do this before you let the person repeat something that changes data. The run may have
   been finished, and only its answer got lost.
