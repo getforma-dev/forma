@@ -51,6 +51,7 @@ import { manifestFile, readManifest } from '../core/build-report.js';
 import { logListened, parseServerLog } from '../core/bind-parse.js';
 import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
+import { realOrNull } from '../core/linked-packages.js';
 import { readLog, type LogText } from '../core/log-input.js';
 import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, loaderFix, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
@@ -462,6 +463,8 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
+      // A mistake that stands at the import of a sheet of cssEntries does not stand at the sheet's own line too (BB-322).
+      compiler.diagnostics = compiler.diagnostics.filter((d) => d.code !== BUNDLE_FAILURE || !lint.moved?.has(realOrNull(d.file) ?? d.file));
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
       // CHECK-105, also where there is no build.ts: what it says is of the installed router.
       const router = oldRouter(project, report, ctx.cwd);

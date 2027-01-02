@@ -43,6 +43,11 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   names say whether one is replaced. Where the entries are computed,
   `CHECK-103` says that `forma verify build` does not check the style sheets of
   those pages either.
+- A page that imports the app's own style sheet, as in Vite, where `cssEntries`
+  makes that sheet already: the finding is at the import now, and says to take it
+  out. For the dashboard's Tailwind sheet it was "Could not resolve tailwindcss" at
+  the sheet's first line, which is right there. Any other sheet that begins with
+  Tailwind gets advice on `cssEntries` of its own.
 - The note of `CHECK-104` stays until a route of that page lists the style sheet.
   It ended as soon as `cssEntries` had it, and the page was still without it.
 - `CHECK-104` says nothing of a widget's style sheet that the app's own Tailwind

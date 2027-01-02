@@ -255,6 +255,12 @@ const MESSAGE_FIXES: readonly { code: string; message: string; fix: string }[] =
     fix: 'A page runs in a browser, which has no module of Node.js: use another package, or do this work in the Rust server.',
   },
   {
+    // A style sheet of the app that begins with Tailwind (BB-322): people took the line out. Tried with the dashboard starter.
+    code: BUNDLE_FAILURE,
+    message: 'Could not resolve "tailwindcss',
+    fix: "Only an entry of cssEntries with tailwind: true knows Tailwind: put this sheet there in place of its import, with its name in the css list of the page's routes, and with an @reference to the app's Tailwind sheet in place of this line.",
+  },
+  {
     // Tried with @getforma/build 3.2.0: a style sheet of cssEntries is not bundled, and keeps such a path.
     code: BUNDLE_FAILURE,
     message: SERVER_ROOT,
