@@ -63,10 +63,10 @@ function folderByYarn(name: string, sheet: string): string | undefined {
   try { return findPnpApi?.(sheet)?.resolveToUnqualified(name, sheet) ?? undefined; } catch { return undefined; }
 }
 
-/** The folder of the package that `folder` is in. */
-function packageOf(folder: string): string | undefined {
-  for (let at = realpathSync.native(folder), below = ''; at !== below; below = at, at = dirname(at)) if (existsSync(join(at, 'package.json'))) return at;
-  return undefined;
+/** Whether the bundler looks for packages with Yarn's Plug'n'Play: where it has one of these files in `folder` or above it. */
+function hasPlugnplay(folder: string): boolean {
+  for (let at = folder, below = ''; at !== below; below = at, at = dirname(at)) if (['.pnp.data.json', '.pnp.cjs', '.pnp.js'].some(file => existsSync(join(at, file)))) return true;
+  return false;
 }
 
 /** Marks the question of a plugin for the bundler's own answer. */
@@ -78,38 +78,47 @@ export class SheetFiles {
   /** By the path of a file, its name in the output. A production build bundles more than once, and each time reads the same. */
   private readonly read = new Map<string, string>();
 
-  /** The folders of the application that is built: of where the build runs, and of its entries. */
-  private readonly applications: readonly string[];
+  /** Folders of the application that is built: where the build runs, and those of its entries. A folder that has one of them in it is the application, or is above it. */
+  private readonly ofApplication: readonly string[];
+  private readonly isPlugnplay: boolean;
 
   /** `fontDir` is the folder whose `.woff2` files the build copies under their own names. */
   constructor(private readonly fontDir: string | undefined, entries: readonly string[], private readonly watch = false) {
-    this.applications = [process.cwd(), ...entries.map(entry => dirname(entry)).filter(existsSync)].map(packageOf).filter(folder => folder !== undefined);
+    this.ofApplication = [process.cwd(), ...entries.map(entry => dirname(entry)).filter(existsSync)].map(folder => realpathSync.native(folder));
+    this.isPlugnplay = hasPlugnplay(process.cwd());
   }
 
   /**
    * Why `sheet` cannot bring `file`, to which its `address` led. The sheet of an installed package brings files of
-   * packages that the application has in its `node_modules`, installed or linked, and no other. A package is what is in a
-   * `node_modules` above the sheet, and what the address names there, before its links are followed: each layout of npm,
-   * pnpm and Yarn links or keeps packages somewhere else. The application itself is none, also where a workspace links it.
-   * The sheet of a package that is linked from a folder of the application's own brings what it likes, as the application's does.
+   * packages in `node_modules`, installed or linked, and no other. A package is what is in a `node_modules` above the
+   * sheet, and what the address names there, before its links are followed: each layout of npm, pnpm and Yarn links or
+   * keeps packages somewhere else. A link there can also come from an installed package: `"x": "file:../../src"` in its
+   * dependencies makes npm link that folder. So what is linked has to have a `package.json`, and is neither the
+   * application nor a folder above it. The sheet of a package that is linked from a folder of the application's own brings
+   * what it likes, as the application's does.
    */
   stray(file: string, sheet: string, address: string): Unanswered | undefined {
     const real = realpathSync.native(file), from = realpathSync.native(sheet);
     if (!isInstalled(from)) return undefined;
     const unlinked = fileOf(address, from).file, named = nameIn(address);
-    let folder: string | undefined;
-    const look = (at: string | undefined): void => { if (folder === undefined && at !== undefined && existsSync(at) && isInside(real, realpathSync.native(at))) folder = realpathSync.native(at); };
+    let isOwn = false;
+    const isOfPackage = (at: string | undefined): boolean => {
+      if (at === undefined || !existsSync(join(at, 'package.json'))) return false;
+      const folder = realpathSync.native(at);
+      if (!isInside(real, folder)) return false;
+      if (!this.ofApplication.some(own => isInside(own + sep, folder))) return true;
+      isOwn ||= this.ofApplication.some(own => isInside(real, own));
+      return false;
+    };
     for (let above = dirname(from), below = ''; above !== below; below = above, above = dirname(above)) {
       const installed = join(above, 'node_modules');
       if (isInside(real, installed)) return undefined;
       const beside = isInside(unlinked, installed) ? nameIn(relative(installed, unlinked).split(sep).join('/')) : undefined;
-      for (const name of [beside, named]) if (name !== undefined) look(join(installed, name));
+      for (const name of [beside, named]) if (name !== undefined && isOfPackage(join(installed, name))) return undefined;
     }
-    if (named !== undefined) look(folderByYarn(named, sheet));
-    // The link leads to the application, or to a folder above it. One to a folder inside of it is a package, as `packages/tokens` can be.
-    const isOwn = folder !== undefined && this.applications.some(own => isInside(real, own) && isInside(own + sep, folder!));
-    // What is not beside the sheet was found by its name, also where a layout keeps it in a place that is not known here.
-    if (folder !== undefined ? !isOwn : isInstalled(real) && !address.startsWith('.') && !existsSync(unlinked)) return undefined;
+    if (named !== undefined && isOfPackage(folderByYarn(named, sheet))) return undefined;
+    // Plug'n'Play keeps a package in a place that only Yarn knows, and a build can run without Yarn.
+    if (this.isPlugnplay && isInstalled(real) && !address.startsWith('.') && !existsSync(unlinked)) return undefined;
     const reason = isOwn ? 'is a file of your application, and the sheet of an installed package cannot name one' : 'is in no package of node_modules, and the sheet of an installed package can name no other file';
     return { sheet, address, reason: `${shownPath(real)} ${reason}`, isStray: true };
   }
