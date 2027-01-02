@@ -269,6 +269,7 @@ it('a sentence that stands there when the network comes back is not written agai
     const behind: Outcome = { kind: 'behind' };
     expect([writes(say(behind, behind, behind)), writes(back), notice.querySelectorAll('button').length]).toEqual([1, 1, 1]);
     // That there is no network goes, and is not written.
+    tell({ kind: 'done' });
     online.mockReturnValue(false);
     const offline: Outcome = { kind: 'failed' };
     expect([writes(say(offline, offline, offline)), notice.textContent]).toEqual([1, 'There is no network connection. What you typed is still here.']);
@@ -285,6 +286,56 @@ it('a sentence that stands there when the network comes back is not written agai
   } finally {
     watch.disconnect();
     online.mockRestore();
+  }
+});
+
+it('a page that opened without a network says again that it may lack something when the network is back, whatever was pressed meanwhile, until an answer came to its end', async () => {
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => undefined);
+  const turn = (isOn: boolean): void => { online.mockReturnValue(isOn); dispatchEvent(new Event(isOn ? 'online' : 'offline')); };
+  const OFFLINE = 'There is no network connection. What you typed is still here.';
+  const AGAIN = `${BEHIND}Load the page again`;
+  const lost = (): never => { throw new TypeError('Failed to fetch'); };
+  try {
+    const { talk, notice } = page(lost, lost, lost, LIST, lost);
+    await vi.advanceTimersByTimeAsync(10);
+    await talk.opened;
+    for (const ask of [() => talk.send({ action: PRESS }), () => talk.say('Milk')]) {
+      await ask();
+      expect(notice.textContent).toBe(OFFLINE);
+      scrolled.mockClear();
+      turn(true);
+      // Nobody has pressed anything now, so the page stays where the person reads.
+      expect([notice.textContent, notice.querySelectorAll('button').length, scrolled.mock.calls.length]).toEqual([AGAIN, 1, 0]);
+      turn(false);
+    }
+    // An answer came to its end: that there is no network goes, and nothing stands in its place.
+    turn(true);
+    expect((await talk.say('Milk')).kind).toBe('done');
+    turn(false);
+    await talk.say('Eggs');
+    expect(notice.textContent).toBe(OFFLINE);
+    turn(true);
+    expect(notice.textContent).toBe('');
+
+    // Whatever else the person is being told then stays, and so does the silence while a request is on its way.
+    const tell = tellPerson(notice);
+    for (const [outcome, says] of [[{ kind: 'asked' }, 'The assistant has a question. Answer it first.'], [{ kind: 'cut' }, 'The connection was lost. Look at the page before you try again.Load the page again'], [{ kind: 'sent' }, '']] as [Outcome, string][]) {
+      turn(false);
+      tell({ kind: 'behind' });
+      tell(outcome);
+      turn(true);
+      expect(notice.textContent, outcome.kind).toBe(says);
+    }
+    // How long to wait is over by itself too, and then it is said as well.
+    tell({ kind: 'behind' });
+    tell({ kind: 'failed', status: 429, result: { failure: { retryAfter: 3 } } as unknown as Outcome['result'] });
+    expect(notice.textContent).toBe('Not right now. Try again in 3 seconds.');
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(notice.textContent).toBe(AGAIN);
+  } finally {
+    online.mockRestore();
+    scrolled.mockRestore();
   }
 });
 

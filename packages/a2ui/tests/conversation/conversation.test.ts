@@ -1309,6 +1309,24 @@ describe('what the page is told and lets the application decide', () => {
     }
   });
 
+  it('a person who is asked something in the run that names it reads it once the last question is answered', async () => {
+    const asksNext = (id: string) => steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id, reason: 'approval', message: 'Sure?' }] } });
+    const no = (id: string) => [{ interruptId: id, status: 'cancelled' as const }];
+    for (const [name, event] of [['words', half('m1')], ['a surface', { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } }]] as const) {
+      const { place, notice } = page(marked(), [...steps(event), ...ASKS], asksNext('q2'), message('m2', 'It stays.'), message('m3', 'Yes?'), asksNext('q3'), message('m4', 'It stays.'));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      const open = (): string => selectAnswerable(talk.client.store)[0]?.id ?? '';
+      expect([(await talk.say('Clear the list')).code, notice.textContent], name).toEqual([undefined, '']);
+      expect([(await talk.answer(no(open()))).code, open(), notice.textContent], name).toEqual([undefined, 'q2', '']);
+      expect([(await talk.answer(no('q2'))).code, notice.textContent], name).toEqual(['NOT_FINISHED', NOT_DONE]);
+      // Once: neither the next answer says it, nor one to a later question.
+      expect([(await talk.say('Go on')).code, notice.textContent], name).toEqual([undefined, '']);
+      await talk.say('Clear the list');
+      expect([(await talk.answer(no(open()))).code, notice.textContent], name).toEqual([undefined, '']);
+      talk.dispose();
+    }
+  });
+
   it('a page that opens and does not get its thread or its screen leaves that news to the next answer', async () => {
     for (const first of [[[cut]], [THREAD, [cut]], [THREAD, refuse(500, 'STORE_FAILED')]] as unknown as Answer[][]) {
       const { place, notice } = page(marked(MORE), ...first, [...THREAD, ...message('m2', 'Noted.'), ...steps(half('m1'))], message('m3', 'And that.'));

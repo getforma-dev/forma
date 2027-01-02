@@ -338,7 +338,8 @@ export function conversation(options: ConversationOptions): Conversation {
 
   /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
-    halves = [];
+    // An answer goes on with what was asked: what nobody was told because of the question is told after it.
+    if (more?.resume === undefined) halves = [];
     let outcome = await once(asks, more);
     let round = 0;
     for (; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {

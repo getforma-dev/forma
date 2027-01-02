@@ -146,6 +146,23 @@ it.each([
   expect(most).toBeLessThanOrEqual(20);
 });
 
+it('a page that was loaded again reads in `run` that the last answer was cut, and not behind the loop, which asks for the screen next', async () => {
+  const [, when = ''] = /Ask for it in `run`, right behind `client\.run`:\s+`(if \(.*\))`/.exec(GUIDE) ?? [];
+  const RUNS = 'const result = await client.run(request, bridge.hooks(client.store));\n';
+  const reads = (code: string): string => code.replace(RUNS, () => `${RUNS}${when} globalThis.hears('cut');\n`).replace(`${LAST}\n`, () => `${LAST}\nglobalThis.hears(client.store.outcome()?.type);\n`);
+  expect(CODE).toContain(RUNS);
+  const ends = (type: string): Fields => ({ type: 'RUN_FINISHED', outcome: { type } });
+  for (const [last, heard] of [['cancelled', ['cut', 'success']], ['success', ['success']]] as const) {
+    const { fetch, requests } = scriptAgent([ends(last)], [painted(1), ends('success')]);
+    vi.stubGlobal('fetch', fetch);
+    const hears = vi.fn();
+    vi.stubGlobal('hears', hears);
+    const { processor } = await open(reads(RELOADED));
+    expect(requests.map(({ forwardedProps }) => Object.keys((forwardedProps as { forma: Fields }).forma)[0])).toEqual(['replay', 'paint']);
+    expect([hears.mock.calls.flat(), processor.surface('s')?.dataModel.get('/')]).toEqual([heard, { n: 1 }]);
+  }
+});
+
 it('the page with a bridge paints, takes changes, sends a press once and undoes', async () => {
   const { fetch, requests } = scriptAgent([painted(1)], [append([data('/n', 2)])], [append([data('/n', 1)])]);
   vi.stubGlobal('fetch', fetch);

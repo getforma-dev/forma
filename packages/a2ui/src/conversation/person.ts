@@ -79,9 +79,10 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
  * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Two go before that,
  * when they are not true any more and still stand there: that there is no network, when the browser says that it is
- * back, and how long to wait, when that time is over. A button that would load the page again comes when the network is
- * back. Give it an element with `role="status"`, so that a screen reader says the sentence, and says it once: the
- * same sentence a second time changes nothing in the element. What became of a press or of words is scrolled into view.
+ * back, and how long to wait, when that time is over. A page that did not get its thread or its screen, and no whole
+ * answer since, then says that again. A button that would load the page again comes when the network is back. Give it an
+ * element with `role="status"`, so that a screen reader says the sentence, and says it once: the same sentence a second
+ * time changes nothing in the element. What became of a press or of words is scrolled into view.
  *
  * Each code of the two crates has a sentence, and only what may work the next time says "try again". After a tool of
  * the page has run (`afterTool`) nothing does, and nothing says that nothing was done. A sentence of
@@ -95,7 +96,11 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
   let over: ReturnType<typeof setTimeout> | undefined;
   /** What the sentence that stands there waits for, when it was told without a network. One listener, for the last one. */
   let back: (() => void) | undefined;
-  return ({ kind, code = '', status = 0, result, afterTool }) => {
+  /** What a page that did not get its thread or its screen was told, until an answer came to its end: it may lack something all the while. */
+  let behind: Outcome | undefined;
+  const tell = (outcome: Outcome): void => {
+    const { kind, code = '', status = 0, result, afterTool } = outcome;
+    if (kind === 'done') behind = undefined;
     const theirs = own(all.codes ?? {}, code);
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
     const isRefusal = kind === 'failed' && status >= 400 && status < 500 && ![408, 409, 429].includes(status);
@@ -123,15 +128,19 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
       if (!stands() || (element.childNodes.length > 1) !== hasButton) element.replaceChildren(sentence, ...(hasButton ? [button(all.reload, () => location.reload())] : []));
     };
     draw();
-    // Neither is true for long. Each goes only while it is what stands there: another sentence may have come since.
-    const goes = (): void => { if (stands()) element.replaceChildren(); };
+    // Neither is true for long. Each goes only while it is what stands there: another sentence may have come since. What is
+    // still true of the page is said in its place.
+    const goes = (): void => { if (stands()) if (behind) tell(behind); else element.replaceChildren(); };
     // One second is said as two.
     if (seconds) over = setTimeout(goes, Math.max(2, seconds) * 1000);
     // The network is back: that there is none is over. Every other sentence stays as it is, and a button that waited comes.
     else if (isCutOff()) addEventListener('online', back = () => { if (word === 'offline') goes(); else if (stands()) draw(); }, { once: true });
-    // A page that opens and waits stays where it is: nobody has asked for anything yet. Whoever did has no `result`.
-    if (word !== 'waiting' || !result) show(element);
+    // A page that opens and waits stays where it is: nobody has asked for anything yet. Whoever did has no `result`. And
+    // so does one that says again that it is behind.
+    if (outcome !== behind && (word !== 'waiting' || !result)) show(element);
+    if (kind === 'behind') behind = outcome;
   };
+  return tell;
 }
 
 /**
