@@ -19,10 +19,10 @@ This page has every budget once, and the main limits on what may come in. `node 
 <!-- bytes: node scripts/agent-ui-budgets.mjs --write -->
 | What a page loads, gzip | Budget | Today | Held by |
 | --- | --- | --- | --- |
-| Both packages with every component | 68,500 B | 64,453 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/approvals` adds to that | 4,950 B | 4,946 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/adopt` adds to that | 2,100 B | 1,967 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/conversation` adds to that, without `showTalk` | 5,150 B | 5,147 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| Both packages with every component | 68,500 B | 64,543 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/approvals` adds to that | 4,950 B | 4,894 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/adopt` adds to that | 2,100 B | 1,921 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/conversation` adds to that, without `showTalk` | 5,150 B | 5,078 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `@getforma/a2ui-data` adds to that | 3,500 B | 3,327 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `showTalk` adds to a page with `conversation` and `tellPerson` | under 450 B | 436 B | `packages/a2ui/tests/conversation/size.test.ts` > "a page that does not name showTalk has nothing of it, and one that does stays under its line" |
 | A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()` | 9,900 B | 9,898 B | `packages/ag-ui/tests/size.test.ts` > "text(), steps() and activities() together stay under the line of the byte plan" |
@@ -41,9 +41,9 @@ Minified, for production, without `@getforma/core` and `alien-signals`. The byte
 <!-- route: node scripts/agent-ui-budgets.mjs --write -->
 | A route with an assistant, gzip | Warning above | The build stops above | Today | Held by |
 | --- | --- | --- | --- | --- |
-| Code of the agent UI | 68,157 B | 68,500 B | 66,465 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
-| Forma's own code | No warning | 31,000 B | 24,336 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
-| All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,022 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
+| Code of the agent UI | 68,157 B | 68,500 B | 66,529 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
+| Forma's own code | No warning | 31,000 B | 24,340 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
+| All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,091 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
 <!-- end -->
 
 "Today" is the route of the example in `e2e/agent-ui/served-page`: a list that a server draws, with an assistant. A route without agent UI code has other limits, which did not change for this.

@@ -15,8 +15,8 @@ const WORDS = {
   busy: 'The assistant is still answering. Try again in a moment.',
   /** A press or a sentence while the agent waits for an answer. */
   asked: 'The assistant has a question. Answer it first.',
-  /** The page waits for a run of another tab, or of itself before it was loaded again. */
-  waiting: 'The assistant is still working.',
+  /** The page opens, and waits for a run of another tab, for one of its own from before it was loaded again, or for a server that was asked too often. Also for a press or a sentence meanwhile, which is not sent. */
+  waiting: 'One moment. This page is not ready yet.',
   /** An answer broke off. What the agent did may be on the page already, and is on the server. */
   cut: 'The connection was lost. Look at the page before you try again.',
   /** The agent began, and stopped with an error, or the page could not read its answer to the end, or the agent had called a tool of the page and the request with the results came to nothing, whatever the reason. It may have done a part, or all of it, and the page may show it. */
@@ -122,8 +122,8 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // One second is said as two.
     if (seconds) over = setTimeout(goes, Math.max(2, seconds) * 1000);
     else if (word === 'offline') addEventListener('online', goes, { once: true });
-    // A page that opens and waits stays where it is: nobody has asked for anything yet.
-    if (word !== 'waiting') show(element);
+    // A page that opens and waits stays where it is: nobody has asked for anything yet. Whoever did has no `result`.
+    if (word !== 'waiting' || !result) show(element);
   };
 }
 

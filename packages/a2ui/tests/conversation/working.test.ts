@@ -112,10 +112,10 @@ describe('the mark on the place while a request of the page is on its way', () =
     const kinds: string[] = [];
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: ({ kind }) => kinds.push(kind) });
     // While it opens the door is shut: the press is told, and nothing is marked.
-    expect((await talk.send({ action: PRESS })).kind).toBe('busy');
+    expect((await talk.send({ action: PRESS })).kind).toBe('waiting');
     await vi.advanceTimersByTimeAsync(1_000);
     expect((await talk.opened).kind).toBe('done');
-    expect([kinds, marks]).toEqual([['busy', 'waiting', 'waiting', 'done'], []]);
+    expect([kinds, marks]).toEqual([['waiting', 'waiting', 'waiting', 'done'], []]);
 
     const first = talk.send({ action: PRESS });
     expect((await talk.say('Eggs')).kind).toBe('busy');

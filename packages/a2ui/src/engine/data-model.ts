@@ -36,6 +36,9 @@ export function memberOf(node: Json | undefined, segment: string): Json | undefi
   return isObject(node) ? own(node as Record<string, Json>, segment) : undefined;
 }
 
+/** What `write` changes in the data of a surface, as one change: who reads it hears of it once, at the end. */
+export const atOnce = (write: () => void): void => batch(write);
+
 /** What is at these segments. */
 export const readAt = (root: Json | undefined, segments: readonly string[]): Json | undefined => segments.reduce(memberOf, root);
 

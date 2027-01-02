@@ -1,7 +1,9 @@
 // What a person does to a compiled component: which part of it was touched, and what its handler may do about it.
 import { runWithOwner, untrack } from '@getforma/core';
+import { atOnce } from '../engine/data-model.js';
 import type { Self } from './compiled.js';
 import { ID } from './element.js';
+import { tellEntered } from './focus.js';
 import type { Gesture, Handlers } from './parts.js';
 
 type Handler = (gesture: Gesture<object, Record<string, unknown>, string>) => void;
@@ -83,6 +85,21 @@ const given = (field: HTMLInputElement): string => field.getAttribute('value') ?
  * page as what has the focus, and the field only as what the focus is within.
  */
 export const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field || field.matches(':focus-within');
+
+/** What a person entered into fields, with the one that they used last at the end: the value of each, or whether it is checked. */
+export type Entered = Map<HTMLInputElement | HTMLTextAreaElement, { readonly key: 'value' | 'checked'; readonly value: unknown }>;
+
+/** Enters all of it again, in that order, as if the person did it now. In one, or what stays as it is would be read out again. */
+export const enterAgain = (entered: Entered): void => atOnce(() => {
+  // A copy, because whoever keeps it hears each of them again.
+  for (const [field, { key, value }] of [...entered]) if (field.isConnected) {
+    const its = field as unknown as Record<string, unknown>;
+    // A date of which a part is missing has no value, and would lose the other parts.
+    if (its[key] !== value) its[key] = value;
+    // A tick is whole. What is typed is whole once they have left the field, and a number once they let go of the slider, which has no focus in Safari.
+    tellEntered(field, key === 'checked' || (!field.matches(':active') && (field.type === 'range' || !hasFocus(field))));
+  }
+});
 
 /**
  * Calls `then` once when the focus has gone from a field. Not when the window loses it, or when a list moves the field and

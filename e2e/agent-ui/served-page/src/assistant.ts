@@ -8,7 +8,7 @@ const main = document.querySelector('main')!;
 // What the person is told, in an element with `role="status"`. The sentences that name the list are this page's own.
 const say = tellPerson(main.querySelector('#notice')!, {
   cut: 'The connection was lost. Look at the list before you try again.',
-  waiting: 'The assistant is still working on the list.',
+  waiting: 'One moment. The list is not ready yet.',
   missing: 'The list cannot be used right now.',
   codes: { LIST_FULL: 'The list is full.' },
 });

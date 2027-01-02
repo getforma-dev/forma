@@ -198,3 +198,10 @@ export function keepFocus(view: View, frame: HTMLElement, kept?: Kept): { seen(c
     leave: () => ({ at: at && { ...at, dialog: null }, scrolled }),
   };
 }
+
+/** Says of a field what a browser says when a person enters something, and, when they are done with that, that they are. In this file, which every entry that says it has already. */
+export function tellEntered(field: Element, isOver = true): void {
+  const tell = (type: string): boolean => field.dispatchEvent(new Event(type, { bubbles: true }));
+  tell('input');
+  if (isOver) tell('change');
+}
