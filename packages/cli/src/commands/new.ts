@@ -7,7 +7,8 @@
 // it never prompts. It copies the template and makes the app's first git
 // commit; the whole run has 60 s (CLI-006), after which its process group is
 // killed. The agent files are written after that commit and left for the
-// user's next one. An existing <name> is refused with CLI-018 and not touched.
+// user's next one, and so is the repaired router in an app that has one
+// (router-release.ts). An existing <name> is refused with CLI-018 and not touched.
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
@@ -21,6 +22,7 @@ import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../cor
 import { includeDev, readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
+import { repairStarter } from '../core/router-release.js';
 import { RELEASE_CRATES } from '../core/versions.js';
 import { fileLine, outcomeTail } from './agents.js';
 
@@ -359,6 +361,12 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       for (const f of outcome.files) if (f.written) files.push(`${name}/${f.path}`);
       steps = outcome.steps;
       entry = outcome.entry;
+    }
+    // Last: a refusal of the agent files names all that was done. minimal has no router.
+    if (template !== 'minimal') {
+      const router = repairStarter(root, ctx.env);
+      files.push(...router.files.map((file) => `${name}/${file}`));
+      steps = [...steps, router.step];
     }
     const data: NewData = {
       schema: 'forma-new/1',

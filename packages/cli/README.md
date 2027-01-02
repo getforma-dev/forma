@@ -478,8 +478,12 @@ stale too. One that differs from the shipped skill in another way is an `info` l
 as `process.execPath` with an argv array, no shell and no prompts; create-app
 copies the template and attempts the app's initial Git commit. The command
 has a 60-second timeout (`CLI-006`). With `--agents` it then writes the agent files, left
-for your next commit. The answer includes `dir`, `files[]`, `steps[]` and
-`next[]`. The last item in `next[]` is the command you can paste in `admin/`,
+for your next commit. The `native-router` and `dashboard` starters ask for
+`@getforma/router` 3.2.0 (`CHECK-105`), so it puts 3.2.1 in its place in
+`admin/package.json` and `admin/package-lock.json`, without npm, and leaves
+both for that commit too. Where a file is not as the starter has it, neither
+changes, and a step gives the command. The answer includes `dir`, `files[]`,
+`steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
 `npx --offline --no-install @getforma/cli verify full`. The timing note in
 `steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
 it in the background.
@@ -581,6 +585,11 @@ without running it and reports three layers, in this order:
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>`; `--no-types`
   skips it. TypeScript 7 has no JavaScript API: with it the layer is `n/a`.
+
+`CHECK-105`, a note among the lint layer's findings, asks nothing of `build.ts`
+(`src/core/router-release.ts`): the app has `@getforma/router` 3.2.0, or a
+release candidate of it, whose faults its visitors see. It has the one command
+that brings 3.2.1. `forma verify` and `forma info` have one info line on it.
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no

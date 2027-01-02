@@ -411,9 +411,9 @@ export function isYarn1(npmDir: string): boolean {
  * itself. At the root of a workspace pnpm and yarn 1 refuse to add without a
  * flag of their own.
  */
-export function addCommand(npmDir: string, kind: '' | ' -D' | ' -D -E', packages: string, alone = false): string {
+export function addCommand(npmDir: string, kind: '' | ' -D' | ' -D -E', packages: string, alone = false, env: NodeJS.ProcessEnv = process.env): string {
   const by = packageManager(npmDir);
-  const dev = includeDev(npmDir);
+  const dev = includeDev(npmDir, env);
   if (by === 'npm') return `npm i${kind} ${packages}${alone ? ' --no-workspaces' : ''}${dev}`;
   if (by === 'pnpm') return `pnpm add${kind}${isFile(path.join(npmDir, 'pnpm-workspace.yaml')) ? ' -w' : ''} ${packages}`;
   if (!isYarn1(npmDir)) return `yarn add${kind} ${packages}`;

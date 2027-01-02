@@ -442,9 +442,11 @@ function newApp(host, name, template) {
   const bin = path.join('node_modules', '@getforma', 'cli', 'bin', 'forma.js');
   const { exit, answer } = runJson([bin, 'new', name, '--template', template, '--agents', 'claude', '--json'], host);
   assert.equal(exit, 0, JSON.stringify(answer));
+  // The two files that have the router: 3.2.1 in place of the starter's 3.2.0 (FORMA-680).
+  const router = template === 'minimal' ? [] : ['admin/package.json', 'admin/package-lock.json'];
   assert.deepEqual(
     { dir: answer.dir, files: answer.files, client: answer.client },
-    { dir: name, files: ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json'].map((file) => `${name}/${file}`), client: 'claude' },
+    { dir: name, files: ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', ...router].map((file) => `${name}/${file}`), client: 'claude' },
   );
   assert.match(answer.steps[0], /approve the project MCP server forma-stack from \.mcp\.json/);
   assert.deepEqual(answer.next, [

@@ -16,7 +16,7 @@
 //
 // The CLI's own codes are explained from the tables that ship with it, not
 // from the tag-sourced bundle (D50): CLI-001 to CLI-019 and CLI-021 from codes.ts (meaning,
-// exit status, next line), CHECK-101 to CHECK-104 from the lint catalogue,
+// exit status, next line), CHECK-101 to CHECK-105 from the lint catalogue,
 // VERIFY-001 to VERIFY-005 from verify's catalogue. Their doc pointer is the
 // explain entry itself (`forma explain <code>`, no file). A TypeScript code
 // (TS2322) stays unknown: TypeScript owns it, and the next line says so.

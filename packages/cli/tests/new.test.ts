@@ -105,8 +105,8 @@ describe('forma new', () => {
     expect(options.shell).toBe(false);
     expect(options.cwd).toBe(cwd);
     expect((options.stdio as string[])[0]).toBe('ignore');
-    // Without --agents: no agent files, and no agent lines in next.
-    expect(data.files).toEqual([]);
+    // Without --agents: no agent files, and no agent lines in next. The router's two files are FORMA-680's.
+    expect(data.files).toEqual(['plain/admin/package.json', 'plain/admin/package-lock.json']);
     expect(data.steps.at(-1)).toMatch(/first verification compiles Rust.*10 minutes.*background/);
     expect(data.next).toEqual(['cd plain', `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`, VERIFY_FULL_LINE]);
     expect(existsSync(path.join(cwd, 'plain', 'AGENTS.md'))).toBe(false);
