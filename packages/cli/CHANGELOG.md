@@ -77,6 +77,14 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   its own line to start one:
   `npx -y @getforma/cli@3.2.8 new <name> --template minimal`. It named create-app
   3.2.0, and `npm install` breaks the apps that come from there.
+- Smaller repairs of what the CLI says. The command for a Babel that compiler 3.2.0
+  misreads, and those for a version mismatch, go to `admin/` by themselves. In an app
+  without a CLI of its own, `forma verify` and `forma agents --check` give the
+  `npx -y` line, which runs there. `forma new` says when the app stands inside
+  another Git repository, and why it cannot run through `yarn dlx`. The advice on
+  style sheets names no package: with uPlot, its example, a server-rendered page does
+  not build. After an update of the CLI, the lines of `forma agents --skill --check`
+  work in the order that they stand.
 
 ## [3.2.7]
 

@@ -312,7 +312,9 @@ verify findings also include a `doc.see` command such as
 When Forma dependencies are missing, run `npm ci` if the install directory
 contains a `package-lock.json` or `npm-shrinkwrap.json` that agrees with
 `package.json`. Otherwise run `npm install`. In an app that pnpm or yarn
-installed, use the command that the CLI prints: it is theirs. No install brings
+installed, use the command that the CLI prints: it is theirs. With yarn's
+Plug'n'Play, the default of yarn 4, it is a step that switches yarn to
+`node_modules`, which the CLI reads. No install brings
 a Forma package that `package.json` does not declare: `CLI-003` then prints the
 line that adds it. A shared package or a monorepo root is no app of its own, so
 run `forma` in the app's folder.
