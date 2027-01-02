@@ -5,7 +5,7 @@ import type { Place, Schema } from '../../../shared/check.js';
 import { A2UI_SCHEMA } from './schema.js';
 import type { FunctionDefinition } from './types.js';
 
-/** The last 2 rows of A2UI_BASIC_SCHEMA. They stand first here, because each names all that it chooses among. */
+/** The last 2 rows of A2UI_BASIC_SCHEMA. Only the file has them first: in the table they come after all others. */
 const BASIC_CHOICES: Schema = [
   /* 132 BasicComponent */ { d: 'component', m: { Text: 65, Image: 67, Icon: 70, Video: 75, AudioPlayer: 76, Row: 77, Column: 79, List: 82, Card: 84, Tabs: 85, Modal: 88, Divider: 89, Button: 91, TextField: 93, CheckBox: 95, ChoicePicker: 96, Slider: 101, DateTimeInput: 103 } },
   /* 133 BasicFunctionCall */ { d: '@call', m: { required: 104, regex: 106, length: 108, numeric: 111, email: 113, formatString: 114, formatNumber: 115, formatCurrency: 117, formatDate: 119, pluralize: 121, openUrl: 123, and: 127, or: 129, not: 130 } },

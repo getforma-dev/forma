@@ -170,8 +170,10 @@ export interface SchemaOptions {
  * `id` is written as `<constant>_ID`: a catalog that was generated apart from this table names the rows it starts with.
  *
  * `apart`, `{ constant, holds, rows }`, writes the last rows of the table, as many as `table.apart` says, as a second
- * table that starts with the first. A page that names only the first does not carry them. They stand first in the file,
- * under the name `rows`: each of them names every row that it chooses among, so they are what a reader looks for first.
+ * table that starts with the first. A page that names only the first does not carry them. They are written before the
+ * first table, under the name `rows`, for one reason: "a page pays for the Basic Catalog only through its own entry" in
+ * scripts/agent-ui-codegen-a2ui.test.mjs looks for the name of a component, of an icon and of a function in this order,
+ * and the row that chooses a component has the only such name before those of the icons.
  */
 export function emitSchema(table: CheckTable, { header, constant, holds, checkModule, extend, functions, id, apart }: SchemaOptions): string {
   const { definitions, base, named, nodes } = table;
@@ -181,7 +183,7 @@ export function emitSchema(table: CheckTable, { header, constant, holds, checkMo
   const [type, open, close] = extend === undefined ? [`'${constant}'`, '[', ']'] : [`'${extend.constant}' | '${constant}'`, `/* @__PURE__ */ ${extend.constant}.concat([`, '])'];
   const rows = tableRows(table).map(row => `  ${row}`);
   const [first, second] = apart === undefined ? ['', ''] : [`
-/** The last ${nodes.length - whole} rows of ${apart.constant}. They stand first here, because each names all that it chooses among. */
+/** The last ${nodes.length - whole} rows of ${apart.constant}. Only the file has them first: in the table they come after all others. */
 const ${apart.rows}: Schema = [
 ${rows.slice(whole - base).join('')}];
 `, `

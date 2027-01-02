@@ -9,6 +9,7 @@ import { A2UI, errorCodes } from './agent-ui-codegen/a2ui.mjs';
 import { buildChecks } from '../packages/a2ui/src/build/checks.ts';
 import { functionsOf, generate, readSource, REPOSITORY, SOURCES } from './agent-ui-codegen/index.mjs';
 import { readModel, SchemaError } from '../packages/a2ui/src/build/model.ts';
+import { tableRows } from '../packages/a2ui/src/build/typescript.ts';
 
 const text = path => readFileSync(join(REPOSITORY, A2UI.vendor, path), 'utf8');
 const documents = () => A2UI.documents.map(({ path, ...entry }) => ({ ...entry, schema: JSON.parse(text(path)) }));
@@ -164,6 +165,11 @@ test('the rows that only choose among the Basic Catalog stand apart, and a page 
   assert.throws(() => buildChecks(model, basic.roots, { extend: first.roots, apart: ['TextComponent'] }), /a root that stands apart is not one of this table, or a row names it/);
   assert.throws(() => buildChecks(model, basic.roots, { extend: first.roots, apart: ['Child'] }), /a root that stands apart/);
 
+  // A row that would have to say its type again comes after all others, so after those that stand apart.
+  const small = { nodes: [{ type: 'object', properties: [] }, { variants: [0] }], definitions: new Map(), named: new Set(), base: 1 };
+  assert.deepEqual(tableRows(small), ['/* 1 */ { u: [2] },\n', "/* 2 */ { t: 'object', p: {  } },\n"]);
+  assert.throws(() => tableRows({ ...small, apart: 1 }), /a table with rows apart has a union that is the first to choose a row of the other table by JSON type/);
+
   const source = generate().get('packages/a2ui/src/generated/basic-schema.ts');
   assert.match(source, /^export const BASIC_COMPONENT: Place<'A2UI_BASIC_SCHEMA'> = 132;$/m);
   assert.match(source, /^export const TEXT_COMPONENT: Place<'A2UI_BASIC_MEMBERS'> = \d+;$/m);
@@ -174,7 +180,10 @@ test('the rows that only choose among the Basic Catalog stand apart, and a page 
   assert.match(whole, /d:"component"/);
   assert.doesNotMatch(page, /d:"component"|d:"@call",m:\{required/);
   assert.match(page, /component:"AudioPlayer"/);
-  for (const file of ['basic/functions.ts', 'generated/basic-page.ts']) assert.doesNotMatch(readFileSync(join(REPOSITORY, 'packages/a2ui/src', file), 'utf8'), /A2UI_BASIC_SCHEMA/, file);
+  // The entry itself, with all that it imports: none of it names the whole table.
+  const entry = bundle("export * from './packages/a2ui/src/basic.ts';");
+  assert.match(entry, /component:"AudioPlayer"/);
+  assert.doesNotMatch(entry, /d:"component"|d:"@call",m:\{required/);
   // The whole table is the page's own with the two rows after it.
   const tables = await import(`data:text/javascript,${encodeURIComponent(bundle(`export { A2UI_BASIC_MEMBERS, A2UI_BASIC_SCHEMA, BASIC_COMPONENT } from '${from}';`))}`);
   assert.equal(tables.A2UI_BASIC_SCHEMA.length, tables.A2UI_BASIC_MEMBERS.length + 2);
