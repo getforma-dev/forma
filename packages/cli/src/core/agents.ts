@@ -34,7 +34,7 @@ import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { addCli, assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, packageManager, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, installerLine, installHow, installLines, linkNote, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, whereRun, type Project } from './project.js';
+import { againLine, declaresPackage, installerLine, installHow, installLines, linkNote, notReadInfo, readContained, readJsonFile, reinstallLine, whereRun, type Project } from './project.js';
 import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -771,7 +771,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   if (opts.check) {
     if (files.some((f) => f.state !== 'current')) {
       const flags = [client ? `--client ${client}` : '', opts.skill ? '--skill' : ''].filter(Boolean).join(' ');
-      next.push(npxLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`));
+      next.push(againLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`, opts.cliVersion));
     }
     // After the line above: forma agents changes no skill copy, so it is for the other files only.
     files.push(...staleCopies);

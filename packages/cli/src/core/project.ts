@@ -14,7 +14,7 @@ import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked, isAdmin, linksNote, modul
 import { parseJson } from './json.js';
 import { lacksMember, lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
-import { isYarn1, lockAccepts, packageManager, plugAndPlayStep } from './versions.js';
+import { installedAbove, isYarn1, lockAccepts, npxCli, packageManager, plugAndPlayStep } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -610,6 +610,16 @@ export function npxLine(project: Project, cwd: string, args: string): string {
   const folder = npmFolderFrom(project, cwd);
   if (folder?.endsWith('admin') && adminLinked(project.npmDir)) return `node ${folder}/node_modules/@getforma/cli/bin/forma.js ${args}`;
   return fromNpmDir(project, cwd, `npx --offline --no-install @getforma/cli ${args}`);
+}
+
+/**
+ * The line that runs forma again, for an answer that gives one (BB-314): the
+ * app's own CLI, or where the app has none yet, this one as npx brings it. That
+ * needs no install, and finds the app from `cwd` by itself.
+ */
+export function againLine(project: Project, cwd: string, args: string, version?: string): string {
+  const own = isFile(path.join(project.npmDir, 'node_modules', '@getforma', 'cli', 'bin', 'forma.js')) || installedAbove(project.npmDir, 'cli');
+  return own ? npxLine(project, cwd, args) : npxCli(args, version);
 }
 
 /** The app's npm folder from `cwd`, for npmLine and npxLine; null when npm finds it by itself. */

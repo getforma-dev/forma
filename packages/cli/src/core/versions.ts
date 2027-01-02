@@ -144,6 +144,11 @@ export function ownVersion(): string {
   return pkg.version;
 }
 
+/** This CLI as npx brings it: for an app that has none of its own, and where there is no app. */
+export function npxCli(args: string, version: string = ownVersion()): string {
+  return `npx -y @getforma/cli@${version} ${args}`;
+}
+
 /** `3.2.0` → `3.2`; `3.3.0-dev.1` → `3.3`; anything else → null. */
 export function majorMinor(version: string): string | null {
   const m = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:[-+].*)?$/.exec(version.trim());

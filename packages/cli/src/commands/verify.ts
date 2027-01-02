@@ -91,7 +91,7 @@ import { changedInputs, inBuildWorking, inputsChanged, outsideCargo, runChanges,
 import { ADMIN_LINKED_NEXT } from '../core/install-links.js';
 import { bundleCodes, loadBundle } from '../core/knowledge.js';
 import { importedSheets, LINT_CATALOGUE } from '../core/lint.js';
-import { CONFIG_FILE_CAP, findProject, linkNote, notReadReason, npxLine, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
+import { againLine, CONFIG_FILE_CAP, findProject, linkNote, notReadReason, ownInstall, readJsonFile, readRegular, reinstallLine, restoreCommand, serverNear, type Project } from '../core/project.js';
 import {
   cap,
   CHECK_NEXT,
@@ -451,7 +451,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     throw new CliRefusal('CLI-003', 'npm was not found: npm_execpath names no npm-cli.js, none ships beside node, and PATH has none', [
       // npx ships with npm: its line runs once there is one.
       'Install the npm that ships with Node.js, or put the one you have on PATH',
-      npxLine(project, cwd, `verify ${level}`),
+      againLine(project, cwd, `verify ${level}`),
     ]);
   }
   // Taken before the script runs: what it leaves is compared with this.
@@ -490,7 +490,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       const install = reinstallLine(project.npmDir, { project, cwd }, env);
       if (install.cause !== '') {
         st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${install.says(`run ${install.run}${install.why}`)}`));
-        st.next.push(install.next, npxLine(project, cwd, `verify ${level}`));
+        st.next.push(install.next, againLine(project, cwd, `verify ${level}`));
         return false;
       }
       st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${projectText(program)}`));
@@ -504,7 +504,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       const install = reinstallLine(project.npmDir, { project, cwd }, env, true, lost.command);
       const fix = lost.command === undefined ? {} : { fix: 'Run the next line: npm install and npm ci do not help here.' };
       st.diagnostics.push(cliFinding('CLI-003', 'build', `${lost.why}; ${install.says(`run ${install.run}${install.why}`)}`, fix));
-      st.next.push(install.next, npxLine(project, cwd, `verify ${level}`));
+      st.next.push(install.next, againLine(project, cwd, `verify ${level}`));
       return false;
     }
     const npmFailed = npmEnvironmentFailure(r.stderr);
