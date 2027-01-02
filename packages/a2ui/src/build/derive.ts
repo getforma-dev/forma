@@ -40,6 +40,7 @@ export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf
     const { type, first: state } = props.get(first.missing) ?? refuse(`${said} names "${first.missing}", which is not a setting. There is ${names(props.keys())}`, at);
     if (!checks || row !== undefined) return refuse(`${said}: missing is what a check of the component says. The component needs checks, and the value is none of a row`, at);
     if (state !== undefined || ('role' in type && type.role !== undefined)) return refuse(`${said}: "${first.missing}" holds no value that an agent gives. Name a setting that does`, at);
+    if (type.kind === 'object') return refuse(`${said}: "${first.missing}" is an object, and nobody could say when one holds nothing. Name a text, a number, a yes or no, or a list`, at);
     return { type: { kind: 'string' }, absent: false };
   }
 

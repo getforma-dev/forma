@@ -411,7 +411,7 @@ async fn the_first_html_has_both_surfaces_under_their_labels_and_what_only_a_pag
 }
 
 #[tokio::test]
-async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_the_hints_that_the_page_adds() {
+async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_what_each_empty_field_asks_for() {
     let html = document(&start(), "desk").await;
     let form = html.split("data-a2ui-surface=\"details\"").nth(1).expect("the form");
     let (form, block) = form.split_once("<script type=\"application/json\">").expect("the block");
@@ -419,13 +419,11 @@ async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_
     let form = form.split_once('>').expect("the frame").1;
     let picture = GUIDE.split("\n```text\n").nth(1).and_then(|rest| rest.split("\n```\n").next()).expect("the picture");
     assert!(picture.starts_with("Your details\n"), "{picture}");
-    // What the address has to be is the page's to show, by the rule that the block brings. All the rest is in the HTML,
-    // with what the empty name asks for.
-    assert!(picture.contains("]\nSay who comes.\n"), "{picture}");
-    let hint = "An address such as ada@example.org.";
-    assert!(picture.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
-    let drawn = picture.replacen(&format!("]\n{hint}\n"), "]\n", 1);
-    let drawn = drawn.replace(|sign: char| "[]●─┌╌┐╎└┘".contains(sign), " ");
+    // All of it is in the HTML, with the sentence of its rule under each empty field. The block has the rules for the page.
+    for hint in ["Say who comes.", "An address such as ada@example.org."] {
+        assert!(picture.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
+    }
+    let drawn = picture.replace(|sign: char| "[]●─┌╌┐╎└┘".contains(sign), " ");
     assert_eq!(drawn.split_whitespace().collect::<Vec<_>>().join(" "), words(form));
     // A hint and no fault: nothing is marked as wrong before a person was in the form.
     assert!(!form.contains("aria-invalid=\"true\""), "{form}");

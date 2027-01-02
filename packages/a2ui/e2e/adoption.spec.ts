@@ -668,7 +668,7 @@ test('a late function is computed when the page has taken over', async ({ page }
   // Under an application's own catalog id every function is the application's, and waits.
   await arrive(page, await write(page, [[figures(BASIC, 's')], [figures(OWN, 'own')]]));
   const texts = (): Promise<unknown> => page.evaluate(() => [...document.querySelectorAll('section')].map(frame => [...frame.querySelectorAll('.a2ui-text, .a2ui-notes > p')].map(({ textContent }) => textContent!.replaceAll('\u200b', ''))));
-  // What the empty field asks for is there where the server has `required` (DEFINITION.md section 8).
+  // What the rule of the empty field says is there where the server has its function (DEFINITION.md section 8).
   expect(await texts()).toEqual([['Ada', 'Hello, Ada', '', '', '', '', 'Needed'], ['Ada', '', '', '', '', '', '']]);
   const over = await takeOver(page);
   expect(over).toMatchObject({ served: [{ surfaceId: 's' }, { surfaceId: 'own' }], kept: over.nodes, errors: [] });

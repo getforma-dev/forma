@@ -227,9 +227,9 @@ export function inPage(first: Value | Missing): InPage {
   return { inPage: first, at: here(inPage) };
 }
 /**
- * For `inPage`, in a component with `checks`: while the setting holds nothing, the sentence of the check that asks for it,
- * if that is the one that a page says. It is the function `required`, or the setting's own path, as for a box that must be
- * ticked. Otherwise nothing: what else a check can say is left to the page.
+ * For `inPage`, in a component with `checks`: while the setting holds nothing, the sentence of the first check that fails,
+ * which is `error`. While it holds something, and where no check fails, it is an empty text. Nothing is `""`, an empty list,
+ * `false` or no value, and 0 is a number.
  */
 export function missing<const N extends string>(setting: N): Missing<N> {
   return { missing: setting };

@@ -5,7 +5,7 @@
 import document from '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json' with { type: 'json' };
 import { fromDocument, inPage, keyIn, missing, when } from '../define.ts';
 
-/** When a rule that failed is held against the person: `typed-values.ts`. What an empty field asks for stands there from the start. */
+/** When a rule that failed is held against the person: `typed-values.ts`. What the checks say of an empty field stands there from the start. */
 const judged = { wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(missing('value')) };
 
 export default fromDocument(document, {

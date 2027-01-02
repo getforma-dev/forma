@@ -57,7 +57,7 @@ export interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> {
   readonly inside?: Readonly<Record<string, string>>;
   readonly state?: Readonly<Record<string, Value>>;
   readonly derive?: Readonly<Record<string, (props: P, row: never, has: Has) => Value | undefined>>;
-  /** What each function of `later` stands for until the page runs: a value, or what the check says that asks for a setting. */
+  /** What each function of `later` stands for until the page runs: a value, or what the checks say while a setting holds nothing. */
   readonly first?: Readonly<Record<string, Value | { readonly missing: string }>>;
   /** What the view's file exports as `derive`: a function for each `inPage` value, given the settings, the row or nothing, and the page's language and time zone. */
   readonly later?: object;

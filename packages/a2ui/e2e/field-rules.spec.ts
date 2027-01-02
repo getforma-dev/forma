@@ -402,11 +402,10 @@ test.describe('on a page that a server drew', () => {
 
   test('no field is marked in the first HTML, after the takeover and after the agent painted it again', async ({ page }) => {
     await arrive(page, await write(page, [[paint(EMPTY)]]));
-    // What the three ask for that only look whether there is a value is there already. The pattern and the range come with the page.
-    expect(await states(page)).toEqual({ ...all(() => RIGHT), name: hint('Say who comes.'), day: hint('Pick a day.'), terms: hint('Accept the terms.') });
+    expect(await states(page)).toEqual(all(hint));
     await listen(page);
     expect(await taking(page)).toEqual({ served: 1, errors: [] });
-    await expect.poll(() => states(page)).toEqual(all(hint));
+    expect(await states(page)).toEqual(all(hint));
     for (const id of CHOSEN) await first(page, id).focus();
     await button(page).focus();
     expect([await states(page), await heard(page)]).toEqual([{ ...all(error), name: hint(SENTENCES[0]!), day: hint(SENTENCES[1]!) }, SENTENCES.slice(2)]);

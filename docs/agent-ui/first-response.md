@@ -186,10 +186,10 @@ In the first HTML the line of the evening is there and empty. The page fills it 
 |---|---|---|
 | A text, a list from the data, a field with its value, a button | Yes | |
 | A heading, a list or emphasis that a `Text` has as Markdown | Yes, as elements | |
-| `formatString`, and whether a rule holds: a `Button` is off and says why | Yes | The server works them out as the page does |
+| `formatString`, and whether a rule holds: a `Button` is off and says why, and an empty field has the sentence of its rule | Yes | The server works them out as the page does |
 | `formatDate`, `formatNumber`, `formatCurrency`, `pluralize` | Empty, until the script runs | They need the language data of the browser |
 | A function of a catalog of your own | Empty, until the script runs | It is code of your page |
-| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and under a field the sentence of a rule that is more than `Required` | Not there, until the script runs | The page works them out |
+| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and the sentence of a rule under a field whose value came wrong | Not there, until the script runs | The page works them out |
 | A component of your own without a compiled view | An empty box | The page draws it when it has taken over |
 | A surface that an agent wrote piece by piece, with `turn.write` | Not in the document | It is the thread's and not the screen's. The page asks for it |
 | What was said in words, and a question that is open | Not in the document | The same |

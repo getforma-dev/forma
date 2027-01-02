@@ -64,12 +64,12 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
   };
   const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has | PageLocale) => unknown>).map(([target, work]): Rule => {
     const dot = target.lastIndexOf('.');
-    /** What a server wrote. What a check says it worked out by the same two questions: `ssr/draw.rs` of `forma-a2ui`. */
-    const before = ({ context, props }: Shown): unknown => {
+    /** What a server wrote: `props` in `ssr/draw.rs` of `forma-a2ui`. */
+    const before = ({ props }: Shown): unknown => {
       const stands = first[target];
       if (typeof stands !== 'object') return stands;
-      const { [stands.missing]: value, error } = props as { readonly error: string; readonly [name: string]: unknown };
-      return !holds(value) && context.asks(stands.missing, error) ? error : '';
+      const { [stands.missing]: value, error } = props as { readonly [name: string]: unknown };
+      return holds(value) ? '' : error;
     };
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),

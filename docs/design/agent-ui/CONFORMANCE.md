@@ -151,10 +151,10 @@ Each must find no difference:
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
 | The gallery of Forma Data | 33 | 33 | 33 | 33 | 33 |
 | Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
-| Fields that a rule asks something of | 30 | 30 | 30 | 30 | 30 |
+| Fields that a rule asks something of | 36 | 36 | 36 | 36 | 36 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 751 | 740 | 740 | 740 | 740 |
+| All | 757 | 746 | 746 | 746 | 746 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
@@ -190,9 +190,9 @@ Each must find no difference:
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 286 | 279 | `aria-describedby`, `aria-description`, a text |
 | Card | 127 | 127 | Nothing |
-| CheckBox | 23 | 19 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| CheckBox | 23 | 20 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | ChoicePicker | 30 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-label`, `aria-labelledby`, `checked`, `id`, a text |
-| Column | 369 | 369 | Nothing |
+| Column | 370 | 370 | Nothing |
 | DateTimeInput | 19 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
@@ -212,21 +212,20 @@ Each must find no difference:
 | Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
-| Slider | 15 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
+| Slider | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
 | SummaryTable | 1 | 1 | Nothing |
 | Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
 | Text | 1155 | 1119 | a text |
-| TextField | 56 | 43 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| TextField | 61 | 53 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 
-**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 152 have all their words. When the page takes over, nothing moves in 173 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
+**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 154 have all their words. When the page takes over, nothing moves in 174 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
 
 | Screen | Layout shift | Why |
 |---|---|---|
-| `example-advanced-form-validator` | 0.0276 | a late value; a value that only the page works out |
-| `form-default` | 0.0083 | a value that only the page works out |
+| `example-advanced-form-validator` | 0.0068 | a late value; a value that only the page works out |
 | `example-live-invitation-builder` | 0.0032 | a value that only the page works out; a late value; what only a page knows, and the words of the package |
 | `example-account-balance` | 0.0018 | a late value |
 | `example-product-card` | 0.0012 | a late value; what only a page knows, and the words of the package |

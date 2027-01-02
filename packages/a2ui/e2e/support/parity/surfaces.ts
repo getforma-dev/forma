@@ -113,12 +113,15 @@ export function ownCatalogs(): Surface[] {
   ];
 }
 
-/** Fields that a rule asks something of, each with the sentence that the first HTML has under it, or "" where that is left to the page. */
+/** What the package says of an address where the agent gave no sentence. */
+const EMAIL = (JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../messages.json'), 'utf8')) as { readonly email: string }).email;
+/** Fields that a rule asks something of, each with the sentence that the first HTML has under it, or "" where there is none or it is left to the page. */
 const ASKED: Readonly<Record<string, readonly [says: string | readonly string[], components: readonly Component[], data?: Fields]>> = (() => {
   const called = (name: string, args: Fields, message: string) => ({ condition: { '@call': name, args }, message });
   const required = (path: string, message: string) => called('required', { value: at(path) }, message);
   const field = (component: string, checks: readonly Fields[], more: Fields = {}): Component[] => [{ id: 'root', component, label: 'The field', value: at('/value'), '@checks': checks, ...more }];
   const asks = [required('/value', 'Fill this in.')];
+  const late = called('regex', { value: { '@call': 'formatNumber', args: { value: 1 } }, pattern: '^2' }, 'Two it is.');
   const options = ['a', 'b'].map(value => ({ label: value.toUpperCase(), value }));
   return {
     text: ['Fill this in.', field('TextField', asks)],
@@ -131,6 +134,8 @@ const ASKED: Readonly<Record<string, readonly [says: string | readonly string[],
     date: ['Fill this in.', field('DateTimeInput', asks, { enableDate: true })],
     slider: ['Fill this in.', field('Slider', asks, { max: 9 })],
     'slider-zero': ['', field('Slider', asks, { max: 9 }), { value: 0 }],
+    // The rule fails, and 0 is a number: the page says that it is wrong.
+    'slider-zero-that-fails': ['', field('Slider', [{ condition: at('/value'), message: 'One at least.' }], { max: 9 }), { value: 0 }],
     choice: ['Fill this in.', field('ChoicePicker', asks, { options }), { value: [] }],
     'choice-several': ['Fill this in.', field('ChoicePicker', asks, { options, variant: 'multipleSelection', filterable: true }), { value: [] }],
     'choice-chosen': ['', field('ChoicePicker', asks, { options, variant: 'multipleSelection' }), { value: ['a', 'b'] }],
@@ -139,12 +144,18 @@ const ASKED: Readonly<Record<string, readonly [says: string | readonly string[],
     'box-false': ['', field('CheckBox', asks), { value: false }],
     'box-to-tick': ['Tick it.', field('CheckBox', [{ condition: at('/value'), message: 'Tick it.' }]), { value: false }],
     'box-ticked': ['', field('CheckBox', [{ condition: at('/value'), message: 'Tick it.' }]), { value: true }],
-    // A page says the sentence of the first rule that fails. Where that needs more than a look at the value, it is the page's.
+    // The sentence of the first rule that fails, whatever it looks at.
     'second-after-one-that-holds': ['Fill this in.', field('TextField', [called('length', { value: at('/value'), max: 9 }, 'Nine at most.'), ...asks])],
-    'second-after-one-that-fails': ['', field('TextField', [called('length', { value: at('/value'), min: 2 }, 'Two at least.'), ...asks])],
+    'second-after-one-that-fails': ['Two at least.', field('TextField', [called('length', { value: at('/value'), min: 2 }, 'Two at least.'), ...asks])],
     'first-before-one-that-fails': ['Fill this in.', field('TextField', [...asks, called('length', { value: at('/value'), min: 2 }, 'Two at least.')])],
-    'a-pattern': ['', field('TextField', [called('regex', { value: at('/value'), pattern: '^a' }, 'Begin with a.')])],
-    'another-path': ['', field('CheckBox', [{ condition: at('/open'), message: 'Closed today.' }]), { value: false, open: false }],
+    'a-pattern': ['Begin with a.', field('TextField', [called('regex', { value: at('/value'), pattern: '^a' }, 'Begin with a.')])],
+    // A function without a sentence of the agent's has one of the package's, which both sides have.
+    'an-address': [EMAIL, field('TextField', [{ condition: { '@call': 'email', args: { value: at('/value') } } }])],
+    'one-of-two': ['One of the two.', field('TextField', [called('or', { values: [at('/value'), at('/other')] }, 'One of the two.')])],
+    // What only a browser works out is not known yet, so it says nothing, and a later rule that fails does.
+    'a-late-rule': ['', field('TextField', [late])],
+    'second-after-a-late-one': ['Fill this in.', field('TextField', [late, ...asks])],
+    'another-path': ['Closed today.', field('CheckBox', [{ condition: at('/open'), message: 'Closed today.' }]), { value: false, open: false }],
     'without-words': ['', field('TextField', [{ condition: { '@call': 'required', args: { value: at('/value') } } }])],
     'a-warning': ['', field('TextField', [{ condition: at('/found') }]), { found: { valid: false, severity: 'warning', message: 'Nobody knows.' } }],
     // Two fields that have to be there together. This one holds something, so what is wrong is said as of a value.
@@ -154,6 +165,11 @@ const ASKED: Readonly<Record<string, readonly [says: string | readonly string[],
       { id: 'root', component: 'Column', children: { componentId: 'row', path: '/guests' } },
       { id: 'row', component: 'TextField', label: 'Guest', value: at('name'), '@checks': [required('name', 'Who is it?')] },
     ], { guests: [{ name: 'Ada' }, { name: '' }, {}] }],
+    // The name of the first is there and its seat is not, so what is wrong is said as of a value.
+    'rows-beside-an-empty-one': [['', 'Where?'], [
+      { id: 'root', component: 'Column', children: { componentId: 'row', path: '/guests' } },
+      { id: 'row', component: 'TextField', label: 'Guest', value: at('name'), '@checks': [required('seat', 'Where?')] },
+    ], { guests: [{ name: 'Ada' }, {}] }],
     'rows-to-tick': [['Tick it.', ''], [
       { id: 'root', component: 'List', children: { componentId: 'row', path: '/steps' } },
       { id: 'row', component: 'CheckBox', label: at('name'), value: at('done'), '@checks': [{ condition: at('done'), message: 'Tick it.' }] },

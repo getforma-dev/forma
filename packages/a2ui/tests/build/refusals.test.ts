@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
-import { bound, CatalogError, defineCatalog, defineComponent, fromDocument, inPage, keyIn, listOf, missing, optional, rows, string, when, type Drawing } from '../../src/define.ts';
+import { bound, CatalogError, defineCatalog, defineComponent, fromDocument, inPage, keyIn, listOf, missing, number, object, optional, rows, string, when, type Drawing } from '../../src/define.ts';
 import { emitCatalog } from '../../src/build/index.ts';
 import { declare, readJson, REPORTS, slashed, UPSTREAM, type Edit } from './support.ts';
 
@@ -132,7 +132,7 @@ it('a document that someone else wrote is refused in the same words, at the call
 });
 
 it('missing stands only where a check can say that a value is asked for', () => {
-  const props = { answers: [bound(listOf(string)), 'What was answered.'] as const, lines: [optional(bound(rows('id', { id: [string, 'A name.'] }))), 'The lines.'] as const };
+  const props = { answers: [bound(listOf(string)), 'What was answered.'] as const, lines: [optional(bound(rows('id', { id: [string, 'A name.'] }))), 'The lines.'] as const, size: [optional(bound(object({ length: [number, 'How long it is.'] }))), 'How large it is.'] as const };
   const written = (derive: Drawing['derive'], more: object = { checks: true }): string => {
     const declared = defineCatalog({ catalogId: 'https://example.com/v1', title: 'One', description: 'One.', components: { Ask: defineComponent({ description: 'A question.', props, state: { open: '0' }, derive: derive as {}, ...more }) } });
     try { return emitCatalog({ ...declared, pending: { Ask: 'T-1' } }, REPORTS).get('generated/server.json') ?? ''; } catch (error) { return (error as Error).message.replace(/^refusals\.test\.ts:\d+:\d+: /, ''); }
@@ -141,8 +141,9 @@ it('missing stands only where a check can say that a value is asked for', () => 
   const says = 'missing is what a check of the component says. The component needs checks, and the value is none of a row';
   expect(written({ asks: inPage(missing('answers')) }, {})).toBe(`Ask: derive["asks"]: ${says}`);
   expect(written({ 'lines.asks': inPage(missing('answers')) })).toBe(`Ask: derive["lines.asks"]: ${says}`);
-  expect(written({ asks: inPage(missing('answer')) })).toBe('Ask: derive["asks"] names "answer", which is not a setting. There is answers, lines, open');
+  expect(written({ asks: inPage(missing('answer')) })).toBe('Ask: derive["asks"] names "answer", which is not a setting. There is answers, lines, size, open');
   expect(written({ asks: inPage(missing('open')) })).toBe('Ask: derive["asks"]: "open" holds no value that an agent gives. Name a setting that does');
+  expect(written({ asks: inPage(missing('size')) })).toBe('Ask: derive["asks"]: "size" is an object, and nobody could say when one holds nothing. Name a text, a number, a yes or no, or a list');
 });
 
 /** A document with one component, Note, whose settings are these. */

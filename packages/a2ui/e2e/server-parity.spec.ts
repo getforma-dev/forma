@@ -323,10 +323,12 @@ test('with scripts off an empty field says what it asks for, no field is marked,
   // Where the sentence was there, the page writes none: not that one again, and nothing in a line that is read out.
   const group = GROUPS.find(({ surfaces }) => surfaces === asked)!;
   const texts = new Map((await resultsOf(group, page)).map(({ surface: { id }, taken }) => [id, taken.writes.filter(({ name, to }) => name === '#text' && to !== '').map(({ to }) => to)]));
-  for (const [id, says] of sentences) if (says.some(sentence => sentence !== '')) expect(texts.get(id)?.filter(words => words !== '9' && words !== '\u2013'), id).toEqual([]);
+  const late = ['asked-second-after-a-late-one', 'asked-rows-beside-an-empty-one'];
+  for (const [id, says] of sentences) if (says.some(sentence => sentence !== '') && !late.includes(id)) expect(texts.get(id)?.filter(words => words !== '9' && words !== '\u2013'), id).toEqual([]);
   expect(texts.get('asked-own-0')).toEqual([]);
-  // And what was left to the page comes with it, so the two kinds are told apart here.
-  expect([texts.get('asked-second-after-one-that-fails'), texts.get('asked-a-pattern')]).toEqual([['Two at least.'], ['Begin with a.']]);
+  // And what is left to the page comes with it, so the two kinds are told apart here.
+  expect(['a-late-rule', 'second-after-a-late-one', 'a-warning', 'filled-beside-an-empty-one', 'rows-beside-an-empty-one'].map(id => texts.get(`asked-${id}`)))
+    .toEqual([['Two it is.'], ['Two it is.'], ['Nobody knows.'], ['The other one too.'], ['Where?']]);
 });
 
 test('nothing moves when the page takes over, but where a late value comes', async ({ page, browserName }) => {

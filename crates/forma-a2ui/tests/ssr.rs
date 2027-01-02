@@ -705,7 +705,6 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
             // What a function finds with the severity of a warning is advice, and holds nothing back.
             ("later", "Button", json!({ "child": "go", "action": { "event": { "name": "send" } }, "@checks": [{ "condition": { "@path": "/found" } }] })),
             text("go", "Send"),
-            // How a field is judged hangs on what the person did in it, so its sentence comes with the page.
             ("typed", "TextField", json!({ "label": "Name", "value": "", "@checks": [rule(not(true), "Say your name.")] })),
         ],
         json!({ "found": { "valid": false, "severity": "warning", "message": "Looks like a typo." } }),
@@ -734,9 +733,12 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
     // A button that a rule holds back says so, and can still be reached.
     let button = element(&tags, "button");
     assert_eq!(button.get("aria-disabled"), Some("true"));
-    // No field is marked before a person was in it, whatever its kind.
+    // No field is marked before a person was in it, whatever its kind. An empty one has the sentence as a hint, and how
+    // one that holds something is judged hangs on what the person did in it, so that comes with the page.
     assert!(!tree.contains("aria-invalid"));
-    assert!(!tree.contains("Tick the") && !tree.contains("Say your name."));
+    assert_eq!(lines_under(tree, "wrong"), ["", "", "Tick the <box>."]);
+    assert_eq!(lines_under(tree, "typed"), ["", "", "Say your name."]);
+    assert_eq!(lines_under(tree, "advice"), ["", "", ""]);
 }
 
 /// The three lines under a field: an error and a hint that are read out as they come, and a hint that is only seen.
@@ -751,7 +753,7 @@ fn lines_under(tree: &str, id: &str) -> Vec<String> {
 }
 
 #[test]
-fn an_empty_field_has_the_sentence_of_the_check_that_asks_for_it_and_no_mark() {
+fn an_empty_field_has_the_sentence_of_the_first_check_that_fails_and_no_mark() {
     let stage = Stage::new();
     let call = |name: &str, args: Value, message: &str| json!({ "condition": { "@call": name, "args": args }, "message": message });
     let required = |path: &str| {
@@ -824,14 +826,38 @@ fn an_empty_field_has_the_sentence_of_the_check_that_asks_for_it_and_no_mark() {
         ("full", "TextField", field("/name", json!({})), ""),
         ("zero", "Slider", field("/zero", json!({ "max": 9 })), ""),
         ("off", "CheckBox", field("/off", json!({})), ""),
-        // A page would say that it is wrong, and that is the page's to say.
+        // It holds something and a rule fails. A page would say that it is wrong, and that is the page's to say.
         (
             "other",
             "TextField",
             field("/name", json!({ "@checks": [required("/none")] })),
             "",
         ),
-        // A page says the sentence of the first rule that fails. One that needs more than a look at the value is left to it.
+        (
+            "nought",
+            "Slider",
+            field(
+                "/zero",
+                json!({ "max": 9, "@checks": [{ "condition": { "@path": "/zero" }, "message": "One at least." }] }),
+            ),
+            "",
+        ),
+        (
+            "chosen",
+            "ChoicePicker",
+            field(
+                "/one",
+                json!({ "options": options, "@checks": [required("/none")] }),
+            ),
+            "",
+        ),
+        (
+            "ticked",
+            "CheckBox",
+            field("/on", json!({ "@checks": [required("/none")] })),
+            "",
+        ),
+        // The sentence of the first rule that fails, whatever it looks at.
         (
             "second",
             "TextField",
@@ -848,7 +874,7 @@ fn an_empty_field_has_the_sentence_of_the_check_that_asks_for_it_and_no_mark() {
                 "/none",
                 json!({ "@checks": [short("/none"), required("/none")] }),
             ),
-            "",
+            "Two at least.",
         ),
         (
             "elsewhere",
@@ -857,7 +883,7 @@ fn an_empty_field_has_the_sentence_of_the_check_that_asks_for_it_and_no_mark() {
                 "/off",
                 json!({ "@checks": [{ "condition": { "@path": "/closed" }, "message": "Closed." }] }),
             ),
-            "",
+            "Closed.",
         ),
         (
             "wordless",
@@ -876,8 +902,7 @@ fn an_empty_field_has_the_sentence_of_the_check_that_asks_for_it_and_no_mark() {
             .iter()
             .map(|(id, name, settings, _)| (*id, *name, settings.clone())),
     );
-    let data =
-        json!({ "empty": "", "off": false, "list": [], "name": "Ada", "zero": 0, "closed": false });
+    let data = json!({ "empty": "", "off": false, "on": true, "list": [], "one": ["a"], "name": "Ada", "zero": 0, "closed": false });
     let html = stage.draw(&components, data);
     let tree = tree_of(&html);
     for (id, _, _, sentence) in &cases {
