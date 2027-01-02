@@ -4,9 +4,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { iconWords, questionWords, untold, wordsFor, WORKING, type MessageKey, type Messages } from '../../src/renderer/messages.js';
+import { QUESTIONS } from '../../src/approvals/response-schema.js';
+import { formWords, iconWords, untold, wordsFor, WORKING, type MessageKey, type Messages } from '../../src/renderer/messages.js';
 
 const SOURCE = resolve(import.meta.dirname, '../../src');
+/** The words of the forms, as the forms ask for them. */
+const questionWords = formWords(QUESTIONS);
 /** What reads a text out or shows it. A single word in one of these is enough. */
 const SAYS = /^(?:textContent|innerText|title|alt|placeholder|aria-label|aria-description|aria-roledescription|aria-valuetext)$/;
 /** Two words, or one that starts like a sentence. */
@@ -49,11 +52,11 @@ function said(code: string, name = 'view.tsx'): string[] {
 }
 
 it('no other file of the renderer or the Basic Catalog has a word for a person', () => {
-  // Nor one of the forms for an agent's questions.
+  // Nor one of the forms for an agent's questions, but for their own table, which comes with them.
   // `basic/catalog.ts` runs in a build, in Node.
   const files = ['renderer', 'basic', 'approvals'].flatMap(folder => readdirSync(join(SOURCE, folder)).map(name => `${folder}/${name}`)).filter(name => !['renderer/messages.ts', 'basic/catalog.ts'].includes(name));
   expect(files.length).toBeGreaterThan(45);
-  expect(Object.fromEntries(files.map(name => [name, said(readFileSync(join(SOURCE, name), 'utf8'), name).filter(text => !(name.startsWith('approvals/') && PARTS.has(text)))] as const).filter(([, texts]) => texts.length > 0))).toEqual({});
+  expect(Object.fromEntries(files.map(name => [name, said(readFileSync(join(SOURCE, name), 'utf8'), name).filter(text => !(name.startsWith('approvals/') && PARTS.has(text)) && !(name === 'approvals/response-schema.ts' && Object.values(QUESTIONS).includes(text)))] as const).filter(([, texts]) => texts.length > 0))).toEqual({});
 });
 
 it('finds the next one, wherever it is written', () => {
