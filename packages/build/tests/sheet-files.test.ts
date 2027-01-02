@@ -287,13 +287,60 @@ ${'/*#'} sourceMappingURL=main.css.map */
     symlinkSync(app.at('packages/theme'), app.at('node_modules/theme'), 'junction');
     app.write('node_modules/map/below/map.css', '.below { color: blue; }\n');
     app.write('node_modules/other/other.css', '.other { color: blue; }\n');
-    app.write('node_modules/map/map.css', '@import "./below/map.css";\n@import "../other/other.css";\n@import "theme/theme.css";\n');
+    app.write('node_modules/map/map.css', '@import "./below/map.css";\n@import "../other/other.css";\n');
+    app.write('src/own.css', '@import "./private.css";\n@import "map/map.css";\n@import "theme/theme.css";\n');
     const all = ['.private{', '.theme{', '.below{', '.other{'];
     const { manifest } = await from(app.root, () => build(page(app, "import './own.css';\n")));
     for (const rule of all) expect(app.text(manifest.routes['/'].css[0]!)).toContain(rule);
     const entry = await made('@import "./own.css";\n');
     expect(entry.said).not.toContain('cssEntries');
     for (const rule of all) expect(entry.css).toContain(rule);
+  });
+
+  it('are never the application\'s own where a package names it, or a package beside it, by the name that a workspace links', async () => {
+    const app = application();
+    const web = app.at('apps/web');
+    app.write('apps/web/src/private.css', '.private { color: red; }\n');
+    app.write('apps/web/src/private.module.css', '.secret { color: red; }\n');
+    app.write('apps/web/src/pin.png', 'pin');
+    app.write('packages/admin/admin.css', '.admin { color: red; }\n');
+    app.write('node_modules/map/package.json', '{"name":"map","version":"1.0.0"}');
+    symlinkSync(web, app.at('node_modules/web'), 'junction');
+    symlinkSync(app.at('packages/admin'), app.at('node_modules/admin'), 'junction');
+    const entry = app.at('apps/web/src/app.ts');
+    const made = (script: string) => { app.write('apps/web/src/app.ts', script); return from(web, () => build({ ...page(app, ''), entryPoints: [{ entry, outfile: 'app.js', ssr: false }] })); };
+    const outside = 'is no file of an installed package, and the sheet of a package can name no other';
+    for (const [address, file] of [['web/src/private.css', 'src/private.css'], ['admin/admin.css', '../../packages/admin/admin.css']]) {
+      app.write('node_modules/map/map.css', `@import "${address}";\n.map { color: blue; }\n`);
+      await expect(made("import 'map/map.css';\n"), address).rejects.toThrow(`node_modules/map/map.css:1  ${address}: ${file} ${outside}`);
+      expect(existsSync(app.dist), address).toBe(false);
+      const main = app.write('apps/web/src/main.css', '@import "map/map.css";\n.pin { background: url(pin.png); }\n');
+      const { manifest, warnings } = await from(web, () => build(entries(app, main)));
+      expect(warnings.join('\n'), address).toContain(`node_modules/map/map.css:1  ${address}: ${file} ${outside}`);
+      const css = app.text(manifest.routes['/'].css[0]!);
+      expect(css, address).toContain('.map{');
+      expect(css, address).not.toMatch(/\.private|\.admin/);
+      rmSync(app.dist, { recursive: true });
+    }
+    app.write('node_modules/map/map.module.css', '.map { composes: secret from "web/src/private.module.css"; }\n');
+    await expect(made("import { map } from 'map/map.module.css';\nconsole.log(map);\n")).rejects.toThrow(`web/src/private.module.css: src/private.module.css ${outside}`);
+
+    // The application names both as it likes.
+    const { manifest } = await made("import 'web/src/private.css';\nimport 'admin/admin.css';\n");
+    for (const rule of ['.private{', '.admin{']) expect(app.text(manifest.routes['/'].css[0]!)).toContain(rule);
+  });
+
+  it('come from a package that is a link to another node_modules, as every one of pnpm is', async () => {
+    const app = application();
+    // The store that pnpm has for all applications of a computer: no folder above a sheet has the other package in its own.
+    const map = 'store/map/1.0.0/node_modules', other = 'store/other/1.0.0/node_modules/other';
+    app.write(`${map}/map/map.css`, '@import "other/other.css";\n.map { color: blue; }\n');
+    app.write(`${other}/other.css`, '.other { background: url(./other.png); }\n');
+    app.write(`${other}/other.png`, 'other');
+    symlinkSync(app.at(other), app.at(`${map}/other`), 'junction');
+    symlinkSync(app.at(`${map}/map`), app.at('node_modules/map'), 'junction');
+    const { manifest } = await from(app.root, () => build(page(app, "import 'map/map.css';\n")));
+    expect(app.text(manifest.routes['/'].css[0]!)).toContain(`.other{background:url(/_assets/${hashed('other.png', 'other')})}`);
   });
 
   it('come from a package above the application too, as in a repository of several', async () => {

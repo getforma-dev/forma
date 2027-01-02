@@ -48,13 +48,14 @@ export const shownPath = (path: string): string => (relative(process.cwd(), path
 /** Whether `file` is in `folder`. Both are real paths, as `realpathSync.native` gives them: with the letters that the disk has. */
 export const isInside = (file: string, folder: string): boolean => file.startsWith(folder.endsWith(sep) ? folder : folder + sep);
 
-/** The folder that has the `node_modules` with `sheet`, or nothing for a sheet of the application. */
-const homeOf = (sheet: string): string | undefined => /^(.*?[\\/])node_modules[\\/]/.exec(realpathSync.native(sheet))?.[1];
+/** The folder that has the `node_modules` with `path`, with its links followed, or nothing for what is the application's. */
+const homeOf = (path: string): string | undefined => /^(.*?[\\/])node_modules[\\/]/.exec(realpathSync.native(path))?.[1];
 
 /**
  * Why `sheet` cannot bring `file`, its `address`: the sheet of a package brings files of installed packages and no other.
- * Those are in the `node_modules` of a folder above it, or in a package that is linked there, where the address begins with
- * its name. A package that the application links from its own folders is the application's own, and brings what it likes.
+ * Those are in the `node_modules` of a folder above it, or in a package that is linked there from another `node_modules`,
+ * as pnpm does, where the address begins with its name. A package that is linked from the application's own folders, as in a
+ * workspace, is the application's own, and so may the application itself be: it brings what it likes, and no package brings it.
  */
 export function strayReason(file: string, sheet: string, address: string): string | undefined {
   const real = realpathSync.native(file), [named] = /^(?:@[\w.~-]+\/)?[\w~-][\w.~-]*(?=\/)/.exec(address) ?? [];
@@ -62,7 +63,7 @@ export function strayReason(file: string, sheet: string, address: string): strin
   for (let folder; above !== undefined && above !== folder; above = dirname(folder)) {
     folder = above;
     const installed = join(folder, 'node_modules'), linked = named && join(installed, named);
-    if (isInside(real, installed) || (linked && existsSync(linked) && isInside(real, realpathSync.native(linked)))) return undefined;
+    if (isInside(real, installed) || (linked && existsSync(linked) && homeOf(linked) !== undefined && isInside(real, realpathSync.native(linked)))) return undefined;
   }
   return above && `${shownPath(real)} is no file of an installed package, and the sheet of a package can name no other`;
 }
