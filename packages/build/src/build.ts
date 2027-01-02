@@ -679,7 +679,7 @@ export async function build(userConfig: BuildConfig): Promise<BuildResult> {
   if (config.catalogs?.includes(BASIC_CATALOG) && !config.ssr) console.warn(`Warning: catalogs names '${BASIC_CATALOG}', which does nothing in a build without ssr: it brings the views of the Basic Catalog for a server that draws surfaces, and only a build with ssr writes for a server`);
   const legacyImports = config.formaAlias ? new Set<string>() : undefined;
   // The pictures and fonts that sheets name (sheet-files.ts): all that are missing of the pages' sheets in one refusal, and all of cssEntries in one warning.
-  const sheetFiles = new SheetFiles(config.fontDir, config.watch), unanswered: Unanswered[] = [], left: Unanswered[] = [];
+  const sheetFiles = new SheetFiles(config.fontDir, config.entryPoints.map(({ entry }) => entry), config.watch), unanswered: Unanswered[] = [], left: Unanswered[] = [];
   const sourceGraphs = await assertNoServerFunctions(config, sharedOptions(config, sheetFiles.plugin(unanswered)), legacyImports);
   if (unanswered.length > 0) throw unansweredError(unanswered);
   const begun = performance.now(), css = await readCssEntries(config, sheetFiles, left);
