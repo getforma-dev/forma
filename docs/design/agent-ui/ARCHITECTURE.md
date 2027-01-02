@@ -2730,6 +2730,7 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **`renderer/dialog.ts` as a file that comes with the first Modal that is drawn** | 1,160 | No, as in section 9.3: a press within the time of one request would open nothing |
 | **What no test runs.** The unit tests run every statement of the engine and of `@getforma/ag-ui` but a few that stand in for a value that cannot be missing, and two that a message can still reach: a tree that is too deep beside a cycle that the settings allow, and a call that allows less depth than the surface has | Nothing | Nothing is taken out |
 
+- **With the three that were built** the heaviest page of the guides has 67,486 bytes, 644 fewer than before.
 - **The forms did not get smaller.** The ticket asked for 60 bytes of room in what `./approvals` adds. The forms say nothing twice that a compressor does not fold already: a helper for what they repeat three times made them 5 bytes larger.
 - **A compressed size moves by more than a small change saves.** Taking the 72 bytes of the sentence out made the page with both packages 15 bytes larger, what `./approvals` adds 39 smaller and what `./conversation` adds 27 smaller, and nothing in those two entries had changed. So an allowance with less room than that passes or fails by what stands beside the entry. Only a change of some hundred bytes can be read off these figures.
 - **Speed.** No statement that runs was changed: the rows of a table have other places, and a sentence is a constant.
