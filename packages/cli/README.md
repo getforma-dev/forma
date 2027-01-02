@@ -570,7 +570,8 @@ without running it and reports three layers, in this order:
   alone or a style sheet may change it (`src/core/bundle.ts`). `CHECK-001` is also
   an entry of `build.ts` that is not there, (a note) a navigation group's
   client that is not there, and a package that is not installed, unless
-  `package.json` names it. `BUILD-808`: a `'use server'` directive.
+  `package.json` names it. `BUILD-808`: a `'use server'` directive, in the app
+  or in a package that it imports.
   `CHECK-101`: a signal or memo that can change, read once as a JSX child or
   non-event attribute. `CHECK-102` (a note): a mounted SSR page missing from
   `ssrEntryPoints`. `CHECK-103`: a syntax error in `build.ts`, or (a note)

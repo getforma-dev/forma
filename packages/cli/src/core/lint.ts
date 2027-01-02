@@ -51,8 +51,11 @@
 // CHECK-001: an entry that is not there (BB-126), and on build.ts a navigation
 // group's client file that is not there (BB-169).
 //
-// BUILD-808: a 'use server' directive in a file of the app's own that the
-// bundle took. The build's first pass refuses it with this code.
+// BUILD-808: a 'use server' directive in a file that the bundle took, the app's
+// or an installed package's (where the packages have few files, bundle.ts). The
+// build refuses it with this code, by a guard of its own that reads each file
+// with those words by Babel: one that Babel cannot read stops the build too, and
+// is CHECK-001 (serverWords).
 //
 // CHECK-103 (D62b): build.ts parses, but its entries are not a plain literal,
 // so the check could not find the pages without running it (plan §10 A1: it
@@ -71,7 +74,7 @@ import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
-import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
+import { noLoaderFor, reaches, SCRIPT, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
 import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -98,6 +101,13 @@ export const REACTIVE_READ = 'CHECK-101';
 /** The build's own code for a 'use server' directive, which its first pass refuses. */
 export const SERVER_FUNCTION = 'BUILD-808';
 const SERVER_FUNCTION_MESSAGE = 'Server functions ("use server") were removed. Move this operation to a Rust route and call it with fetch.';
+/** The fix line of a package that holds one. */
+const OTHER_PACKAGE = 'Use another package, or an entry of this one without server functions. Work for the server goes into a route of your server, which the page calls with fetch.';
+/** A file with their words that the build's guard cannot read, and its fix line in the app and in a package. */
+const GUARD = 'the build looks for server functions by the words "use server", and cannot read this file';
+const guardStops = (why: string): string => `${GUARD}: ${why}`;
+const WITHOUT_WORDS = 'Take the words use server out of the file, also from a comment or a string: the build then leaves it to esbuild, which knows more of the syntax.';
+const OTHER_VERSION = 'Use another package, or another version or entry of this one.';
 export const MISSING_SSR_ENTRY = 'CHECK-102';
 export const PAGES_NOT_FOUND = 'CHECK-103';
 /** A style sheet that a page imports (BB-297). */
@@ -196,14 +206,20 @@ interface FileAnalysis {
   mount: { line: number; column: number } | null;
   /** The bytes of the file's own statement of that call, which the compiler takes out of a server-rendered page's entry. */
   mountStatement?: { start: number; end: number };
-  /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
-  serverFunctions?: Array<{ line: number; column: number }>;
+  /** What the build's guard makes of it, where it holds the words "use server". */
+  server?: ServerWords;
   /** Every import whose name it writes out in full, by the value of its strings, with the place of that name: `import`, `export … from`, import() and require(). */
   written?: Array<{ specifier: string; line: number; column: number }>;
   /** Where this parser stopped on the file (BB-073): it has no findings because it was not read, not because it is clean. */
   parseError?: { line: number; column: number };
   /** It was read with more syntax than the build takes for its extension: `parseError` is where that begins. */
   widened?: boolean;
+}
+
+/** Where a source has a 'use server' directive, of the file or of a function; or where the build's guard cannot read on (`stops`), and why. */
+export interface ServerWords {
+  at: Array<{ line: number; column: number }>;
+  stops?: { line: number; column: number; why: string };
 }
 
 function isFunction(node: Node): boolean {
@@ -647,8 +663,35 @@ function parserPlugins(filename: string): ParserPlugin[] {
   return ext === '.ts' || ext === '.mts' || ext === '.cts' ? ['typescript'] : ['typescript', 'jsx'];
 }
 
+/** A parser's error: its place, and its words without that. */
+function parserStop(err: unknown): { line: number; column: number; why: string } {
+  const { loc, message } = (err ?? {}) as { loc?: { line?: unknown; column?: unknown }; message?: unknown };
+  return { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1, why: String(message).replace(/\s*\(\d+:\d+\)\s*$/, '') };
+}
+
+/**
+ * What the build's guard against server functions makes of a file
+ * (@getforma/build 3.2 serverDirectiveGuard): it reads only one that holds the
+ * words, by Babel with these options, and the build stops at a directive, and
+ * where Babel does. Null for a file that it passes over.
+ */
+export function serverWords(source: string, filename: string): ServerWords | null {
+  if (!source.includes('use server') || !SCRIPT.test(filename)) return null;
+  const syntax: ParserPlugin[] = [...(/\.[cm]?tsx?$/.test(filename) ? (['typescript'] as const) : []), ...(/\.[jt]sx$/.test(filename) ? (['jsx'] as const) : []), 'decorators-legacy'];
+  const at: ServerWords['at'] = [];
+  try {
+    walk(parse(source, { sourceType: 'unambiguous', allowReturnOutsideFunction: true, plugins: syntax }).program, (node) => {
+      if (node.type === 'Directive' && node.value?.value === 'use server') at.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
+    });
+    return { at };
+  } catch (err) {
+    return { at, stops: parserStop(err) };
+  }
+}
+
 /** One file: its CHECK-101 findings, its relative imports and its mount() call. */
 export function analyzeFile(source: string, filename: string): FileAnalysis {
+  const server = serverWords(source, filename);
   const read = (plugins: ParserPlugin[]): Node => parse(source, { sourceType: 'module', plugins, errorRecovery: false });
   // In TypeScript, esbuild drops an import none of whose names is used as a value, however it names the module (BB-249).
   const script = /\.[cm]?jsx?$/i.test(filename);
@@ -660,14 +703,14 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     // A syntax error is the compiler's or TypeScript's to report, with its own
     // position. Where neither reads the file (a browser entry, BB-073), the
     // layer's caller needs to know this one was not read: findings stay empty.
-    const loc = (err as { loc?: { line?: unknown; column?: unknown } } | null)?.loc;
-    parseError = { line: Number(loc?.line) || 1, column: (Number(loc?.column) || 0) + 1 };
+    const { line, column } = parserStop(err);
+    parseError = { line, column };
     // A script with JSX or types in it, which the build refuses (BB-267), is read all the same, for what it imports.
     try {
       if (script) ast = read(['typescript', 'jsx']);
     } catch { /* Another syntax error. */ }
   }
-  if (ast === null) return { findings: [], imports: [], mount: null, parseError };
+  if (ast === null) return { findings: [], imports: [], mount: null, parseError, ...(server ? { server } : {}) };
   const program: Node = ast.program;
   const scope = new FileScope(program);
   const findings: ReactiveReadFinding[] = [];
@@ -704,12 +747,8 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const ownJsx = /@jsx(?:Frag)?\s/.test(source);
   let used: Set<Node> | null = null;
   const usedAsValue = (specifier: Node) => specifier.importKind !== 'type' && (used ??= usedImports(program, scope)).has(specifier);
-  const serverFunctions: NonNullable<FileAnalysis['serverFunctions']> = [];
   walk(program, (node) => {
     switch (node.type) {
-      case 'Directive':
-        if (node.value?.value === 'use server' && node.loc) serverFunctions.push({ line: node.loc.start.line, column: node.loc.start.column + 1 });
-        break;
       case 'TSImportEqualsDeclaration':
         if (node.moduleReference?.type === 'TSExternalModuleReference') wrote(node.moduleReference.expression);
         break;
@@ -759,7 +798,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, patterns, mount, ...(mountStatement ? { mountStatement } : {}), ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
+  return { findings, imports, required, patterns, mount, ...(mountStatement ? { mountStatement } : {}), ...(server ? { server } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -1454,8 +1493,15 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const inWords = (e: BundleError): string => esbuildWords(e.text, e.file, project, ctx);
     /** esbuild's error as a finding at its own place, which the engine gives as the compiler layer has it: the authored line, the column in characters. */
     const placed = (e: BundleError, message: string = inWords(e)): RawDiagnostic => ({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(e.file), file: e.file, line: e.line, column: e.column, message, quotes: e.file });
-    /** The errors in the files of installed packages, by the import of the app that leads to them. */
-    const inPackages = new Map<string, { from: NonNullable<Reach['from']>; errors: BundleError[] }>();
+    /** What the build refuses in the files of installed packages, by the code that it has and by the import of the app that leads to them. */
+    const inPackages = new Map<string, { code: string; from: NonNullable<Reach['from']>; errors: BundleError[] }>();
+    const packageError = (e: BundleError, code = BUNDLE_FAILURE) => {
+      const from = reach.get(e.file)?.from;
+      if (from === undefined) return refuse({ ...placed(e), code }, e);
+      const key = [code, from.file, from.original].join('\0');
+      if (!inPackages.has(key)) inPackages.set(key, { code, from, errors: [] });
+      inPackages.get(key)!.errors.push(e);
+    };
     /** The files of the bundle in the order of the pages that reach them, which is the order of the findings. */
     const order = new Map([...starts, ...reach.keys()].map((file, i) => [file, i]));
     const ordered = <T>(list: T[], fileOf: (item: T) => string): T[] => list.map((item, i) => ({ item, at: order.get(fileOf(item)) ?? Infinity, i })).sort((a, b) => a.at - b.at || a.i - b.i).map(({ item }) => item);
@@ -1470,14 +1516,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       if (installed(e.file)) {
         // A package.json of an installed package that npm would not take is a broken install, not the page's (D36).
         if (!own.has(e.file) && path.basename(e.file) === 'package.json' && !taken.inputs?.some((input) => input.file === e.file)) continue;
-        const from = reach.get(e.file)?.from;
-        if (from === undefined) {
-          refuse(placed(e), e);
-          continue;
-        }
-        const key = `${from.file}\0${from.original}`;
-        if (!inPackages.has(key)) inPackages.set(key, { from, errors: [] });
-        inPackages.get(key)!.errors.push(e);
+        packageError(e);
         continue;
       }
       const name = unresolvedName(e.text);
@@ -1524,16 +1563,25 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
       refuse({ ...placed(e), ...loaderFix(e.text, e.file, project) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
-    for (const { from, errors } of inPackages.values()) {
+    for (const file of taken.serverWords ?? []) {
+      const read = readRegular(file, LINT_FILE_CAP);
+      const { at, stops } = (read.ok && serverWords(read.text, file)) || { at: [] };
+      for (const place of at) packageError({ ...place, file, text: 'it holds a server function ("use server"), and server functions were removed' }, SERVER_FUNCTION);
+      // One that esbuild refuses too has that error alone.
+      if (stops && !refusedFiles.has(file)) packageError({ line: stops.line, column: stops.column, file, text: guardStops(stops.why) });
+    }
+    for (const { code, from, errors } of inPackages.values()) {
       const [first, ...more] = errors;
       const at = placeOfName(from.file, from.original) ?? { line: 0, column: 0 };
-      const shown = projectText(from.original);
-      const outsideRoot = !isInsideRel(path.relative(project.root, first.file));
-      // BB-177: no word of a file outside the app root is shown.
-      const reason = outsideRoot
-        ? 'it is in a package outside the app root, so the reason is not shown; forma verify build shows it'
-        : `${inWords(first)} (${projectPath(first.file, ctx)}${first.line > 0 ? `:${first.line}` : ''}${more.length > 0 ? `; ${more.length} more error${more.length === 1 ? '' : 's'} in its files` : ''})`;
-      refuse({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: pageOf(from.file), file: from.file, ...at, message: `${shown} cannot be bundled: ${reason}` }, first);
+      const server = code === SERVER_FUNCTION;
+      const where = `${projectPath(first.file, ctx)}${first.line > 0 ? `:${first.line}` : ''}`;
+      const others = more.length === 0 ? '' : `; ${more.length} more ${server ? '' : more.length === 1 ? 'error ' : 'errors '}in its files`;
+      // BB-177: no word of a file outside the app root is shown, and no path of it.
+      const reason = isInsideRel(path.relative(project.root, first.file))
+        ? `${inWords(first)} (${where}${others})`
+        : server ? first.text : 'it is in a package outside the app root, so the reason is not shown; forma verify build shows it';
+      const fix = server ? OTHER_PACKAGE : first.text.startsWith(GUARD) ? OTHER_VERSION : null;
+      refuse({ layer: 'lint', code, strict: true, page: pageOf(from.file), file: from.file, ...at, message: `${projectText(from.original)} cannot be bundled: ${reason}`, ...(fix ? { fix } : {}) }, first, server ? 'server' : 'other');
     }
 
     // What was left out because it is outside the app root, whatever kind of file it is (m2): named as the walk names it.
@@ -1561,12 +1609,18 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         continue;
       }
       const page = pageOf(file);
-      if (analysis.parseError && !analysis.widened && !refusedFiles.has(file) && !unparsed.has(file)) {
+      const { at: directives, stops } = analysis.server ?? { at: [] };
+      const stopped = stops !== undefined && !refusedFiles.has(file);
+      if (analysis.parseError && !analysis.widened && !refusedFiles.has(file) && !unparsed.has(file) && !stopped) {
         unparsed.add(file);
         layer.unparsed.push({ page, file, ...analysis.parseError });
       }
-      for (const at of analysis.serverFunctions ?? []) {
+      for (const at of directives) {
         layer.refused.push({ d: { layer: 'lint', code: SERVER_FUNCTION, strict: true, page, file, ...at, message: SERVER_FUNCTION_MESSAGE }, kind: 'server', raw: SERVER_FUNCTION_MESSAGE, parsed: true });
+      }
+      if (stopped) {
+        const message = guardStops(stops.why);
+        layer.refused.push({ d: { layer: 'lint', code: BUNDLE_FAILURE, strict: true, page, file, line: stops.line, column: stops.column, message, fix: WITHOUT_WORDS }, kind: 'syntax', raw: message, parsed: true });
       }
       if (reactive) for (const f of analysis.findings) reactiveRead(page, file, f);
     }

@@ -48,13 +48,15 @@
 // statement of its mount(), which the compiler takes out: what stands there
 // alone is no fault of an app that builds.
 //
-// The files of the installed packages are read beside esbuild for a thing that it
-// does not say: a style sheet in a branch of their own by NODE_ENV, which asks for
-// the second step too. Only where they are few (PACKAGE_FILES_READ): a file costs
-// 20 µs or more, and a page with the icons of lucide and lodash-es has 2,900. A
-// branch that loads a style sheet through another file of the package, and one
-// that leads nowhere, are not looked for: the one is rare, and for the other the
-// second step would be made for most packages.
+// The files of the installed packages are read beside esbuild for two things
+// that it does not say: a style sheet in a branch of their own by NODE_ENV, which
+// asks for the second step too, and the words "use server", for which the build
+// has a guard of its own (lint.ts serverWords). Only where they are few
+// (PACKAGE_FILES_READ): a file costs 20 µs or more, and a page with the icons of
+// lucide and lodash-es has 2,900. A branch that loads a style sheet through
+// another file of the package, and one that leads nowhere, are not looked for:
+// the one is rare, and for the other the second step would be made for most
+// packages.
 //
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
@@ -108,8 +110,8 @@ export const PACKAGE_FILE_CAP = 64 * 1024 * 1024;
 /** The most scripts of installed packages that are read for what esbuild does not say of them: with more, none is. */
 export const PACKAGE_FILES_READ = 1_000;
 
-/** A script, by the name of a file. */
-const SCRIPT = /\.[cm]?[jt]sx?$/;
+/** What the build's guard against server functions reads, by the name of a file (@getforma/build 3.2 serverDirectiveGuard). */
+export const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 /** The folder that the bundle's outputs are named in. */
 const NEVER = 'forma-check-never-written';
@@ -213,6 +215,8 @@ export interface PageBundle {
   outside: string[];
   /** The files that esbuild was kept from (source-guard.ts). */
   unread: OddFile[];
+  /** The scripts of installed packages that hold the words "use server"; absent where there is none. */
+  serverWords?: string[];
   /** The files that an error is placed in, that lack a name that is imported or that cannot be read, and that a later pass left out for it. */
   replaced: string[];
   /** Those of the first step. */
@@ -368,8 +372,11 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   const own = new Set<string>();
   const outside = new Set<string>();
   const unread = new Map<string, OddFile>();
-  /** The scripts of installed packages. */
+  /** The scripts of installed packages, and what was found in those that were read. */
   const packaged = new Set<string>();
+  const looked = new Set<string>();
+  const serverWords: string[] = [];
+  let ownBranch = false;
   /** What the next pass leaves out. */
   const standIns = new Set<string>();
   const empty = new Set<string>();
@@ -550,15 +557,20 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     const read = own.has(file) && readRegular(file, SOURCE_FILE_CAP);
     return /\.css$/i.test(file) || (read && read.ok && read.text.includes('NODE_ENV'));
   };
-  /** Whether a script of a package has a branch by NODE_ENV and names a style sheet. */
-  const brings = (file: string): boolean => {
-    const read = readRegularBytes(file, PACKAGE_FILE_CAP);
-    return read.ok && read.bytes.includes('NODE_ENV') && read.bytes.includes('.css');
+  /** Reads the packages' scripts that no step before this one took. */
+  const look = (): void => {
+    for (const file of packaged.size > PACKAGE_FILES_READ ? [] : packaged) {
+      const read = add(looked, file) && readRegularBytes(file, PACKAGE_FILE_CAP);
+      if (!read || !read.ok) continue;
+      if (read.bytes.includes('use server')) serverWords.push(file);
+      ownBranch ||= read.bytes.includes('NODE_ENV') && read.bytes.includes('.css');
+    }
   };
 
   const first = await step(false);
   const passes = pass;
-  const found = (inputs: BundleInput[] | null, more: Pick<PageBundle, 'second' | 'lost'> = {}): PageBundle => ({ kind: 'bundle', errors, inputs, own: [...own], outside: [...outside], unread: [...unread.values()], replaced: [...standIns], passes, ...more });
+  look();
+  const found = (inputs: BundleInput[] | null, more: Pick<PageBundle, 'second' | 'lost'> = {}): PageBundle => ({ kind: 'bundle', errors, inputs, own: [...own], outside: [...outside], unread: [...unread.values()], ...(serverWords.length > 0 ? { serverWords } : {}), replaced: [...standIns], passes, ...more });
   const lost = ({ lost }: { lost?: Lost }) => (lost ? { lost } : {});
   if (!('result' in first)) {
     // What the passes before a lost one found is esbuild's verdict already.
@@ -566,7 +578,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   }
   const inputs = inputsOf(first.result, npmDir);
   if (inputs === null) return { kind: 'none', why: 'stand-in' };
-  if (![...loaded].some(differs) && !(packaged.size <= PACKAGE_FILES_READ && [...packaged].some(brings))) return found(inputs);
+  if (!ownBranch && ![...loaded].some(differs)) return found(inputs);
 
   // A name that the first step did not resolve may stand in another place of the file, for production alone.
   external.clear();
@@ -577,6 +589,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     if (bytes) (edited.has(file) ? edited : mountless).set(file, blanked(bytes, start, end));
   }
   const second = await step(true);
+  look();
   const graph = 'result' in second ? inputsOf(second.result, npmDir) : null;
   if (graph === null) return found(inputs, { second: null, ...lost(second) });
   const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;

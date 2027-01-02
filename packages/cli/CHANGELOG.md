@@ -39,6 +39,13 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - `CHECK-104` finds a style sheet that an installed package brings in code for
   production alone, where the packages of the app's pages have up to 1,000 script
   files.
+- `'use server'` inside an installed package is `BUILD-808` at the app's import of
+  the package, up to the same number of files. The build stops at it, and the
+  check said "no findings".
+- The words `use server` are read as the build reads them. A server function in a
+  file with decorators is `BUILD-808`. A file that holds the words, in a comment
+  too, and syntax that the build's reader does not know, such as `accessor`, is
+  `CHECK-001`, with what to take out: the build stops there.
 
 ## [3.2.7]
 
