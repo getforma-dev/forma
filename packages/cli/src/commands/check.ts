@@ -328,7 +328,7 @@ export async function pagesBundle(
     entries: entries.map(({ file }) => file),
     server: entries.flatMap(({ server }, entry) => (server ? [entry] : [])),
     mounts: entries.flatMap(({ mount }, entry) => (mount ? [{ entry, ...mount }] : [])),
-    mayReplace: mayReplaceSheet(config),
+    secondStep: config.navigationGroups.length > 0 || mayReplaceSheet(config),
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };

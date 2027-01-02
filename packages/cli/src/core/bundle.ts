@@ -55,8 +55,9 @@
 // (PACKAGE_FILES_READ): a file costs 20 µs or more, and a page with the icons of
 // lucide and lodash-es has 2,900. A branch of a package that leads nowhere is not
 // looked for: the second step would be made for most packages. Where a style
-// sheet of a page may take the place of the app's own, it is made without a look:
-// that is never to be missed (BB-320).
+// sheet of a page may take the place of the app's own, or stop the build of a
+// navigation group, it is made without a look: that is never to be missed
+// (BB-320). It costs 20 ms, and 200 with those 2,900 files.
 //
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
@@ -151,8 +152,8 @@ export interface BundleRequest {
   server?: number[];
   /** What that step does not have of an entry: the statement of a server-rendered page's mount(), from one byte of the file to another. */
   mounts?: Array<{ entry: number; start: number; end: number }>;
-  /** The second step is made whatever the first one shows: a style sheet of a page may take the place of the app's own, and that step alone says so (BB-320). */
-  mayReplace?: boolean;
+  /** The second step is made whatever the first one shows: a style sheet of a page may take the place of the app's own, or stop the build of its navigation group, and that step alone says so (BB-320). */
+  secondStep?: boolean;
   /** The deadline of all passes together; BUNDLE_DEADLINE_MS when absent. */
   deadlineMs?: number;
 }
@@ -598,7 +599,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   }
   const inputs = inputsOf(first.result, npmDir);
   if (inputs === null) return { kind: 'none', why: 'stand-in' };
-  if (!request.mayReplace && !ownBranch && ![...loaded].some(differs)) return found(inputs);
+  if (!request.secondStep && !ownBranch && ![...loaded].some(differs)) return found(inputs);
 
   // A name that the first step did not resolve may stand in another place of the file, for production alone.
   external.clear();

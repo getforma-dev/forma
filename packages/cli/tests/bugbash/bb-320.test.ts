@@ -148,6 +148,11 @@ describe("BB-320: a sheet that the build's second step alone brings, where the f
     expect(await said(app(`${IMPORT}import 'many';\n`, { files: { ...WIDGET, ...many, 'node_modules/widget/index.js': "if (process.env.NODE_ENV === 'production') require('./w.css');\nexports.widget = 1;\n" } }))).toEqual(LOST);
   }, 60_000);
 
+  it('on a page of a navigation group, whose build stops at any style sheet', async () => {
+    const root = app(IMPORT, { files: { ...WIDGET, 'src/navigation.ts': 'export default () => {};\n' }, ssr: true }, 'app.css', "\n  navigationGroups: [{ id: 'main', owners: ['home'], client: 'src/navigation.ts' }],");
+    expect(await said(root)).toEqual([['CHECK-104', 'error', 'home', HOME, 1, 24, "'widget' brings the style sheet admin/node_modules/widget/w.css into a navigation group: the build stops (BUILD-827)"]]);
+  });
+
   it('where cssEntries is computed, the note; and nothing where the branch brings none', async () => {
     const root = app(IMPORT, { files: WIDGET });
     const file = path.join(root, 'admin/build.ts');
