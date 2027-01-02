@@ -128,6 +128,7 @@ const UNKNOWN: unique symbol = Symbol('unknown');
 type Value = string | number | boolean | null | Value[] | { [key: string]: Value } | typeof UNKNOWN;
 
 interface Scope {
+  /** What the constants at the top of the file are given: read by initOf alone. */
   consts: Map<string, Node>;
   /** The literals the file changes (build-changes.ts): what they say is not what they hold. */
   changes: Changes;
@@ -192,6 +193,11 @@ function either(a: Value, b: Value, key: string | undefined): Value {
   return same(a, b) ? a : UNKNOWN;
 }
 
+/** What the constant at the top of the file that a name stands for is given; undefined where it stands for another, or a nearer one of the same name (BB-326). */
+function initOf(name: Node, scope: Scope): Node {
+  return scope.changes.nearer.has(name) ? undefined : scope.consts.get(name.name);
+}
+
 /** A literal that is not read, because build.ts may change it. */
 function notRead(literal: Node, scope: Scope): Value {
   const call = scope.changes.givenTo.get(literal);
@@ -220,7 +226,7 @@ function evaluate(node: Node, scope: Scope, key?: string): Value {
     case 'ConditionalExpression':
       return either(evaluate(node.consequent, scope, key), evaluate(node.alternate, scope, key), key);
     case 'Identifier': {
-      const init = scope.consts.get(node.name);
+      const init = initOf(node, scope);
       // Nothing, as null is: nothing is spread, and no option is given.
       if (!init && node.name === 'undefined') return null;
       if (!init || scope.resolving.has(node.name)) return UNKNOWN;
@@ -383,7 +389,7 @@ function itemAt(object: object, key: string, index: number): { line: number; col
 function entryPointsKey(options: Node, scope: Scope): Node {
   let node = options;
   for (let hops = 0; node && hops < 8; hops++) {
-    if (node.type === 'Identifier') node = scope.consts.get(node.name);
+    if (node.type === 'Identifier') node = initOf(node, scope);
     else if (node.type === 'ParenthesizedExpression' || node.type === 'TSAsExpression' || node.type === 'TSSatisfiesExpression') node = node.expression;
     else break;
   }
