@@ -23,6 +23,9 @@ export interface A2uiReport {
   isFileMissing?: true;
 }
 
+/** What is said of an `@index` with no row to number: by the tree that a message leaves, and by a call that runs outside one. The words are upstream's. */
+export const NO_ROW = '@index function can only be evaluated inside a collection template iteration scope.';
+
 /** Where an error is. */
 export interface Place { readonly path?: string; readonly componentId?: string }
 
