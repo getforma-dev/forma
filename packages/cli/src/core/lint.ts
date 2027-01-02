@@ -1619,10 +1619,10 @@ export type ImportedSheet = RawDiagnostic & { unsure?: true };
  * It writes the sheets of a page to <page>.css, which no route links: an error
  * where that is an outfile of cssEntries, whose sheet is then lost, or where the
  * page is in a navigation group, at which the build stops; else a note, which
- * ends when cssEntries makes the sheet too. Where cssEntries or codeSplitting was
- * not read, nobody knows whether one is lost: a note that says so, in the name of
- * the command (`who`) that did not read it. Nothing while one of the sheets has a
- * CHECK-001.
+ * ends when cssEntries makes the sheet too and a route of the page lists it
+ * (BB-307). Where cssEntries or codeSplitting was not read, nobody knows whether
+ * one is lost: a note that says so, in the name of the command (`who`) that did
+ * not read it. Nothing while one of the sheets has a CHECK-001.
  */
 export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext, who = 'check'): ImportedSheet[] {
   const found = new Map<string, ImportedSheet>();
@@ -1630,19 +1630,24 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
   if (bundled.kind !== 'bundle' || !bundled.second) return [];
   const { inputs, sheets } = bundled.second;
   const own = new Set(bundled.own);
-  const { codeSplitting } = config;
+  const { codeSplitting, linked } = config;
   // Tailwind takes the first file alone.
   const made = config.cssEntries?.map(({ outfile, input, tailwind }) => ({ outfile, tailwind, input: (tailwind ? input.slice(0, 1) : input).map((file) => realOrNull(path.resolve(path.dirname(config.file), file))) }));
+  /** The name of a sheet of cssEntries in the css list of a route. */
+  const nameOf = (outfile: string) => path.posix.basename(outfile, '.css');
   for (const [i, { page, file: entry, server }] of entries.entries()) {
     const written: Array<string | null> = sheets[i];
     if (server || bundled.errors.some((e) => written.includes(e.file))) continue;
     const css = `${page}.css`;
+    /** Whether a route of the page lists that sheet; where routes was not read, as if one does. */
+    const listed = ({ outfile }: { outfile: string }) => !linked || !!linked[page]?.includes(nameOf(outfile));
+    const makers = (sheet: string | null) => made?.filter(({ input }) => input.includes(sheet)) ?? [];
     // The client of a navigation group is of no page.
     const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
     const same = codeSplitting ? undefined : made?.find(({ outfile }) => outfile === css);
     // Where the page imports all that the one of its name is made of, those rules are there, beside those of its other sheets.
     const whole = same && !same.tailwind && same.input.every((file) => written.includes(file));
-    if (!stops && whole) continue;
+    if (!stops && whole && listed(same)) continue;
     const lost = same && !whole;
     const error = stops ? ' into a navigation group: the build stops (BUILD-827)' : lost && codeSplitting === false && `, which replaces ${projectText(css)} of cssEntries`;
     const unread = !error && (made ? lost && 'codeSplitting' : !codeSplitting && 'cssEntries');
@@ -1651,17 +1656,20 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     for (const { file, imports } of inputs) {
       if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
       for (const { file: to, original } of imports) {
-        // The sheet itself, or that of a package whose script imports one: each import of that package. Where nothing is lost, one that cssEntries does not make.
-        const sheet = written.find((name) => (level > 1 || !made?.some(({ input }) => input.includes(name))) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
+        // The sheet itself, or that of a package whose script imports one: each import of that package. Where nothing is lost, one that no route of the page links.
+        const sheet = written.find((name) => (level > 1 || !makers(name).some(listed)) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
         const key = `${file}\0${original}`;
         // One finding for an import: that of the first page of which there is most to say.
         if (!sheet || level <= (levels.get(key) ?? 0)) continue;
         levels.set(key, level);
+        const [maker] = makers(sheet);
         const what =
           error ||
           (unread
             ? `, which takes the place of ${projectText(css)} ${made ? 'of cssEntries if codeSplitting is off' : 'if cssEntries makes one by that name'}; ${who} cannot read ${unread} without running build.ts`
-            : ', which no route links');
+            : maker
+              ? `: cssEntries makes ${projectText(maker.outfile)} of it, and no route of ${projectText(page)} has ${named(nameOf(maker.outfile))} in its css list`
+              : ', which no route links');
         found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(unread ? { unsure: true } : {}) });
       }
     }

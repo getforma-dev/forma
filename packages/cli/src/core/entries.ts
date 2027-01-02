@@ -61,6 +61,8 @@ export interface BuildConfig {
   cssEntries?: CssEntry[];
   /** `codeSplitting`, by which no file of a page has the name of one of cssEntries; absent where it was not read. */
   codeSplitting?: boolean;
+  /** For each page, the style sheets that the css lists of its routes name; absent where `routes` was not read whole (BB-307). Keyed by project text: no prototype (table.ts). */
+  linked?: Record<string, string[]>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
   /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
@@ -603,6 +605,8 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   if (known(value, 'codeSplitting') && value.codeSplitting !== UNKNOWN) config.codeSplitting = !!value.codeSplitting;
 
   const routes = value.routes;
+  const linked = table<string[]>();
+  let listsRead = isObject(routes);
   if (isObject(routes)) {
     if (OPEN.has(routes)) unreadOnce('routes');
     for (const [route, r] of Object.entries(routes)) {
@@ -612,9 +616,13 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
       // A route that is not an object literal, or whose js is there and is not a list of literal strings.
       const whole = isObject(r) && known(r, 'js') && (r.js === undefined || (js !== null && pages.length === js.length));
       if (!whole) unreadOnce('routes');
+      const css = isObject(r) && known(r, 'css') ? r.css : null;
+      if (Array.isArray(css) && css.every((name): name is string => typeof name === 'string')) for (const page of pages) (linked[page] ??= []).push(...css);
+      else listsRead = false;
     }
   } else if (routes !== undefined) config.unread.push('routes');
   if (dropped('routes')) unreadOnce('routes');
+  if (listsRead && known(value, 'routes') && !config.unread.includes('routes')) config.linked = linked;
 
   return config;
 }

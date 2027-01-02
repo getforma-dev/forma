@@ -17,6 +17,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   where the app's own style sheet was gone. Where the entries are computed,
   `CHECK-103` says that the style sheets which those pages import are not checked,
   by `forma verify build` neither.
+- The note of `CHECK-104` stays until a route of that page lists the style sheet.
+  It ended as soon as `cssEntries` had it, and the page was still without it.
 
 ## [3.2.7]
 
