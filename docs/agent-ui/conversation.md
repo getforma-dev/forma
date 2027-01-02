@@ -207,9 +207,10 @@ field.addEventListener('keydown', event => {
 ### Lines of your own
 
 For more than a class, such as a name before each line, write your own in place of `showTalk`. Everything it uses is
-public: the words are in the store of the conversation, and `talk.say` sends. Keep four things. Write every word as
+public: the words are in the store of the conversation, and `talk.say` sends. Keep five things. Write every word as
 text. Leave out a message that has none, as one in which the agent only calls a tool. Write nothing that has not
-changed, or a screen reader says it again. And empty the field only after `done`:
+changed, or a screen reader says it again. Draw once for all that comes in one piece, because the store calls for
+every event and a drawing looks at every message. And empty the field only after `done`:
 
 ```ts
 // lines.ts
@@ -217,7 +218,7 @@ import { selectMessages } from '@getforma/ag-ui';
 import type { Conversation } from '@getforma/a2ui/conversation';
 
 export function showLines(talk: Conversation, said: Element, form: HTMLFormElement): void {
-  talk.client.store.subscribe(() => {
+  const draw = () => {
     const messages = selectMessages(talk.client.store).filter(({ content }) => typeof content === 'string' && content);
     messages.forEach(({ role, content }, at) => {
       const line = said.children[at] ?? said.appendChild(document.createElement('li'));
@@ -225,6 +226,12 @@ export function showLines(talk: Conversation, said: Element, form: HTMLFormEleme
       if (line.textContent !== words) line.textContent = words;
     });
     while (said.children.length > messages.length) said.lastElementChild?.remove();
+  };
+  let isDue = false;
+  talk.client.store.subscribe(() => {
+    if (isDue) return;
+    isDue = true;
+    queueMicrotask(() => { isDue = false; draw(); });
   });
   const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
   form.addEventListener('submit', async event => {

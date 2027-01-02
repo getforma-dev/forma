@@ -5,7 +5,7 @@ import { createToolRegistry, selectMessages } from '../../../ag-ui/src/index.js'
 import { cut, message, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createBasicCatalog } from '../../src/basic.js';
 import { conversation, pageTools, showTalk, type Conversation, type ConversationOptions } from '../../src/conversation.js';
-import type { Fields } from '../bridge/support.js';
+import { whole, type Fields } from '../bridge/support.js';
 
 const basicCatalog = createBasicCatalog();
 const steps = (...events: Fields[]): ScriptStep[] => events as unknown as ScriptStep[];
@@ -41,11 +41,6 @@ function changesOf(element: Element): () => string[] {
     return all.map(({ type, addedNodes, removedNodes }) => (type === 'childList' ? `+${addedNodes.length} -${removedNodes.length}` : type));
   };
 }
-/** An answer that arrives in one piece, with all of its events in it. */
-const whole = (...events: Fields[]): Answer => ({ threadId, runId }) => {
-  const all = [{ type: 'RUN_STARTED', threadId, runId }, ...events, { type: 'RUN_FINISHED', threadId, runId }];
-  return new Response(all.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
-};
 const send = (form: HTMLFormElement | null): void => { form!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })); };
 
 describe('what was said', () => {
