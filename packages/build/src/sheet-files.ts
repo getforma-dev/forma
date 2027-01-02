@@ -45,8 +45,14 @@ export interface Unanswered {
   isStray?: true;
 }
 
-/** A path as messages show it: from the folder of the build, with slashes. */
-export const shownPath = (path: string): string => (relative(process.cwd(), path) || path).split(sep).join('/');
+/**
+ * A path as messages show it: from the folder of the build, with slashes. That folder can have two names, as on Windows,
+ * which shortens `runneradmin` to `RUNNER~1`. A file is then near to the one under which it was found.
+ */
+export function shownPath(path: string): string {
+  const [named, real] = [process.cwd(), realpathSync.native(process.cwd())].map(folder => relative(folder, path) || path) as [string, string];
+  return (real.length < named.length ? real : named).split(sep).join('/');
+}
 
 /** Whether `file` is in `folder`. Both are real paths, as `realpathSync.native` gives them: with the letters that the disk has. */
 export const isInside = (file: string, folder: string): boolean => file.startsWith(folder.endsWith(sep) ? folder : folder + sep);

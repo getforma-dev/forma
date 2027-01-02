@@ -227,6 +227,17 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect(bundled).toMatch(/Expected identifier but found "\*"[^]*src\/old\.css:1/);
   }, 60_000);
 
+  it('are shown from the folder of the build, whichever of its names the system gives for it', () => {
+    // A link stands for the short name that Windows has for a folder, such as RUNNER~1 for runneradmin.
+    const app = application(), short = application().at('short');
+    symlinkSync(app.root, short, 'junction');
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(short);
+    try {
+      expect(shownPath(join(realpathSync.native(app.root), 'src/private.css'))).toBe('src/private.css');
+      expect(shownPath(join(short, 'src/private.css'))).toBe('src/private.css');
+    } finally { cwd.mockRestore(); }
+  });
+
   it('are pictures and fonts, and a package can name files of packages alone, also not through a link', async () => {
     const app = application();
     app.write('secret.png', 'of the project');
