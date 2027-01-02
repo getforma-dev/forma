@@ -83,6 +83,8 @@ mount(() => Orders(), '#app');
       // Nothing was refused: not by the policy, and not for a digest that does not fit.
       expect(problems).toEqual([]);
     } finally {
+      // Now and then the browser opens a connection ahead and sends nothing on it. `close` alone would wait for that one.
+      server.closeAllConnections();
       await new Promise(resolve => server.close(resolve));
     }
   } finally { rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); }

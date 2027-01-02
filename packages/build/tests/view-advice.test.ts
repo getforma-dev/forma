@@ -57,10 +57,10 @@ function club(line: string, plain = false) {
   return { ...app, compiled, refusal, follow };
 }
 
-/** The function that the view exports under `derive`, as the page runs it. */
-async function derived(app: { at(file: string): string }, name: string): Promise<(props: object) => unknown> {
+/** What the view exports under `derive`, as the page runs it. It writes one file, so ask once for all of the functions. */
+async function derived(app: { at(file: string): string }): Promise<Record<string, (props: object) => unknown>> {
   await bundle({ entryPoints: [app.at(VIEW)], outfile: app.at('view.mjs'), bundle: true, format: 'esm', jsx: 'transform', jsxFactory: 'h', logLevel: 'silent' });
-  return ((await import(app.at('view.mjs'))) as { derive: Record<string, (props: object) => unknown> }).derive[name]!;
+  return ((await import(app.at('view.mjs'))) as { derive: Record<string, (props: object) => unknown> }).derive;
 }
 
 it('the optional text of the guide: the message of BUILD-615 gives the lines for a yes or no under `derive`, and with them it builds', async () => {
@@ -78,7 +78,7 @@ it('the optional text of the guide: the message of BUILD-615 gives the lines for
     const { manifest } = await app.compiled();
     expect(Object.values(manifest.catalogs!).map(({ views }) => Object.keys(views))[0]).toEqual(['Goal']);
     expect(readFileSync(app.at('src/club/generated/types.ts'), 'utf8')).toContain('  hasThanks: boolean;');
-    const has = await derived(app, 'hasThanks');
+    const has = (await derived(app)).hasThanks!;
     expect([has({ thanks: 'Thank you.' }), has({ thanks: '' }), has({})]).toEqual([true, false, false]);
   }
 }, 60_000);
@@ -115,7 +115,7 @@ it('whatever else a view works out from its settings: the lines of the message b
     expect(found!.fix, line).toContain(`inPage(${first})`);
     const name = app.follow(found!.fix);
     await app.compiled();
-    expect((await derived(app, name))(props), line).toBe(value);
+    expect((await derived(app))[name]!(props), line).toBe(value);
   }
 }, 120_000);
 
@@ -263,5 +263,6 @@ it('two refused expressions that begin with the same setting get two names, and 
   await app.compiled();
   expect(names).toEqual(['raisedValue2', 'raisedValue3', 'hasGivers', 'hasGivers2']);
   const props = { raised: 500, target: 1000, givers: [] };
-  expect(await Promise.all(names.map(async name => (await derived(app, name))(props)))).toEqual([true, false, true, false]);
+  const derive = await derived(app);
+  expect(names.map(name => derive[name]!(props))).toEqual([true, false, true, false]);
 }, 60_000);
