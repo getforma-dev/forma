@@ -15,7 +15,7 @@ use forma_a2ui::conversation::{Failed, Turn};
 use forma_a2ui::typed::{path, Accessibility, Event, Live};
 use forma_a2ui::{Catalog, Problem, Surface};
 use forma_ag_ui::rfc3339;
-use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+use forma_ag_ui::types::{Interrupt, ResumeEntry, ResumeEntryStatus};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -137,6 +137,14 @@ fn until_when(run: &str, name: &str, now: SystemTime, entered: (&str, Option<&st
     }
 }
 
+/// Whether an answer to a question without fields is a yes. By the standard `resolved` only says that it was answered.
+/// A page of ours sends it for a yes alone, and nothing with it. Another client can send its no as `resolved` too, with
+/// `{"approved": false}`. So with a payload only an `approved` that is true is a yes: this cannot be undone.
+pub(crate) fn is_yes(entry: &ResumeEntry) -> bool {
+    let agreed = |payload: &Value| payload["approved"] == true;
+    entry.status == ResumeEntryStatus::Resolved && entry.payload.as_ref().is_none_or(agreed)
+}
+
 /// What the agent does with one request. An answer to what it asked before comes first.
 pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(), Failed> {
     let now = assistant.now();
@@ -146,7 +154,10 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
     let answer = turn.answers().into_iter().next().cloned();
     if let Some(answer) = answer.filter(|answer| turn.state.answered != answer.interrupt.id) {
         let name = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("name")?.as_str()).unwrap_or_default();
-        let resolved = answer.entry.status == ResumeEntryStatus::Resolved;
+        let resolved = match answer.interrupt.reason.as_str() {
+            "approval" => is_yes(&answer.entry),
+            _ => answer.entry.status == ResumeEntryStatus::Resolved,
+        };
         let words = match answer.interrupt.reason.as_str() {
             // Also for one that is paused: the pause stays too.
             _ if !resolved => format!("{name} stays as it is."),

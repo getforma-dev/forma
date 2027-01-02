@@ -1,12 +1,13 @@
-//! The day on which a pause is over, which no browser test waits for.
+//! What no browser test of the example waits for or sends: the day on which a pause is over, and a no of another client.
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use forma_a2ui::{basic, Catalog};
+use forma_ag_ui::types::ResumeEntry;
 use serde_json::json;
 
-use crate::agent::{screen, Plans};
+use crate::agent::{is_yes, screen, Plans};
 
 #[test]
 fn a_subscription_counts_again_on_the_day_until_which_it_was_paused() {
@@ -30,5 +31,30 @@ fn a_subscription_counts_again_on_the_day_until_which_it_was_paused() {
     for day in [12, 13] {
         assert!(shown(day).contains("2 subscriptions, 42.99 a month"), "{}", shown(day));
         assert!(!shown(day).contains("paused until"));
+    }
+}
+
+#[test]
+fn only_a_yes_cancels_whatever_client_it_comes_from() {
+    let answered = |answer: serde_json::Value| {
+        let entry: ResumeEntry = serde_json::from_value(answer).expect("an entry");
+        is_yes(&entry)
+    };
+    for yes in [
+        json!({ "interruptId": "a", "status": "resolved" }),
+        json!({ "interruptId": "a", "status": "resolved", "payload": { "approved": true } }),
+    ] {
+        assert!(answered(yes.clone()), "{yes}");
+    }
+    for no in [
+        json!({ "interruptId": "a", "status": "cancelled" }),
+        json!({ "interruptId": "a", "status": "cancelled", "payload": { "approved": true } }),
+        json!({ "interruptId": "a", "status": "resolved", "payload": { "approved": false } }),
+        json!({ "interruptId": "a", "status": "resolved", "payload": { "approved": "false" } }),
+        json!({ "interruptId": "a", "status": "resolved", "payload": false }),
+        json!({ "interruptId": "a", "status": "resolved", "payload": "no" }),
+        json!({ "interruptId": "a", "status": "resolved", "payload": {} }),
+    ] {
+        assert!(!answered(no.clone()), "{no}");
     }
 }
