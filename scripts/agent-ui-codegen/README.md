@@ -41,7 +41,7 @@ From the A2UI 1.0 schemas and the Basic Catalog under `spec/vendor/a2ui/upstream
 | `packages/a2ui/src/generated/schema.ts` | The check table for messages to the renderer, and for the common types any catalog is made of. `A2UI_SCHEMA_ID` names its rows, so a catalog that was generated over others is refused |
 | `packages/a2ui/src/generated/renderer-to-agent-schema.ts` | The rows for messages to the agent |
 | `packages/a2ui/src/generated/capabilities-schema.ts` | The rows for the capabilities and the catalog document |
-| `packages/a2ui/src/generated/basic-schema.ts` | The rows for the Basic Catalog, and `BASIC_FUNCTIONS`: the place of each function's call, what it returns, and whether it needs a user's gesture. Only `@getforma/a2ui/basic` may import it |
+| `packages/a2ui/src/generated/basic-schema.ts` | The rows for the Basic Catalog, as `A2UI_BASIC_MEMBERS`, and `BASIC_FUNCTIONS`: the place of each function's call, what it returns, and whether it needs a user's gesture. `A2UI_BASIC_SCHEMA` is the same table with two more rows, `BasicComponent` and `BasicFunctionCall`, which choose among the others. A page checks a component by the row of its type, so it names the first table and does not carry those two. Only `@getforma/a2ui/basic` may import it |
 | `crates/forma-a2ui/src/generated/`, `tests/generated/` | As for AG-UI. No Basic Catalog: a component is open data (see [The Rust types](#the-rust-types)) |
 | `packages/a2ui/src/generated/basic-props.ts`, `basic-page.ts`, `basic-server.json`, `basic-instructions.md` | Written by `basic.mjs` from `packages/a2ui/src/basic/catalog.ts`: what the components' views draw with, the parts of the page, the notes for the server, and the text for a model |
 | `spec/derived/a2ui-corpus.json` | Written by `a2ui-corpus.mjs`, for the Rust tests: the valid messages of the conformance suites, and one broken value for each rule of the raw schemas |
@@ -163,13 +163,14 @@ The numbers are one bundle of the checks for `Event`, `RunAgentInput` and `Agent
 Tables are smaller by gzip and by a larger margin before it, which is what the browser parses.
 They also have a use the functions lack: a page can check a catalog it defines at run time with the same interpreter.
 
-Three later changes to the table, each measured the same way:
+Four later changes to the table, each measured the same way:
 
 | Change | Gzip bytes | Kept |
 |---|---|---|
 | Required names as a count of the first properties, not a second list of names | 188 fewer | Yes |
 | A property that must equal one string holds the string, not a node | 139 fewer | Yes |
 | Bases looked up at run time instead of folded into each event | 31 fewer in the table, before the interpreter code it would need | No |
+| The rows that only choose among the components and the calls of the Basic Catalog in a second table, which a page does not name (`apart`) | 194 fewer, with the checker and both A2UI tables in one bundle | Yes |
 
 What a page loads now:
 
@@ -183,9 +184,9 @@ What a page loads now:
 | A2UI `schema.ts` | 2,235 | 816 |
 | A2UI `renderer-to-agent-schema.ts`, its own rows | 989 | 492 |
 | A2UI `capabilities-schema.ts`, its own rows | 1,114 | 614 |
-| A2UI `basic-schema.ts`, its own rows and `BASIC_FUNCTIONS` | 6,079 | 1,978 |
+| A2UI `basic-schema.ts`, the rows of `A2UI_BASIC_MEMBERS` and `BASIC_FUNCTIONS` | 5,692 | 1,795 |
 | Checker with A2UI `schema.ts`, one bundle | 4,095 | 1,711 |
-| Checker with A2UI `schema.ts` and `basic-schema.ts`, one bundle, `BASIC_FUNCTIONS` not used | 9,597 | 3,255 |
+| Checker with A2UI `schema.ts` and `A2UI_BASIC_MEMBERS`, one bundle, `BASIC_FUNCTIONS` not used | 9,268 | 3,101 |
 
 The checker is in each of the two packages, so a page with both carries it twice.
 

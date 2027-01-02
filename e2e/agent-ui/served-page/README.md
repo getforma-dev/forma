@@ -13,7 +13,8 @@ cargo run --manifest-path e2e/agent-ui/served-page/server/Cargo.toml
 
 The server prints the address it listens on. Open `/list`. With `STEP=1` the agent waits for a line on the standard input
 before it draws, and for another one before its run ends, so you can load the page in the middle of a run. With
-`CHANGES=1` each line makes the next save find a thread that somebody else has changed.
+`CHANGES=1` each line makes the next save find a thread that somebody else has changed. With `BESIDE=1` the screen has a
+second surface beside the list.
 
 | File | What it shows |
 |---|---|
@@ -22,7 +23,7 @@ before it draws, and for another one before its run ends, so you can load the pa
 | [`src/assistant.ts`](src/assistant.ts) | The script of the page: one call, [`conversation`](../../../docs/agent-ui/conversation.md#on-the-page), with where the surfaces stand and where the person is told, and one for the form of what a person says |
 | [`server/src/main.rs`](server/src/main.rs) | The application: its state, [one trait](../../../docs/agent-ui/conversation.md#on-the-server), the handler of its page with one call for the surfaces, and what is made before the server listens |
 | [`server/src/agent.rs`](server/src/agent.rs) | The surface, and what the scripted agent does |
-| [`server/src/visitor.rs`](server/src/visitor.rs) | A stand-in for your sign-in |
+| [`examples/agent-ui/visitor.rs`](../../../examples/agent-ui/visitor.rs) | A stand-in for your sign-in, which the examples share |
 | [`server/src/restless.rs`](server/src/restless.rs) | For the tests alone: a store in which somebody else writes meanwhile |
 
 The page script is 17 lines of code beside its form and its marks for tests, and the conversation in `main.rs` is 60. Before the
@@ -42,10 +43,10 @@ while the agent answers, a stored list of another release. These are yours to de
 | Where the page is | `Setup` takes your public origin and the path of the page, from your own configuration and never from a request. A picture with a relative address is held to them |
 | What a thread remembers | Here the list, which is one person's. A list that others see too is in your database: the state is `()` then, and `screen` reads the database |
 | How much the agent stores | 500 rows of 200 characters, which is this agent's own rule. No page sends the list, so no visitor decides its size, and a list that is larger than a page reads is refused when it is shown |
-| The script has an entry of its own, and the bytes of the route | `build.mjs` names it for the route after the page, with `ssr: false`. A script that only `list.tsx` imports would not be sent, and the surface would be shown and never become live. The route has 65,044 bytes gzip of agent UI code of the 68,500 that a page may have, because `build.mjs` has `codeSplitting: true`: what few pages need is a file of its own, which the page asks for when it needs it. Of `@getforma/core` it has 24,354, where a page with an agent may have 31,000, so an island beside the surface has room |
+| The script has an entry of its own, and the bytes of the route | `build.mjs` names it for the route after the page, with `ssr: false`. A script that only `list.tsx` imports would not be sent, and the surface would be shown and never become live. [BUDGETS.md](../../../docs/design/agent-ui/BUDGETS.md#2-a-route-of-an-application) has what the route weighs today, and what it may weigh. It stays under that because `build.mjs` has `codeSplitting: true`: what few pages need is a file of its own, which the page asks for when it needs it. Of `@getforma/core` a page with an agent may have more than it uses here, so an island beside the surface has room |
 | The picture, and a language that is written from the right | The description of a picture is not in the first HTML: the page writes it when it has taken over, so what it says has to stand in a text too, if it matters. The server writes `<html lang>` and no direction: put `dir="rtl"` on an element around the place |
 
-[`../served.test.mjs`](../served.test.mjs) holds all of it in Chromium, under the policy that `forma-server` sends:
+[`../served.test.mjs`](../served.test.mjs) holds all of it in three engines, under the policy that `forma-server` sends:
 scripts off, scripts on, a reload, Back and Forward, a second tab that is older than the list, each way a page refuses
 what the server wrote, a late script, an agent that does not answer, an answer that breaks off, words typed while one is
 under way, a page that is loaded in the middle of a run, a page whose thread does not come, a question that is open, an approval

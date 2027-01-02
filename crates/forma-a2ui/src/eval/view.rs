@@ -300,7 +300,7 @@ fn is_same(one: &Value, value: View<'_>) -> bool {
 /// |---|---|
 /// | `keyIn` | Whether the key of the row is the setting, or is in it. A state has its first value |
 /// | `when` | The result for the value that a setting, a state or a field of the row has. Without a value it is absent |
-/// | `inPage` | Its first value: the rest takes the page |
+/// | `inPage` | Its first value: the rest takes the page. One that is what a check says, `missing`, is left out: who draws works out the checks |
 pub fn derive(notes: &Value, props: &mut Map<String, Value>) {
     let part = |name: &str| notes.get(name).and_then(Value::as_object);
     let state = part("state");

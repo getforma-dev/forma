@@ -206,6 +206,7 @@ dependencies = [
  "forma-ag-ui",
  "forma-ir",
  "forma-server",
+ "ring",
  "rust-embed",
  "serde",
  "serde_json",

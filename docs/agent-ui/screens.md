@@ -71,8 +71,9 @@ A mistake is found as early as it can be.
 
 The last two cannot be seen at one line, because a child may be added after its parent. They are found before
 anything is sent, so no page gets half a screen. A page that is loaded comes without the surface, and your log hears
-`NOT_DRAWN` with the sentence of the table. A press is answered with an error: the page keeps what it had, the
-person reads that the assistant could not finish, and your log hears `REPLY_FAILED` with the same sentence.
+[`NOT_DRAWN`](troubleshooting.md#only-in-your-log) with the sentence of the table. A press is answered with an error:
+the page keeps what it had, the person reads that the assistant could not finish, and your log hears
+[`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error) with the same sentence.
 
 ## Data beside the components
 
@@ -253,9 +254,9 @@ How many of you
 └╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘
 ```
 
-This is the form while it is empty. Each rule that does not hold yet shows its sentence as a hint, which comes when the
-script of the page runs, and the button is dashed and says why. When every rule holds, the sentences are gone, and the
-button has the colour of your page's accent.
+This is the form while it is empty. Each rule that does not hold yet shows its sentence as a hint, and the button is
+dashed and says why. All of it is in the first HTML. When every rule holds, the sentences are gone, and the button has
+the colour of your page's accent.
 
 The box is the `Card`. The colours, the corners and the font are your page's: the
 [quickstart](quickstart.md#4-a-colour) changes one. `Check` is of `forma_a2ui::typed`, `Entered` of
@@ -277,6 +278,13 @@ cannot take away what was typed.
 `send_data_model()` has the page say with each request what stands in the data of this surface. That is how a
 field comes back: `showing.entered` in `screen` and `turn.entered` in `reply` have it, by the id of the surface and
 the name in its data. The list of the classes is not built with it, so its hundred rows are never sent back.
+
+What the person entered goes before what `sent` has, also on a page that is loaded next month: the thread keeps it. Here
+both stand in the same thread. Where your first value comes from a row that others change too, call
+`turn.entered.forget("details")` when you have saved the row, and then `turn.show()`. From then on the row fills the
+fields. Without it an older name stands in the form of a newer row, and the next press on Save writes it back. And give
+each such field a name of its own in the data, `/name` and not `/who/name`. What is entered counts for all of `who`, so
+a word in one of its fields would hold the older row in the others.
 
 ## Rules that a field is held to
 
@@ -408,14 +416,26 @@ this goes over the line:
 {"updateDataModel":{"path":"/classes/41/left","surfaceId":"classes","value":10},"version":"1.0"}
 ```
 
-That is 96 bytes, where the whole list is 9,937 bytes. The row on the page keeps its elements, and one text in it
-changes.
+That is 96 bytes. The row on the page keeps its elements, and one text in it changes.
 
-A request names one surface: the one that the person used. Only that one is sent as changes. Every other surface of
-the screen is sent whole with each `show`, changed or not: with the press above, the form, 1,793 bytes. And when Ada
-pressed **Save** on the form, the list went whole. The page keeps its elements for a surface that comes again as it
-was, so nobody sees it. It is bytes. So put what is long on the surface where people press, and keep a surface that
-stands beside it small.
+Each surface of the screen is sent what changed of it, whichever one the person used. Nothing is sent of a surface that
+did not change. Ada typed her details, pressed **Save** and took a place. Then she typed another address, and took two
+more:
+
+| Press | For the list | For the form |
+|---|---|---|
+| **Save** on the form | Nothing. The whole list is 9,937 bytes | Nothing: what Ada typed is on her page. The whole form is 1,793 bytes |
+| **Take a place** in one row | 96 bytes | Nothing |
+| The same after she typed another address | One message | The address that she typed, 100 bytes |
+| **Take a place** once more | One message | Nothing |
+
+What a person typed goes to the thread with the next press, so that a page which is loaded later shows it. Beside the
+surface of the press it is sent back once, and in that surface it is not. So a long list may stand beside the form where
+people press.
+
+The page says with each request which surfaces it has: the one that was used, and up to 16 others, with names of 1,024
+bytes together. One that it does not name is sent whole. The page keeps its elements also for a surface that comes again
+as it was, so nobody sees it. It is bytes.
 
 | | |
 |---|---|
@@ -423,7 +443,7 @@ stands beside it small.
 | What a person typed | Is not written over by a change that did not touch its place in the data |
 | A page that does not have the last screen | Another tab, or one that lost its connection: it is sent everything. So is a page that was just loaded, once: with its first request, or when it opens and asks for what the HTML did not bring |
 | A surface that `screen` does not make any more | Leaves the page |
-| A long life | After 256 messages of changes a surface is sent whole once, so what a thread keeps of it has a bound |
+| A long life | After 256 messages of changes, or about 1 MB of them, a surface is sent whole once, so what a thread keeps of it has a bound |
 | The most | A surface with all of its data has to fit into 1,048,576 bytes. A larger one is refused, and nothing is sent: show fewer rows |
 
 ## On a telephone

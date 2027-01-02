@@ -68,6 +68,25 @@ pub(crate) fn compare(
     Ok((paint, changes.transpose()?))
 }
 
+/// The messages that make `new` of both: of `old`, as the page has the surface, and of `kept`, as its thread has it.
+/// `changes` are those of the page alone. The two differ in what a person typed.
+#[cfg(feature = "agui")]
+pub(crate) fn of_both(
+    old: &Surface,
+    kept: &Surface,
+    new: &Surface,
+    changes: Vec<AgentToRendererMessage>,
+) -> Option<Vec<AgentToRendererMessage>> {
+    let (_, of_kept) = compare(kept, new).ok()?;
+    let of_kept = of_kept?;
+    let both: Vec<_> = changes.into_iter().chain(of_kept.iter().cloned()).collect();
+    let makes = |messages: &[AgentToRendererMessage]| {
+        let messages: Vec<Value> = messages.iter().map(|message| json!(message)).collect();
+        turns(old, new, &messages) && turns(kept, new, &messages)
+    };
+    [of_kept, both].into_iter().find(|messages| makes(messages))
+}
+
 /// The messages, if they are allowed, right, and no more bytes than `most`.
 fn changes(old: &Surface, new: &Surface, most: usize) -> Option<Vec<Value>> {
     let created = |surface: &Surface| {

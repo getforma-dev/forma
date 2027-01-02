@@ -22,7 +22,7 @@ async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     // gone is cancelled already, so nothing is done twice.
     if let Some(answer) = turn.answers().into_iter().next().cloned() {
         let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
-        if let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) {
+        if let Some(room) = kept.filter(|_| answer.is_yes()) {
             turn.state.bookings.retain(|booking| booking.room != room);
         }
         return turn.show().await;
@@ -45,7 +45,7 @@ async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
 }
 ```
 
-`Interrupt` and `ResumeEntryStatus` are of `forma_ag_ui::types`. On the page it is the one line that
+`Interrupt` is of `forma_ag_ui::types`. On the page it is the one line that
 [A conversation](conversation.md#a-question-before-something-is-done) has, with the words of this desk:
 `askYesOrNo(talk, main.querySelector('#question')!, { yes: 'Yes, cancel it', no: 'No, keep it' })`.
 
@@ -56,7 +56,8 @@ Rust on this page.
 
 | | |
 |---|---|
-| What the answer carries | The id of the question, and a yes (`Resolved`) or a no (`Cancelled`). Which room is meant is in `answer.interrupt`, the question as this server kept it. So no page can change what a yes is for |
+| What is a yes | What `answer.is_yes()` says, and nothing else. This page sends its yes as `resolved` without a payload and its no as `cancelled`. By the standard `resolved` says only that the question was answered, and another client may send its no so, with `{ "approved": false }`. So with a payload only `approved: true` is a yes. Without one it is a yes to a question that has no schema. [The record](#the-record-who-approved-what) goes by the same |
+| What the answer carries | The id of the question, and a yes or a no. Which room is meant is in `answer.interrupt`, the question as this server kept it. So no page can change what a yes is for |
 | While the question is open | The thread takes nothing else. After a press or a sentence the person reads `The assistant has a question. Answer it first.` |
 | A double click | No question takes a press for half a second after it came, so the second click never answers it |
 | A page that is loaded again | Has the question again, with its buttons |
@@ -117,7 +118,7 @@ outside. The person then gets the question with **Approve** and **Decline**, and
 | The person has pressed a button | `Your answer is being sent.` |
 | The agent works on the answer | `Your answer was sent.` The form is gone |
 | The agent is done | Nothing: what came of it is on the page. If it asks once more, the next question stands there |
-| The server refused the request before any run, with a status from 400 to 499 | `Your answer was not taken.` The form is there again, with what was entered. Why, and what to do, is what `tellPerson` says beside it, such as that the person is signed out. After an answer that may have arrived, the sentence of the next row stays |
+| The server refused the request before any run, with a status from 400 to 499, or it was sent on to a sign-in (`REDIRECTED`) | `Your answer was not taken.` The form is there again, with what was entered. Why, and what to do, is what `tellPerson` says beside it, such as that the person is signed out. After an answer that may have arrived, the sentence of the next row stays |
 | Anything else went wrong: the network failed, the answer broke off, or the run failed | `It is not certain that your answer arrived. Look at the page before you send it again.` The form is there again, with what was entered. The agent may have done what the answer allows, so [the same answer a second time](#the-answer-in-the-next-run) does nothing twice. The sentence stays for as long as the question is open, also when the server refuses the next try: the first one may have arrived |
 | The time of every question is over | `The time to answer this is over.` |
 
@@ -129,8 +130,12 @@ The form holds an entry to the schema before it sends. With 40 in **People** the
 The server checks again all the same, because a request need not come from a form:
 
 ```rust
-// A yes without its fields is a yes to the message alone, from a page that could not show them.
 let entered = answer.entry.payload.as_ref();
+let is_no = entered.and_then(|entered| entered.get("approved")).is_some_and(|approved| approved != true);
+if is_no || answer.entry.status != ResumeEntryStatus::Resolved {
+    return Ok(None); // a no, or a question whose time was over
+}
+// A yes without its fields is a yes to the message alone, from a page that could not show them.
 let day = entered.and_then(|entered| entered["day"].as_str()).filter(|day| is_a_day(day));
 let people = entered.and_then(|entered| entered["people"].as_u64());
 let people = people.filter(|people| (1..=MOST_PEOPLE).contains(people));
@@ -139,6 +144,12 @@ let (Some(day), Some(people)) = (day, people) else {
     return Ok(None);
 };
 ```
+
+`ResumeEntryStatus` is of `forma_ag_ui::types`. **With fields, what was entered is the yes.** So `book` does not ask
+`is_yes()`, which is `false` for a payload that says nothing of `approved`. It looks for a no first, and then for the
+fields, and books nothing without them. A no is `cancelled`, or an `approved` that is anything but `true`: `false`, and
+also `"no"`, `0` or `null`, as a page that is not ours may write it. A question that has a field `approved` among others
+goes by both: `is_yes()`, and then the rest of the payload.
 
 No payload is held to the schema on the server: what a page sent is read and bounded as anything else that a page
 sends. Give `BOOKING_NOT_VALID` its sentence in `tellPerson`, as for every code of your own.
@@ -189,15 +200,17 @@ and has one button, **Continue without an answer**, which sends a no. The line a
 screen reader reads it out. A yes or a no of `askYesOrNo` reads
 `The time for this question is over.`, and only its no is left.
 
-The server holds to the time too. A yes that comes late is refused with the code `INTERRUPT_EXPIRED`, `reply` is not
-called, and the question still waits for its no. A question without `expires_at` waits as long as the thread lives.
+The server holds to the time too. A yes that comes late is refused with the code
+[`INTERRUPT_EXPIRED`](troubleshooting.md#an-answer-to-a-question), `reply` is not called, and the question still waits
+for its no. A question without `expires_at` waits as long as the thread lives.
 
 ### An answer from another tab
 
 A second tab on the thread gets the question when it opens, and with whatever it sends next. The first answer counts.
-The other tab is refused with `INTERRUPT_ANSWERED` when it sends another answer: its form goes, and where it stood the
-person reads `This was answered already.` The notice of the page says `This question is not open any more.`, with the
-button that loads the page again. That tab still shows the screen from before the answer.
+The other tab is refused with [`INTERRUPT_ANSWERED`](troubleshooting.md#an-answer-to-a-question) when it sends another
+answer: its form goes, and where it stood the person reads `This was answered already.` The notice of the page says
+`This question is not open any more.`, with the button that loads the page again. That tab still shows the screen from
+before the answer.
 
 ### Two questions at once
 
@@ -286,7 +299,7 @@ askPerson(talk, main.querySelector('#question')!);
 | What it may return | Text, or anything that is JSON. All results that wait may have 1 MiB together. For more, return an address or a part |
 | A tool that throws | The page hears the error through `reportError`, and the agent only that the tool failed |
 | The person says no | The tool does not run, and the agent hears `the person did not allow it` |
-| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code `TOOL_ROUNDS` |
+| Rounds | The conversation sends the results back by itself. An agent that calls again and again is stopped after eight rounds, and the outcome is `failed` with the code [`TOOL_ROUNDS`](troubleshooting.md#what-the-page-says-of-a-request) |
 
 The server has a description of its own of each tool that a page may answer, and a type that the result has to
 read as:
@@ -365,8 +378,8 @@ same where `outcome.afterTool` is there.
 
 | The outcome after a tool | What the person reads |
 |---|---|
-| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and `NOT_FINISHED`. So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code `TOOL_ROUNDS`, and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again, but not while there is no network |
-| `cut` and `asked`, a person who is signed out, `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`, `BUDGET_SPENT` and `STATE_UNREADABLE`, and a code that has your own sentence in `codes` | What they read without a tool |
+| `busy`, `refused` and `failed`, whatever the code and the status, also without a network, and [`NOT_FINISHED`](troubleshooting.md#what-the-page-says-of-a-request). So it is for a result that is more than the server takes, and for an agent that is stopped after eight rounds: `failed` with the code [`TOOL_ROUNDS`](troubleshooting.md#what-the-page-says-of-a-request), and no `outcome.result` | `The assistant could not finish. Look at the page before you try again.`, with the button that loads the page again, but not while there is no network |
+| `cut` and `asked`, a person who is signed out, [`THREAD_NOT_YOURS`](troubleshooting.md#who-asks-and-from-where), [`A2UI_CATALOG_MISMATCH`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read), [`BUDGET_SPENT`](troubleshooting.md#not-now) and [`STATE_UNREADABLE`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read), and a code that has your own sentence in `codes` | What they read without a tool |
 
 ## The record: who approved what
 
@@ -388,7 +401,7 @@ does not see what you do with the answer, so say it where you do it:
 /// Cancels the booking that a question was about, if its answer is a yes.
 async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Failed> {
     let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
-    let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) else {
+    let Some(room) = kept.filter(|_| answer.is_yes()) else {
         return Ok(()); // a no, or a question whose time was over
     };
     let bookings = &mut turn.state.bookings;

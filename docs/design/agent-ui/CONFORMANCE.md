@@ -151,13 +151,15 @@ Each must find no difference:
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
 | The gallery of Forma Data | 33 | 33 | 33 | 33 | 33 |
 | Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
+| Fields that a rule asks something of | 38 | 38 | 38 | 38 | 38 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 721 | 710 | 710 | 710 | 710 |
+| All | 759 | 748 | 748 | 748 | 748 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
+- **Fields that a rule asks something of** (FORMA-681) are each kind of field with a rule that fails or holds, for an empty value and for one that the data has, in rows, in a closed dialog and in another language, and a field of an application's own. A test reads the sentence under each with scripts off, and that the page writes none over it, but where a rule or the value itself is late.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 763 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
 - **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,404 faults in all.
@@ -168,6 +170,7 @@ Each must find no difference:
 | Left out | Decided by |
 |---|---|
 | What a late function gives, and the sentence of a check rule that reaches one | [SSR.md](SSR.md) section 3 |
+| The place of the sentence under a field whose own value is late: the field counts as empty until the page has the value, and then the sentence is said in the line of an error | [SSR.md](SSR.md) section 3, D89 in [ARCHITECTURE.md](ARCHITECTURE.md) |
 | A value that only the page works out (`inPage`) | [DEFINITION.md](DEFINITION.md) sections 8 and 9 |
 | The mark on every option but the first that the data chooses, where one can be chosen. The server marks each, so a browser shows the last one until the page takes over, and with scripts off | [DEFINITION.md](DEFINITION.md) section 9, ChoicePicker |
 | What only a page knows, such as whether a picture is there, and the words of the package | [SSR.md](SSR.md) section 2 |
@@ -188,43 +191,42 @@ Each must find no difference:
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 286 | 279 | `aria-describedby`, `aria-description`, a text |
 | Card | 127 | 127 | Nothing |
-| CheckBox | 17 | 14 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
-| ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-label`, `aria-labelledby`, `checked`, `id`, a text |
-| Column | 368 | 368 | Nothing |
-| DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
+| CheckBox | 23 | 20 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| ChoicePicker | 30 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-label`, `aria-labelledby`, `checked`, `id`, a text |
+| Column | 370 | 370 | Nothing |
+| DateTimeInput | 19 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
 | Entry | 2 | 1 | a text |
 | Figure | 26 | 0 | `data-direction`, `data-tone`, `dir`, `lang`, a text |
 | Icon | 132 | 130 | `aria-hidden`, `d` |
 | Image | 57 | 1 | `alt`, `data-state`, `src` |
 | Level | 1 | 0 | `step` |
-| List | 19 | 19 | Nothing |
-| Modal | 14 | 8 | `role`, `tabindex` |
+| List | 20 | 20 | Nothing |
+| Modal | 15 | 8 | `role`, `tabindex` |
 | Panels | 2 | 2 | Nothing |
 | PeriodPicker | 1 | 1 | Nothing |
 | Photo | 2 | 1 | `alt` |
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
+| Question | 3 | 2 | `value`, a text |
 | Reference | 1 | 1 | Nothing |
 | Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
-| Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
+| Slider | 16 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
 | SummaryTable | 1 | 1 | Nothing |
 | Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
-| Text | 1154 | 1118 | a text |
-| TextField | 40 | 29 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| Text | 1155 | 1119 | a text |
+| TextField | 62 | 53 | `aria-describedby`, `aria-description`, `aria-invalid`, `value`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 
-**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 151 have all their words. When the page takes over, nothing moves in 172 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
+**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 154 have all their words. When the page takes over, nothing moves in 174 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
 
 | Screen | Layout shift | Why |
 |---|---|---|
-| `example-advanced-form-validator` | 0.0276 | a late value; a value that only the page works out |
-| `example-login-form` | 0.0087 | a value that only the page works out |
-| `form-default` | 0.0083 | a value that only the page works out |
+| `example-advanced-form-validator` | 0.0068 | a late value; a value that only the page works out |
 | `example-live-invitation-builder` | 0.0032 | a value that only the page works out; a late value; what only a page knows, and the words of the package |
 | `example-account-balance` | 0.0018 | a late value |
 | `example-product-card` | 0.0012 | a late value; what only a page knows, and the words of the package |
@@ -252,7 +254,7 @@ Every browser test of the agent UI runs in Chromium, Firefox and WebKit (FORMA-5
 | Command | Runs |
 |---|---|
 | `npm run test:engines -w packages/a2ui -w packages/a2ui-data` | Every browser test of the two packages, in the three engines |
-| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third. `npm run check` runs it in Chromium, in the job `check-agent-ui-apps` of CI |
+| `FORMA_BROWSER=webkit node --test e2e/agent-ui/served.test.mjs` | The served example behind `forma-server`, with its policy and Trusted Types. `chromium` is the default, `firefox` the third. `examples.test.mjs`, `starter.test.mjs` and `guides.test.mjs` beside it take the same variable. `npm run check` runs the four in Chromium, in the job `check-agent-ui-apps` of CI |
 | `npm run test:browser -w packages/a2ui -w packages/a2ui-data` | Chromium alone. `npm run check` runs it, in the job `check-agent-ui-pages` of CI |
 | `npm run test:engines:differ -w packages/a2ui` | In Firefox and WebKit, the files that say "yes" below |
 
@@ -304,7 +306,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/rules.spec.ts` | no | What an agent may send at any moment |  |
 | `packages/a2ui/e2e/second-tab.spec.ts` | yes | A page that is sent its thread again, and a person who is typing in it. The test page of `forma-a2ui` is held to the same steps |  |
 | `packages/a2ui/e2e/server-parity.spec.ts` | no | Gate G5: the same surface from the server and from the browser | 2 |
-| `packages/a2ui/e2e/signed-out.spec.ts` | yes | What a person reads when the sign-in has ended: a 401, and a redirect that the browser follows to a page |  |
+| `packages/a2ui/e2e/signed-out.spec.ts` | yes | What a person reads when the sign-in has ended: a 401, a redirect that the browser follows to a page, and one to another origin, which it does not follow. And a route of the agent that has moved |  |
 | `packages/a2ui/e2e/slider.spec.ts` | yes | Slider | 1 |
 | `packages/a2ui/e2e/streaming.spec.ts` | yes | What a person sees while a surface arrives |  |
 | `packages/a2ui/e2e/style.spec.ts` | yes | The stylesheet: what it promises a page, also from right to left |  |
@@ -318,6 +320,9 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/working.spec.ts` | yes | The sign that a request of the page is on its way, and a browser without a network |  |
 | `packages/a2ui-data/e2e/table.spec.ts` | yes | Table and Figure of Forma Data | |
 | `e2e/agent-ui/served.test.mjs` | yes | The application that `forma-server` answers, under its policy | |
+| `e2e/agent-ui/examples.test.mjs` | yes, six of its tests | The two applications of `examples/agent-ui` | |
+| `e2e/agent-ui/starter.test.mjs` | no | The starter, as a person takes it | |
+| `e2e/agent-ui/guides.test.mjs` | no | The guides, as a newcomer does them | |
 
 Measured on an Apple M-series, two tests at once (2026-12-26):
 
@@ -327,7 +332,7 @@ Measured on an Apple M-series, two tests at once (2026-12-26):
 | The files that say "yes" | | 3.0 min | 2.1 min |
 | `packages/a2ui-data` | 8 s | 35 s | 13 s |
 | The served example, without the server's own tests | 28 s | 52 s | 44 s |
-| The three steps of the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
+| The first three steps of tests in the job `agent-ui-engines` together | | 4.1 min | 3.0 min |
 
 How many tests there are, `npx playwright test --list` says in the folder of a package.
 
@@ -344,15 +349,40 @@ A test ends early in Firefox and WebKit, and counts as skipped, where it needs s
 | WebKit has no forced palette: a test can say that the person has one, and nothing is painted with it | `style.spec.ts` > "in a forced palette the new parts keep their edges and their words, and lose only the drawn sign" | WebKit |
 | The keys of a player are the browser's own: in WebKit Space on the player does nothing | `media.spec.ts` > "is played and stopped from the keyboard", for Video and AudioPlayer | WebKit |
 
+### The applications, in Firefox and WebKit
+
+The starter, the two examples and the guides pass in all three engines, every test of them (FORMA-683). `e2e/agent-ui/engine.mjs` starts the browser for the four files, and has what the engines do each in their own way there: the key that goes to every control, how a day is typed, and a line that WebKit writes for a debug build of a server. No test of them is skipped in any engine.
+
+Measured on an Apple M-series, each file by itself, with what it builds first (2027-01-02):
+
+| File | Firefox | WebKit |
+|---|---|---|
+| `examples.test.mjs` | 148 s, with a first build of both servers | 104 s |
+| Its six tests that the job runs | 28 s, and some 20 s more with that build | 30 s |
+| `starter.test.mjs` | 79 s | 62 s |
+| `guides.test.mjs` | 81 s | 86 s |
+| `served.test.mjs`, with the server's own tests | 69 s | 63 s |
+
+GitHub's machines take up to two and a half times as long. On 2027-01-02, before it had the tests of the examples, the job took 9.8 minutes there in Firefox, the middle of eight runs, and 11.5 at the most, and the aim is 12. The whole of the examples and the starter does not fit: that would be 5 to 9 minutes more. The six tests are expected to take about 80 seconds, which is an estimate until they have run there: then Firefox takes about 11 minutes in the middle, and about 13 in the slowest runs. The job runs the six tests of the examples where an engine could differ: a form by keyboard alone, a question and a half filled form after a reload and after Back, and the three on a telephone.
+
+| Left out of the job | Why |
+|---|---|
+| `examples.test.mjs`, the other tests | They hold what the server answers, and what the page makes of a run, a lost response and a second tab. `served.test.mjs`, `conversation-pattern.spec.ts`, `second-tab.spec.ts` and `streaming.spec.ts` hold the part of the page in both engines, and `date-time-input.spec.ts` a day in another language and another time zone |
+| `examples.test.mjs`, the two tests with a model, and the one of Clippy | They build the servers again, and ask what the model is told and what a compiler says |
+| `starter.test.mjs` | It packs, installs and builds an application first. What a browser does in it is a field, two sliders and a button by keyboard, and a row on a small screen. The keyboard and the small screens of the examples, `slider.spec.ts` and `text-field.spec.ts` hold those |
+| `guides.test.mjs` | It runs the commands of the guides and builds after each change. The page is the starter's |
+
+`approval.test.mjs`, `browser.test.mjs` and `streaming.test.mjs` in the same folder start Chromium alone.
+
 ### What is compared where
 
 | Claim | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| G5, the same HTML, and taken over with no node gone and each write explained | All 515 surfaces | All 515 | All 515 |
-| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | All 515 |
+| G5, the same HTML, and taken over with no node gone and each write explained | All | All | All |
+| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All | All | All |
 | G5, the same afterwards: what a screen reader is told | Yes | No: only Chrome says it to a test | No |
 | G5, what moves when the page takes over | Yes | No: only Chromium keeps that count | No |
-| G5, the faults that are put in and found | 710, 762 and 221 | The same numbers, without another name for a reader | 710, 762 and 222, also without it |
+| G5, the faults that are put in and found | 710, 763 and 221 | The same numbers, without another name for a reader | The same as Firefox |
 | The policy of `forma-server`: nothing refused, and no Trusted Types policy made by the packages | Yes | Yes | Yes |
 | Upstream's cases for a renderer (G3) | All | All but the 8 that ask what a screen reader is told, and their 8 counterparts | The same |
 

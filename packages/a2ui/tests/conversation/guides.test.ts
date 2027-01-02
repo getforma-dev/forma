@@ -9,7 +9,7 @@ import { message, refuse, scriptAgent, type Answer, type ScriptStep } from '../.
 import { createBasicCatalog } from '../../src/basic.js';
 import * as agUi from '../../../ag-ui/src/index.js';
 import * as talking from '../../src/conversation.js';
-import { snapshot, surface } from '../bridge/support.js';
+import { snapshot, surface, whole } from '../bridge/support.js';
 
 const { conversation, tellPerson } = talking;
 const guide = (name: string): string => readFileSync(resolve(import.meta.dirname, `../../../../docs/agent-ui/${name}`), 'utf8');
@@ -126,8 +126,26 @@ it('lines of your own in place of `showTalk` show who says what, as text and onc
     await vi.waitFor(() => expect(talk.client.store.status()).not.toBe('running'));
     await vi.waitFor(() => expect(field.value).toBe(left));
   }
+  // The list is no live region before the page has opened, or the whole talk is read out at each load.
+  await vi.waitFor(() => expect(said.getAttribute('role')).toBe('log'));
   // A message without words has no line.
   expect([...said.children].slice(0, 2).map(({ textContent, childElementCount }) => [textContent, childElementCount])).toEqual([['You: Milk', 0], ['Assistant: On the <b>list</b>.', 0]]);
+});
+
+it('lines of your own are drawn once for what comes at once, and are there as soon as the answer is', async () => {
+  const { showLines } = run<{ showLines(talk: talking.Conversation, said: Element, form: HTMLFormElement): void }>('lines.ts');
+  const words = Array.from({ length: 200 }, (_, at) => `${at} `);
+  const { talk } = page(`${marked()}<ol></ol><form><input><button disabled></button></form>`, whole(...words.map(delta => ({ type: 'TEXT_MESSAGE_CHUNK', messageId: 'm', role: 'assistant', delta }))));
+  const { store } = talk.client;
+  const drawn = vi.fn(store.conversation);
+  const said = document.querySelector('ol')!;
+  showLines({ ...talk, client: { ...talk.client, store: { ...store, conversation: drawn } } }, said, document.querySelector('form')!);
+  let events = 0;
+  store.subscribe(() => { events++; });
+  await talk.say('Count');
+  expect([...said.children].map(({ textContent }) => textContent)).toEqual(['You: Count', `Assistant: ${words.join('')}`]);
+  expect(events).toBeGreaterThan(200);
+  expect(drawn.mock.calls.length).toBeLessThan(10);
 });
 
 it('Enter in a `textarea` sends with the three lines of the guide, and Shift with Enter and the Enter of an input method do not', async () => {

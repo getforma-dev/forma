@@ -98,7 +98,8 @@ its colours with the `--a2ui-color-` names.
 Every surface stands in a frame with a label, here **Front desk**. The frame and the label are the page's own. They
 say which part of the page an agent drew, and no agent can change them, cover them or take the name for something of
 its own. The label stays in sight at the top of the window while any of its surface is, so a long screen never
-scrolls away from its name.
+scrolls away from its name. Only a film that a person makes as large as the screen stands over it, until they leave:
+[what to do if you want none](security.md#a-film-on-the-whole-screen).
 
 | Class | What it is |
 |---|---|
@@ -164,11 +165,11 @@ beside one. It changes nothing else of your page.
 
 Tailwind 4 has its reset in a layer, `base`. Unless the order is said first, that layer wins over all of `basic.css`:
 fields and buttons have no edge and no padding, and headings have the size of the text. For a page that imports
-`basic.css` the build warns of that with `BUILD-828`, and gives the lines for your files.
-With `tailwind: true` the build reads one file. Begin that file with
+`basic.css` the build warns of that with [`BUILD-828`](troubleshooting.md#when-you-build), and gives the lines for your
+files. With `tailwind: true` the build reads one file. Begin that file with
 `@layer properties, theme, base, a2ui, components, utilities;`, then `@import "tailwindcss";` and
-`@import "@getforma/a2ui/basic.css";`. A page that imports `basic.css` in its script puts that first line, and
-nothing else, in a file of its own, and imports it in the line before: `import './layers.css';`, and then
+`@import "@getforma/a2ui/basic.css";`. A page that imports `basic.css` in its script puts that first line, and nothing
+else, in a file of its own, and imports it in the line before: `import './layers.css';`, and then
 `import '@getforma/a2ui/basic.css';`.
 
 `properties` is a layer of Tailwind's own, its lowest. In older versions of Safari and Firefox it resets the

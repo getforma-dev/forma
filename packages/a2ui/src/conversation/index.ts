@@ -11,6 +11,7 @@ import {
 import type { Served } from '../adopt/surfaces.js';
 import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
 import type { Catalog } from '../engine/catalog.js';
+import { HELD } from '../engine/judged.js';
 import { MessageProcessor } from '../engine/processor.js';
 import { keepEntry } from '../renderer/gestures.js';
 import { untold, type Messages } from '../renderer/messages.js';
@@ -23,7 +24,7 @@ import type { PageTools } from './tools.js';
  * the request that carried the results, and no longer of the first one: the agent got what the person asked for with
  * that one, and may have done a part, also after `busy` and after a failure of the kind `http` or `network`. Then
  * `afterTool` is there.
- * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` a surface that an earlier run began to write was taken away, because nothing on it could be used, and was not written anew.
+ * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` an earlier answer never came to its end, as when the page was loaded again in the middle of it: what it had said so far stands there, and a surface that it began to write was taken away. Not where a request with something of the person's broke off, which they know.
  * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
  * - `busy`, `asked`: the agent has nothing of it. Another request of this page is under way, or the server has one of the thread. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
@@ -35,7 +36,7 @@ import type { PageTools } from './tools.js';
  */
 export interface Outcome {
   readonly kind: 'done' | 'sent' | 'busy' | 'asked' | 'refused' | 'cut' | 'failed' | 'waiting' | 'behind' | 'missing';
-  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. `REDIRECTED` where the answer came from another address and is no run: a sign-in that sent the request to its page. */
+  /** The server's code for a refusal, such as `THREAD_NOT_YOURS`, or the agent's for its error. `REDIRECTED` where the request was sent on and got no run there: a sign-in that sent it to its page. Without a `status` that page is on another origin, most often. */
   readonly code?: string;
   /** The HTTP status of a refusal: 401 from a sign-in that has ended. */
   readonly status?: number;
@@ -137,12 +138,16 @@ const FRAME = 'section[data-a2ui-surface]';
 const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
 /** The server's custom event for what was not done in a run that came to its end: `forma_a2ui::conversation::REFUSED`. */
 const REFUSED = 'forma.conversation.refused';
-/** And the one for a surface of an earlier run that this one took away: `forma_a2ui::conversation::NOT_FINISHED`. */
+/** And the one for what an earlier run left unfinished: `forma_a2ui::conversation::NOT_FINISHED`. */
 const NOT_FINISHED = 'forma.conversation.not_finished';
 /** How often the results of the page's tools go back before the agent has to be done. */
 const MAX_ROUNDS = 8;
 /** How often the thread may have changed between the two requests of a page that opens, before the person is told. */
 const MAX_CHANGES = 5;
+/** What a page is told that is asked to go, and that goes. */
+const LEAVES = ['beforeunload', 'pagehide'];
+/** How long a page may take to go once it was asked to, in milliseconds. After that it has stayed, as after a link to a file that is saved. */
+const STAYS = 5_000;
 /** On the place while a request of this page is on its way. A stylesheet shows it: that of the Basic Catalog does, after half a second. */
 const WORKING = 'data-forma-working';
 
@@ -219,7 +224,7 @@ export function conversation(options: ConversationOptions): Conversation {
    * heard here too. A group of radio buttons has one entry, by its name: who chose another one took the first back, also
    * when the agent takes the other away.
    */
-  const entered = new Map<unknown, () => void>();
+  const entered = new Map<unknown, ReturnType<typeof keepEntry>>();
   const hear = ({ target }: Event): void => {
     const field = target as HTMLInputElement;
     if (!field.matches?.('input, textarea') || !processor.surface(field.closest(FRAME)?.getAttribute('data-a2ui-surface') ?? '')) return;
@@ -245,45 +250,72 @@ export function conversation(options: ConversationOptions): Conversation {
   const isBehind = (): boolean => !mark || mark.hasAttribute('data-more') || isMissing();
   /** Why the door is shut, as whoever asks is told: until the page has its thread, and while a request is under way. */
   let shut: 'waiting' | 'busy' | undefined = dead || taking || isBehind() ? 'waiting' : undefined;
-  /** The last run of the thread that this page has all of. The server sends changes only to a page that names its last one. */
-  let lastRun: string | undefined;
+  /**
+   * The last run of the thread that this page has all of. The server sends changes only to a page that names its last one.
+   * Null once a request with something of the person's broke off or failed, until a run ends well: they read that, or
+   * ended it themselves, so nothing more is said of what it left unfinished. Not after one for the thread or the screen,
+   * which the page sends by itself: what an earlier answer left unfinished is news to the person still.
+   */
+  let lastRun: string | null | undefined;
   let hasStarted = false;
-  /** The surfaces that a run of this request took away, because an earlier one never finished them. The server says it once. */
+  /** What an earlier run never finished: the surfaces that were taken away, and the messages that stand there, whose ids are of no surface. The server says it once, so it is kept until an answer came to its end and nothing else is to be told. */
   let halves: unknown[] = [];
+  /**
+   * There once the page is about to go, and settled when it is back out of the browser's memory, or has stayed. An answer
+   * that broke off with the page waits for that: a screen reader would say what is written into a page that goes.
+   */
+  let back: Promise<unknown> | undefined;
+  const leave = (): void => { back = new Promise(resolve => { addEventListener('pageshow', resolve, { once: true }); setTimeout(resolve, STAYS); }); };
   /** Ends a wait: for the next try while the thread opens. */
   let wake: (() => void) | undefined;
 
   /** One request, and what became of it. Whoever calls holds the door. */
   const once = async (asks: BridgeRequest = {}, more: Partial<RunRequest> = {}): Promise<Outcome> => {
     // What was entered goes with the request. One for the thread or the screen carries nothing of the person's, so there it waits.
-    const carried = asks.replay || asks.paint ? [] : [...entered];
+    const carried = new Map(asks.replay || asks.paint ? [] : entered);
+    /** What the person entered after it went out. */
+    const since = () => [...entered].filter(([id, enter]) => carried.get(id) !== enter);
     const runId = crypto.randomUUID();
     let refused: string | undefined;
     isAsked = false;
     const { onRequest, onEvent } = bridge.hooks(store);
     const said = await bridge.input(asks);
     // Beside what the bridge says under `forma`: the run that this page has all of the thread up to.
-    const forwardedProps = { ...said.forwardedProps, forma: { ...(said.forwardedProps as { forma?: object } | undefined)?.forma, ...(lastRun !== undefined && { follows: { version: 1, runId: lastRun } }) } };
+    const forwardedProps = { ...said.forwardedProps, forma: { ...(said.forwardedProps as { forma?: object } | undefined)?.forma, ...(lastRun && { follows: { version: 1, runId: lastRun } }) } };
     const had = store.conversation();
     const request = { threadId, runId, messages: had, ...said, forwardedProps, ...more };
     brought = request.messages.filter(message => !had.includes(message));
+    // Firefox and WebKit end the answer as soon as the page is asked to leave, and it stays until the next one comes. Heard
+    // only while a request is open: a browser may not keep a page in its memory that listens for the first of the two.
+    for (const type of LEAVES) addEventListener(type, leave);
     const result = await client.run(request, {
       onRequest,
       onEvent(event) {
         hasStarted ||= event.type === 'RUN_STARTED';
         if (event.type === 'CUSTOM') {
           if (event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
-          if (event.name === NOT_FINISHED) halves = halves.concat((event.value as { surfaces?: unknown } | null)?.surfaces ?? []);
+          const value = event.value as { surfaces?: unknown; messages?: unknown } | null;
+          if (event.name === NOT_FINISHED && lastRun !== null) halves = halves.concat(value?.surfaces ?? [], value?.messages ?? []);
         }
-        onEvent(event);
+        // An activity and the messages draw. What the person entered since stands in place of the agent's value at once,
+        // and a mark that comes back with it is not read out again. Every field on the page hears the switch, so it is
+        // turned only where there is something to put back.
+        processor[HELD][1](/^[AM]/.test(event.type) && since().length > 0);
+        try {
+          onEvent(event);
+          for (const [, enter] of since()) enter(true);
+        } finally { processor[HELD][1](false); }
       },
     });
+    for (const type of LEAVES) removeEventListener(type, leave);
     const { status, failure: { code, status: http = 0 } = {} } = result;
+    if (status !== 'finished') {
+      lastRun = http || asks.replay || asks.paint ? lastRun && undefined : null;
+      await back;
+    } else if (!asks.replay) lastRun = runId;
     bridge.settled(result);
     // The bridge trusts nothing after a request that failed. Before any run the page shows what the server painted.
     if (!hasStarted) tellBridge();
-    if (status !== 'finished') lastRun = undefined;
-    else if (!asks.replay) lastRun = runId;
     // Cut: the answer broke off, or the page ended it, so the run is neither finished, nor failed, nor refused. And an
     // answer to a question whose request was refused by no server. It allows what may not be undone, so nobody is told
     // to send it again on a guess: only a status from 400 to 499 says that nothing was taken.
@@ -295,21 +327,21 @@ export function conversation(options: ConversationOptions): Conversation {
     if (kind === 'done' || kind === 'cut') for (const [id, enter] of carried) if (entered.get(id) === enter) entered.delete(id);
     // The agent answers what was asked before, and may empty a field with it. While a person types in a field, the
     // renderer keeps what they typed since. This is for every other: what they entered goes into the data again, in
-    // their order, as if they did it now. Only a refusal, which has a status, painted nothing: an answer that could not be
-    // read to its end may have painted before that.
+    // their order, as if they did it now, with what went along where the agent did not take it. Only a refusal, which has
+    // a status, painted nothing: an answer that could not be read to its end may have painted before that.
     // A copy, because each is heard here again.
     if (!http) for (const enter of [...entered.values()]) enter();
     const why = refused ?? code;
     return { kind, ...(why !== undefined && { code: why }), ...(http && { status: http }), result };
   };
 
-  /** Says what an earlier run left unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write it in the run after. */
+  /** Says that an earlier run left something unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write a surface in the run after. After a question, a refusal or a failure the next answer says it. */
   const whole = (outcome: Outcome): Outcome =>
-    (outcome.kind === 'done' && selectInterrupts(store).length === 0 && halves.some(id => !processor.surface(String(id))) ? { ...outcome, code: 'NOT_FINISHED' } : outcome);
+    // In this order: they are kept until it is said, or is not true any more.
+    (outcome.kind === 'done' && selectInterrupts(store).length === 0 && halves.splice(0).some(id => !processor.surface(String(id))) ? { ...outcome, code: 'NOT_FINISHED' } : outcome);
 
   /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
-    halves = [];
     let outcome = await once(asks, more);
     let round = 0;
     for (; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {

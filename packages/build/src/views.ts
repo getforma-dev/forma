@@ -65,6 +65,10 @@ export function compileViews(compiler: ViewCompiler, files: readonly string[], n
   return { modules, diagnostics };
 }
 
+/** How a compiled module begins (`signature` in fmir-constants.json). */
+const SIGNATURE = Buffer.from('\x89FMI\r\n\x1a\n', 'latin1');
+export const isModule = (bytes: Buffer): boolean => bytes.subarray(0, SIGNATURE.length).equals(SIGNATURE);
+
 /** One catalog as a server needs it. `server` is its `server.json`. */
 export interface ServerCatalog {
   readonly id: string;

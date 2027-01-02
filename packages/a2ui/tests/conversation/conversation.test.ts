@@ -8,7 +8,7 @@ import { cut, hang, message, refuse, scriptAgent, type Answer, type ScriptStep }
 import { hydrateSurfaces } from '../../src/adopt.js';
 import { renderInterrupts } from '../../src/approvals.js';
 import { createBasicCatalog } from '../../src/basic.js';
-import { askYesOrNo, conversation, pageTools, tellPerson, type Outcome } from '../../src/conversation.js';
+import { askYesOrNo, conversation, pageTools, showTalk, tellPerson, type Outcome } from '../../src/conversation.js';
 import { create, label, snapshot, surface, type Fields } from '../bridge/support.js';
 
 const basicCatalog = createBasicCatalog();
@@ -538,7 +538,7 @@ describe('what must not happen to a person', () => {
     // The word is in the field again, and in the data, so the next press sends it.
     expect(place!.querySelector('input')?.value).toBe('Eggs');
     expect(talk.processor.surface('shopping')?.dataModel.get('/draft')).toBe('Eggs');
-    expect(notice.textContent).toBe('The page was out of date. Look at it, and do that once more.');
+    expect(notice.textContent).toBe('The page was out of date. Look at it before you go on.');
     expect(JSON.stringify(agent.requests.at(-1)?.forwardedProps)).toContain('"draft":"Eggs"');
     // After an answer that broke off the field is the agent's: it may have taken the word, and emptied the field for it.
     input.blur();
@@ -608,7 +608,7 @@ describe('what must not happen to a person', () => {
       ['400', [() => refuse(400, 'INVALID_INPUT')], 'failed', 'http', 'INVALID_INPUT', 'That cannot be done from this page right now.Load the page again'],
       ['404', [() => refuse(404, 'NOT_FOUND')], 'failed', 'http', 'NOT_FOUND', 'That cannot be done from this page right now.Load the page again'],
       ['refused', [steps({ type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } })], 'refused', undefined, 'LIST_FULL', 'That was not done.'],
-      ['unfinished', [steps({ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } })], 'done', undefined, 'NOT_FINISHED', 'The assistant did not finish its last answer. Ask again.'],
+      ['unfinished', [steps({ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } })], 'done', undefined, 'NOT_FINISHED', 'An earlier answer was not finished. Ask again if you still need it.'],
       ['rounds', Array.from({ length: 8 }, () => again), 'failed', undefined, 'TOOL_ROUNDS', ''],
     ];
     for (const [name, answers, kind, failure, code, before] of ends) {
@@ -1238,7 +1238,7 @@ describe('what the page is told and lets the application decide', () => {
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
     // It is done, so a page takes the words out of its field.
     expect(await talk.say('Milk')).toMatchObject({ kind: 'done', code: 'NOT_FINISHED' });
-    expect(notice.textContent).toBe('The assistant did not finish its last answer. Ask again.');
+    expect(notice.textContent).toBe('An earlier answer was not finished. Ask again if you still need it.');
     expect((await talk.say('Eggs')).code).toBeUndefined();
     expect(notice.textContent).toBe('');
     talk.dispose();
@@ -1280,9 +1280,167 @@ describe('what the page is told and lets the application decide', () => {
       const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tools: pageTools(registry), tell: tellPerson(notice) });
       const { kind, code, status } = await talk.say('Milk');
       expect([kind, code, status], name).toEqual([outcome[0], outcome[1], outcome[2]]);
-      expect(notice.textContent, name).not.toContain('did not finish its last answer');
+      expect(notice.textContent, name).not.toContain('was not finished');
       talk.dispose();
     }
+  });
+
+  const NOT_DONE = 'An earlier answer was not finished. Ask again if you still need it.';
+  /** What a server says of a run that broke off in the middle of this message, and a thread that has it. */
+  const half = (...messages: string[]): Fields => ({ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: [], messages } });
+  const THREAD = steps({ type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'u', role: 'user', content: 'Tell me a story' }, { id: 'm1', role: 'assistant', content: 'Once upon a ti' }] });
+
+  it('a page that opens hears that the words that stand there are not all, and the person is told once', async () => {
+    const { asked, place, notice, told } = page(marked(MORE), THREAD, steps(LIST, half('m1')), EMPTY);
+    const say = tellPerson(notice);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: outcome => { told.push(outcome); say(outcome); } });
+    expect(await talk.opened).toMatchObject({ kind: 'done', code: 'NOT_FINISHED' });
+    expect([asked(), notice.textContent, selectMessages(talk.client.store).at(-1)?.content]).toEqual([['replay', 'paint'], NOT_DONE, 'Once upon a ti']);
+    expect((await talk.say('Go on')).code).toBeUndefined();
+    expect([notice.textContent, told.filter(({ code }) => code === 'NOT_FINISHED').length]).toEqual(['', 1]);
+    talk.dispose();
+
+    // A thread whose last answer was whole, and a server of before that names surfaces alone.
+    for (const more of [[], [{ type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: [] } }]]) {
+      const whole = page(marked(MORE), THREAD, steps(LIST, ...more));
+      const other = conversation({ url: '/agent', catalogs: [basicCatalog], place: whole.place, tell: tellPerson(whole.notice) });
+      expect([(await other.opened).code, whole.notice.textContent]).toEqual([undefined, '']);
+      other.dispose();
+    }
+  });
+
+  it('a person who is asked something in the run that names it reads it once the last question is answered', async () => {
+    const asksNext = (id: string) => steps({ type: 'RUN_FINISHED', outcome: { type: 'interrupt', interrupts: [{ id, reason: 'approval', message: 'Sure?' }] } });
+    const no = (id: string) => [{ interruptId: id, status: 'cancelled' as const }];
+    for (const [name, event] of [['words', half('m1')], ['a surface', { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } }]] as const) {
+      const { place, notice } = page(marked(), [...steps(event), ...ASKS], asksNext('q2'), message('m2', 'It stays.'), message('m3', 'Yes?'), asksNext('q3'), message('m4', 'It stays.'));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      const open = (): string => selectAnswerable(talk.client.store)[0]?.id ?? '';
+      expect([(await talk.say('Clear the list')).code, notice.textContent], name).toEqual([undefined, '']);
+      expect([(await talk.answer(no(open()))).code, open(), notice.textContent], name).toEqual([undefined, 'q2', '']);
+      expect([(await talk.answer(no('q2'))).code, notice.textContent], name).toEqual(['NOT_FINISHED', NOT_DONE]);
+      // Once: neither the next answer says it, nor one to a later question.
+      expect([(await talk.say('Go on')).code, notice.textContent], name).toEqual([undefined, '']);
+      await talk.say('Clear the list');
+      expect([(await talk.answer(no(open()))).code, notice.textContent], name).toEqual([undefined, '']);
+      talk.dispose();
+    }
+  });
+
+  it('a person whose next request was not done reads what it was told of an earlier answer with the first one that is, and once', async () => {
+    const LOST = 'The connection was lost. Look at the page before you try again.Load the page again';
+    const SAID_NO = { type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } };
+    const PLAN = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } };
+    // The agent refuses the request that names it, and the next one is refused, not taken, fails or breaks off.
+    const cases: [string, Fields, Answer[], [string, string][]][] = [
+      ['a refusal', half('m1'), [], []],
+      ['a refusal, for a surface', PLAN, [], []],
+      ['two refusals', half('m1'), [steps(SAID_NO)], [['refused', 'That was not done.']]],
+      ['a run of another tab', half('m1'), [refuse(409, 'THREAD_BUSY')], [['busy', 'The assistant is still answering. Try again in a moment.']]],
+      ['a server that fails', half('m1'), [refuse(500, 'STORE_FAILED')], [['failed', 'The assistant did not get that. Try again.Load the page again']]],
+      ['an answer that breaks off', half('m1'), [[cut] as unknown as Answer], [['cut', LOST]]],
+    ];
+    for (const [name, event, between, reads] of cases) {
+      const { place, notice } = page(marked(), steps(event, SAID_NO), ...between, message('m2', 'Noted.'), message('m3', 'And that.'));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      const says = async () => { const { kind, code } = await talk.say('Milk'); return [kind, code, notice.textContent]; };
+      expect(await says(), name).toEqual(['refused', 'LIST_FULL', 'That was not done.']);
+      for (const [kind, sentence] of reads) {
+        const [was, , read] = await says();
+        expect([was, read], name).toEqual([kind, sentence]);
+      }
+      expect(await says(), name).toEqual(['done', 'NOT_FINISHED', NOT_DONE]);
+      expect(await says(), name).toEqual(['done', undefined, '']);
+      talk.dispose();
+    }
+  });
+
+  it('a page that opens and does not get its thread or its screen leaves that news to the next answer', async () => {
+    for (const first of [[[cut]], [THREAD, [cut]], [THREAD, refuse(500, 'STORE_FAILED')]] as unknown as Answer[][]) {
+      const { place, notice } = page(marked(MORE), ...first, [...THREAD, ...message('m2', 'Noted.'), ...steps(half('m1'))], message('m3', 'And that.'));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      expect((await talk.opened).kind).toBe('behind');
+      // The person has asked for nothing so far, and the server says it only once.
+      expect([(await talk.say('Go on')).code, notice.textContent]).toEqual(['NOT_FINISHED', NOT_DONE]);
+      expect([(await talk.say('And?')).code, notice.textContent]).toEqual([undefined, '']);
+      talk.dispose();
+    }
+  });
+
+  it('a mark under a field follows the person again after an event that could not be read', async () => {
+    const FORM = snapshot([create('shopping', { components: [{ id: 'root', component: 'TextField', label: 'Name', value: { '@path': '/name' }, '@checks': [{ condition: { '@call': 'required', args: { value: { '@path': '/name' } } }, message: 'Say who comes.' }] }], dataModel: { name: 'Ann' } })], 'a2ui-surface-shopping');
+    const { place } = page(marked(), steps(FORM), [...steps(FORM), cut] as unknown as Answer);
+    const errors = vi.fn();
+    vi.stubGlobal('reportError', errors);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+    await talk.say('A form');
+    const input = place!.querySelector('input')!;
+    const line = place!.querySelector('.a2ui-error')!;
+    const enter = (value: string): void => { input.value = value; for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true })); };
+    const { hooks } = talk.bridge;
+    talk.bridge.hooks = store => ({ ...hooks(store), onEvent(event) { if (event.type === 'ACTIVITY_SNAPSHOT') throw new Error('unreadable'); } });
+    expect((await talk.say('Once more')).kind).toBe('cut');
+    expect(errors).toHaveBeenCalled();
+    enter('');
+    await vi.waitFor(() => expect(line.textContent).toContain('Say who comes.'));
+    enter('Eve');
+    await vi.waitFor(() => expect(line.textContent).not.toContain('Say who comes.'));
+    talk.dispose();
+  });
+
+  it('a person whose own request broke off, or who ended it, is not told once more with the next answer, and one on another tab is', async () => {
+    const begun = steps({ type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm1', delta: 'Once upon a ti' });
+    const NEXT = [...message('m2', 'Noted.'), ...steps(half('m1'))];
+    const LOST = 'The connection was lost. Look at the page before you try again.Load the page again';
+    for (const [name, first, says] of [
+      ['cut', [...begun, cut], LOST], ['stopped', [...begun, hang], LOST],
+      ['failed', [...begun, ...steps({ type: 'RUN_ERROR', message: 'No.' })], 'The assistant could not finish. Look at the page before you try again.Load the page again'],
+    ] as const) {
+      const { agent, place, notice } = page(marked(), first as unknown as Answer, refuse(409, 'THREAD_BUSY'), NEXT, NEXT);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      const story = talk.say('Tell me a story');
+      await vi.waitFor(() => expect(selectMessages(talk.client.store).at(-1)?.content).toBe('Once upon a ti'));
+      if (name === 'stopped') talk.client.stop();
+      await story;
+      expect(notice.textContent, name).toBe(says);
+      // The server may not have seen yet that the page let go. That changes nothing of what they know.
+      expect((await talk.say('Milk')).kind, name).toBe('busy');
+      expect((await talk.say('Milk')).code, name).toBeUndefined();
+      expect(notice.textContent, name).toBe('');
+      // Of what broke off after that, on another tab, they know nothing.
+      expect([(await talk.say('Eggs')).code, notice.textContent], name).toEqual(['NOT_FINISHED', NOT_DONE]);
+      expect(agent.requests).toHaveLength(4);
+      talk.dispose();
+    }
+  });
+
+  it('writes nothing for a person once the page has gone away, and says what is true when it is back', async () => {
+    const begun = steps({ type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm1', delta: 'Once upon a ti' });
+    const { place, notice, kinds, told } = page(`${marked()}<ol id="said"></ol><p id="working" role="status"></p>`, [...begun, hang], message('m2', 'Noted.'));
+    const say = tellPerson(notice);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: outcome => { told.push(outcome); say(outcome); } });
+    const working = document.querySelector('#working')!;
+    showTalk(talk, { said: document.querySelector('#said'), working });
+    await talk.opened;
+    const story = talk.say('Tell me a story');
+    await vi.waitFor(() => expect(document.querySelector('#said')!.textContent).toContain('Once upon a ti'));
+    const changes: MutationRecord[] = [];
+    const watch = new MutationObserver(records => { changes.push(...records); });
+    watch.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
+    dispatchEvent(new Event('pagehide'));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    // Nothing but that a sentence goes, of which nobody is told.
+    expect([changes.map(({ target, addedNodes }) => [target === working, addedNodes.length]), kinds(), working.textContent]).toEqual([[[true, 0]], ['sent'], '']);
+    // Out of the browser's memory: the request went with the page.
+    const since = performance.now();
+    dispatchEvent(new Event('pageshow'));
+    expect((await story).kind).toBe('cut');
+    // At once, and not when the page would have stayed.
+    expect(performance.now() - since).toBeLessThan(1_000);
+    expect([kinds(), notice.firstChild?.nodeValue, place!.hasAttribute('data-forma-working')]).toEqual([['sent', 'cut'], 'The connection was lost. Look at the page before you try again.', false]);
+    watch.disconnect();
+    expect((await talk.say('Milk')).kind).toBe('done');
+    talk.dispose();
   });
 
   it('tells the person that a file of the page did not come by what the report says of itself, and not by its words', async () => {

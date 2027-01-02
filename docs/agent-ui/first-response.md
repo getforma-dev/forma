@@ -20,7 +20,7 @@ read this page with its `src/main.rs` and `admin/src/assistant.ts` open.
 | They pressed a button before that | The press is lost, because nothing listened yet. They press again |
 
 So nothing that a person typed is lost, and no element is made again. A line that the server left empty, such as a
-date or the hint under a field, gets its text when the script runs, and what stands under it moves down.
+date, gets its text when the script runs, and what stands under it moves down.
 
 ## The two lines
 
@@ -88,8 +88,9 @@ mount(() => Home(), '#app');
 
 `places` of your `Setup` lists the names, and the first is the conversation's own: every surface of `screen` stands
 there unless it says otherwise. When your server starts, it renders the page once with every place filled. A place
-that the markup does not have stops the server there, with `RENDER-106` and the name, and no request finds it out.
-An island may stand beside a place. The page's own entry is then sent too, and with `codeSplitting: true` in the
+that the markup does not have stops the server there, with
+[`RENDER-106`](troubleshooting.md#when-the-server-starts-and-when-it-draws-a-page) and the name, and no request finds it
+out. An island may stand beside a place. The page's own entry is then sent too, and with `codeSplitting: true` in the
 build the two share one copy of `@getforma/core`. Without it each has its own, and the build stops.
 
 Into its own place `serve` writes three things:
@@ -140,9 +141,9 @@ development the console says which of them differs, with what each side has.
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
 | `options.messages` | `messages` | The same file of words on both sides, for [a page in another language](look.md#in-another-language). With other words the page draws again a surface that shows one of the two sentences which a server writes |
 | `options.label_of` | `labelOf` | The page writes its own label over the server's. A person may hear one name and then the other |
-| `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads `This cannot be used right now.`, and your log hears `REPLY_FAILED`. With no catalog in common, or with another version of one of yours, they read `This page is out of date.` |
+| `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads `This cannot be used right now.`, and your log hears [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error). With no catalog in common, or with another version of one of yours, they read `This page is out of date.` |
 | `label` | Nothing. The place brings it | |
-| `locale` | Nothing. The page reads the language of the document, which `serve` sets | A handler that has set another language itself gets its page without the screen, and your log hears `NOT_DRAWN` |
+| `locale` | Nothing. The page reads the language of the document, which `serve` sets | A handler that has set another language itself gets its page without the screen, and your log hears [`NOT_DRAWN`](troubleshooting.md#only-in-your-log) |
 
 The dinner is at a time, so the server says a time zone. The page above says the same one, and could leave it out:
 
@@ -186,10 +187,10 @@ In the first HTML the line of the evening is there and empty. The page fills it 
 |---|---|---|
 | A text, a list from the data, a field with its value, a button | Yes | |
 | A heading, a list or emphasis that a `Text` has as Markdown | Yes, as elements | |
-| `formatString`, and whether a rule holds: a `Button` is off and says why | Yes | The server works them out as the page does |
+| `formatString`, and whether a rule holds: a `Button` is off and says why, and an empty field has the sentence of its rule | Yes | The server works them out as the page does |
 | `formatDate`, `formatNumber`, `formatCurrency`, `pluralize` | Empty, until the script runs | They need the language data of the browser |
 | A function of a catalog of your own | Empty, until the script runs | It is code of your page |
-| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and under a `TextField` or a `DateTimeInput` the sentence of a rule | Not there, until the script runs | The page works them out |
+| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and the sentence of a rule under a field whose value came wrong | Not there, until the script runs | The page works them out |
 | A component of your own without a compiled view | An empty box | The page draws it when it has taken over |
 | A surface that an agent wrote piece by piece, with `turn.write` | Not in the document | It is the thread's and not the screen's. The page asks for it |
 | What was said in words, and a question that is open | Not in the document | The same |
@@ -203,10 +204,10 @@ To the server these are one thing: a request for the page, answered with a docum
 
 | | What a person sees |
 |---|---|
-| A reload | The screen as the thread has it now. What they had typed into a field and not sent is not in it: the server never had it |
+| A reload | The screen as the thread has it now. What they had typed into a field and not sent is not in it: the server never had it. What they typed and sent comes a moment later, with the thread |
 | Back, and Forward | The same. The browser keeps no copy of the page, so it asks again, and shows what is true now and not what stood there before |
 | A second tab | The same screen. Both tabs are on one thread, and [a conversation](conversation.md#a-second-tab) says what a press in the older one does |
-| The thread has more than a screen | Words that were said, an open question, a screen that a model wrote: the place says so, and the script asks for the thread before anything else goes out |
+| The thread has more than a screen | Words that were said, something that was typed into a field and sent, an open question, a screen that a model wrote: the place says so, and the script asks for the thread before anything else goes out |
 | Scripts are off | The screen, to read. A button does nothing, and a field keeps what is typed to itself |
 | A search engine, or the preview of a link in a mail or a chat | What scripts off gives, for whoever your sign-in takes that reader to be. Behind a sign-in that is your sign-in page, and nothing of a screen |
 
@@ -253,12 +254,13 @@ Do not put a cache that stores HTML in front of the page: what it kept would be 
 
 | What went wrong | The page | Your log, through `failed` |
 |---|---|---|
-| `screen` gave an error, or a surface with a mistake in it | Comes with its place empty of surfaces, and its script asks for the screen. The person is told if that fails too | `SCREEN_FAILED`, or `NOT_DRAWN` with what is wrong |
-| The store of the threads does not answer | The same | `STORE_FAILED` |
-| The state of the thread is of another release and cannot be read | The same. Nothing is saved over it | `STATE_UNREADABLE` |
+| `screen` gave an error, or a surface with a mistake in it | Comes with its place empty of surfaces, and its script asks for the screen. The person is told if that fails too | [`SCREEN_FAILED`](troubleshooting.md#only-in-your-log), or [`NOT_DRAWN`](troubleshooting.md#only-in-your-log) with what is wrong |
+| The store of the threads does not answer | The same | [`STORE_FAILED`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read) |
+| The state of the thread is of another release and cannot be read | The same. Nothing is saved over it | [`STATE_UNREADABLE`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read) |
 | A surface is larger than a document may hold | The same | `NOT_DRAWN` |
+| Too many pages are drawn at once, and this one had no turn within a second. Where another tab saved the thread in between, the page is drawn again and may wait a second for that too | The same | `NOT_DRAWN` with `no turn to draw` |
 
-A drawing does not hold up other requests: it runs where such work may run, a few at a time.
+A drawing does not hold up other requests: it runs where such work may run, four at a time and one for each person.
 
 ## What does not work yet
 

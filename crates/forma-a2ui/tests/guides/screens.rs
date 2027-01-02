@@ -411,7 +411,7 @@ async fn the_first_html_has_both_surfaces_under_their_labels_and_what_only_a_pag
 }
 
 #[tokio::test]
-async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_the_hints_that_the_page_adds() {
+async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_what_each_empty_field_asks_for() {
     let html = document(&start(), "desk").await;
     let form = html.split("data-a2ui-surface=\"details\"").nth(1).expect("the form");
     let (form, block) = form.split_once("<script type=\"application/json\">").expect("the block");
@@ -419,13 +419,11 @@ async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_
     let form = form.split_once('>').expect("the frame").1;
     let picture = GUIDE.split("\n```text\n").nth(1).and_then(|rest| rest.split("\n```\n").next()).expect("the picture");
     assert!(picture.starts_with("Your details\n"), "{picture}");
-    // The sentence under a field is the page's to show, by the rule that the block brings. All the rest is in the HTML.
-    let mut drawn = picture.to_owned();
+    // All of it is in the HTML, with the sentence of its rule under each empty field. The block has the rules for the page.
     for hint in ["Say who comes.", "An address such as ada@example.org."] {
-        assert!(drawn.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
-        drawn = drawn.replacen(&format!("]\n{hint}\n"), "]\n", 1);
+        assert!(picture.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
     }
-    let drawn = drawn.replace(|sign: char| "[]●─┌╌┐╎└┘".contains(sign), " ");
+    let drawn = picture.replace(|sign: char| "[]●─┌╌┐╎└┘".contains(sign), " ");
     assert_eq!(drawn.split_whitespace().collect::<Vec<_>>().join(" "), words(form));
     // A hint and no fault: nothing is marked as wrong before a person was in the form.
     assert!(!form.contains("aria-invalid=\"true\""), "{form}");
@@ -537,35 +535,59 @@ fn taking(tab: &SurfacePage, at: usize) -> forma_ag_ui::types::RunAgentInput {
 }
 
 #[tokio::test]
-async fn a_press_on_a_row_sends_the_list_one_message_and_a_press_on_the_form_sends_the_list_whole() {
+async fn a_press_sends_each_surface_what_changed_of_it_and_nothing_of_one_that_did_not_change() {
     let server = start();
     let mut tab = server.tab("desk").await;
+    // What each of the two is with all of its data, which a page gets that does not have it.
+    let whole = |state: Value| {
+        let (desk, app) = (Desk::deserialize(state).unwrap(), server.talk.app());
+        let form = details(&desk, &Entered::default(), server.talk.catalogs()).unwrap();
+        let list = classes(&app.classes, &desk, server.talk.catalogs()).unwrap();
+        [form, list].map(|surface| json!(surface.paint().unwrap()).to_string().len())
+    };
     fill(&mut tab, "Ada", "ada@example.org", 2);
     let events = tab.run(tab.pressing("details", "save")).await.unwrap();
     assert_eq!(tab.last_words(), "Thank you, Ada. Now take a place in a class.");
-    // The press was on the form. So the list, in which nothing changed, is sent whole.
-    let whole = sent(&events);
-    assert_eq!(whole.len(), 1, "{whole:?}");
-    assert_eq!(whole[0]["createSurface"]["surfaceId"], "classes");
-    let whole = whole[0].to_string().len();
+    // What Ada typed is on her page already, and nothing changed in the list. The thread has it from here on.
+    assert_eq!(sent(&events), [Value::Null; 0]);
+    let [form, list] = whole(server.state("desk").await);
 
     let left = tab.surface("classes").data()["classes"][41]["left"].as_u64().unwrap();
     let events = tab.run(taking(&tab, 41)).await.unwrap();
     assert_eq!(tab.last_words(), "2 of the places in Pottery on Mondays are yours.");
-    // The press was on the list. Of its hundred rows one number goes over the line, and the form goes whole.
-    let messages = sent(&events);
-    let [form, change] = &messages[..] else { panic!("{messages:?}") };
+    // Of the hundred rows one number goes over the line, and of the form nothing.
     let row = json!({ "surfaceId": "classes", "path": "/classes/41/left", "value": left - 2 });
-    assert_eq!(*change, json!({ "version": "1.0", "updateDataModel": row }));
-    assert_eq!(form["createSurface"]["surfaceId"], "details");
+    let change = json!({ "version": "1.0", "updateDataModel": row });
+    assert_eq!(sent(&events), std::slice::from_ref(&change));
     assert_eq!(tab.surface("classes").data()["classes"][41]["left"], left - 2);
-    // The guide has the message and the three sizes.
-    let (change, form) = (change.to_string(), form.to_string().len());
+
+    // What she types now stands beside the next press. The thread does not have it yet, and a page that gets the form
+    // from there has to show it.
+    tab.write("details", "/mail", "ada@example.net");
+    let events = tab.run(taking(&tab, 41)).await.unwrap();
+    let (typed, listed): (Vec<Value>, Vec<Value>) =
+        sent(&events).into_iter().partition(|message| message["updateDataModel"]["surfaceId"] == "details");
+    assert_eq!(listed.len(), 1);
+    let values: Vec<&Value> = typed.iter().map(|message| &message["updateDataModel"]["value"]).collect();
+    assert_eq!(json!(values), json!(["ada@example.net"]));
+    let typed: usize = typed.iter().map(|message| message.to_string().len()).sum();
+    // Once, and never again.
+    let again = tab.run(taking(&tab, 41)).await.unwrap();
+    assert_eq!(sent(&again).len(), 1, "{again:?}");
+    // The guide has the message and the four sizes.
+    let change = change.to_string();
     assert!(GUIDE.contains(&change), "{change}");
-    for (what, bytes) in [("the message", change.len()), ("the list", whole), ("the form", form)] {
+    for (what, bytes) in
+        [("the message", change.len()), ("what was typed", typed), ("the list", list), ("the form", form)]
+    {
         assert!(GUIDE.contains(&format!("{} bytes", written(bytes))), "{what} has {bytes} bytes");
     }
-    assert!(whole > 50 * change.len());
+    // A page that lacks the last run gets both of them whole, as the guide says too.
+    let mut other = server.tab("desk").await;
+    other.reload().await.unwrap();
+    let events = other.run(taking(&other, 41)).await.unwrap();
+    let sizes: Vec<usize> = sent(&events).iter().map(|message| message.to_string().len()).collect();
+    assert_eq!(sizes, whole(server.state("desk").await));
     assert!(server.talk.app().log.lock().unwrap().is_empty());
 }
 

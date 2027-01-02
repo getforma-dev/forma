@@ -68,5 +68,6 @@ your own.
 MIT. Report a vulnerability privately, as [SECURITY.md](../../SECURITY.md) says.
 
 - [The guides](../../docs/agent-ui/README.md), from what agent UI is to testing it without a model.
+- [Which other software it works with](../../docs/agent-ui/compatibility.md): other renderers, and agents of others.
 - [The profile](../../docs/design/agent-ui/PROFILE.md): what the package does with each part of the standard, and what
   it leaves out.

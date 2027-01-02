@@ -369,7 +369,7 @@ test.describe('an answer that did not come to its end', () => {
     if (!isTold) await page.evaluate(isThere => { Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => isThere }); dispatchEvent(new Event(isThere ? 'online' : 'offline')); }, isThere);
   }
 
-  test('without a network an answer is not certain either, and nothing offers to load the page', async ({ page, context, browserName, problems }) => {
+  test('without a network an answer is not certain either, and nothing offers to load the page until the network is back', async ({ page, context, browserName, problems }) => {
     const network = (isThere: boolean): Promise<void> => reach(page, context, browserName, isThere);
     // An answer: nobody knows whether it left, so it is not certain, and nothing says to try again.
     await asked(page, route => route.abort('internetdisconnected'));
@@ -378,7 +378,8 @@ test.describe('an answer that did not come to its end', () => {
     await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.');
     await expect(above(page)).toHaveText(UNSURE);
     await network(true);
-    await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.');
+    // What was said is as true as before, and now there is a page to load.
+    await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.Load the page again');
     await expect(above(page)).toHaveText(UNSURE);
     expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
   });

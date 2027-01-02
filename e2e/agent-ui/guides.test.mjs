@@ -13,8 +13,9 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { chromium, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
 import { blocksOf, changed as withChange, fileOf, guide, headingsOf, scriptsOf } from '../../scripts/agent-ui-guides.mjs';
+import { OF_A_DEBUG_BUILD, startBrowser } from './engine.mjs';
 import { startModel } from './model-server.mjs';
 import { ROOT, targetDir } from './starter.mjs';
 
@@ -33,6 +34,8 @@ let browser;
 let server;
 const seconds = {};
 const timed = async (what, work) => { const start = Date.now(); const result = await work(); seconds[what] = Math.round((Date.now() - start) / 1000); return result; };
+/** A guide as it is read, for a test that looks for its sentences: a code without the address where it is explained. */
+const read = name => guide(name).replaceAll(/\[(`[^`\n]+`)\]\(troubleshooting\.md#[^)]+\)/g, '$1');
 /** The guide says it, so a test may look for it. */
 const flat = text => text.replaceAll(/\s+/g, ' ');
 const says = words => { assert(flat(QUICKSTART).includes(flat(words)), `the quickstart says: ${words}`); return words; };
@@ -93,7 +96,7 @@ async function visit(origin, options = {}) {
   page.setDefaultTimeout(30_000);
   const problems = [];
   page.on('pageerror', error => problems.push(error.message));
-  page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+  page.on('console', message => { if (message.type() === 'error' && !OF_A_DEBUG_BUILD.test(message.text())) problems.push(message.text()); });
   const response = await page.goto(origin);
   await page.waitForSelector('.talk button:enabled');
   const text = selector => page.locator(selector).textContent();
@@ -142,8 +145,7 @@ before(async () => {
   outside = realpathSync(mkdtempSync(join(tmpdir(), 'forma-guides-')));
   assert(!outside.startsWith(realpathSync(ROOT)), 'the folder is outside of the repository');
   assert.deepEqual(readdirSync(outside), [], 'and empty');
-  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
-  browser = await chromium.launch({ channel });
+  browser = await startBrowser();
 });
 after(async () => {
   await browser?.close();
@@ -503,7 +505,7 @@ const changesOf = name => blocksOf(guide(name)).filter(({ language }) => languag
 const ofCatalog = changes => changes.filter(({ file }) => file?.startsWith('admin/src/catalogs/club/'));
 
 test("the component of 'components.md', built up as the guide builds it: each step is a catalog that the build takes, the last one is the example, and a server draws it", { timeout: 600_000 }, async () => {
-  const text = guide('components.md');
+  const text = read('components.md');
   const club = 'src/catalogs/club/';
   const { writeCatalog } = await import('@getforma/a2ui/build');
   const { build } = await import('@getforma/build');
@@ -625,7 +627,7 @@ test("the component of 'components.md', built up as the guide builds it: each st
   assert(refusal.includes(`give Goal \`derive: { ${yes}: inPage(false) }\``), refusal);
   assert(refusal.includes(`{ ${yes}: ({ ${setting} }) => !!${setting} }`), refusal);
   assert.doesNotMatch(refusal, /compare explicitly/i);
-  const row = guide('troubleshooting.md').split('\n').find(line => line.startsWith('| `BUILD-615` |'));
+  const row = guide('troubleshooting.md').split('\n').find(line => line.startsWith('| [`BUILD-615`]('));
   assert(row.includes('The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`.'));
   for (const condition of [`${wrong} > 0`, `${wrong} !== ''`, `${wrong} !== null`, `() => !!props.${setting}`]) await assert.rejects(written(condition), /BUILD-610/, condition);
   // What else the message offers, the row offers too.
@@ -634,7 +636,7 @@ test("the component of 'components.md', built up as the guide builds it: each st
 
 test("the component of 'components.md' and the test of 'testing.md' in the application of the quickstart: what a person sees after each step, and what refuses a mistake", { timeout: 1_800_000 }, async () => {
   assert(app, 'the first test has taken the starter');
-  const text = guide('components.md');
+  const text = read('components.md');
   const words = flat(text);
   const write = (file, code) => { mkdirSync(dirname(join(app, file)), { recursive: true }); writeFileSync(join(app, file), code); };
   const make = ({ block, file }) => write(file, withChange(readFileSync(join(app, file), 'utf8'), block));
@@ -745,7 +747,7 @@ test("the component of 'components.md' and the test of 'testing.md' in the appli
   });
   await goal().getByRole('spinbutton').fill('30');
   await goal().getByRole('button', { name: 'Give' }).click();
-  const [, outOfDate] = /The person reads\s+`([^`]+)`, with the button that loads the page again, and what they typed is still in its field/.exec(text);
+  const [, outOfDate] = /The person reads\s+`([^`]+)`, with the button that loads the page again, and what they typed is still in its field/.exec(words);
   await person.page.waitForFunction(words => document.querySelector('#notice').firstChild?.nodeValue === words, outOfDate);
   assert.equal(await person.page.locator('#notice button').textContent(), 'Load the page again');
   assert.equal(await goal().getByRole('spinbutton').inputValue(), '30');

@@ -407,6 +407,9 @@ A fifth job, `agent-ui-engines`, runs in Firefox and in WebKit, on macOS, what c
 `npm run test:engines -w packages/a2ui -w packages/a2ui-data` runs all browser tests of the agent UI in the three
 engines, after `npx playwright install`. See ["Three engines"](design/agent-ui/CONFORMANCE.md#three-engines).
 
+GitHub's machines take the newest stable Rust, whose Clippy may refuse what an older one lets through: `rustup update stable`
+here first, or `RUSTUP_TOOLCHAIN=1.101.0 npm run check` for one version that is installed.
+
 The first four install and build the npm packages, `create-app` only where a test runs it. There is one list, the `stages` of
 [check-scheduler-workload.json](../scripts/check-scheduler-workload.json): each stage
 names its part or parts, and one whose work is not all for the same parts is split into pieces.

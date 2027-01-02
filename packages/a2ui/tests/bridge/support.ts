@@ -1,5 +1,5 @@
 import { activities, createAgUiClient, interrupts, selectActivities, snapshots, state, text, tools, type RunAgentInput, type RunResult } from '../../../ag-ui/src/index.js';
-import { cut, scriptAgent, type ScriptStep } from '../../../ag-ui/src/testing.js';
+import { cut, scriptAgent, type Answer as AgentAnswer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createSurfaceBridge, type BridgeOptions, type BridgeRequest } from '../../src/ag-ui.js';
 import { functions } from '../../src/basic/functions.js';
 import { MessageProcessor, type A2uiReport, type Catalog, type ProcessorOptions, type UserAction } from '../../src/engine.js';
@@ -72,3 +72,9 @@ export function page({ options, bridging }: { options?: Partial<ProcessorOptions
     asked: () => requests.at(-1)?.forwardedProps as { a2uiAction?: { userAction: UserAction }; forma: { surface?: Fields; paint?: Fields; a2ui: Fields } },
   };
 }
+
+/** An answer that arrives in one piece, with all of its events in it. */
+export const whole = (...events: Fields[]): AgentAnswer => ({ threadId, runId }) => {
+  const all = [{ type: 'RUN_STARTED', threadId, runId }, ...events, { type: 'RUN_FINISHED', threadId, runId }];
+  return new Response(all.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), { headers: { 'content-type': 'text/event-stream' } });
+};

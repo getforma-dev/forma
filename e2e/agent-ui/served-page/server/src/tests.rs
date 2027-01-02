@@ -6,10 +6,10 @@ use std::future::poll_fn;
 use std::pin::Pin;
 
 use axum::body::{to_bytes, Body, HttpBody};
-use axum::http::header::{CONTENT_TYPE, COOKIE, ORIGIN};
+use axum::http::header::{CONTENT_TYPE, COOKIE, ORIGIN, SET_COOKIE};
 use axum::http::Request;
 use forma_a2ui::conversation::{ThreadId, REFUSED};
-use forma_ag_ui::{Thread, ThreadStore};
+use forma_ag_ui::{Owner, Thread, ThreadStore};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -19,7 +19,7 @@ use super::*;
 const HERE: &str = "http://127.0.0.1:1";
 
 fn ann() -> Visitor {
-    Visitor("ann".to_owned())
+    Visitor::with("ann")
 }
 
 /// A server whose visitor `ann` has a thread with this state, and the id of that thread.
@@ -28,7 +28,7 @@ async fn server_with(state: &Value) -> (App, String) {
     let id = ThreadId::of(&ann(), "shopping").to_string();
     let thread: Thread = serde_json::from_value(json!({ "state": state })).expect("a thread");
     let store = app.talk.endpoint().store();
-    let saved = store.save("ann", &id, None, &thread).await;
+    let saved = store.save(&ann().owner_key(), &id, None, &thread).await;
     saved.expect("the store has room");
     (app, id)
 }
@@ -120,7 +120,10 @@ const NO_SURFACE: &str = r#"<div data-forma-place="list"><template data-forma-th
 
 async fn stored(app: &App, id: &str) -> Value {
     let store = app.talk.endpoint().store();
-    let stored = store.load("ann", id).await.expect("the store works");
+    let stored = store
+        .load(&ann().owner_key(), id)
+        .await
+        .expect("the store works");
     let thread = stored.expect("the thread is there").thread;
     thread.state().expect("it has a state").clone()
 }
@@ -213,15 +216,53 @@ async fn a_page_that_is_loaded_in_the_middle_of_a_run_costs_the_run_nothing() {
         // The end of the run is the last that was saved, also after one more load. Words were said on this thread,
         // so its page asks for them.
         let store = app.talk.endpoint().store();
-        let saved = store.load("ann", &id).await.expect("it works");
+        let saved = store.load(&ann().owner_key(), &id).await.expect("it works");
         let (_, html) = list(&app).await;
         assert!(html.contains(words) && html.contains(MORE), "{html}");
-        let after = store.load("ann", &id).await.expect("it works");
+        let after = store.load(&ann().owner_key(), &id).await.expect("it works");
         assert_eq!(
             after.map(|stored| stored.revision),
             saved.map(|stored| stored.revision)
         );
     }
+}
+
+/// Stands for an application that takes the value of the cookie itself as the key.
+struct ByTheCookie(String);
+
+impl Owner for ByTheCookie {
+    fn owner_key(&self) -> String {
+        self.0.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_new_visitor_has_a_cookie_of_128_random_bits_and_nothing_in_the_page_is_made_of_it_alone()
+{
+    let (app, _) = server_with(&json!({ "items": [] })).await;
+    let mut values = Vec::new();
+    for _ in 0..2 {
+        let request = Request::get("/list").body(Body::empty());
+        let response = routes(app.clone()).oneshot(request.expect("a request"));
+        let response = response.await.expect("infallible");
+        let cookie = response.headers().get(SET_COOKIE).expect("a cookie");
+        let cookie = cookie.to_str().expect("text").to_owned();
+        let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024).await;
+        let html = String::from_utf8(bytes.expect("a body").to_vec()).expect("UTF-8");
+
+        let value = cookie.strip_prefix("visitor=").expect("the cookie");
+        let (value, rest) = value.split_once("; ").expect("its attributes");
+        assert_eq!(rest, "Path=/; HttpOnly; SameSite=Strict");
+        assert_eq!(value.len(), 32);
+        assert!(value.bytes().all(|byte| byte.is_ascii_hexdigit()));
+        // The page names the thread of this visitor, by an id that nobody can hold against a cookie as it is.
+        let own = ThreadId::of(&Visitor::with(value), "shopping");
+        let by_the_cookie = ThreadId::of(&ByTheCookie(value.to_owned()), "shopping");
+        assert!(html.contains(own.as_str()), "{html}");
+        assert!(!html.contains(by_the_cookie.as_str()) && !html.contains(value));
+        values.push(value.to_owned());
+    }
+    assert_ne!(values[0], values[1]);
 }
 
 #[tokio::test]

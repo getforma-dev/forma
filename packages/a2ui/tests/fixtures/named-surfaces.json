@@ -1,0 +1,47 @@
+{
+  "about": "Which surfaces a page names in its next request, and in which order (docs/design/agent-ui/BRIDGE.md, 4.1). One page that stays open. Each step is one run: `events` is what the run brings between RUN_STARTED and RUN_FINISHED, and `names` is `forwardedProps.forma.surface` of the request after it. Held by the page's bridge (packages/a2ui/tests/bridge/activities.test.ts) and by the test page of forma-a2ui (crates/forma-a2ui/tests/testing.rs).",
+  "steps": [
+    {
+      "what": "one activity makes the form, takes it away, makes the list, and makes the form again: the form has the place of the first time",
+      "events": [
+        {"type": "ACTIVITY_SNAPSHOT", "messageId": "one", "activityType": "a2ui-surface", "replace": true, "content": {"a2ui_operations": [{"version": "1.0", "createSurface": {"surfaceId": "form", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "first"}]}}, {"version": "1.0", "deleteSurface": {"surfaceId": "form"}}, {"version": "1.0", "createSurface": {"surfaceId": "list", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "list"}]}}, {"version": "1.0", "createSurface": {"surfaceId": "form", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "form"}]}}]}}
+      ],
+      "names": {"version": 1, "surfaceId": "list", "others": ["form"]}
+    },
+    {
+      "what": "another activity makes both, the form last",
+      "events": [
+        {"type": "ACTIVITY_SNAPSHOT", "messageId": "two", "activityType": "a2ui-surface", "replace": true, "content": {"a2ui_operations": [{"version": "1.0", "createSurface": {"surfaceId": "list", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "theirs"}]}}, {"version": "1.0", "createSurface": {"surfaceId": "form", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "theirs"}]}}]}}
+      ],
+      "names": {"version": 1, "surfaceId": "form", "others": ["list"]}
+    },
+    {
+      "what": "the thread has the second activity no more, so the first one, which says what it said, has both again",
+      "events": [
+        {"type": "MESSAGES_SNAPSHOT", "messages": [{"id": "one", "role": "activity", "activityType": "a2ui-surface", "content": {"a2ui_operations": [{"version": "1.0", "createSurface": {"surfaceId": "form", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "first"}]}}, {"version": "1.0", "deleteSurface": {"surfaceId": "form"}}, {"version": "1.0", "createSurface": {"surfaceId": "list", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "list"}]}}, {"version": "1.0", "createSurface": {"surfaceId": "form", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "form"}]}}]}}]}
+      ],
+      "names": {"version": 1, "surfaceId": "list", "others": ["form"]}
+    },
+    {
+      "what": "one change makes a chart, takes it away, makes a note, and makes the chart again",
+      "events": [
+        {"type": "ACTIVITY_DELTA", "messageId": "one", "activityType": "a2ui-surface", "patch": [{"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "createSurface": {"surfaceId": "chart", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "first"}]}}}, {"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "deleteSurface": {"surfaceId": "chart"}}}, {"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "createSurface": {"surfaceId": "note", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "note"}]}}}, {"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "createSurface": {"surfaceId": "chart", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "chart"}]}}}]}
+      ],
+      "names": {"version": 1, "surfaceId": "note", "others": ["chart", "list", "form"]}
+    },
+    {
+      "what": "another activity makes a map",
+      "events": [
+        {"type": "ACTIVITY_SNAPSHOT", "messageId": "two", "activityType": "a2ui-surface", "replace": true, "content": {"a2ui_operations": [{"version": "1.0", "createSurface": {"surfaceId": "map", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "map"}]}}]}}
+      ],
+      "names": {"version": 1, "surfaceId": "map", "others": ["note", "chart", "list", "form"]}
+    },
+    {
+      "what": "one change makes a key and takes the map over, which draws the whole activity again: each has its place in that",
+      "events": [
+        {"type": "ACTIVITY_DELTA", "messageId": "one", "activityType": "a2ui-surface", "patch": [{"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "createSurface": {"surfaceId": "key", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "key"}]}}}, {"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "createSurface": {"surfaceId": "map", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "mine"}]}}}, {"op": "add", "path": "/a2ui_operations/-", "value": {"version": "1.0", "createSurface": {"surfaceId": "end", "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json", "components": [{"id": "root", "component": "Text", "text": "end"}]}}}]}
+      ],
+      "names": {"version": 1, "surfaceId": "end", "others": ["map", "key", "note", "chart", "list", "form"]}
+    }
+  ]
+}

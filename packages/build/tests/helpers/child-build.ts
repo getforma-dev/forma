@@ -28,13 +28,15 @@ export interface ChildBuild {
   stderr: string;
 }
 
-export async function buildInChild(config: BuildConfig, cwd: string, scratch: string): Promise<ChildBuild> {
+/** `before` is code that the child runs first. */
+export async function buildInChild(config: BuildConfig, cwd: string, scratch: string, before = ''): Promise<ChildBuild> {
   const runner = join(scratch, `build-runner-${process.pid}.mjs`);
   const result = join(scratch, `build-result-${process.pid}.json`);
   if (!existsSync(runner)) await bundleBuildRunner(runner);
   rmSync(result, { force: true });
   const script = [
     `import { writeFileSync } from 'node:fs';`,
+    before,
     `import { build } from ${JSON.stringify(pathToFileURL(runner).href)};`,
     `try {`,
     `  const { manifest } = await build(${JSON.stringify({app: 'fixture', ...config})});`,

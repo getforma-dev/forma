@@ -14,8 +14,8 @@ use forma_a2ui::basic::{self, Button, ButtonVariant, Column, List, Row, RowAlign
 use forma_a2ui::conversation::{Failed, Turn};
 use forma_a2ui::typed::{path, Accessibility, Event, Live};
 use forma_a2ui::{Catalog, Problem, Surface};
-use forma_ag_ui::rfc3339;
 use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+use forma_ag_ui::{rfc3339, Answer};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -137,6 +137,17 @@ fn until_when(run: &str, name: &str, now: SystemTime, entered: (&str, Option<&st
     }
 }
 
+/// Whether the person agreed. `resolved` only says that the question was answered, and another client than ours can send
+/// its no so, with `{"approved": false}`. To a question with fields, what was entered is the yes, unless an `approved`
+/// beside it is anything but `true`.
+pub(crate) fn agreed(answer: &Answer) -> bool {
+    let is_no = |payload: &Value| payload.get("approved").is_some_and(|approved| approved != true);
+    match answer.interrupt.reason.as_str() {
+        "approval" => answer.is_yes(),
+        _ => answer.entry.status == ResumeEntryStatus::Resolved && !answer.entry.payload.as_ref().is_some_and(is_no),
+    }
+}
+
 /// What the agent does with one request. An answer to what it asked before comes first.
 pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant) -> Result<(), Failed> {
     let now = assistant.now();
@@ -146,10 +157,10 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
     let answer = turn.answers().into_iter().next().cloned();
     if let Some(answer) = answer.filter(|answer| turn.state.answered != answer.interrupt.id) {
         let name = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("name")?.as_str()).unwrap_or_default();
-        let resolved = answer.entry.status == ResumeEntryStatus::Resolved;
+        let agreed = agreed(&answer);
         let words = match answer.interrupt.reason.as_str() {
             // Also for one that is paused: the pause stays too.
-            _ if !resolved => format!("{name} stays as it is."),
+            _ if !agreed => format!("{name} stays as it is."),
             "approval" => {
                 turn.state.plans.retain(|plan| plan.name != name);
                 format!("{name} is cancelled. You pay {} a month now.", month(&turn.state, now))
@@ -172,7 +183,7 @@ pub(crate) async fn reply(turn: &mut Turn<'_, Assistant>, assistant: &Assistant)
         };
         turn.state.answered.clone_from(&answer.interrupt.id);
         turn.show().await?;
-        if resolved && turn.shown().surface("year").is_some() {
+        if agreed && turn.shown().surface("year").is_some() {
             turn.remove("year").await?; // its sums are those from before the answer
         }
         turn.say(words).await?;

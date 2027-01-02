@@ -5,7 +5,8 @@ import { CHECKED, EVERY, listAt, type Derived, type ReadCatalog, type ReadCompon
 import { doc, key, literal, placeName, tableRows } from './typescript.ts';
 
 const block = (fields: readonly string[]): string => (fields.length === 0 ? '{}' : `{ ${fields.join('; ')} }`);
-const entries = (record: Readonly<Record<string, string | number | boolean>>): string => `{ ${Object.entries(record).map(([name, value]) => `${key(name)}: ${literal(value)}`).join(', ')} }`;
+type Entry = string | number | boolean | { readonly missing: string };
+const entries = (record: Readonly<Record<string, Entry>>): string => `{ ${Object.entries(record).map(([name, value]) => `${key(name)}: ${typeof value === 'object' ? entries({ ...value }) : literal(value)}`).join(', ')} }`;
 
 /** The fields that a rule gives each row of a list, by the list's dotted path. */
 type Worked = (list: string) => readonly string[];
@@ -61,7 +62,7 @@ export interface PageLayout {
   readonly types: string;
   readonly views: string;
   readonly document: string;
-  /** The catalog's rows, written into the page. A string names a module that has them already, as `A2UI_BASIC_SCHEMA`. */
+  /** The catalog's rows, written into the page. A string names a module that has them already, as `A2UI_BASIC_MEMBERS`. */
   readonly rows: { readonly id: string; readonly table: CheckTable } | string;
 }
 
@@ -85,7 +86,7 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
     const rules = derived.flatMap(({ target, list, expression }) => (expression === undefined ? [] : [
       `        ${key(target)}: ${list === undefined ? 'props' : `(props, row: ${rowOf(component, list)}${/\bhas\(/.test(expression) ? ', has' : ''})`} => ${expression},\n`,
     ]));
-    const some = (field: string, record: Readonly<Record<string, string | number | boolean>>): string[] => (Object.keys(record).length > 0 ? [`${field}: ${entries(record)}`] : []);
+    const some = (field: string, record: Readonly<Record<string, Entry>>): string[] => (Object.keys(record).length > 0 ? [`${field}: ${entries(record)}`] : []);
     const lines = [
       ...placed, `draw: ${name}`, ...(exports.on ? [`on: ${local(name, 'on')}`] : []),
       ...some('keys', keys), ...some('defaults', defaultsOf(settings)), ...some('inside', inside), ...some('state', state),
@@ -98,14 +99,14 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
   const names = [...(drawn.length > 0 ? ['componentParts'] : []), ...(own ? ['createCatalog', 'extendSchema'] : [])];
   const imports = [
     names.length > 0 ? `import { ${names.join(', ')}, type CatalogParts } from '${runtime}';\n` : `import type { CatalogParts } from '${runtime}';\n`,
-    own ? '' : `import { A2UI_BASIC_SCHEMA, ${components.map(({ name }) => placeName(`${name}Component`)).join(', ')} } from '${rows}';\n`,
+    own ? '' : `import { A2UI_BASIC_MEMBERS, ${components.map(({ name }) => placeName(`${name}Component`)).join(', ')} } from '${rows}';\n`,
     drawn.length > 0 ? `import type { ${drawn.map(({ name }) => `${name}Props`).join(', ')} } from '${types}';\n` : '',
     ...withView.map(({ name, exports, browserOnly }) => {
       const more = browserOnly ? [] : [...(exports.on ? [`on as ${local(name, 'on')}`] : []), ...(exports.derive ? [`derive as ${local(name, 'derive')}`] : [])];
       return `import { ${[name, ...more].join(', ')} } from '${views}/${name}.js';\n`;
     }),
   ];
-  const schema = own ? `/* @__PURE__ */ extendSchema(${literal(rows.id)}, [\n${tableRows(rows.table).map(row => `    ${row}`).join('')}  ])` : 'A2UI_BASIC_SCHEMA';
+  const schema = own ? `/* @__PURE__ */ extendSchema(${literal(rows.id)}, [\n${tableRows(rows.table).map(row => `    ${row}`).join('')}  ])` : 'A2UI_BASIC_MEMBERS';
   return `${header}
 ${imports.join('')}
 export const parts: CatalogParts = {

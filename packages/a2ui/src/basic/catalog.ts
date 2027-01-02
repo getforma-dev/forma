@@ -3,10 +3,10 @@
  * `scripts/agent-ui-codegen/basic.mjs` reads this in Node. A page loads what that writes, and never this file.
  */
 import document from '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json' with { type: 'json' };
-import { fromDocument, inPage, keyIn, when } from '../define.ts';
+import { fromDocument, inPage, keyIn, missing, when } from '../define.ts';
 
-/** When a rule that failed is held against the person: `typed-values.ts`. */
-const judged = { wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage('') };
+/** When a rule that failed is held against the person: `typed-values.ts`. What the checks say of an empty field stands there from the start. */
+const judged = { wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(missing('value')) };
 
 export default fromDocument(document, {
   ChoicePicker: {

@@ -4,13 +4,16 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import * as esbuild from 'esbuild';
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { application, from } from './helpers/application';
 import { buildInChild } from './helpers/child-build';
 import { build } from './helpers/named-build';
 import { tailwind } from './helpers/tailwind';
 import { watching } from './helpers/watch';
+import { SheetFiles, shownPath } from '../src/sheet-files';
 import type { AssetManifest, BuildConfig } from '../src/types';
 
 type Application = ReturnType<typeof application>;
@@ -38,6 +41,10 @@ function map(app: Application): void {
   for (const file of ['images/layers.png', 'images/pin.png', 'fonts/map.eot', 'fonts/map.woff2']) app.write(`node_modules/map/${file}`, file);
   app.write('node_modules/map/fonts/map.svg', SVG);
 }
+/** What the build says of a file that the sheet of an installed package cannot bring. */
+const outside = 'is in no package of node_modules, and the sheet of an installed package can name no other file';
+const ofApplication = 'is a file of your application, and the sheet of an installed package cannot name one';
+const twoWays = 'For the sheet of an installed package there are two ways. Take the address out of it with a patch of the package, and name the file in a sheet of your own. Or keep the package in a folder of your own that node_modules links to: then its sheets can name any file of yours.';
 const SVG = `<svg>${' '.repeat(2000)}</svg>`;
 const [layers, pin, eot, svg, woff2] = [hashed('layers.png', 'images/layers.png'), hashed('pin.png', 'images/pin.png'), hashed('map.eot', 'fonts/map.eot'), hashed('map.svg', SVG), hashed('map.woff2', 'fonts/map.woff2')];
 const MAP = [layers, pin, eot, svg, woff2].sort();
@@ -220,6 +227,17 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect(bundled).toMatch(/Expected identifier but found "\*"[^]*src\/old\.css:1/);
   }, 60_000);
 
+  it('are shown from the folder of the build, whichever of its names the system gives for it', () => {
+    // A link stands for the short name that Windows has for a folder, such as RUNNER~1 for runneradmin.
+    const app = application(), short = application().at('short');
+    symlinkSync(app.root, short, 'junction');
+    const cwd = vi.spyOn(process, 'cwd').mockReturnValue(short);
+    try {
+      expect(shownPath(join(realpathSync.native(app.root), 'src/private.css'))).toBe('src/private.css');
+      expect(shownPath(join(short, 'src/private.css'))).toBe('src/private.css');
+    } finally { cwd.mockRestore(); }
+  });
+
   it('are pictures and fonts, and a package can name files of packages alone, also not through a link', async () => {
     const app = application();
     app.write('secret.png', 'of the project');
@@ -242,7 +260,6 @@ ${'/*#'} sourceMappingURL=main.css.map */
     await refused('src/own.css', '../package.json#a.png', `package.json ${kinds}`);
     await refused('src/own.css', '../node_modules', 'node_modules is not a file');
     await refused('src/own.css', 'a%00.png', 'src/a?.png cannot be read (ERR_INVALID_ARG_VALUE)');
-    const outside = 'is no file of an installed package, and the sheet of a package can name no other';
     await refused('node_modules/map/map.css', '../../secret.png', `secret.png ${outside}`);
     symlinkSync(app.root, app.at('node_modules/map/root'), 'junction');
     await refused('node_modules/map/map.css', 'root/secret.png', `secret.png ${outside}`);
@@ -255,6 +272,354 @@ ${'/*#'} sourceMappingURL=main.css.map */
     app.write('src/own.css', '.b { background: url(../secret.png); }\n');
     await from(app.root, () => build(page(app, "import 'map/map.css';\nimport './own.css';\n")));
     expect(brought(app)).toEqual([hashed('icon.png', 'of a package'), hashed('secret.png', 'of the project')].sort());
+  });
+
+  it('come from sheets of packages alone where a package imports them, in a page and in cssEntries, and the sheets of the application import what they like', async () => {
+    const app = application();
+    app.write('src/private.css', '.private { color: red; }\n');
+    app.write('src/private.module.css', '.secret { color: red; }\n');
+    app.write('src/own.css', '@import "./private.css";\n@import "map/map.css";\n');
+    symlinkSync(app.at('src'), (app.write('node_modules/map/package.json', '{"name":"map","version":"1.0.0"}'), app.at('node_modules/map/linked')), 'junction');
+    // A page that imports the package's sheet, and one whose own sheet does.
+    for (const script of ["import 'map/map.css';\n", "import './own.css';\n"]) for (const address of ['../../src/private.css', 'linked/private.css']) {
+      app.write('node_modules/map/map.css', `@import "${address}";\n.map { color: blue; }\n`);
+      await expect(from(app.root, () => build(page(app, script))), address).rejects.toThrow(`node_modules/map/map.css:1  ${address}: src/private.css ${outside}`);
+      expect(existsSync(app.dist)).toBe(false);
+    }
+    app.write('node_modules/map/map.module.css', '.map { composes: secret from "../../src/private.module.css"; }\n');
+    await expect(from(app.root, () => build(page(app, "import { map } from 'map/map.module.css';\nconsole.log(map);\n")))).rejects.toThrow(`../../src/private.module.css: src/private.module.css ${outside}`);
+
+    // In cssEntries it is left as it is written, as an import without a file is.
+    app.write('src/pin.png', 'pin');
+    app.write('node_modules/map/map.css', '@import "../../src/private.css";\n.map { color: blue; }\n');
+    const made = async (css: string) => { const { manifest, warnings } = await from(app.root, () => build(entries(app, app.write('src/main.css', css)))); return { css: app.text(manifest.routes['/'].css[0]!), said: warnings.join('\n') }; };
+    const left = await made('@import "map/map.css";\n.pin { background: url(pin.png); }\n');
+    expect(left.said).toContain(`node_modules/map/map.css:1  ../../src/private.css: src/private.css ${outside}. A browser will ask for /src/private.css`);
+    expect(left.css).toContain('.map{');
+    expect(left.css).not.toContain('.private');
+
+    // The application's own, a package that it links from its own folders, and one package from another.
+    app.write('packages/theme/theme.css', '@import "../../src/private.css";\n.theme { color: green; }\n');
+    symlinkSync(app.at('packages/theme'), app.at('node_modules/theme'), 'junction');
+    app.write('node_modules/map/below/map.css', '.below { color: blue; }\n');
+    app.write('node_modules/other/other.css', '.other { color: blue; }\n');
+    app.write('node_modules/map/map.css', '@import "./below/map.css";\n@import "../other/other.css";\n');
+    app.write('src/own.css', '@import "./private.css";\n@import "map/map.css";\n@import "theme/theme.css";\n');
+    const all = ['.private{', '.theme{', '.below{', '.other{'];
+    const { manifest } = await from(app.root, () => build(page(app, "import './own.css';\n")));
+    for (const rule of all) expect(app.text(manifest.routes['/'].css[0]!)).toContain(rule);
+    const entry = await made('@import "./own.css";\n');
+    expect(entry.said).not.toContain('cssEntries');
+    for (const rule of all) expect(entry.css).toContain(rule);
+  });
+
+  /**
+   * The package `map` in the layouts of the installers, as real ones have it. `link` gives `map` a package from another
+   * folder by a name, as a workspace does. `beside` is whether `../other/` leads from one package to the next.
+   */
+  const LAYOUTS: Record<string, { beside: boolean; install: (app: Application, link?: [name: string, folder: string]) => void }> = {
+    npm: { beside: true, install: (app, link) => lay(app, name => `node_modules/${name}`, 'node_modules', link) },
+    pnpm: { beside: true, install: (app, link) => lay(app, name => `node_modules/.pnpm/${name.replace('/', '+')}@1.0.0/node_modules/${name}`, 'node_modules/.pnpm/map@1.0.0/node_modules', link) },
+    'the store of pnpm for a whole computer': { beside: true, install: (app, link) => lay(app, name => `store/links/${name}/1.0.0/node_modules/${name}`, 'store/links/map/1.0.0/node_modules', link) },
+    "Plug'n'Play": { beside: false, install: (app, link) => {
+      const folder = (name: string): string => `.yarn/unplugged/${name.replace('/', '-')}-npm-1.0.0/node_modules/${name}/`;
+      lay(app, folder, undefined);
+      const names = ['map', 'other', '@scope/other'];
+      const all = [...names.map(name => [name, folder(name)]), ...(link ? [[link[0], `${link[1]}/`]] : [])] as [string, string][];
+      const dependencies = all.map(([name]) => [name, 'npm:1.0.0']);
+      // The bundler reads this file.
+      app.write('.pnp.data.json', JSON.stringify({
+        __info: [], dependencyTreeRoots: [{ name: 'app', reference: 'workspace:.' }], enableTopLevelFallback: false, ignorePatternData: null, fallbackExclusionList: [], fallbackPool: [],
+        packageRegistryData: [[null, [[null, { packageLocation: './', packageDependencies: dependencies, linkType: 'SOFT' }]]],
+          ...all.map(([name, location]) => [name, [['npm:1.0.0', { packageLocation: `./${location}`, packageDependencies: dependencies, linkType: 'HARD' }]]])],
+      }));
+      if (link) app.write('yarn.json', JSON.stringify(all.map(([name, location]) => [name, app.at(location)])));
+    } },
+  };
+  /** Yarn puts this function into `node:module`, for what runs under it. An installed package is known without it. */
+  const yarn = (app: Application): string => !existsSync(app.at('yarn.json')) ? '' : `import nodeModule from 'node:module';
+    const folders = new Map(${readFileSync(app.at('yarn.json'), 'utf8')});
+    nodeModule.findPnpApi = () => ({ resolveToUnqualified: name => { if (!folders.has(name)) throw new Error(name); return folders.get(name); } });`;
+  /** What the build wrote as the sheet of the page, or its refusal, and what it says of `cssEntries`. */
+  const built = async (app: Application, config: BuildConfig): Promise<{ text: string; said: string }> => {
+    rmSync(app.dist, { recursive: true, force: true });
+    const sheet = (manifest: AssetManifest): string => app.text(manifest.routes['/'].css[0]!);
+    // The bundler looks for the file of Plug'n'Play once, from the folder in which its process started.
+    if (existsSync(app.at('.pnp.data.json'))) {
+      const { manifest, message, stderr } = await buildInChild(config, app.root, app.root, yarn(app));
+      return { text: manifest ? sheet(manifest) : message!, said: /^Warning: (cssEntries[^]*?)(?=\nWarning: |$(?![^]))/m.exec(stderr.trimEnd())?.[1] ?? '' };
+    }
+    return from(app.root, () => build(config)).then(
+      ({ manifest, warnings }) => ({ text: sheet(manifest), said: warnings.filter(each => each.startsWith('cssEntries')).join('\n') }),
+      (error: Error) => ({ text: error.message, said: '' }));
+  };
+  /** Plug'n'Play knows a sheet by its path, and a folder for temporary files can be a link or have a short name. */
+  const REAL = realpathSync.native(tmpdir());
+  /** `folder` has the place of each package, and `links` is the folder from which `map` finds the others, where it is another. */
+  function lay(app: Application, folder: (name: string) => string, links: string | undefined, link?: [name: string, folder: string]): void {
+    const linked = (at: string, to: string): void => { if (existsSync(app.at(at))) return; mkdirSync(dirname(app.at(at)), { recursive: true }); symlinkSync(app.at(to), app.at(at), 'junction'); };
+    for (const name of ['other', '@scope/other']) {
+      const rule = name.replace(/\W/g, '');
+      app.write(`${folder(name)}/package.json`, JSON.stringify({ name, version: '1.0.0', main: 'other.css', style: 'other.css' }));
+      app.write(`${folder(name)}/other.css`, `.${rule} { background: url(./other.png); }\n`);
+      app.write(`${folder(name)}/other.png`, name);
+      app.write(`${folder(name)}/other.module.css`, `.its { --of: ${rule}; }\n`);
+      if (links !== undefined) linked(`${links}/${name}`, folder(name));
+    }
+    app.write(`${folder('map')}/package.json`, '{"name":"map","version":"1.0.0"}');
+    if (links !== undefined) linked('node_modules/map', folder('map'));
+    if (links !== undefined && link) linked(`${links}/${link[0]}`, link[1]);
+  }
+  /** Writes a sheet of `map`, wherever the layout has it. */
+  const inMap = (app: Application, file: string, css: string): void => {
+    const folder = ['node_modules/map', '.yarn/unplugged/map-npm-1.0.0/node_modules/map'].find(each => existsSync(app.at(each)))!;
+    app.write(`${folder}/${file}`, css);
+  };
+  /** The sheet of `map` with this one line in front, in a page and in `cssEntries`: the output's sheet, or what the build says. */
+  const both = async (app: Application, line: string): Promise<{ page: string; entries: string; said: string }> => {
+    inMap(app, 'map.css', `${line}\n.map { color: blue; }\n`);
+    app.write('src/pin.png', 'pin');
+    const ofPage = (await built(app, page(app, "import 'map/map.css';\n"))).text;
+    const ofEntries = await built(app, entries(app, app.write('src/main.css', '@import "map/map.css";\n.pin { background: url(pin.png); }\n')));
+    return { page: ofPage, entries: ofEntries.text, said: ofEntries.said };
+  };
+  const composed = async (app: Application, address: string): Promise<string> => {
+    inMap(app, 'map.module.css', `.map { composes: its from "${address}"; }\n`);
+    return (await built(app, page(app, "import { map } from 'map/map.module.css';\nconsole.log(map);\n"))).text;
+  };
+
+  it.each(Object.entries(LAYOUTS))('come from an installed package by its name, with a scope and without, and by the path to it, as %s lays packages out', async (_, { beside, install }) => {
+    for (const [name, rule] of [['other', 'other'], ['@scope/other', 'scopeother']] as const) {
+      const app = application(REAL);
+      install(app);
+      const picture = `url(/_assets/${hashed('other.png', name)})`;
+      for (const address of [name, `${name}/other.css`, ...(beside ? [`../${name}/other.css`] : [])]) {
+        const made = await both(app, `@import "${address}";`);
+        for (const way of [made.page, made.entries]) for (const text of [`.${rule}{background:${picture}}`, '.map{']) expect(way, address).toContain(text);
+        expect(made.said, address).toBe('');
+      }
+      for (const address of [`${name}/other.module.css`, ...(beside ? [`../${name}/other.module.css`] : [])]) expect(await composed(app, address), address).toContain(`--of: ${rule}`);
+      if (beside) expect((await both(app, `.own { background: url(../${name}/other.png); }`)).page).toContain(`.own{background:${picture}}`);
+    }
+  }, 60_000);
+
+  it.each(Object.entries(LAYOUTS))('come from a package of the workspace that the application links, inside its folder or outside, as %s lays packages out', async (layout, { beside, install }) => {
+    const app = application(REAL);
+    app.write('packages/tokens/package.json', '{"name":"@acme/tokens","version":"1.0.0","main":"tokens.css"}');
+    app.write('packages/tokens/tokens.css', '@import "../../src/more.css";\n.tokens { background: url(./tokens.png); }\n');
+    app.write('packages/tokens/tokens.png', 'tokens');
+    app.write('packages/tokens/tokens.module.css', '.its { --of: tokens; }\n');
+    app.write('src/more.css', '.more { color: red; }\n');
+    install(app, ['@acme/tokens', 'packages/tokens']);
+    const picture = `url(/_assets/${hashed('tokens.png', 'tokens')})`;
+    for (const address of ['@acme/tokens', '@acme/tokens/tokens.css', ...(beside ? ['../@acme/tokens/tokens.css'] : [])]) {
+      const made = await both(app, `@import "${address}";`);
+      // What the package imports is its own matter, as what the application's sheets do.
+      for (const way of [made.page, made.entries]) for (const text of [`.tokens{background:${picture}}`, '.map{', '.more{']) expect(way, address).toContain(text);
+      expect(made.said, address).toBe('');
+    }
+    for (const address of ['@acme/tokens/tokens.module.css', ...(beside ? ['../@acme/tokens/tokens.module.css'] : [])]) expect(await composed(app, address), address).toContain('--of: tokens');
+    if (beside) expect((await both(app, '.own { background: url(../@acme/tokens/tokens.png); }')).page).toContain(`.own{background:${picture}}`);
+
+    // A link inside of that package leads out of it. Plug'n'Play has the folder from Yarn, and the others from the link.
+    symlinkSync(app.at('src'), app.at('packages/tokens/out'), 'junction');
+    const out = await both(app, '@import "@acme/tokens/out/more.css";');
+    expect(out.page, layout).toContain(`@acme/tokens/out/more.css: src/more.css ${outside}`);
+    expect(out.said, layout).toContain(`@acme/tokens/out/more.css: src/more.css ${outside}`);
+    expect(out.entries, layout).not.toContain('.more{');
+  }, 60_000);
+
+  it.each(Object.entries(LAYOUTS))("are never the application's own, by whatever name it is linked, as %s lays packages out", async (_, { beside, install }) => {
+    const app = application(REAL);
+    app.write('src/private.css', '.private { color: red; }\n');
+    app.write('src/private.module.css', '.its { --of: private; }\n');
+    app.write('src/private.png', 'private');
+    install(app, ['@acme/web', '.']);
+    for (const address of ['@acme/web/src/private.css', ...(beside ? ['../@acme/web/src/private.css'] : [])]) {
+      const made = await both(app, `@import "${address}";`);
+      expect(made.page, address).toContain(`map.css:1  ${address}: src/private.css ${ofApplication}`);
+      expect(made.said, address).toContain(`map.css:1  ${address}: src/private.css ${ofApplication}. A browser will ask for /`);
+      expect(made.entries, address).toContain('.map{');
+      expect(made.entries, address).not.toContain('.private');
+    }
+    expect(await composed(app, '@acme/web/src/private.module.css')).toContain(`@acme/web/src/private.module.css: src/private.module.css ${ofApplication}`);
+    if (beside) expect((await both(app, '.own { background: url(../@acme/web/src/private.png); }')).page).toContain(`src/private.png ${ofApplication}`);
+  }, 60_000);
+
+  it.each(Object.entries(LAYOUTS))('are not in a folder that is no package or is above the application, which a dependency of an installed package can link, as %s lays packages out', async (layout, { beside, install }) => {
+    // `"its": "file:../../src"` among the dependencies of `map`: npm and pnpm link that folder beside it, and Yarn knows it by the name.
+    const cases: [why: string, folder: string, prepare: (app: Application, home: Application) => void, shown: string, reason: string][] = [
+      ['the source', 'src', () => {}, 'src', outside],
+      ['the source, where it says what its modules are', 'src', app => app.write('src/package.json', '{"type":"module"}'), 'src', ofApplication],
+      ['a folder above, which is a package', '..', () => {}, '..', outside],
+      ['a folder above, which is none', '..', (_, home) => rmSync(home.at('package.json')), '..', outside],
+      ['a folder beside', '../pictures', () => {}, '../pictures', outside],
+    ];
+    for (const [why, folder, prepare, shown, reason] of cases) {
+      const home = application(REAL), app = application(home.root);
+      app.write(`${folder}/private.css`, '.private { color: red; }\n');
+      app.write(`${folder}/private.module.css`, '.its { --of: private; }\n');
+      app.write(`${folder}/private.png`, 'private');
+      prepare(app, home);
+      install(app, ['its', folder]);
+      for (const address of ['its/private.css', ...(beside ? ['../its/private.css'] : [])]) {
+        const made = await both(app, `@import "${address}";`);
+        expect(made.page, `${why}: ${address}`).toContain(`map.css:1  ${address}: ${shown}/private.css ${reason}`);
+        expect(made.said, `${why}: ${address}`).toContain(`map.css:1  ${address}: ${shown}/private.css ${reason}`);
+        expect(made.entries, `${why}: ${address}`).toContain('.map{');
+        expect(made.entries, `${why}: ${address}`).not.toContain('.private{');
+      }
+      expect(await composed(app, 'its/private.module.css'), why).toContain(`its/private.module.css: ${shown}/private.module.css ${reason}`);
+      if (!beside) continue;
+      const picture = await both(app, '.own { background: url(../its/private.png); }');
+      expect(picture.page, why).toContain(`../its/private.png: ${shown}/private.png ${reason}`);
+      expect(picture.said, why).toContain(`../its/private.png: ${shown}/private.png ${reason}`);
+      expect(brought(app), why).toEqual([hashed('pin.png', 'pin')]);
+    }
+  }, 120_000);
+
+  it('are not behind a link that a package has in a node_modules of its own', async () => {
+    const app = application();
+    LAYOUTS.npm!.install(app);
+    app.write('src/private.css', '.private { color: red; }\n');
+    app.write('src/private.png', 'private');
+    // Yarn unpacks such a link out of an archive.
+    mkdirSync(app.at('node_modules/map/node_modules'));
+    symlinkSync(app.at('src'), app.at('node_modules/map/node_modules/its'), 'junction');
+    for (const [line, file] of [['@import "its/private.css";', 'private.css'], ['@import "./node_modules/its/private.css";', 'private.css'], ['.own { background: url(node_modules/its/private.png); }', 'private.png']] as const) {
+      const made = await both(app, line);
+      for (const way of [made.page, made.said]) expect(way, line).toContain(`src/${file} ${outside}`);
+      expect(made.entries, line).not.toContain('.private{');
+      expect(brought(app), line).toEqual([hashed('pin.png', 'pin')]);
+    }
+  });
+
+  it("are not the application's own either where the build runs above it, or the whole repository is linked", async () => {
+    const app = application();
+    const web = app.at('apps/web');
+    app.write('apps/web/package.json', '{"name":"web","type":"module"}');
+    app.write('apps/web/src/package.json', '{"type":"module"}');
+    app.write('apps/web/src/private.css', '.private { color: red; }\n');
+    app.write('apps/web/styles/private.css', '.private { color: red; }\n');
+    app.write('packages/admin/package.json', '{"name":"admin","version":"1.0.0"}');
+    app.write('packages/admin/admin.css', '.admin { color: red; }\n');
+    app.write('node_modules/map/package.json', '{"name":"map","version":"1.0.0"}');
+    for (const [name, folder] of [['web', web], ['admin', app.at('packages/admin')], ['repository', app.root]]) symlinkSync(folder!, app.at(`node_modules/${name}`), 'junction');
+    const entry = app.at('apps/web/src/app.ts');
+    const made = (folder: string, script: string) => { app.write('apps/web/src/app.ts', script); return from(folder, () => build({ ...page(app, ''), entryPoints: [{ entry, outfile: 'app.js', ssr: false }] })); };
+    for (const folder of [web, app.root]) {
+      for (const address of ['web/src/private.css', 'web/styles/private.css', 'repository/apps/web/src/private.css']) {
+        app.write('node_modules/map/map.css', `@import "${address}";\n.map { color: blue; }\n`);
+        await expect(made(folder, "import 'map/map.css';\n"), address).rejects.toThrow(`${address}: ${folder === web ? '' : 'apps/web/'}${/\w+\/private\.css$/.exec(address)![0]} ${ofApplication}`);
+        expect(existsSync(app.dist), address).toBe(false);
+      }
+      app.write('node_modules/map/map.css', '@import "admin/admin.css";\n.map { color: blue; }\n');
+      // The application names all of them as it likes.
+      const { manifest } = await made(folder, "import 'web/src/private.css';\nimport 'map/map.css';\n");
+      for (const rule of ['.private{', '.admin{']) expect(app.text(manifest.routes['/'].css[0]!)).toContain(rule);
+      rmSync(app.dist, { recursive: true });
+    }
+    // Its entry can be in another package, and it is still the one where the build runs.
+    app.write('node_modules/map/map.css', '@import "web/src/private.css";\n');
+    app.write('packages/pages/package.json', '{"name":"pages","type":"module"}');
+    const elsewhere = app.write('packages/pages/app.ts', "import 'map/map.css';\n");
+    await expect(from(web, () => build({ ...page(app, ''), entryPoints: [{ entry: elsewhere, outfile: 'app.js', ssr: false }] }))).rejects.toThrow(`src/private.css ${ofApplication}`);
+  });
+
+  it("are not those of another project's packages, by a path, by a link or by the map of a package", async () => {
+    const app = application();
+    LAYOUTS.npm!.install(app);
+    app.write('elsewhere/node_modules/far/far.css', '.far { color: red; }\n');
+    app.write('elsewhere/node_modules/far/far.png', 'far');
+    symlinkSync(app.at('elsewhere/node_modules/far'), app.at('node_modules/map/vendor'), 'junction');
+    // The bundler follows this map for a name too.
+    app.write('node_modules/map/package.json', '{"name":"map","version":"1.0.0","browser":{"mapped":"../../elsewhere/node_modules/far/far.css"}}');
+    for (const address of ['../../elsewhere/node_modules/far/far.css', '../../elsewhere/node_modules/far/far', 'vendor/far.css', './vendor/far.css', 'mapped']) {
+      expect((await both(app, `@import "${address}";`)).page, address).toContain(`${address}: elsewhere/node_modules/far/far.css ${outside}`);
+    }
+    for (const address of ['../../elsewhere/node_modules/far/far.png', 'vendor/far.png']) {
+      expect((await both(app, `.far { background: url(${address}); }`)).page, address).toContain(`${address}: elsewhere/node_modules/far/far.png ${outside}`);
+    }
+  });
+
+  it.each(Object.entries(LAYOUTS))('come by the name of their package, and not by every alias that another package has for it, as %s lays packages out', async (layout, { install }) => {
+    const app = application(REAL);
+    app.write('packages/tokens/package.json', '{"name":"tokens","version":"1.0.0"}');
+    app.write('packages/tokens/tokens.css', '.tokens { color: red; }\n');
+    install(app, ['tokens', 'packages/tokens']);
+    inMap(app, 'own.css', '.own { color: red; }\n');
+    inMap(app, 'package.json', JSON.stringify({
+      name: 'map', version: '1.0.0',
+      imports: { '#own': './own.css', '#other': 'other/other.css', '#tokens': 'tokens/tokens.css' },
+      browser: { 'its-own': './own.css', 'its-other': 'other/other.css', 'its-tokens': 'tokens/tokens.css' },
+    }));
+    // Nothing but its place shows that the file behind an alias is a package's. So the changelog and the README name those that stop.
+    const stopped = ['#tokens', 'its-tokens', ...({ 'the store of pnpm for a whole computer': ['#other', 'its-other'], "Plug'n'Play": ['#other'] }[layout] ?? [])];
+    for (const name of ['own', 'other', 'tokens']) {
+      const named = await both(app, `@import "${name === 'own' ? './own.css' : `${name}/${name}.css`}";`);
+      for (const way of [named.page, named.entries]) expect(way, name).toContain(`.${name}{`);
+      expect(named.said, name).toBe('');
+      for (const alias of [`#${name}`, `its-${name}`]) {
+        const made = await both(app, `@import "${alias}";`), isStopped = stopped.includes(alias);
+        const refusal = new RegExp(`map\\.css:1  ${alias}: \\S*/${name}\\.css ${outside}`);
+        if (isStopped) expect(made.page, alias).toMatch(refusal);
+        else expect(made.page, alias).toContain(`.${name}{`);
+        // In cssEntries an address that begins with # has always stayed as it is written.
+        const isLeft = isStopped || alias.startsWith('#');
+        expect(made.entries.includes(`.${name}{`), alias).toBe(!isLeft);
+        expect(made.entries.includes(`@import"${alias}"`), alias).toBe(isLeft);
+        if (isStopped && !alias.startsWith('#')) expect(made.said, alias).toMatch(refusal);
+      }
+    }
+  }, 60_000);
+
+  it('that a package cannot bring have a message of their own, and both ways that it names work', async () => {
+    const app = application();
+    app.write('src/private.css', '.private { color: red; }\n');
+    LAYOUTS.npm!.install(app);
+    const made = await both(app, '@import "../../src/private.css";');
+    expect(made.page).toBe(`@getforma/build: a style sheet names a file that the build cannot take\n  - node_modules/map/map.css:1  ../../src/private.css: src/private.css ${outside}\n  ${twoWays}`);
+    expect(made.said).toBe(`cssEntries: the build has no file for these addresses, and leaves them as they are written\n  - node_modules/map/map.css:1  ../../src/private.css: src/private.css ${outside}. A browser will ask for /src/private.css\n  ${twoWays}`);
+    // Beside an address of another kind each has its own.
+    const mixed = await both(app, '@import "../../src/private.css";\n.gone { background: url(gone.png); }');
+    expect(mixed.page).toMatch(/\n {2}A relative address is a file beside the sheet[^\n]+\n {2}For the sheet of an installed package there are two ways\./);
+    expect(mixed.said).toMatch(/\n {2}Where your server answers[^\n]+\n {2}For the sheet of an installed package there are two ways\./);
+    // On a save in watch mode the bundler has it, at the place of the address.
+    const saved = esbuild.build({ entryPoints: [app.at('node_modules/map/map.css')], bundle: true, write: false, logLevel: 'silent', plugins: [new SheetFiles(undefined, []).plugin()] });
+    await expect(saved).rejects.toMatchObject({ errors: [{ text: `../../src/private.css: ${shownPath(realpathSync.native(app.at('src/private.css')))} ${outside}. ${twoWays}`, location: { line: 1 } }, { text: expect.stringMatching(/^url\(gone\.png\): there is no file [^ ]+gone\.png$/) }] });
+
+    app.write('src/own.css', '@import "./private.css";\n');
+    app.write('node_modules/map/map.css', '.map { color: blue; }\n');
+    const css = async (script: string) => app.text((await from(app.root, () => build(page(app, script)))).manifest.routes['/'].css[0]!);
+    expect(await css("import './own.css';\nimport 'map/map.css';\n")).toMatch(/\.private\{[^]*\.map\{/);
+    rmSync(app.at('node_modules/map'), { recursive: true });
+    app.write('packages/map/map.css', '@import "../../src/private.css";\n.map { color: blue; }\n');
+    symlinkSync(app.at('packages/map'), app.at('node_modules/map'), 'junction');
+    expect(await css("import 'map/map.css';\n")).toMatch(/\.private\{[^]*\.map\{/);
+  });
+
+  it('come from a package that is a link to another node_modules, as every one of pnpm is', async () => {
+    const app = application();
+    // The store that pnpm has for all applications of a computer: no folder above a sheet has the other package in its own.
+    const map = 'store/map/1.0.0/node_modules', other = 'store/other/1.0.0/node_modules/other';
+    app.write(`${map}/map/map.css`, '@import "other/other.css";\n.map { color: blue; }\n');
+    app.write(`${other}/package.json`, '{"name":"other","version":"1.0.0"}');
+    app.write(`${other}/other.css`, '.other { background: url(./other.png); }\n');
+    app.write(`${other}/other.png`, 'other');
+    symlinkSync(app.at(other), app.at(`${map}/other`), 'junction');
+    symlinkSync(app.at(`${map}/map`), app.at('node_modules/map'), 'junction');
+    const { manifest } = await from(app.root, () => build(page(app, "import 'map/map.css';\n")));
+    expect(app.text(manifest.routes['/'].css[0]!)).toContain(`.other{background:url(/_assets/${hashed('other.png', 'other')})}`);
+  });
+
+  it('come from a package above the application too, as in a repository of several', async () => {
+    const app = application();
+    app.write('apps/web/node_modules/map/map.css', '@import "other/other.css";\n.map { color: blue; }\n');
+    app.write('node_modules/other/other.css', '.other { background: url(./other.png); }\n');
+    app.write('node_modules/other/other.png', 'other');
+    const entry = app.write('apps/web/src/app.ts', "import 'map/map.css';\n");
+    const { manifest } = await from(app.at('apps/web'), () => build({ ...page(app, ''), entryPoints: [{ entry, outfile: 'app.js', ssr: false }] }));
+    expect(app.text(manifest.routes['/'].css[0]!)).toContain(`.other{background:url(/_assets/${hashed('other.png', 'other')})}`);
   });
 
   it('are no second copy of a font that fontDir copies, which an address has always reached by its name', async () => {

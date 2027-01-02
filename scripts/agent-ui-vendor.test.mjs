@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -41,6 +41,19 @@ test('a deleted file and an unlisted file are both reported', t => {
     'ag-ui/upstream/spec/1.0/extra.json is not in MANIFEST.sha256',
     'ag-ui: the license upstream/LICENSE is missing',
   ].sort());
+});
+
+test('a link is reported, beside the listed files and in the place of one', t => {
+  const root = copyOf(t, 'ag-ui');
+  // A junction is the one link that Windows makes without a right of its own.
+  symlinkSync(join(VENDOR_ROOT, 'ag-ui'), join(root, 'ag-ui/upstream/spec/1.0/linked'), 'junction');
+  const wanted = ['ag-ui/upstream/spec/1.0/linked is a link or another entry that is no file'];
+  if (process.platform !== 'win32') {
+    rmSync(join(root, 'ag-ui/upstream/LICENSE'));
+    symlinkSync(join(VENDOR_ROOT, 'ag-ui/upstream/LICENSE'), join(root, 'ag-ui/upstream/LICENSE'));
+    wanted.push('ag-ui/upstream/LICENSE is a link or another entry that is no file');
+  }
+  assert.deepEqual(verifySource('ag-ui', root).sort(), wanted.sort());
 });
 
 test('a file outside the included paths is reported even when the manifest lists it', t => {

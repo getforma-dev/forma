@@ -1,9 +1,12 @@
 // Image, Video and AudioPlayer of the Basic Catalog: what is asked for, and what a person sees, hears and keeps.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import type { Rig } from './pages/rig.js';
 import { heard, serve } from './support/basic.js';
 import { at, CDN, data, draw, expect, HERE, send, test, type Body } from './support/page.js';
 declare const rig: Rig;
+declare global { var filled: string[] }
 
 test.use({ media: `${HERE} ${CDN}` });
 
@@ -87,6 +90,107 @@ for (const component of ['Video', 'AudioPlayer']) test.describe(component, () =>
     await expect.poll(async () => (await player(page)).playing).toBe(true);
     await page.keyboard.press('Space');
     await expect.poll(async () => (await player(page)).playing).toBe(false);
+  });
+});
+
+// A person may have a film as large as the screen, and then it stands over the label: docs/design/agent-ui/SECURITY.md,
+// section 10. So what is held is that the label is there again after it, and that nothing else of a surface gets there.
+test.describe('the whole screen', () => {
+  /** Half a second of film, which the page makes itself. Chromium lets only a film with a picture fill the screen, and the two others a sound too. */
+  const film = async (page: Page): Promise<string> => {
+    const bytes = await page.evaluate(async () => {
+      const canvas = Object.assign(document.createElement('canvas'), { width: 320, height: 240 });
+      const pen = canvas.getContext('2d')!;
+      const recorder = new MediaRecorder(canvas.captureStream(20), { mimeType: 'video/webm' });
+      const parts: Blob[] = [];
+      recorder.ondataavailable = ({ data }) => parts.push(data);
+      const ended = new Promise(done => { recorder.onstop = done; });
+      recorder.start();
+      for (let at = 0; at < 10; at++) {
+        pen.fillStyle = at % 2 ? '#c00' : '#00c';
+        pen.fillRect(0, 0, 320, 240);
+        await new Promise(resolve => setTimeout(resolve, 50));
+      }
+      recorder.stop();
+      await ended;
+      return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+    });
+    await page.route(`${HERE}/film.webm`, route => route.fulfill({ contentType: 'video/webm', body: Buffer.from(bytes) }));
+    return 'film.webm';
+  };
+  /** Notes what fills the screen from here on, and that it has left. */
+  const note = (page: Page): Promise<void> => page.evaluate(() => {
+    globalThis.filled = [];
+    document.addEventListener('fullscreenchange', () => globalThis.filled.push(document.fullscreenElement?.localName ?? 'nothing'));
+  });
+  /** A press of a person that asks for what the button of the film does. */
+  const press = async (page: Page): Promise<void> => {
+    await page.evaluate(() => addEventListener('keydown', () => void document.querySelector('video')!.requestFullscreen(), { once: true }));
+    await page.keyboard.press('q');
+  };
+  /** The words of the label and where they are, if they are what a person sees there. */
+  const label = (page: Page) => page.evaluate(() => {
+    const label = document.querySelector('.a2ui-surface-label')!;
+    const { x, y, width, height } = label.getBoundingClientRect();
+    return document.elementFromPoint(x + width / 2, y + height / 2) === label && { words: label.textContent, place: [x, y, width, height] };
+  });
+
+  test('is for a film that a person asks it for, and after it the label stands where it was', async ({ page, browserName }) => {
+    await serve(page);
+    const url = browserName === 'chromium' ? await film(page) : 'a.wav';
+    await note(page);
+    await draw(page, column({ id: 't', component: 'Text', text: 'A film' }, { id: 'v', component: 'Video', url }));
+    await expect.poll(() => state(page, 'v')).toBe('ready');
+    const before = await label(page);
+    expect(before).toMatchObject({ words: 'Assistant' });
+    if (browserName === 'webkit') {
+      // WebKit without a window answers no double click, and its own buttons answer the keyboard: first the one that
+      // plays, and while the film plays the next one fills the screen. They show with the pointer on the film.
+      await page.locator('video').hover();
+      for (const key of ['Tab', 'Tab', 'Enter']) await page.keyboard.press(key);
+      await expect.poll(async () => (await player(page)).playing).toBe(true);
+      for (const key of ['Tab', 'Enter']) await page.keyboard.press(key);
+    } else await page.locator('video').dblclick({ position: { x: 160, y: 80 } });
+    await expect.poll(() => page.evaluate(() => globalThis.filled)).toEqual(['video']);
+    await page.evaluate(() => document.exitFullscreen());
+    await expect.poll(() => page.evaluate(() => globalThis.filled)).toEqual(['video', 'nothing']);
+    await expect.poll(() => label(page)).toEqual(before);
+  });
+
+  test('is for no film where the application says so, as the guide on security writes it', async ({ page, browserName }) => {
+    const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/agent-ui/security.md'), 'utf8');
+    const [, header = '', script = ''] = /```text\nPermissions-Policy: (.+)\n```[^`]+```ts\n(\/\/ no-fullscreen\.ts\n[^`]+)```/.exec(guide) ?? [];
+    await serve(page);
+    await note(page);
+    await draw(page, column({ id: 'v', component: 'Video', url: 'a.wav' }));
+    await page.evaluate(script);
+    await press(page);
+    await expect.poll(() => page.evaluate(() => globalThis.filled)).toEqual(['video', 'nothing']);
+    // The guide says who heeds the header. When another engine does, the guide has to say so.
+    await page.route(`${HERE}/none`, route => route.fulfill({ contentType: 'text/html', headers: { 'permissions-policy': header }, body: '<!doctype html><meta charset="utf-8">' }));
+    await page.goto(`${HERE}/none`);
+    expect(await page.evaluate(() => document.fullscreenEnabled)).toBe(browserName !== 'chromium');
+  });
+
+  test('is for nothing else of a surface, wherever a person presses', async ({ page }) => {
+    await serve(page);
+    await note(page);
+    const parts: Body[] = [
+      { id: 'text', component: 'Text', text: 'A film' }, { id: 'image', component: 'Image', url: 'a.svg', description: 'A cat' }, { id: 'icon', component: 'Icon', name: 'search' }, { id: 'sound', component: 'AudioPlayer', url: 'a.wav' },
+      { id: 'field', component: 'TextField', label: 'Name', value: at('/name') }, { id: 'box', component: 'CheckBox', label: 'Yes', value: at('/yes') }, { id: 'slider', component: 'Slider', label: 'How many', value: at('/many'), min: 0, max: 9 },
+    ];
+    await draw(page, column(...parts, { id: 'button', component: 'Button', child: 'words', action: { event: { name: 'go' } } }).concat({ id: 'words', component: 'Text', text: 'Go' }), { name: '', yes: false, many: 1 });
+    await expect.poll(() => state(page, 'sound')).toBe('ready');
+    const before = await label(page);
+    expect(before).toMatchObject({ words: 'Assistant' });
+    for (const id of [...parts.map(({ id }) => id as string), 'button']) {
+      await page.locator(`[data-a2ui-id=${id}]`).dblclick();
+      for (const key of ['f', 'Enter']) await page.keyboard.press(key);
+      expect(await label(page), id).toEqual(before);
+    }
+    // A moment for what would come late.
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => [document.fullscreenEnabled, globalThis.filled])).toEqual([true, []]);
   });
 });
 

@@ -28,4 +28,4 @@ are links into this repository. Nothing is wrong, and an application that instal
 
 The server prints the address it listens on, and `FORMA_PORT` picks the port. It answers 403 under any other name than this
 machine's own ([`origin.rs`](agent-ui/origin.rs)), so that no site can point its name here and read what is on the page. The second example is the same with
-`board` in both lines. [`e2e/agent-ui/examples.test.mjs`](../e2e/agent-ui/examples.test.mjs) holds both in Chromium.
+`board` in both lines. [`e2e/agent-ui/examples.test.mjs`](../e2e/agent-ui/examples.test.mjs) holds both in Chromium, Firefox and WebKit.

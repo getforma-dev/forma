@@ -33,12 +33,11 @@ function removeAt(root: unknown, path: string, lists: Set<unknown[]>): void {
  */
 function conform(place: number, name: string, value: unknown, maxDepth: number, warn: (code: string) => void): unknown {
   if (nestsDeeper(value, maxDepth)) throw new LimitError('maxJsonDepth', maxDepth);
-  let issues = check(AG_UI_SCHEMA, place, value);
   let kept: unknown;
   const removed = new Set<string>();
   const lists = new Set<unknown[]>();
   for (;;) {
-    const removals = issues.flatMap(({ path, kind, expected }) => {
+    const removals = check(AG_UI_SCHEMA, place, kept ?? value).flatMap(({ path, kind, expected }) => {
       const wasRemoved = removed.has(path);
       if (kind === 'variant' || (kind === 'missing' && wasRemoved)) return [parentOf(path)];
       // One allowed value is a constant of the definition. Several are a closed set, which may grow.
@@ -56,7 +55,6 @@ function conform(place: number, name: string, value: unknown, maxDepth: number, 
       removeAt(kept, path, lists);
       warn(`stripped:${name}${path}`);
     }
-    issues = check(AG_UI_SCHEMA, place, kept);
   }
   for (const list of lists) {
     let length = 0;

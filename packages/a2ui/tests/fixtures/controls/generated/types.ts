@@ -22,6 +22,23 @@ export type EntryComponent = {
   secret?: boolean;
 };
 
+/** A question with one line for its answer. */
+export type QuestionComponent = {
+  id: ComponentId;
+  /** The catalog ID for this component, overriding any surface-level default catalogId. */
+  '@catalogId'?: string;
+  '@accessibility'?: AccessibilityAttributes;
+  /** Optional component-level metadata for vendor extensions. */
+  '@metadata'?: Metadata;
+  /** A list of validation check rules to perform on the component. */
+  '@checks'?: Checks;
+  component: 'Question';
+  /** What is asked. */
+  question: DynamicString;
+  /** What was answered. */
+  answer?: DynamicString;
+};
+
 /** A number that a person can change. */
 export type AmountComponent = {
   id: ComponentId;
@@ -211,6 +228,24 @@ export interface EntryProps {
 export type EntryHandlers = Handlers<EntryProps, { label: string; value: string }, never>;
 export interface EntryDerive {
   length: (props: EntryProps, row: undefined, page: PageLocale) => number;
+}
+
+/** A question with one line for its answer. */
+export interface QuestionProps {
+  /** What is asked. */
+  question?: string;
+  /** What was answered. */
+  answer?: string;
+  /** Worked out from the others. */
+  needs: string;
+  invalid: boolean;
+  error: string;
+  hint: string;
+  domId: string;
+}
+export type QuestionHandlers = Handlers<QuestionProps, { question: string; answer: string }, never>;
+export interface QuestionDerive {
+  needs: (props: QuestionProps, row: undefined, page: PageLocale) => string;
 }
 
 /** A number that a person can change. */

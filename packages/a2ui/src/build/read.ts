@@ -4,7 +4,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CatalogError, type DeclaredCatalog, type Drawing, type JsonSchema, type Trace } from '../define.ts';
+import { CatalogError, type DeclaredCatalog, type Drawing, type InPage, type JsonSchema, type Trace } from '../define.ts';
 import { evaluate, isAbsent, names, ruleData, type Given, type GivenField, type RowsOf, type Source, type Worked } from './derive.ts';
 import { firstSentence, readModel, SchemaError, type Literal, type Model, type ObjectType, type Property, type RawSchema, type Type } from './model.ts';
 import { ANNOTATIONS, BASIC_COMPONENTS, CATALOG_FILE, COMPONENTS_SECTION, DOCUMENTS, FORMATS, NAMES, STANDS } from './standard.ts';
@@ -16,7 +16,7 @@ export interface Setting extends GivenField {
   /** The setting whose object form holds it: an icon's `svgPath` is inside `name`. */
   readonly inside?: string;
 }
-export interface Derived extends Worked { readonly target: string; /** The list whose rows have it. */ readonly list?: string; readonly name: string; /** Of an `inPage` value. */ readonly first?: string | number | boolean }
+export interface Derived extends Worked { readonly target: string; /** The list whose rows have it. */ readonly list?: string; readonly name: string; /** Of an `inPage` value. */ readonly first?: InPage['inPage'] }
 export interface ReadComponent {
   readonly name: string; readonly doc: string | undefined;
   readonly settings: readonly Setting[]; readonly derived: readonly Derived[]; readonly state: NonNullable<Drawing['state']>;
@@ -195,12 +195,12 @@ function readComponent(name: string, schema: RawSchema, notes: Drawing, model: M
       if (rows?.kind !== 'list' || rows.key === undefined || rows.item.kind !== 'object') return refuse(`derive["${target}"]: "${list}" is not a list of objects. There is ${names([...keyed].sort())}`, rule.at);
       const fields = new Map<string, Source>([
         ...rows.item.fields.map((field): [string, Source] => [field.name, { type: field.type, absent: isAbsent(field) }]),
-        ...derived.filter(each => each.list === list).map((each): [string, Source] => [each.name, each]),
+        ...derived.filter(each => each.list === list).map(({ name: known, type, absent }): [string, Source] => [known, { type, absent }]),
       ]);
       if (fields.has(own)) refuse(`derive["${target}"] is already a field of the row. Choose another name`, rule.at);
       row = { list, key: rows.key, fields, inRows };
     }
-    derived.push({ target, name: own, ...(row && { list: row.list }), ...('inPage' in rule && { first: rule.inPage }), ...evaluate(target, rule, sources, row, refuse) });
+    derived.push({ target, name: own, ...(row && { list: row.list }), ...('inPage' in rule && { first: rule.inPage }), ...evaluate(target, rule, sources, row, refuse, checks) });
   }
 
   const view = views(name);

@@ -13,6 +13,15 @@
       }
     }
   },
+  "Question": {
+    "derive": {
+      "needs": {
+        "inPage": {
+          "missing": "answer"
+        }
+      }
+    }
+  },
   "Amount": {
     "derive": {
       "given": {

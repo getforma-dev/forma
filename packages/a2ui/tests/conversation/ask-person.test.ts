@@ -507,10 +507,11 @@ describe('what stands beside the question and above the form after an answer, on
     ['403 THREAD_NOT_YOURS', () => refuse(403, 'THREAD_NOT_YOURS'), `This page is out of date.${reload}`, untaken, true],
     ['404', () => refuse(404), `That cannot be done from this page right now.${reload}`, untaken, true],
     ['a route that has moved and is not there', () => redirected(404), `That cannot be done from this page right now.${reload}`, untaken, true],
+    ['a redirect to the page of a sign-in', () => redirected(), 'You are signed out. Sign in to go on.', untaken, true],
     ['a sign-in that answers 403 where the request was sent on to', () => redirected(403), 'You are signed out. Sign in to go on.', untaken, true],
     ['408 BODY_TOO_SLOW', () => refuse(408, 'BODY_TOO_SLOW'), `The assistant did not get that. Try again.${reload}`, untaken, true],
     ['409 THREAD_BUSY', () => refuse(409, 'THREAD_BUSY'), 'The assistant is still answering. Try again in a moment.', untaken, true],
-    ['409 THREAD_CHANGED', () => refuse(409, 'THREAD_CHANGED'), 'The assistant is still answering. Try again in a moment.', untaken, true],
+    ['409 THREAD_CHANGED', () => refuse(409, 'THREAD_CHANGED'), `The assistant did not get that. Try again.${reload}`, untaken, true],
     ['422 A2UI_CATALOG_MISMATCH', () => refuse(422, 'A2UI_CATALOG_MISMATCH'), `This page is out of date.${reload}`, untaken, true],
     ['429 with a time', () => refuse(429, 'TOO_MANY_REQUESTS', { 'Retry-After': '30' }), 'Not right now. Try again in 30 seconds.', untaken, true],
     ['429 BUDGET_SPENT', () => refuse(429, 'BUDGET_SPENT'), 'No more can be asked for now.', untaken, true],
@@ -524,7 +525,6 @@ describe('what stands beside the question and above the form after an answer, on
     ['503 STORE_FAILED', () => refuse(503, 'STORE_FAILED'), `The connection was lost. ${look}${reload}`, unsure, true],
     ['503 with a time', () => refuse(503, undefined, { 'Retry-After': '30' }), `The connection was lost. ${look}${reload}`, unsure, true],
     ['500 STATE_UNREADABLE', () => refuse(500, 'STATE_UNREADABLE'), 'What was saved here cannot be read right now.', unsure, true],
-    ['a redirect to the page of a sign-in', () => redirected(), 'You are signed out. Sign in to go on.', unsure, true],
     ['an answer that is no stream', () => new Response('{}', { headers: { 'Content-Type': 'application/json' } }), `The connection was lost. ${look}${reload}`, unsure, true],
     ['a connection that was never made', () => () => { throw new TypeError('Failed to fetch'); }, `The connection was lost. ${look}${reload}`, unsure, true],
     ['a response that is cut before anything came', () => new Response('', { headers: { 'Content-Type': 'text/event-stream' } }), `The connection was lost. ${look}${reload}`, unsure, true],
@@ -618,8 +618,8 @@ describe('what stands beside the question and above the form after an answer, on
       expect(page.told.at(-1)?.kind).toBe('cut');
       online.mockReturnValue(true);
       dispatchEvent(new Event('online'));
-      // The network is back. What was said is of the answer, and as true as before.
-      expect([page.notice(), page.asked(), page.presses()]).toEqual([`The connection was lost. ${look}`, unsure, ['Approve', 'Decline']]);
+      // The network is back. What was said is of the answer, and as true as before, and now the page can be loaded again.
+      expect([page.notice(), page.asked(), page.presses()]).toEqual([`The connection was lost. ${look}${reload}`, unsure, ['Approve', 'Decline']]);
       page.talk.dispose();
     } finally {
       online.mockRestore();

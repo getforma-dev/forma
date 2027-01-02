@@ -5,7 +5,7 @@ import { createToolRegistry, selectMessages } from '../../../ag-ui/src/index.js'
 import { cut, message, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createBasicCatalog } from '../../src/basic.js';
 import { conversation, pageTools, showTalk, type Conversation, type ConversationOptions } from '../../src/conversation.js';
-import type { Fields } from '../bridge/support.js';
+import { whole, type Fields } from '../bridge/support.js';
 
 const basicCatalog = createBasicCatalog();
 const steps = (...events: Fields[]): ScriptStep[] => events as unknown as ScriptStep[];
@@ -108,6 +108,76 @@ describe('what was said', () => {
     const after = changesOf(again.said!);
     await again.talk.send({ replay: true });
     expect([again.agent.requests.length, after()]).toEqual([3, []]);
+  });
+
+  it('draws once for what comes at once, and a screen reader hears an answer whole that came whole', async () => {
+    const words = Array.from({ length: 200 }, (_, at) => `${at} `);
+    const { talk, said, lines } = page({}, whole(...words.map(delta => ({ type: 'TEXT_MESSAGE_CHUNK', messageId: 'm', role: 'assistant', delta }))));
+    const { store } = talk.client;
+    const drawn = vi.fn(store.conversation);
+    showTalk({ ...talk, client: { ...talk.client, store: { ...store, conversation: drawn } } }, { said });
+    expect(drawn).toHaveBeenCalledTimes(1);
+    let events = 0;
+    store.subscribe(() => { events++; });
+    const changes = changesOf(said!);
+    await talk.say('Count');
+    // Everything is there as soon as the answer is.
+    expect(lines()).toEqual(['li.user Count', `li.assistant ${words.join('')}`]);
+    expect(events).toBeGreaterThan(200);
+    expect(drawn.mock.calls.length).toBeLessThan(10);
+    // Two lines are made, each with its class and its text. No text changes after that, which would be read out again.
+    const line = ['+1 -0', 'attributes', '+1 -0'];
+    expect(changes()).toEqual([...line, ...line]);
+  });
+
+  it('is no news while the page opens: the list is a live region only after it was filled, and for every line after that', async () => {
+    vi.useFakeTimers();
+    try {
+      const { talk, said, form, field, lines } = page({ parts: PARTS.replace(' role="log"', ''), more: true }, thread({ id: 'u', role: 'user', content: 'Count' }, { id: 'a', role: 'assistant', content: 'One.' }), [], message('m', 'Two.'));
+      /** Each line that came, with what the list was by then. */
+      const came: [text: string, role: string | null][] = [];
+      const watch = new MutationObserver(records => { for (const { addedNodes } of records) for (const node of addedNodes) if (node instanceof HTMLLIElement) came.push([node.textContent!, said!.getAttribute('role')]); });
+      watch.observe(said!, { childList: true });
+      showTalk(talk, { said, form });
+      await vi.advanceTimersByTimeAsync(20);
+      await talk.opened;
+      expect([lines(), came]).toEqual([['li.user Count', 'li.assistant One.'], [['Count', null], ['One.', null]]]);
+      // A browser may tell of a change a moment after it, so the list stays silent for that long.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(said!.hasAttribute('role')).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(said!.getAttribute('role')).toBe('log');
+      field.value = 'And?';
+      send(form);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(came.slice(2)).toEqual([['And?', 'log'], ['Two.', 'log']]);
+
+      // Also where the page says something as soon as it has opened: that is a change, and the list stays silent over it.
+      const soon = page({ parts: PARTS.replace(' role="log"', ''), more: true }, thread({ id: 'u', role: 'user', content: 'Count' }), [], message('m', 'Two.'));
+      showTalk(soon.talk, { said: soon.said, working: soon.working });
+      void soon.talk.opened.then(() => soon.talk.say('And?'));
+      await vi.advanceTimersByTimeAsync(100);
+      expect([soon.lines().length, soon.said!.hasAttribute('role')]).toEqual([3, false]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(soon.said!.getAttribute('role')).toBe('log');
+
+      // A role that the page gave it stays.
+      const own = page({ parts: '<div id="said" role="feed"></div>' });
+      showTalk(own.talk, { said: own.said });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(own.said!.getAttribute('role')).toBe('feed');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('changes nothing after it was ended, also when a drawing was still to come', async () => {
+    const { talk, said, working, lines } = page({}, whole(...['One ', 'two ', 'three.'].map(delta => ({ type: 'TEXT_MESSAGE_CHUNK', messageId: 'm', role: 'assistant', delta }))));
+    const stop = showTalk(talk, { said, working });
+    const { store } = talk.client;
+    store.subscribe(() => { if (store.conversation().at(-1)?.content === 'One ') stop(); });
+    await talk.say('Count');
+    expect([lines(), working!.textContent]).toEqual([['li.user Count', 'li.assistant One '], '']);
   });
 
   it('follows a thread that loses lines and one whose words get shorter', async () => {

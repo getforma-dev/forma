@@ -100,6 +100,7 @@ at least one request to it, and up to three when what it draws has to be correct
 | [Security](security.md) | What can an agent not do to my page, and what does my server still have to do? |
 | [Testing](testing.md) | How do I test all of this without a model and without a key? |
 | [Troubleshooting](troubleshooting.md) | What does this code mean, and what do I do about it? |
+| [Other software](compatibility.md) | Can I use my renderer with this server, or this renderer with my agent? |
 | [A page without `conversation`](by-hand-page.md) | How do I build a page from the parts: a chat in words, a state of my own, A2UI that travels another way? |
 | [An agent without `Conversation`](by-hand-server.md) | How do I build an agent by hand, on the endpoint and the run, where a conversation does not fit? |
 

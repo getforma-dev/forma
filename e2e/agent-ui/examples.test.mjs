@@ -6,7 +6,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
-import { chromium } from '@playwright/test';
+import { OF_A_DEBUG_BUILD, TAB, startBrowser, typeDay } from './engine.mjs';
 import { BOARD_ANSWER, startModel } from './model-server.mjs';
 import { ROOT, answersToItsNames, run, serve, stopServers, targetDir, wideRow } from './starter.mjs';
 
@@ -31,8 +31,7 @@ before(async () => {
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build'], ROOT);
   for (const example of ['assistant', 'board']) printed[example] = run('sh', ['-c', '"$0" "$1" 2>&1', process.execPath, join(EXAMPLES, example, 'build.mjs')], ROOT);
   Object.assign(binaries, build());
-  const channel = process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(chromium.executablePath()) ? undefined : 'chrome');
-  browser = await chromium.launch({ channel });
+  browser = await startBrowser();
 });
 after(async () => {
   await browser?.close();
@@ -53,7 +52,7 @@ async function visitor(server, { scripts = true, name = `person-${visitors += 1}
     page.setDefaultTimeout(30_000);
     page.on('pageerror', error => problems.push(error.message));
     // A request that the server answers with "later" is in the console of a browser, and is no fault of the page.
-    page.on('console', message => { if (message.type() === 'error' && !/status of 409/.test(message.text())) problems.push(message.text()); });
+    page.on('console', message => { if (message.type() === 'error' && !/status of 409/.test(message.text()) && !OF_A_DEBUG_BUILD.test(message.text())) problems.push(message.text()); });
     /** The requests to the agent that have not ended. With a page end those that it made, and nothing says so. */
     const asked = new Set();
     page.on('request', request => { if (new URL(request.url()).pathname === '/agent') asked.add(request); });
@@ -302,21 +301,6 @@ const ONCE_MORE = `Only a day from 2027-01-11 to 2028-01-10 can be taken. ${PAUS
 const entered = tab => tab.page.evaluate(() => [document.querySelector('#question input[type="date"]').value, document.querySelector('#question label:has(:checked)').textContent]);
 /** The first line of the list, and what stands beside the gym. */
 const gym = async tab => (await tab.lines('plans')).filter((_, at) => at === 0 || at === 2);
-/**
- * Types a day into the field that has the focus, part by part in the order in which the field shows them. That is the
- * order of the language that the browser itself has, and the `locale` of a context does not change it.
- */
-async function typeDay(page, day) {
-  const session = await page.context().newCDPSession(page);
-  await session.send('DOM.enable');
-  const { nodes } = await session.send('DOM.getFlattenedDocument', { depth: -1, pierce: true });
-  await session.detach();
-  const order = nodes.flatMap(({ attributes = [] }) => /-webkit-datetime-edit-(year|month|day)-field/.exec(attributes.join(' '))?.[1] ?? []);
-  assert.deepEqual([...order].sort(), ['day', 'month', 'year']);
-  const [year, month, date] = day.split('-');
-  // After the last digit of a part the field goes on to the next one by itself.
-  await page.keyboard.type(order.map(part => ({ year, month, day: date })[part]).join(''));
-}
 
 test('the assistant: it pauses a subscription until a day that a form asks for, says at the field what is missing, asks once more for a day that it does not take, and the list and both sums leave the pause out', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant, NOW);
@@ -503,7 +487,7 @@ test('the assistant: a person pauses a subscription with the keyboard alone, and
   const { keyboard } = tab.page;
   /** What has the focus: its label for a screen reader, or its words, or what kind of field it is. */
   const at = () => tab.page.evaluate(() => { const { ariaLabel, textContent, type } = document.activeElement; return ariaLabel ?? (textContent || type); });
-  const go = async to => { for (let presses = 0; await at() !== to; presses += 1) { assert(presses < 12, `${to} was not reached, but ${await at()}`); await keyboard.press('Tab'); } };
+  const go = async to => { for (let presses = 0; await at() !== to; presses += 1) { assert(presses < 12, `${to} was not reached, but ${await at()}`); await keyboard.press(TAB); } };
   await tab.over();
   await go('Pause Gym');
   await keyboard.press('Enter');
@@ -517,7 +501,8 @@ test('the assistant: a person pauses a subscription with the keyboard alone, and
   assert.equal(await at(), 'date');
   await typeDay(tab.page, '2027-01-10');
   await go('radio');
-  await keyboard.press('ArrowDown');
+  // Up, from the last one that is picked at first: in WebKit the arrow down does not go on from there to the first.
+  await keyboard.press('ArrowUp');
   await go('Pause it');
   await keyboard.press('Space');
   await tab.asks(ONCE_MORE);
@@ -634,7 +619,7 @@ test('the assistant: a second screen is written piece by piece while the first s
     } else await tab.reload();
     await tab.heard(1);
     await tab.page.waitForFunction(() => document.querySelector('[data-a2ui-surface="year"]') === null);
-    await tab.says('#notice', 'The assistant did not finish its last answer. Ask again.');
+    await tab.says('#notice', 'An earlier answer was not finished. Ask again if you still need it.');
     assert.deepEqual([await tab.said(), await tab.lines('plans')], [['what does a year cost'], rows], leave);
     // The steps that were meant for the run that ended are taken by nobody: the next run has its own.
     await tab.say('what does a year cost');

@@ -1,10 +1,55 @@
 // The part of JSON Schema that a form can ask for. docs/design/agent-ui/ARCHITECTURE.md, D38, has the table. A schema is
 // the agent's data: it is read to a fixed depth, and one with anything else in it gives no form.
 //
-// Nothing is imported here but types: what this file uses of the page is handed over (renderer/forms-kit.ts).
+// Nothing is imported here but types: what this file uses of the page is handed over (renderer/forms-kit.ts). The
+// sentences of the forms are here, and not in the table of every other word of the package (renderer/messages.ts), so
+// that they come to a page with its first question.
 import type { Json } from '../engine/json.js';
 import type { Kit } from '../renderer/forms-kit.js';
-import type { MessageKey, Messages, Values } from '../renderer/messages.js';
+import type { MessageKey, Messages, QuestionKey, Values } from '../renderer/messages.js';
+
+/** The forms for the questions of an agent (`renderInterrupts`). `{label}` is what the application calls the agent's place. */
+export const QUESTIONS: Readonly<Record<QuestionKey, string>> = {
+  /** The name of the frame around one of several questions. That of a single one is `{label}` alone. */
+  question: '{label}: question {number} of {all}',
+  /** Stands above the questions, and then how it goes on. */
+  asked: '{label} is waiting for your answer.',
+  sending: 'Your answer is being sent.',
+  /** Until the run that took the answer has ended. */
+  sent: 'Your answer was sent.',
+  /** The server refused the request before any run: nothing was done with the answer. Why, and what to do, is said beside it. */
+  untaken: 'Your answer was not taken.',
+  /** Every other failure: a network that failed, an answer that broke off, a run that failed. The agent may have the answer, and may have acted on it. */
+  unsure: 'It is not certain that your answer arrived. Look at the page before you send it again.',
+  answered: 'This was answered already.',
+  /** Stands above a question whose answer the server left out, because it does not know the question any more. */
+  lost: 'This question is not open any more, so your answer did not count.',
+  /** Stands in place of the fields when the time is over. */
+  expired: 'The time to answer this is over.',
+  /** Stands with the message when the agent wants an answer that the form has no fields for. */
+  unseen: 'More was asked for than can be shown here. Your answer goes without it.',
+  /** Stands with a question that has its answer, while another one has none. `{answer}` is what the person pressed. */
+  kept: '{answer}: this is sent when every question has its answer.',
+  /** The buttons. `approve` says yes to a question without fields, and `send` sends what was entered. */
+  approve: 'Approve',
+  send: 'Send',
+  decline: 'Decline',
+  proceed: 'Continue without an answer',
+  change: 'Change',
+  optional: '{label} (optional)',
+  yes: 'Yes',
+  no: 'No',
+  /** Picks nothing, where nothing has to be picked. */
+  none: 'No answer',
+  /** What is wrong with an entry. */
+  needed: 'Please answer this.',
+  number: 'Please enter a number.',
+  whole: 'Please enter a whole number.',
+  shortest: 'Please enter at least {limit} characters.',
+  longest: 'Please enter at most {limit} characters.',
+  least: 'Please enter {limit} or more.',
+  most: 'Please enter {limit} or less.',
+};
 
 /** Properties of a schema, and options of one property. */
 const MAX_ENTRIES = 50;
@@ -97,7 +142,8 @@ const areDistinct = (items: readonly unknown[]): boolean => new Set(items).size 
  * The reader of a response schema: gives `formOf`, which makes the form for a schema, or undefined when something in it
  * is outside of the subset. The first four of the list are what it uses of the page.
  */
-export function schemaReader([isObject, isPrototypeKey, jsonEquals, questionWords]: Kit): (schema: unknown, messages: Messages | undefined) => Form | undefined {
+export function schemaReader([isObject, isPrototypeKey, jsonEquals, formWords]: Kit): (schema: unknown, messages: Messages | undefined) => Form | undefined {
+  const questionWords = formWords(QUESTIONS);
   function keep(schema: unknown, type: string, more: readonly string[] = KEYWORDS[type] ?? []): asserts schema is Schema {
     need(isObject(schema) && Object.keys(schema).every(key => NOTES.includes(key) || more.includes(key)));
   }

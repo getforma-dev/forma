@@ -511,7 +511,12 @@ impl<'a> Drawing<'a> {
             };
             let (error, hint) = (first(true), first(false));
             props.insert("invalid".to_owned(), Value::from(error.is_some()));
-            props.insert("error".to_owned(), Value::from(error.unwrap_or_default()));
+            let error = error.unwrap_or_default();
+            for (name, setting) in &compiled.missing {
+                let says = is_empty(props.get(setting)).then_some(error.as_str());
+                props.insert(name.clone(), Value::from(says.unwrap_or_default()));
+            }
+            props.insert("error".to_owned(), Value::from(error));
             props.insert("hint".to_owned(), Value::from(hint.unwrap_or_default()));
         }
         if self.is_spent() {
@@ -711,6 +716,17 @@ impl<'a> Drawing<'a> {
             )
         });
         Ok(rows.collect())
+    }
+}
+
+/// Whether a setting holds nothing: no text, no entry, not ticked, or no value at all. 0 is a number. `holds` of
+/// `packages/a2ui/src/renderer/compiled.ts`.
+fn is_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null | Value::Bool(false)) => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(Value::Array(entries)) => entries.is_empty(),
+        Some(_) => false,
     }
 }
 

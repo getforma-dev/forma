@@ -40,6 +40,35 @@
         }
       ]
     },
+    "Question": {
+      "type": "object",
+      "description": "A question with one line for its answer.",
+      "allOf": [
+        {
+          "$ref": "common_types.json#/$defs/Checkable"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "component": {
+              "const": "Question"
+            },
+            "question": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "What is asked."
+            },
+            "answer": {
+              "$ref": "common_types.json#/$defs/DynamicString",
+              "description": "What was answered. Bind it: typing writes it."
+            }
+          },
+          "required": [
+            "component",
+            "question"
+          ]
+        }
+      ]
+    },
     "Amount": {
       "type": "object",
       "description": "A number that a person can change.",
@@ -553,6 +582,9 @@
       "oneOf": [
         {
           "$ref": "#/components/Entry"
+        },
+        {
+          "$ref": "#/components/Question"
         },
         {
           "$ref": "#/components/Amount"

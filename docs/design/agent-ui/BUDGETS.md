@@ -19,14 +19,14 @@ This page has every budget once, and the main limits on what may come in. `node 
 <!-- bytes: node scripts/agent-ui-budgets.mjs --write -->
 | What a page loads, gzip | Budget | Today | Held by |
 | --- | --- | --- | --- |
-| Both packages with every component | 68,500 B | 64,550 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/approvals` adds to that | 4,950 B | 4,948 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/adopt` adds to that | 2,100 B | 1,922 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui/conversation` adds to that, without `showTalk` | 5,150 B | 5,132 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui-data` adds to that | 3,500 B | 3,307 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `showTalk` adds to a page with `conversation` and `tellPerson` | under 450 B | 428 B | `packages/a2ui/tests/conversation/size.test.ts` > "a page that does not name showTalk has nothing of it, and one that does stays under its line" |
+| Both packages with every component | 68,500 B | 64,654 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/approvals` adds to that | 5,000 B | 4,958 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/adopt` adds to that | 2,100 B | 1,939 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui/conversation` adds to that, without `showTalk` | 4,960 B | 4,928 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui-data` adds to that | 3,500 B | 3,338 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `showTalk` adds to a page with `conversation` and `tellPerson` | under 450 B | 437 B | `packages/a2ui/tests/conversation/size.test.ts` > "a page that does not name showTalk has nothing of it, and one that does stays under its line" |
 | A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()` | 9,900 B | 9,898 B | `packages/ag-ui/tests/size.test.ts` > "text(), steps() and activities() together stay under the line of the byte plan" |
-| What the tools and a registry add to a page with `text()`, `activities()`, `snapshots()` and `interrupts()`, before the first call of a tool | 1,300 B | 1,226 B | `packages/ag-ui/tests/size.test.ts` > "what a page with tools and a registry carries from the start stays under its line" |
+| What the tools and a registry add to a page with `text()`, `activities()`, `snapshots()` and `interrupts()`, before the first call of a tool | 1,300 B | 1,225 B | `packages/ag-ui/tests/size.test.ts` > "what a page with tools and a registry carries from the start stays under its line" |
 | Each of the 17 entries by itself, raw, gzip and brotli | Its line in `scripts/agent-ui-size.json` | The same line | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 <!-- end -->
 
@@ -41,9 +41,9 @@ Minified, for production, without `@getforma/core` and `alien-signals`. The byte
 <!-- route: node scripts/agent-ui-budgets.mjs --write -->
 | A route with an assistant, gzip | Warning above | The build stops above | Today | Held by |
 | --- | --- | --- | --- | --- |
-| Code of the agent UI | 68,157 B | 68,500 B | 66,544 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
-| Forma's own code | No warning | 31,000 B | 24,337 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
-| All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,101 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
+| Code of the agent UI | 68,157 B | 68,500 B | 66,905 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
+| Forma's own code | No warning | 31,000 B | 24,338 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
+| All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,477 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
 <!-- end -->
 
 "Today" is the route of the example in `e2e/agent-ui/served-page`: a list that a server draws, with an assistant. A route without agent UI code has other limits, which did not change for this.
@@ -137,6 +137,7 @@ These do not say what our code costs. They bound what an agent, a person or an a
 | The log of a surface on the page, in messages. After that the page asks for a whole paint | 200 | `packages/a2ui/src/bridge/index.ts`, `MAX_MESSAGES` | `packages/a2ui/tests/bridge/activities.test.ts` > "names a surface with up to 200 messages in its activity, and after that asks for a new start" |
 | The same log, in JSON values | 50,000 | `packages/a2ui/src/bridge/index.ts`, `MAX_VALUES` | `packages/a2ui/tests/bridge/activities.test.ts` > "names a surface with up to 50,000 values in its activity, so that a change of as many still fits" |
 | The log of a surface on the server, in messages with changes | 256 | `crates/forma-a2ui/src/agui.rs`, `MAX_CHANGES` | `crates/forma-a2ui/tests/agui.rs` > "the_log_of_a_surface_stays_under_its_bound_after_10_000_changes" |
+| The same log, as the one event that gives it to a page that is loaded again | 1,047,552 B | `crates/forma-a2ui/src/agui.rs`, `MAX_KEPT` | `crates/forma-a2ui/tests/agui.rs` > "a_change_goes_out_only_while_the_thread_can_keep_the_activity_with_it" |
 | A thread: messages that the server keeps | 200 | `crates/forma-ag-ui/src/store.rs`, `KEPT_MESSAGES` | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_keeps_a_bounded_history" |
 | A thread: what these messages take | 4,194,304 B | `crates/forma-ag-ui/src/store.rs`, `KEPT_BYTES` | `crates/forma-ag-ui/tests/thread_store.rs` > "a_thread_keeps_a_bounded_history" |
 | A request | 2,097,152 B | `crates/forma-ag-ui/src/limits.rs`, `body_bytes` | `crates/forma-ag-ui/tests/limits.rs` > "a_body_one_byte_over_the_cap_gets_413_and_no_stream" |

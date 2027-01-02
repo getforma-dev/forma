@@ -9,7 +9,7 @@ function Home() {
       <div data-forma-place="board"></div>
       <section class="talk" aria-label="Conversation">
         <p>Press a heading to sort by it, or ask for the busiest, the empty or the full stations.</p>
-        <ol id="said" role="log" aria-label="What was said"></ol>
+        <ol id="said" aria-label="What was said"></ol>
         <div id="answer"></div>
         <p id="notice" role="status"></p>
         <p id="working" role="status"></p>

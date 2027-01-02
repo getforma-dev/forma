@@ -2,7 +2,7 @@
   "version": 2,
   "writer": "3.2.0",
   "app": "shop",
-  "build": "dc7d186b23fbfdee",
+  "build": "f860d7f18fc3dbf1",
   "aliases": {
     "orders.ir": "orders.d14a1f7f.ir"
   },
@@ -221,7 +221,9 @@
               "inPage": ""
             },
             "quiet": {
-              "inPage": ""
+              "inPage": {
+                "missing": "value"
+              }
             }
           }
         },
@@ -240,7 +242,9 @@
               "inPage": ""
             },
             "quiet": {
-              "inPage": ""
+              "inPage": {
+                "missing": "value"
+              }
             }
           }
         },
@@ -263,7 +267,9 @@
               "inPage": ""
             },
             "quiet": {
-              "inPage": ""
+              "inPage": {
+                "missing": "value"
+              }
             },
             "group": {
               "inPage": ""
@@ -324,7 +330,9 @@
               "inPage": ""
             },
             "quiet": {
-              "inPage": ""
+              "inPage": {
+                "missing": "value"
+              }
             },
             "step": {
               "inPage": "any"
@@ -381,7 +389,9 @@
               "inPage": ""
             },
             "quiet": {
-              "inPage": ""
+              "inPage": {
+                "missing": "value"
+              }
             }
           }
         }

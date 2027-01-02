@@ -71,7 +71,7 @@ use forma_a2ui::conversation::{
 };
 use forma_a2ui::typed::{path, Accessibility, Event};
 use forma_a2ui::{Catalog, Problem, Surface};
-use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+use forma_ag_ui::types::Interrupt;
 use forma_server::{PageHandle, PageResponse, RenderCtx};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -137,7 +137,7 @@ impl Conversation for Packer {
         // the run which took its answer sends it again, and `answered` says whether that run did its work.
         if let Some(answer) = turn.answers().into_iter().next().cloned() {
             let is_new = turn.state.answered != answer.interrupt.id;
-            if is_new && answer.entry.status == ResumeEntryStatus::Resolved {
+            if is_new && answer.is_yes() {
                 turn.state.things.clear();
             }
             turn.state.answered = answer.interrupt.id;
@@ -474,7 +474,15 @@ async fn the_agent_asks_before_it_empties_the_list_and_only_a_yes_does_it() {
     let server = Server::start(Packer);
     let mut tab = server.tab("packing").await;
     tab.run(tab.saying("Socks")).await.unwrap();
-    for (answer, left) in [(Status::Cancelled, 1), (Status::Resolved, 0)] {
+    // The no of our page, the no of another client, something that says neither, and the yes.
+    let no = json!({ "approved": false });
+    let neither = json!({ "note": "later" });
+    for (answer, payload, left) in [
+        (Status::Cancelled, None, 1),
+        (Status::Resolved, Some(&no), 1),
+        (Status::Resolved, Some(&neither), 1),
+        (Status::Resolved, None, 0),
+    ] {
         let events = tab.run(tab.pressing("packing", "empty")).await.unwrap();
         assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_FINISHED"));
         let [question] = tab.questions() else { panic!("one question: {:?}", tab.questions()) };
@@ -483,8 +491,8 @@ async fn the_agent_asks_before_it_empties_the_list_and_only_a_yes_does_it() {
         tab.run(tab.saying("Map")).await.unwrap();
         assert_eq!(tab.questions().len(), 1);
         assert_eq!(shown(&tab).0, ["Socks"], "nothing is done before the answer");
-        tab.run(tab.answering(&answer, None)).await.unwrap();
-        assert_eq!(shown(&tab).0.len(), left);
+        tab.run(tab.answering(&answer, payload)).await.unwrap();
+        assert_eq!(shown(&tab).0.len(), left, "{answer:?} {payload:?}");
         assert!(tab.questions().is_empty());
     }
 }

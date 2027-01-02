@@ -918,9 +918,9 @@ BUILD-808: Server functions ("use server") were removed. Move this operation to 
 
 ### BUILD-809 — Package or renderer compatibility cannot be satisfied
 
-**Why.** The installed compiler or resolved forma-server does not accept this writer, or the nearest Cargo.lock cannot establish one unambiguous renderer version.
+**Why.** The installed compiler or resolved forma-server does not accept this writer, or the nearest Cargo.lock cannot establish one unambiguous renderer version. Or a package that `catalogs` names is not installed, has no `./views.json`, or names a file there that is not its own or not of its kind.
 
-**Fix.** Use one compatible package set, upgrade the renderer first within its major, and fix the nearest Cargo.lock before rebuilding.
+**Fix.** Use one compatible package set, upgrade the renderer first within its major, and fix the nearest Cargo.lock before rebuilding. For a catalog, install a release of the package that has it, or take it out of `catalogs`.
 
 **Build result.** Error: publication is refused.
 

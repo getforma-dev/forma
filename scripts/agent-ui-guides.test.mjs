@@ -11,8 +11,10 @@ import test from 'node:test';
 import ts from 'typescript';
 import { FOLDER, HELD_BY, ROOT, blocksOf, brokenLink, fileOf, guide, guides, headingsOf, linksOf, proseOf, scriptsOf, sectionOf, slugOf } from './agent-ui-guides.mjs';
 
+/** A guide whose codes do not lead to troubleshooting.md, for a test that looks for a sentence around one. */
+const withoutLinks = text => text.replaceAll(/\[(`[^`\n]+`)\]\(troubleshooting\.md#[^)]+\)/g, '$1');
 /** The guides of the plan, in the order of the index. One that is not written yet stands there without a link. */
-const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'by-hand-page', 'by-hand-server'];
+const PLANNED = ['quickstart', 'conversation', 'screens', 'components', 'tables', 'models', 'questions', 'first-response', 'look', 'security', 'testing', 'troubleshooting', 'compatibility', 'by-hand-page', 'by-hand-server'];
 /** The blocks that no test runs, each with the reason that its fence gives. A new one is a decision: add it here. */
 const NOT_RUN = [
   ['components.md', 'the file is written by the build script of an application'],
@@ -242,7 +244,7 @@ test('the sentence that the guide gives for each outcome, and whether a button s
   try {
     /** The sentence, and whether the button is there that loads the page again. */
     const reads = (outcome, words) => { element.written = []; tellPerson(element, words)(outcome); return [element.written[0] ?? '', element.written.length > 1]; };
-    const text = guide('conversation.md');
+    const text = withoutLinks(guide('conversation.md'));
     const table = text.split('## What became of it')[1].split('\n## ')[0];
     const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, without a (network|status)|, with a status from (\d+) to (\d+))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
     assert.equal(rows.length, table.match(/^\| `\w+`/gm).length, 'every row is read');
@@ -294,7 +296,7 @@ test('the sentence that the guide gives for each outcome, and whether a button s
     const sentence = table.split(/\n\n/).find(each => /Once a tool/.test(each))?.replaceAll(/\s+/g, ' ') ?? '';
     for (const words of ['nobody is told to try again', '(questions.md#what-a-person-is-told-after-a-tool)']) assert(sentence.includes(words), `conversation.md: ${words}`);
     assert(!/exception|Nothing in an outcome says|afterTool/.test(table), 'conversation.md has no exception for the tools of a page, and says the rule once');
-    const toldAfter = sectionOf(guide('questions.md'), 'what-a-person-is-told-after-a-tool').trimEnd().replaceAll(/[ \t]*\n(?!\n|\|)/g, ' ');
+    const toldAfter = withoutLinks(sectionOf(guide('questions.md'), 'what-a-person-is-told-after-a-tool')).trimEnd().replaceAll(/[ \t]*\n(?!\n|\|)/g, ' ');
     for (const words of ['the outcome is that of the request which carried its results', '`outcome.afterTool`', 'with the code `TOOL_ROUNDS`, and no `outcome.result`', 'to try again']) assert(toldAfter.includes(words), `questions.md: ${words}`);
     assert.equal({ 8: 'eight' }[most], /stopped after (\w+) rounds/.exec(toldAfter)[1], 'questions.md');
     // Its table has two rows: the outcomes whose sentence is replaced, with that sentence, and what holds all the same.
@@ -495,7 +497,7 @@ test('troubleshooting.md has one row for every code that the packages and the cr
   /** The rows by their code: what stands in backticks in the first cell of a row, and the cells after it. */
   const rows = new Map();
   for (const line of text.split('\n')) {
-    const [, code, rest] = /^\| `([^`]+)` \| (.*) \|$/.exec(line) ?? [];
+    const [, code, rest] = /^\| \[?`([^`]+)`(?:\]\([^)]+\))? \| (.*) \|$/.exec(line) ?? [];
     if (!code) continue;
     assert(!rows.has(code), `${code} has two rows`);
     rows.set(code, rest.split(' | '));
@@ -537,7 +539,7 @@ test('troubleshooting.md has one row for every code that the packages and the cr
   const explained = new Map();
   const tables = read('packages/a2ui/src/inspector/explain.ts').split(/^const /m).slice(1).map(table => [/^\w+/.exec(table)[0], table]);
   for (const [name, table] of tables) {
-    if (!['REPORTS', 'FAILURES', 'SERVER', 'READER', 'WARNINGS'].includes(name)) continue;
+    if (!['REPORTS', 'FAILURES', 'SERVER', 'PRESSES', 'READER', 'WARNINGS'].includes(name)) continue;
     for (const [, quoted, plain, words] of table.matchAll(/^ {2}(?:'([\w-]+)'|(\w+)): '((?:[^'\\]|\\.)*)',$/gm)) explained.set(quoted ?? plain, words.replaceAll("\\'", "'"));
   }
   assert(explained.size >= 80, `${explained.size} sentences of the inspector were read`);
@@ -560,8 +562,57 @@ test('troubleshooting.md has one row for every code that the packages and the cr
   assert.deepEqual([...rows.keys()].filter(code => !codes.has(code)), [], 'a row has a code that no source says any more');
   assert.deepEqual([...codes].filter(code => !rows.has(code)), [], 'a code has no row');
   assert(rows.size >= 100, `${rows.size} rows`);
+  // A code that stops a build has its explanation elsewhere, and its row leads there.
+  const first = text.split('## When you build\n')[1].split('\n## ')[0].split('\n').filter(line => /^\| \[?`/.test(line));
+  assert(first.length >= 10, `${first.length} rows`);
+  for (const line of first) {
+    const [, code, file, heading] = /^\| \[`([^`]+)`\]\(([^)#]+)#([^)]+)\) \| /.exec(line) ?? assert.fail(`no link: ${line}`);
+    assert.equal(file, code.startsWith('BUILD-') ? '../../packages/compiler/docs/subset.md' : '../DIAGNOSTICS.md', code);
+    assert(heading.startsWith(`${code.toLowerCase()}-`), `${code} leads to #${heading}`);
+  }
+  // The catalogue speaks of a page. Its advice at BUILD-615 stops the build of a view, which e2e/agent-ui/guides.test.mjs
+  // holds, so the words under the table say which of the two counts, and where every other code is.
+  const under = text.split('## When you build\n')[1].split('\n## ')[0].split('\n\n').slice(1).join(' ').replaceAll('\n', ' ');
+  assert.match(read('packages/compiler/docs/subset.md').split('\n### BUILD-615 ')[1].split('\n### ')[0], /\*\*Fix\.\*\* Compare explicitly/);
+  assert(under.includes('Where it gives other advice than the row here, as at `BUILD-615`, follow the row'), under);
+  for (const link of ['../../packages/build/README.md#the-codes-that-a-build-stops-or-warns-with', '../../packages/compiler/docs/subset.md#diagnostic-catalogue']) assert(under.includes(`](${link})`), link);
+  assert.doesNotMatch(under, /message that the build prints/, 'five of the sections have no message');
   // And each row says what to do, or what it means, in a sentence.
   for (const [code, cells] of rows) for (const cell of cells.slice(cells.length === 3 ? 1 : 0)) assert(cell.trim().length > 3, `${code} has an empty cell`);
+});
+
+/** The codes that a guide names under a heading without one link there to the section of troubleshooting.md that explains them. */
+function unexplained(text) {
+  const where = new Map();
+  let section;
+  const headings = new Map(headingsOf(guide('troubleshooting.md')).map(({ line, slug }) => [line, slug]));
+  for (const [at, line] of guide('troubleshooting.md').split('\n').entries()) {
+    section = headings.get(at + 1) ?? section;
+    // A code is in capitals. The kinds of a failure and the warnings are plain words, and a guide may use those.
+    const [, code] = /^\| \[?`([A-Z][A-Z0-9]*(?:[_-][A-Z0-9]+)+)`/.exec(line) ?? [];
+    if (code) where.set(code, section);
+  }
+  assert(where.size >= 80, `${where.size} codes`);
+  const lines = text.split('\n');
+  for (const { line, code } of blocksOf(text)) lines.fill('', line - 1, line + code.split('\n').length);
+  const starts = [0, ...headingsOf(text).map(({ line }) => line - 1), lines.length];
+  return starts.slice(1).flatMap((end, at) => {
+    const part = lines.slice(starts[at], end).join('\n');
+    const named = new Set([...part.matchAll(/`([^`\n]+)`/g)].map(([, code]) => code).filter(code => where.has(code)));
+    return [...named].filter(code => !part.includes(`[\`${code}\`](troubleshooting.md#${where.get(code)})`)).map(code => `${lines[starts[at]]}: ${code}`);
+  });
+}
+
+test('a guide that names a code leads, under the same heading, to where troubleshooting.md explains it', () => {
+  for (const [name, text] of guides()) {
+    if (name === 'troubleshooting.md') continue;
+    assert.deepEqual(unexplained(text), [], name);
+  }
+  // Red: no link, a link to another section, and one that stands under another heading. A block needs none.
+  const link = '[`THREAD_BUSY`](troubleshooting.md#not-now)';
+  assert.deepEqual(unexplained(`# A\n\n${link}, and \`THREAD_BUSY\` again\n\n\`\`\`text\n\`NO_OWNER\`\n\`\`\`\n`), []);
+  assert.deepEqual(unexplained(`# A\n\n${link}\n\n## B\n\n\`THREAD_BUSY\`\n`), ['## B: THREAD_BUSY']);
+  assert.deepEqual(unexplained('# A\n\n[`NO_OWNER`](troubleshooting.md#not-now)\n'), ['# A: NO_OWNER']);
 });
 
 test('what the quickstart says of how long a person waits is what the recordings hold', () => {
@@ -656,18 +707,18 @@ test('the sentences that the guides on models, on questions and on security quot
       ['questions.md', { kind: 'asked' }],
       ['questions.md', { kind: 'failed', status: 409, code: 'INTERRUPT_ANSWERED' }],
       ['security.md', { kind: 'failed', status: 429, code: 'BUDGET_SPENT' }],
-      // A sign-in that has ended: its 401, its page after a redirect, and a redirect to another origin, which the browser refuses.
+      // A sign-in that has ended: its 401, its page after a redirect, and a redirect to another origin, which the browser does not follow.
       ['security.md', { kind: 'failed', status: 401 }],
       ['security.md', { kind: 'failed', status: 200, code: 'REDIRECTED' }],
-      ['security.md', { kind: 'failed' }],
+      ['security.md', { kind: 'failed', code: 'REDIRECTED' }],
     ];
     for (const [name, outcome] of told) {
       const sentence = reads(outcome);
       assert(sentence.length > 10 && flat(name).includes(`\`${sentence}\``), `${name} quotes what a person reads after ${JSON.stringify(outcome)}: ${sentence}`);
     }
-    // And after the last of them no button stands, as the row says: it would lead a person to their sign-in.
-    tellPerson(element)({ kind: 'failed' });
-    assert(element.written.length === 1 && flat('security.md').includes('So no button stands there either, and the person has to load the page themselves |'));
+    // And after the last of them no button stands, as the row says: what the person typed would be gone.
+    tellPerson(element)({ kind: 'failed', code: 'REDIRECTED' });
+    assert(element.written.length === 1 && flat('security.md').includes('No button stands beside the sentence: loading the page again may lead to your sign-in, but what was typed would be gone |'));
     // The line of Axum that the guide on security gives for a route that answers 401 is the one that its module runs.
     const [, line] = /Answer 401 on that route, as `Staff` does: `([^`]+)`/.exec(flat('security.md'));
     assert(read('crates/forma-a2ui/tests/guides/security.rs').includes(line) && line.includes('StatusCode::UNAUTHORIZED'), line);
@@ -791,6 +842,11 @@ test('the guide on components: what it says of the types, of the text for a mode
   // A setting without its sentence does not compile, and the build refuses it too.
   says('Without the sentence the build stops');
   assert.match(after('catalog.ts', "target: [number, 'What is needed. More than 0.'],", 'target: [number],'), /catalog\.ts:\d+: .*not assignable/);
+  // The hint under a field: the two lines are those of a component that the build takes, that a server draws and that a page takes over.
+  for (const [file, line] of [['catalog.ts', "derive: { needs: inPage(missing('answer')) },"], ['Question.tsx', "export const derive: QuestionDerive = { needs: ({ answer, error }) => (answer ? '' : error) };"]]) {
+    says(`\`${line}\``);
+    assert(read(`packages/a2ui/tests/fixtures/controls/${file}`).includes(line), `${file} has: ${line}`);
+  }
   // A handler writes what is bound, and raises what is declared.
   says("`set('label', ...)` is right, and `set('target', ...)` and `raise('take')` are mistakes");
   const click = "if ((event.target as Element).closest('button')) raise('give', 'once');";

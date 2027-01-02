@@ -14,7 +14,7 @@ const SOURCE = resolve(import.meta.dirname, '../../src');
 const ENTRY = JSON.stringify(`${SOURCE}/conversation.ts`);
 /** What only the forms have: a class, and a rule of their subset. */
 const FORMS = ['a2ui-questions-text', 'uniqueItems'];
-/** A word of the forms. It stands in the table of every word of the package (renderer/messages.ts), so it comes with the list that the forms are handed. */
+/** A word of the forms. It stands in their own file (approvals/response-schema.ts), so it comes with them. */
 const WORD = 'Continue without an answer';
 
 const read = async (names: string): Promise<{ first: string; all: string }> => {
@@ -57,10 +57,10 @@ it('a production page has a number for whatever keeps it from holding a conversa
   expect(all).toContain('conversation: ${');
 });
 
-it('a page that names askPerson loads the forms later, and first only the words that every word of the package stands with', async () => {
+it('a page that names askPerson loads the forms later, and their words with them', async () => {
   const { first, all } = await read('conversation, tellPerson, askPerson');
-  expect([...FORMS, WORD].filter(mark => first.includes(mark))).toEqual([WORD]);
-  expect(FORMS.filter(mark => all.includes(mark))).toEqual(FORMS);
+  expect([...FORMS, WORD].filter(mark => first.includes(mark))).toEqual([]);
+  expect([...FORMS, WORD].filter(mark => all.includes(mark))).toEqual([...FORMS, WORD]);
 });
 
 it('the forms are all of their file, and the page that loads them later is still one file: the two share none', async () => {

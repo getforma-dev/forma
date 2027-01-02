@@ -2,7 +2,7 @@
 import type { ComponentTable } from './catalog.js';
 import { pointerTo, type Reference } from './check.js';
 import { indexOf, memberOf } from './data-model.js';
-import { A2uiError, type ReportCode } from './errors.js';
+import { A2uiError, NO_ROW, type ReportCode } from './errors.js';
 import { asKey, isObject, type Json } from './json.js';
 import { MAX_LIST_INDEX, MAX_NESTING, MAX_NODES, MAX_WARNINGS, TREE_WORK, type Work } from './limits.js';
 import { dataPath, type DataPath } from './pointer.js';
@@ -87,7 +87,7 @@ const lengthFor = (segment: string): number => (indexOf(segment) <= MAX_LIST_IND
 // The sentences hold the words that upstream's cases look for.
 const NO_ROOT = `Missing root component: no component has the id '${ROOT}'.`;
 const tooDeep = (id: string): string => `Global recursion limit exceeded: the components nest too deep at '${id}'.`;
-const noRow = (id: string): string => `@index function can only be evaluated inside a collection template iteration scope. Component '${id}' can be reached outside one.`;
+const noRow = (id: string): string => `${NO_ROW} Component '${id}' can be reached outside one.`;
 const unreachable = (id: string): string => `Component '${id}' is not reachable from '${ROOT}'.`;
 const dangling = (id: string, references: readonly Reference[]): string => `Dangling reference: component '${id}' references non-existent component ${
   references.slice(0, 10).map(({ componentId, way }) => `'${componentId}' in field '${way.map((key, index) => (typeof key === 'number' ? `[${key}]` : index === 0 ? key : `.${key}`)).join('')}'`).join(', ')}.`;

@@ -33,6 +33,13 @@ Entry {
   secret?: boolean  // Hides what is typed.
 }
 
+// A question with one line for its answer.
+Question {
+  "@checks"?: CheckRule[]  // A list of validation check rules to perform on the component.
+  question: DynamicString  // What is asked.
+  answer?: DynamicString  // What was answered. Bind it: typing writes it.
+}
+
 // A number that a person can change.
 Amount {
   label: DynamicString  // What to enter.

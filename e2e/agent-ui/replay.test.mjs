@@ -15,7 +15,7 @@ after(() => server?.stop());
 const openPage = options => openListPage({ server, isTalking: true, ...options });
 /** The same address opened anew: nothing is left of the page but its thread and its visitor. */
 const again = (page, options) => openPage({ threadId: page.threadId, visitor: page.visitor, ...options });
-const yes = ({ id: interruptId }) => ({ interruptId, status: 'resolved', payload: true });
+const yes = ({ id: interruptId }) => ({ interruptId, status: 'resolved' });
 const no = ({ id: interruptId }) => ({ interruptId, status: 'cancelled' });
 const answer = (page, how) => page.run({}, resume(page.store, page.asked().map(how)));
 const FINISHED = { status: 'finished' };

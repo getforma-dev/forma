@@ -254,18 +254,38 @@ how far something is: a screen reader says it as a progress bar with the name of
 | `when('unit', { euros: 5, hours: 1 })` | One value for each value of a setting | The page and the server. So `step` is in the first HTML |
 | `keyIn('selected')` | For each row of a list, whether the setting holds its key. Its name has the list in it, as in `'rows.current'` | The page and the server |
 | `inPage(0)` | What a function of yours returns, which the view's file exports under `derive` | The page alone |
+| `inPage(missing('amount'))` | The same, for the hint under a field of your own: [below](#the-hint-under-a-field-of-your-own) | The page. Until it runs, the server has written what a rule of the agent says, if `amount` is empty |
 
 Take a rule where one fits. A function is for what no rule can say, such as a sum or a text in the language of the
-page. The server does not run it, and writes the value in the brackets of `inPage`. So the bar is empty in the first
-HTML until the script of the page has run.
+page. The server does not run it, and writes the value in the brackets of `inPage`, but for `missing`. So the bar is
+empty in the first HTML until the script of the page has run.
 
 The view itself works nothing out. The server draws it too, and runs no script of yours, so a view reads settings and no
-more: `hidden={() => !props.give}` stops the build with `BUILD-610`. What is worked out is a rule or a function of
-`derive`, and what is there or not is a `createShow`. A `createShow` takes an action or a yes or no. So for a text that
-may be missing, such as a setting `thanks`, work the yes or no out: `thanked: inPage(false)` under `derive`,
-`thanked: ({ thanks }) => !!thanks` in the view, and `createShow(() => props.thanked, ...)`. With `() => props.thanks`
-in its place the build stops with `BUILD-615`. Such a text is not in the first HTML, as nothing is that `inPage` works
-out.
+more: `hidden={() => !props.give}` stops the build with [`BUILD-610`](troubleshooting.md#when-you-build). What is worked
+out is a rule or a function of `derive`, and what is there or not is a `createShow`. A `createShow` takes an action or a
+yes or no. So for a text that may be missing, such as a setting `thanks`, work the yes or no out:
+`thanked: inPage(false)` under `derive`, `thanked: ({ thanks }) => !!thanks` in the view, and
+`createShow(() => props.thanked, ...)`. With `() => props.thanks` in its place the build stops with
+[`BUILD-615`](troubleshooting.md#when-you-build). Such a text is not in the first HTML, as nothing is that `inPage`
+works out, but for `missing`.
+
+### The hint under a field of your own
+
+With `checks: true` beside its `props`, a component takes rules from the agent, as the fields of the Basic Catalog do.
+Its view then has `props.error`: the sentence of the first rule that fails, or an empty text. Take a component
+`Question` with a setting `answer` and a hint `needs`. The hint is one line in each file:
+
+| File | Line |
+|---|---|
+| `catalog.ts`, with `missing` from `@getforma/a2ui/define` | `derive: { needs: inPage(missing('answer')) },` |
+| `Question.tsx` | `export const derive: QuestionDerive = { needs: ({ answer, error }) => (answer ? '' : error) };` |
+
+In the first HTML `needs` is the same as `error` while `answer` holds nothing: no value, `""`, `false` or an empty
+list. 0 is a number. While it holds something, `needs` is empty until the script runs. Every rule counts that the
+server can work out, such as `required` or `email`. Your function has to give the same sentence for an empty field
+that nobody was in, as this one does for a text. For a list ask for its length, because an empty one counts as
+something in JavaScript: `({ picked, error }) => (picked?.length ? '' : error)`. Otherwise the line changes when the
+page takes over.
 
 ## A list in a view
 
@@ -315,9 +335,11 @@ the first HTML. When an agent leaves `gifts` out, the list is empty.
 Read the fields of a row in functions too, as in `{() => gift.amount}`. They then follow the data when the agent
 changes it, and the row itself stays.
 
-These stop the build with `BUILD-610`: a list that is no function, as in `createList(props.gifts, ...)`, a `createList`
-without the field that tells two rows apart, and `props.gifts.map(...)`. A key that is no field of the row, as in
-`gift => gift.id + gift.name`, stops it with `BUILD-612`, and a row that is not one element with `BUILD-613`.
+These stop the build with [`BUILD-610`](troubleshooting.md#when-you-build): a list that is no function, as in
+`createList(props.gifts, ...)`, a `createList` without the field that tells two rows apart, and `props.gifts.map(...)`.
+A key that is no field of the row, as in `gift => gift.id + gift.name`, stops it with
+[`BUILD-612`](troubleshooting.md#when-you-build), and a row that is not one element with
+[`BUILD-613`](troubleshooting.md#when-you-build).
 
 ### A row that looks different
 
@@ -509,11 +531,12 @@ an older page may refuse what a server with the newer document sends
 
 After a release with `v2`, a tab that was opened before still has the page of `v1`. It names its catalogs in every
 request, so the server sees that the page has another version of the club's catalog than it draws with. It refuses
-each request of that page with `A2UI_CATALOG_MISMATCH`: a sentence, a press, an answer to a question, and what a page
-asks for when it opens. `reply` is not called, and nothing of the thread changes. The person reads
-`This page is out of date.`, with the button that loads the page again, and what they typed is still in its field.
-Then they have the page of `v2`, with the thread as it was. Your log has `A2UI_CATALOG_MISMATCH`, with the version
-that the page has and the id that the server draws with.
+each request of that page with
+[`A2UI_CATALOG_MISMATCH`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read): a sentence, a
+press, an answer to a question, and what a page asks for when it opens. `reply` is not called, and nothing of the thread
+changes. The person reads `This page is out of date.`, with the button that loads the page again, and what they typed is
+still in its field. Then they have the page of `v2`, with the thread as it was. Your log has `A2UI_CATALOG_MISMATCH`,
+with the version that the page has and the id that the server draws with.
 
 A page that has no catalog at all in common with the server is refused in the same way, and its person reads the
 same. A page that names no version of the club's catalog is not refused: it may be a page of yours that was built

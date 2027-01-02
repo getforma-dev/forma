@@ -58,14 +58,14 @@ test that proves it.
 | Run script, or put an element of its own on the page | A string of an agent becomes a text node. The packages have no place that reads HTML, and no `eval`. A `Text` reads a small part of Markdown: paragraphs, headings, lists, emphasis and code. No attribute comes from the text, a link is its words, and a picture is its description |
 | Draw a component that you did not build | A page draws only from the catalogs that it was built with. A component, a setting or a function outside of them refuses the whole message, on the server before it is sent and on the page again |
 | Leave half a change on the page | A message is applied whole or not at all. So a button never keeps its old words with a new action |
-| Look like your application | No message carries style: colours and fonts are your stylesheet's. Each surface stands in a frame of the page with your label, which a surface cannot change, cover or remove. A dialog stays inside of that frame |
+| Look like your application | No message carries style: colours and fonts are your stylesheet's. Each surface stands in a frame of the page with your label, which a surface cannot change, cover or remove. A dialog stays inside of that frame. A film is the one exception, and only when the person asks for it: [below](#what-can-happen-all-the-same) |
 | Send the person to an address that runs something | An address is `http:` or `https:` with a host, and for a link also a plain `mailto:` or `tel:`. Anything else is refused and not repaired. A page is left only by a press of the person, into a new window that has no handle on yours |
 | Load a picture from a host that you did not name | Pictures, sound and films come from the origins on your list, which is your own origin at first. So drawing a screen sends no request to anybody else |
 | Flood the page, or the server | Every size has a bound: an event, a response, how deep something nests, how many rows a list draws. Going over ends the run or refuses the message, before memory grows |
 | Read or change what the server remembers | In a conversation the state is the server's. No page gets it, and a state that a page sends is not read |
-| Reach the thread of somebody else | The id of a thread holds a digest over its owner, which the server works out again from the sign-in of whoever asks. Another person's id is refused with `THREAD_NOT_YOURS` |
-| Ask from another site | The agent's route takes a `POST` of JSON from your own origin. A request from elsewhere is refused with `CROSS_SITE` before its body is read, and no answer has a header that lets another site read it |
-| Press what was not offered | The server takes a press only for a name that it offered on that surface of that thread, with a context of the offered shape. Anything else is `PRESS_REFUSED` |
+| Reach the thread of somebody else | The id of a thread holds a digest over its owner, which the server works out again from the sign-in of whoever asks. Another person's id is refused with [`THREAD_NOT_YOURS`](troubleshooting.md#who-asks-and-from-where) |
+| Ask from another site | The agent's route takes a `POST` of JSON from your own origin. A request from elsewhere is refused with [`CROSS_SITE`](troubleshooting.md#who-asks-and-from-where) before its body is read, and no answer has a header that lets another site read it |
+| Press what was not offered | The server takes a press only for a name that it offered on that surface of that thread, with a context of the offered shape. Anything else is [`PRESS_REFUSED`](troubleshooting.md#what-the-page-says-of-a-request) |
 | Say that a person agreed | Nothing in an answer of an agent can mark a question as answered or a tool as allowed. An answer counts once, for the question that it was given to, and the server does what it kept with that question |
 | Put words into the mouth of the system | The history comes from your store. Of the messages of a request only what the person said now is taken, and what a person typed never becomes an instruction to a model |
 | Show a key or a path in an error | A page gets a code and a fixed sentence. The words of an error go to `failed`, and so to your log |
@@ -81,6 +81,7 @@ test that proves it.
 | **An instruction in the data**, as in the note above | Nothing detects that reliably, so nothing here claims to. The model kit keeps such text out of the system role, and the rows above bound what a model can cause when it follows one |
 | **A press that carries data out.** A link may have what is on the screen in its address, and a press opens it | The page can see each address first, and refuse it: `onOpenUrl`, below |
 | **A picture on your own origin is fetched**, with the cookies of the person | Have no `GET` that changes anything. The list of origins can be made narrower, or empty |
+| **A film on the whole screen.** With the browser's own control a person makes a film as large as the screen. It stands over your label until they leave, and may show what it likes. Nothing can be typed there, and nothing but a film gets there | Name only hosts whose films you trust. An application that wants none on the whole screen [says so](#a-film-on-the-whole-screen) |
 | **Markdown in a value that a third person wrote.** A customer named `# Paid` is drawn as a heading | Put a `\` before the signs of such a value, or draw it with a `Text` that reads no Markdown, as the desk does: `plain` in its `Options` and `plainText` in its page, both below |
 
 ## What is yours
@@ -106,15 +107,23 @@ impl Owner for Staff {
 }
 ```
 
+The key is the id of an account, and never a session token or the value of a cookie that signs somebody in. The id of a
+thread is made of a digest of it, and that id stands in the page and in your log.
+
 `Staff` also implements `FromRequestParts` of Axum, which is your sign-in: a request without a session is answered
 as it answers, before anything of the agent runs. The page hears its status, as in `failed` with 401, and sends the
-person to your sign-in from `tell`. After a 401, and after a redirect to a page of your own origin, `tellPerson` says
-`You are signed out. Sign in to go on.`, and what the person typed is still in the field. Serve the page and the
-agent's route over TLS, as the rest of your application.
+person to your sign-in from `tell`. After a 401, and after a redirect to a page, on your own origin or
+another, `tellPerson` says `You are signed out. Sign in to go on.`, and what the person typed is still in the field.
+Serve the page and the agent's route over TLS, as the rest of your application.
 
 | A sign-in that answers the agent's route with | What the person reads | Do this |
 |---|---|---|
-| A redirect to another origin, as to a sign-in of its own host | `The assistant did not get that. Try again.` A browser refuses such a redirect to a script, and no page can tell it from a network that failed. So no button stands there either, and the person has to load the page themselves | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` |
+| A redirect to another origin, as to a sign-in of its own host | `You are signed out. Sign in to go on.` To a script a browser refuses such a redirect as if the network had failed, and nothing arrives at the other origin. So the page asks the route once more, without what the person typed and without following, and hears that it redirects. No button stands beside the sentence: loading the page again may lead to your sign-in, but what was typed would be gone | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` Then the page asks once. The same if the person reads `The assistant did not get that. Try again.` here: then a `fetch` of your own or a service worker [handles the redirect itself](troubleshooting.md#who-asks-and-from-where) |
+
+After a request that got no answer your log has a second one to the agent's route, a POST without a body, and a limit
+on requests counts it. It starts no run: `forma-ag-ui` answers it with 400, and an agent of your own has to refuse a
+request without a body too. The request with the person's words goes out once. A 307 or a 308 on your own origin brings
+it to the new address. After a 301, a 302 or a 303 the browser asks there with a GET.
 
 ### Whose thread, and for how long
 
@@ -204,13 +213,13 @@ impl RunBudget for Ledger {
 }
 ```
 
-`Ledger` is yours, over your own counts or prices. When it says no, no run starts, the page gets `BUDGET_SPENT`, and
-the person reads `No more can be asked for now.` A page that is loaded takes nothing: it asks no model, and a person
-who has nothing left still has their screen. The ledger is asked at the moment when a run is about to start, so a
-request that is refused before that takes nothing either: a thread of somebody else, a page of another release, a state
-that cannot be read. A press or a sentence that it allowed has taken one however the run ends, also when the thread
-could not be saved in that moment and no run started. What it really cost is known where it does the work. The limits
-and the ledger are set with the rest of the `Setup`:
+`Ledger` is yours, over your own counts or prices. When it says no, no run starts, the page gets
+[`BUDGET_SPENT`](troubleshooting.md#not-now), and the person reads `No more can be asked for now.` A page that is loaded
+takes nothing: it asks no model, and a person who has nothing left still has their screen. The ledger is asked at the
+moment when a run is about to start, so a request that is refused before that takes nothing either: a thread of somebody
+else, a page of another release, a state that cannot be read. A press or a sentence that it allowed has taken one
+however the run ends, also when the thread could not be saved in that moment and no run started. What it really cost is
+known where it does the work. The limits and the ledger are set with the rest of the `Setup`:
 
 ```rust
 /// What a server in the open sets beside the usual: its own origin, what one person may ask, who is asked before a
@@ -240,9 +249,15 @@ fn in_the_open(setup: Setup<'_>, ledger: Ledger) -> Setup<'_> {
 | Runs on one thread | 1, always |
 | The body of a request | 2 MiB |
 
-The limits count in the memory of one process. Behind several servers, limit at your proxy too, and let the ledger
-ask a counter that they share. The server does not bound how long a run takes, and a page gives up after five
-minutes, as [A lost connection](conversation.md#a-lost-connection) says: put a time limit around a call that can hang.
+**Every limit counts by the key of the owner.** So one fixed key for all visitors is one person to every limit, and a
+few open answers refuse everybody else. A new owner for each visitor who sends no cookie is no limit at all: whoever
+sends none is somebody new each time. The proxy has to count those, by their address.
+
+A response counts as an open run until the page has read it to its end, also when the run is over, because until then
+the server holds it. So a page that reads has its place back at once. The limits count in the memory of one process.
+Behind several servers, limit at your proxy too, and let the ledger ask a counter that they share. The server does not
+bound how long a run takes, and a page gives up after five minutes, as
+[A lost connection](conversation.md#a-lost-connection) says: put a time limit around a call that can hang.
 
 ### The origin, and the policy of the page
 
@@ -253,6 +268,33 @@ Whether a request comes from your own site is judged by what the browser says of
 `Origin` against its `Host` and against this origin. So a proxy that changes the `Host` header needs nothing more.
 Write the origin as a browser writes `location.origin`, with no path and no slash at the end. Anything else stops the
 server before it listens, with an error that says what to write.
+
+The crates do not know which host names are yours, and answer under any. A name of somebody else that leads to your
+server would be an origin of its own to a browser, and its page could ask here. It has no cookie of yours, so a sign-in
+by cookie holds it off. Where a person is known by less, as in a tool on your own machine or behind a network that you
+trust, answer only to your own names. The starter does it, and so does this, as a layer around all routes:
+
+```rust
+/// The names under which people reach this server, from your configuration.
+const NAMES: &[&str] = &["desk.example"];
+
+/// Answers a request for one of `NAMES`, and no other.
+async fn known_host(request: Request, next: Next) -> Response {
+    let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()?.parse::<Authority>().ok());
+    // In HTTP/2 the name is in the address.
+    let host = host.or_else(|| request.uri().authority().cloned());
+    match host {
+        Some(host) if NAMES.contains(&host.host()) => next.run(request).await,
+        _ => StatusCode::FORBIDDEN.into_response(),
+    }
+}
+
+fn at_its_names(routes: Router) -> Router {
+    routes.layer(from_fn(known_host))
+}
+```
+
+Behind a proxy that changes the `Host` header, the name is the one that the proxy sends.
 
 A page of `forma-server` is sent with a content security policy: scripts by a nonce, connections to your own origin
 alone, no inline script, and Trusted Types. The packages run under it unchanged, and it is the second line behind
@@ -274,7 +316,9 @@ no word that a person said. What you log yourself is yours to keep clean: no pro
 A picture, a sound or a film of a surface is loaded when two lists name its origin: `media_origins` above, which the
 page has as `mediaOrigins`, and the `img-src` and `media-src` of the page's policy, which a route widens with
 `PolicyExtensions` of `forma-server`. An address on no list draws nothing. Sound and film need `media-src` also for
-files of your own origin.
+files of your own origin. An entry of `mediaOrigins` may end in a path, and then counts for what is below it. `%2f`
+and `%5c` in an address separate nothing there, so a host that reads one as a slash may serve another folder: give such
+files a host of their own.
 
 A link opens only on a press, and the page can see it first:
 
@@ -309,13 +353,33 @@ a quote as the start of another field, such as a file to add. Whoever writes the
 in both as `%25` and an `&` as `%26`, as in `mailto:desk@shop.example?subject=50%25 off for Tom %26 Ann`. With the
 bare sign in its place the press opens nothing, or a text that says something else.
 
+### A film on the whole screen
+
+A film may fill the screen, because there are people who need the larger picture. An application that wants none says
+so twice. Chrome, Edge and the other browsers made of Chromium heed a header of the page, beside what the page sends
+under that name already:
+
+```text
+Permissions-Policy: fullscreen=()
+```
+
+Firefox and WebKit, the engine of Safari, ignored it when we tried them. There the page sends a film back as soon as it
+fills the screen:
+
+```ts
+// no-fullscreen.ts
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) void document.exitFullscreen();
+});
+```
+
 ## Tools and questions
 
 | | The rule | Yours |
 |---|---|---|
 | A tool of the page with side effects | Runs only after the person said yes to that call, in a control of the page. Nothing that an agent sends can say yes | The control. It has to look like your application, and show what the tool gets |
 | The result of a tool | Taken once, for a call that the server made on that thread, if it passes your check | The check, and to treat the result as what a page sent |
-| A question | Shown as it was written, with buttons of the page. The server does what it kept with the question | To ask before what cannot be undone, and to read a payload as any input |
+| A question | Shown as it was written, with buttons of the page. The server does what it kept with the question | To ask before what cannot be undone, and to do it after `answer.is_yes()`, which says whether the person agreed. The status does not: a page that is not ours may send its no as an answer too. And to read a payload as any input |
 | The record | One line for each question, answer and tool, with no text of any | Where it goes, and for how long |
 
 [The guide on questions](questions.md) has each of them with its code.
@@ -327,13 +391,16 @@ Before somebody from outside signs in:
 - `type Owner` is your real sign-in, and the page and the agent's route are served over TLS.
 - The handler of the page decides whether this person may see the thread that it names.
 - The threads are in a store that outlives the server, expire, and can be deleted for one person.
+- The key of an owner is the id of an account, and no session token.
 - `origin` is your public origin, from your configuration, as a browser writes it.
+- The server, or the proxy in front of it, answers only to your own host names, as `known_host` above does, or the
+  sign-in is one that another name cannot carry, such as a cookie.
 - Every press in `reply` is checked twice: may this person do it to this record, and is the thing still there. Ids
   come from the context, and amounts from your records. What a person typed has a bound: a length, a range.
 - Your records say whether something is done, and not the state of a thread. They are marked in one step, before the
   work begins.
 - Work that costs or changes something runs on a task of its own and logs its own errors, and a payment has a key.
-- What cannot be undone is asked first.
+- What cannot be undone is asked first. It is done after `answer.is_yes()`, and never because a question was answered.
 - The endpoint has limits that fit your people, and a budget if a request costs money.
 - A call that can hang has a time limit, and work of more than five minutes has a task of its own,
   whose result goes [into your records](conversation.md#a-lost-connection).

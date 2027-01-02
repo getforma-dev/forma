@@ -9,7 +9,7 @@ const ACTIVITIES: EventFamily<DocumentSizes> = {
   types: ['ACTIVITY_SNAPSHOT', 'ACTIVITY_DELTA'],
   init: () => new WeakMap(),
   reduce(event, { state: sizes, conversation, limits, warn }) {
-    if (event.type !== 'ACTIVITY_SNAPSHOT' && event.type !== 'ACTIVITY_DELTA') return;
+    if (!('activityType' in event)) return;
     const { messageId: id, activityType, subagentRunId } = event;
     const known = conversation.get(id);
     if (known ? known.role !== 'activity' : event.type === 'ACTIVITY_DELTA') return warn(`not-an-activity:${id}`);

@@ -37,8 +37,8 @@ export function isRestated(event: AgUiEvent): boolean {
 }
 
 /** The A2UI messages in an activity's content. Undefined when it has none, which a status has not. */
-export function messagesIn(content: Content): readonly unknown[] | undefined {
-  const messages = content[OPERATIONS];
+export function messagesIn(content: Content | undefined): readonly unknown[] | undefined {
+  const messages = content?.[OPERATIONS];
   return Array.isArray(messages) ? messages : undefined;
 }
 
@@ -59,33 +59,35 @@ export const carriesCalls = (event: AgUiEvent): boolean => event.type === 'CUSTO
 /** What the next request says for A2UI. */
 export interface Outgoing {
   readonly action: UserAction | undefined;
-  /** The surface that is still what the server painted. */
-  readonly surfaceId: string | undefined;
+  /** The surfaces that are still what the server painted. `shows` is of the first one. */
+  readonly surfaces: readonly string[];
   readonly shows: unknown;
   readonly paint: boolean;
   readonly replay: boolean;
   readonly messages: readonly RendererToAgentMessage[];
   readonly capabilities: RendererCapabilities;
   readonly data: RendererDataModel | undefined;
+  /** 3.3: the surfaces whose data is that of the document, and what a person entered since. */
+  readonly fromDocument: readonly string[];
   /** The page's preferred one. */
   readonly catalog: Catalog | undefined;
 }
 
 /** 3.2, 3.3 and 4. */
-export function writeRequest({ action, surfaceId, shows, paint, replay, messages, capabilities, data, catalog }: Outgoing): Pick<RunAgentInput, 'forwardedProps' | 'context'> {
+export function writeRequest({ action, surfaces: [surfaceId, ...others], shows, paint, replay, messages, capabilities, data, fromDocument, catalog }: Outgoing): Pick<RunAgentInput, 'forwardedProps' | 'context'> {
   const version = 1;
   return {
     forwardedProps: {
       ...(action && { a2uiAction: { userAction: action } }),
       forma: {
-        ...(surfaceId !== undefined && { surface: { version, surfaceId, ...(shows !== undefined && { shows }) } }),
+        ...(surfaceId !== undefined && { surface: { version, surfaceId, shows, ...(others.length > 0 && { others }) } }),
         ...(paint && { paint: { version } }),
         ...(replay && { replay: { version } }),
         a2ui: {
           version,
           ...(messages.length > 0 && { messages }),
           a2uiRendererCapabilities: capabilities,
-          ...(data && { a2uiRendererDataModel: data }),
+          ...(data && { a2uiRendererDataModel: data, ...(fromDocument[0] && { fromDocument }) }),
         },
       },
     },

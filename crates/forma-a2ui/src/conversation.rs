@@ -64,11 +64,13 @@ mod press;
 #[cfg(feature = "agent")]
 pub(crate) mod reads;
 
+use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
+use std::hash::BuildHasher;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::uri::Authority;
@@ -85,7 +87,7 @@ use ring::digest::{digest, SHA256};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::action::{ActionError, DecodedAction};
 use crate::agui::{allow_surfaces, is_too_large, Asks, PageRequest, PageSurfaces, ACTIVITY};
@@ -104,11 +106,14 @@ use crate::validate::Validator;
 /// [`Turn::refuse`] names. Its value is `{"version": 1, "code": "..."}`. The page tells the person.
 pub const REFUSED: &str = "forma.conversation.refused";
 
-/// The name of the custom event that says that this run took away a surface that an earlier run began to write and never
-/// ended, because nothing on it could be used, and did not write it anew. Its value is
-/// `{"version": 1, "surfaces": ["..."]}`, and it comes once, at the end of the run. What this run was asked for was done all
-/// the same. The page tells the person, unless the surface is there by then: the agent may call a tool of the page first,
-/// and write it in the run after.
+/// The name of the custom event that says that an earlier run never came to its end, as when its page was loaded again.
+/// Its value is `{"version": 1, "surfaces": ["..."], "messages": ["..."]}`. `surfaces` are those that it began to write:
+/// this run took them away, because nothing on them could be used, and did not write them anew. `messages` are the ids of
+/// what it had said so far, which stands there as it is. They are named only to a page that has them, or is sent them in
+/// this run, and wait for one otherwise. Where there is none there is no such member. The event
+/// comes once, at the end of the run: that of a page that opens, or the next one. What this run was asked for was done
+/// all the same. The page tells the person, unless its own run is the one that broke off, which they know, or there are
+/// only surfaces and each is there by then: the agent may call a tool of the page first, and write it in the run after.
 pub const NOT_FINISHED: &str = "forma.conversation.not_finished";
 
 /// The name under which a thread keeps the ids of the surfaces that its screen made last, for a run or for a
@@ -118,10 +123,53 @@ const SCREEN: &str = "forma.conversation.screen";
 /// The name under which a thread keeps the name that the application gave it: its id has a digest for a name with
 /// anything but letters, digits, `-` and `_`.
 const NAME: &str = "forma.conversation.name";
+/// Under this a thread keeps that the page of its last run did not get all that the thread has: it had missed a run, and
+/// this one could not show the screen, as when a surface was too large. The page names the run all the same, because it
+/// came to its end, so its next request is painted in full.
+const BEHIND: &str = "forma.conversation.behind";
+/// The ids of messages that broke off, of which nobody was told yet: no run that came to its end since was of a page
+/// that shows them.
+const UNTOLD: &str = "forma.conversation.untold";
 
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
 /// not yield, so it runs where such work may run, and a few at a time.
 const DRAWN_AT_ONCE: usize = 4;
+
+/// How long a page waits for its turn to be drawn, each time that it is: twice at the most. Then it
+/// leaves without its surfaces, and its script asks for them.
+const DRAWING_WAIT: Duration = Duration::from_secs(1);
+
+/// Who is drawn for, a few at a time and one person once: however many pages somebody loads, the others have their turn.
+struct Drawings {
+    all: Arc<Semaphore>,
+    /// One place for each owner, found by a hash that nobody outside can work out. Two owners share one now and then.
+    of_owner: Vec<Arc<Semaphore>>,
+    hasher: RandomState,
+}
+
+impl Drawings {
+    fn new() -> Self {
+        let places = (0..64).map(|_| Arc::new(Semaphore::new(1)));
+        Self {
+            all: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
+            of_owner: places.collect(),
+            hasher: RandomState::new(),
+        }
+    }
+
+    /// A turn for this owner, until both are dropped. `None` when none came in [`DRAWING_WAIT`].
+    async fn turn(&self, owner_key: &str) -> Option<[OwnedSemaphorePermit; 2]> {
+        let place = usize::try_from(self.hasher.hash_one(owner_key) % 64).ok()?;
+        let (own, all) = (self.of_owner.get(place)?.clone(), Arc::clone(&self.all));
+        let turn = async {
+            Some([
+                own.acquire_owned().await.ok()?,
+                all.acquire_owned().await.ok()?,
+            ])
+        };
+        tokio::time::timeout(DRAWING_WAIT, turn).await.ok()?
+    }
+}
 
 /// What only the application knows of a conversation. The two types and the three functions have no default, so
 /// nothing is decided for the application: an implementation without one of them does not compile.
@@ -237,6 +285,10 @@ impl fmt::Debug for Failure<'_> {
 /// `THREAD_NOT_YOURS`. A page stays open when somebody else signs in on the same browser, and what is pressed there
 /// would otherwise be done to the thread of the new person. Nothing is kept for it, so an id is the same after a
 /// restart, and a person has as many threads as the application has names: `"shopping"`, or `"list-42"`.
+///
+/// **An id is public.** It is in the page, in each request and in the log, and it gives nobody the thread. But it is a
+/// digest of the owner's key with no secret in it, so whoever has it can check a guess of the key. So the key is the id
+/// of an account, and never a session token: see [`Owner::owner_key`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadId(String);
 
@@ -292,11 +344,18 @@ fn hex(bytes: &[u8]) -> String {
 ///
 /// A surface returns its data when it is built with `Surface::send_data_model`, and is named here by its own id. Of
 /// any other there is nothing here.
+///
+/// A page whose thread has not come yet has the fields of its document, which the screen wrote with nothing entered. Where
+/// somebody had entered something before, and the person has not touched the field since, this has what the thread has of
+/// it. A press brings what stood on the page.
+///
+/// For a page that asks for nothing but the screen, as one does that was just opened, `showing.entered` has only what
+/// somebody entered. So a field that the screen fills in first, such as from a row of a database, has the row of now.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entered {
     data: BTreeMap<String, BTreeMap<String, Value>>,
-    /// The surfaces of which the agent set something that was not shown yet.
-    set: BTreeSet<String>,
+    /// What the agent set and was not shown yet: the members, by surface.
+    set: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Entered {
@@ -316,9 +375,20 @@ impl Entered {
     /// Sets a member of the data of a surface, for the next [`Turn::show`]. For a surface that the screen does not
     /// make, or that does not return its data, [`Conversation::failed`] hears `NOT_ENTERED`.
     pub fn set(&mut self, surface_id: &str, name: &str, value: Value) {
-        self.set.insert(surface_id.to_owned());
+        let set = self.set.entry(surface_id.to_owned()).or_default();
+        set.insert(name.to_owned());
         let surface = self.data.entry(surface_id.to_owned()).or_default();
         surface.insert(name.to_owned(), value);
+    }
+
+    /// Forgets what was entered into a surface, for the next [`Turn::show`]: call it when you have saved that elsewhere,
+    /// such as in a row of a database. The screen then fills its fields from there.
+    ///
+    /// What is entered and not forgotten stays with the thread, and goes before the row in every page that is loaded later,
+    /// also when somebody else has changed the row by then.
+    pub fn forget(&mut self, surface_id: &str) {
+        self.data.remove(surface_id);
+        self.set.remove(surface_id);
     }
 }
 
@@ -463,6 +533,8 @@ pub struct Turn<'a, C: Conversation> {
     /// Those that an earlier run began and this one took away, until this one writes them to their end: see
     /// [`NOT_FINISHED`].
     unfinished: Vec<String>,
+    /// Whether the page lacks a part of what the thread has, until `show` has brought it all: see [`BEHIND`].
+    is_behind: bool,
     /// Whether `show` was called, and whether it worked.
     has_tried: bool,
     has_shown: bool,
@@ -525,7 +597,8 @@ impl<C: Conversation> Turn<'_, C> {
 
     /// The answers to what the agent asked, in the order in which it asked: those that the thread waited for, and
     /// those of an earlier run that the page sends again, because it did not hear of that run. Each comes with the
-    /// question as this server kept it. Take what to do from there, and only the decision from the entry.
+    /// question as this server kept it. Take what to do from there, and only the decision from the entry: an answer is
+    /// not yet a yes, and [`is_yes`](Answer::is_yes) says whether it is one.
     ///
     /// **An answer is taken when its run begins**, also when that run fails before it showed anything: the thread
     /// asks the question no more, and the server cannot know what the run had done by then. So an answer that is to
@@ -595,12 +668,17 @@ impl<C: Conversation> Turn<'_, C> {
         let before = self.surfaces.clone();
         let mut updates = Vec::new();
         for (_, surface) in &screen.0 {
+            // Only the first time: after that the page has what this run sent. The thread takes it with the update.
+            let returned = match self.has_shown {
+                false => self.surfaces.note_returned(&mut self.page, surface.id()),
+                true => None,
+            };
             let old = match self.sent.get(surface.id()) {
                 Some(old) => Some(old.clone()),
                 None => self.surfaces.shown(&self.page, surface.id()),
             };
             match self.surfaces.show(old.as_ref(), surface) {
-                Ok(update) => updates.push(update),
+                Ok(update) => updates.push((returned, update)),
                 Err(problems) => {
                     self.surfaces = before;
                     if is_too_large(&problems) {
@@ -628,12 +706,13 @@ impl<C: Conversation> Turn<'_, C> {
         let is_half = |id: &String| self.unwritten.contains(id) && halves.contains(id);
         let taken: Vec<String> = gone.iter().filter(|id| is_half(id)).cloned().collect();
         for id in &gone {
-            updates.push(self.surfaces.remove(id));
+            updates.push((None, self.surfaces.remove(id)));
         }
         // What else the thread has, for a page that missed a run: the screen does not make it, so nothing above
         // brings it.
-        if !self.has_shown && !self.input.page_shows(&Value::Null) {
-            updates.extend(self.surfaces.others(&self.input, &made));
+        if self.is_behind {
+            let others = self.surfaces.others(&self.input, &made);
+            updates.extend(others.into_iter().map(|update| (None, update)));
         }
         self.surfaces.keep(&mut self.run);
         self.run.keep(SCREEN, json!(made));
@@ -665,9 +744,27 @@ impl<C: Conversation> Turn<'_, C> {
         self.unfinished.extend(taken);
         self.unfinished.retain(|id| !made.contains(id));
         let had = std::mem::replace(&mut self.screen, made);
-        self.look_at_entered(&screen, &had);
-        for update in lost.into_iter().chain(updates) {
+        let set = std::mem::take(&mut self.entered.set);
+        self.look_at_entered(&screen, &had, set.keys());
+        self.surfaces.note_set(set);
+        for update in lost {
             update.send(&mut self.run).await?;
+        }
+        // Those of the screen come first, in its order.
+        let mut shown = screen.0.iter();
+        for (returned, update) in updates {
+            if let Some(returned) = returned {
+                self.run.note_activity(returned, update.event().is_some());
+            }
+            update.send(&mut self.run).await?;
+            // Not before the thread has what was entered: of a page that left it has what stood there until now.
+            if let Some((_, surface)) = shown.next() {
+                let id = surface.id();
+                let given = self.entered.data.get(id);
+                if self.surfaces.note_entered(surface, given) {
+                    self.surfaces.keep(&mut self.run);
+                }
+            }
         }
         for id in gone {
             self.sent.remove(&id);
@@ -675,6 +772,7 @@ impl<C: Conversation> Turn<'_, C> {
         for (_, surface) in screen.0 {
             self.sent.insert(surface.id().to_owned(), surface);
         }
+        self.is_behind = false;
         Ok(())
     }
 
@@ -694,13 +792,18 @@ impl<C: Conversation> Turn<'_, C> {
 
     /// Says in the log what the agent set in `entered` for nothing: the field stands on the page as it was, and
     /// nothing else would say why. A surface that the screen `had` until now may leave with what was set.
-    fn look_at_entered(&mut self, screen: &Screen, had: &[String]) {
-        for id in std::mem::take(&mut self.entered.set) {
+    fn look_at_entered<'s>(
+        &self,
+        screen: &Screen,
+        had: &[String],
+        set: impl Iterator<Item = &'s String>,
+    ) {
+        for id in set {
             let mut made = screen.0.iter().map(|(_, surface)| surface);
             let why = match made.find(|surface| surface.id() == id) {
                 Some(surface) if surface.returns_data() => continue,
                 Some(_) => "which is not built with send_data_model(): so no request says what was typed there, and what was set does not reach the field",
-                None if had.contains(&id) => continue,
+                None if had.contains(id) => continue,
                 None => "and the screen makes no surface of that id",
             };
             let detail = format!("turn.entered.set named the surface {id:?}, {why}");
@@ -998,7 +1101,11 @@ impl<C: Conversation> Turn<'_, C> {
                 if matches!(&error, Failed::Surface(problems) if problems.iter().any(lacks)) {
                     // The catalogs of a run are those that both sides have, so the words say which these are.
                     let both: Vec<&str> = self.page.catalogs.iter().map(|it| it.id()).collect();
-                    let detail = format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script");
+                    let detail = if self.page.names_catalogs() {
+                        format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script")
+                    } else {
+                        format!("{error}. This page names no catalogs, or not in a version that this server reads, so it is taken to have the server's first one alone, {both:?}. Let the page name what it has")
+                    };
                     say("REPLY_FAILED", &detail);
                 } else {
                     say("REPLY_FAILED", &error);
@@ -1007,13 +1114,17 @@ impl<C: Conversation> Turn<'_, C> {
                 self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
             Ok(()) => {
-                // A press on a surface that was never finished. It has gone, so nobody can do that once more, which is
-                // what the person would hear. That it was not finished says it.
+                // The page names this run from now on, and has not got all that the thread has.
+                self.run.keep(BEHIND, json!(self.is_behind.then_some(true)));
+                // A press on a surface that was never finished. The page was not out of date, which is what the person
+                // would hear. That it was not finished says it.
                 let on = self.page.refused_on();
                 if self.unfinished.iter().any(|id| Some(id.as_str()) == on) {
                     self.refused.retain(|code| *code != "PRESS_REFUSED");
                 }
-                finish(self.run, self.unfinished, self.refused, self.questions).await
+                let messages = half_said(&self.input, &mut self.run);
+                let halves = (self.unfinished, messages);
+                finish(self.run, halves, self.refused, self.questions).await
             }
         };
         match ended {
@@ -1028,16 +1139,37 @@ impl<C: Conversation> Turn<'_, C> {
     }
 }
 
-/// Ends a run in order: with what an earlier one left unfinished and what was not done, for the person, and with the
-/// questions.
+/// What earlier runs had said when they broke off, as far as this page shows it. The rest waits with the thread for a
+/// page that does, for as long as the thread has the message.
+fn half_said(input: &TrustedInput, run: &mut Run<ThreadSink>) -> Vec<String> {
+    let waits = input
+        .kept(UNTOLD)
+        .and_then(|ids| Vec::deserialize(ids).ok());
+    let waits: Vec<String> = waits.unwrap_or_default();
+    let halves = input.history().iter().filter_map(|it| match &it.message {
+        Message::Assistant(it) if waits.contains(&it.id) || input.unfinished().contains(&it.id) => {
+            Some(it.id.clone())
+        }
+        _ => None,
+    });
+    let (told, waits): (Vec<_>, Vec<_>) = halves.partition(|id| input.page_has(id));
+    run.keep(UNTOLD, json!((!waits.is_empty()).then_some(waits)));
+    told
+}
+
+/// Ends a run in order: with the surfaces and the messages that an earlier one left unfinished and what was not done,
+/// for the person, and with the questions.
 async fn finish(
     mut run: Run<ThreadSink>,
-    unfinished: Vec<String>,
+    (surfaces, messages): (Vec<String>, Vec<String>),
     refused: Vec<&'static str>,
     questions: Vec<Interrupt>,
 ) -> Result<(), RunError<ThreadSinkError>> {
-    if !unfinished.is_empty() {
-        let told = json!({ "version": 1, "surfaces": unfinished });
+    if !(surfaces.is_empty() && messages.is_empty()) {
+        let mut told = json!({ "version": 1, "surfaces": surfaces });
+        if !messages.is_empty() {
+            told["messages"] = json!(messages);
+        }
         run.custom(NOT_FINISHED, told).await?;
     }
     for code in refused {
@@ -1134,8 +1266,9 @@ const REPLY_FAILED: &str = "The assistant could not answer.";
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
 pub struct Setup<'a> {
     /// The documents of the catalogs that the server draws with, as JSON. The first is the catalog of each surface,
-    /// whose components need no `@catalogId`. Of two versions of one catalog name the newest first. A page may name its
-    /// own in any order.
+    /// whose components need no `@catalogId`. It is also the only one that a page which names no catalogs is taken to
+    /// have, so put the Basic Catalog first where renderers of others are served. Of two versions of one catalog name the
+    /// newest first. A page may name its own in any order.
     pub catalogs: &'a [&'a str],
     /// The text of the build's `manifest.json`, which lists the compiled views of each catalog.
     pub manifest: &'a str,
@@ -1346,7 +1479,7 @@ pub struct Conversations<C: Conversation> {
     drawn_for: Arc<Page>,
     label_of: Option<fn(&str) -> Option<String>>,
     places: Arc<[&'static str]>,
-    drawing: Arc<Semaphore>,
+    drawing: Arc<Drawings>,
 }
 
 impl<C: Conversation> Clone for Conversations<C> {
@@ -1384,8 +1517,8 @@ struct Drawn {
     /// The surfaces, from the state that the thread has. Empty when one cannot be read, made, written or kept.
     html: Vec<(&'static str, SurfaceHtml)>,
     /// Whether the thread has more than that: a run is open or was cut, a question waits for an answer, words were
-    /// said, a surface is on it that the screen does not make, or one of the screen could not be put into the
-    /// document. The page then asks for its thread.
+    /// said, something was typed into a surface of the screen, a surface is on it that the screen does not make, or one
+    /// of the screen could not be put into the document. The page then asks for its thread.
     has_more: bool,
 }
 
@@ -1455,7 +1588,7 @@ impl<C: Conversation> Conversations<C> {
             }),
             label_of: options.label_of,
             places: setup.places.into(),
-            drawing: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
+            drawing: Arc::new(Drawings::new()),
         })
     }
 
@@ -1518,9 +1651,13 @@ impl<C: Conversation> Conversations<C> {
             });
         })?;
         // What this person's thread has kept: also what `serve` recorded when it wrote the document.
-        let surfaces = PageSurfaces::of(input);
+        let mut surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
         let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
+        let is_behind = !input.page_shows(&Value::Null) || input.kept(BEHIND).is_some();
+        if is_behind {
+            page.claims_nothing();
+        }
         // The same for a page of another release, which has one of them in another version: before `reply`, which
         // may write to a database, and whose `show` would only then find that the page cannot draw the screen.
         if let Some(error) = page.other_release() {
@@ -1548,7 +1685,6 @@ impl<C: Conversation> Conversations<C> {
         };
         let app = Arc::clone(&self.app);
         let respond = request.respond_as(move |owner, input, run| async move {
-            let entered = page.data.clone().map(|data| data.surfaces);
             let screen = screen_of(input.kept(SCREEN));
             let thread = name_of(input.kept(NAME), input.thread_id());
             // A thread that has had no run has no state, and its turn begins with the default of the type.
@@ -1571,21 +1707,45 @@ impl<C: Conversation> Conversations<C> {
                         }
                     } else {
                         press::Whose::Models {
-                            is_current: input.page_shows(&Value::Null),
+                            is_current: !is_behind,
                         }
                     };
                     Some(press::sentence(action, page.offered(), &whose))
                 }
                 _ => None,
             };
+            // Of a surface that no run has brought to the page yet it has what the document brought. So a field that stands
+            // like that says nothing of what was typed there before the page was loaded.
+            let mut of_document = Screen::empty();
+            if surfaces.needs_document(&page) {
+                let showing = Showing {
+                    owner: &owner,
+                    thread: &thread,
+                    state: &state,
+                    entered: &Entered::default(),
+                    catalogs: &page.catalogs,
+                };
+                // What is wrong with a screen is said when it is shown.
+                of_document = app.screen(&showing).await.unwrap_or_default();
+            }
+            surfaces.take_returned(&mut page, of_document.0.iter().map(|(_, it)| it));
+            let entered = page.data.clone().map(|data| data.surfaces);
+            let mut entered = entered.unwrap_or_default();
+            if is_paint {
+                // All else that the page returns is what the screen filled in when it was drawn before. What it is drawn
+                // from may have changed since.
+                for (id, data) in &mut entered {
+                    data.retain(|name, _| surfaces.is_entered(id, name));
+                }
+            }
             let mut turn = Turn {
                 owner: &owner,
                 thread,
                 state,
                 settled,
                 entered: Entered {
-                    data: entered.unwrap_or_default(),
-                    set: BTreeSet::new(),
+                    data: entered,
+                    set: BTreeMap::new(),
                 },
                 saved: None,
                 input,
@@ -1597,6 +1757,7 @@ impl<C: Conversation> Conversations<C> {
                 app: &*app,
                 sent: BTreeMap::new(),
                 screen,
+                is_behind,
                 has_tried: false,
                 has_shown: false,
                 questions: Vec::new(),
@@ -1625,7 +1786,9 @@ impl<C: Conversation> Conversations<C> {
     /// The thread is made here, if it is new: the agent's route takes no thread that the server has not named. What
     /// the surfaces offer is saved with it before this returns, so a press on the page is taken.
     /// A page whose surfaces cannot be read, made, written or kept leaves without them and asks for them, and
-    /// [`Conversation::failed`] hears why. A drawing does not hold up other requests.
+    /// [`Conversation::failed`] hears why. A drawing does not hold up other requests. Four pages are drawn at the same
+    /// time, and one of each person. A page that has no turn within a second leaves without its surfaces too. It is
+    /// drawn once more, and may wait a second again, where another tab saved the thread in between.
     pub async fn serve(&self, owner: &C::Owner, thread: &str, ctx: RenderCtx) -> RenderCtx {
         let thread_id = ThreadId::of(owner, thread);
         let drawn = self.drawn(owner, thread, thread_id.as_str()).await;
@@ -1759,7 +1922,9 @@ impl<C: Conversation> Conversations<C> {
             for (_, surface) in &screen.0 {
                 press::note_screen(&mut placed, surface, None);
             }
-            let Some((written, html)) = self.write(surfaces, screen, &say).await else {
+            // What was typed there before this page was loaded: a document brings none of it.
+            drawn.has_more |= surfaces.has_entered(&thread, screen.0.iter().map(|(_, it)| it));
+            let Some((written, html)) = self.write(&key, surfaces, screen, &say).await else {
                 break;
             };
             surfaces = written;
@@ -1799,6 +1964,7 @@ impl<C: Conversation> Conversations<C> {
     /// one of them cannot be written: the page then asks for all of them.
     async fn write(
         &self,
+        key: &str,
         mut surfaces: PageSurfaces,
         screen: Screen,
         say: &(dyn Fn(&'static str, &dyn fmt::Display) + Sync),
@@ -1816,9 +1982,14 @@ impl<C: Conversation> Conversations<C> {
         }
         let (views, page) = (Arc::clone(&self.views), Arc::clone(&self.drawn_for));
         let label_of = self.label_of;
-        let permit = Arc::clone(&self.drawing).acquire_owned().await.ok()?;
+        let Some(turn) = self.drawing.turn(key).await else {
+            let detail =
+                format!("no turn to draw in {DRAWING_WAIT:?}: too many pages are drawn at once");
+            say("NOT_DRAWN", &detail);
+            return None;
+        };
         let work = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+            let _turn = turn;
             let mut html = Vec::new();
             let mut page = Page::clone(&page);
             let label = page.label.clone();

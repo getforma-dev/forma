@@ -39,10 +39,11 @@ use crate::Rejection;
 /// Who is asking. The application implements it for what its own sign-in
 /// extracts from a request, such as a session.
 ///
-/// Threads, limits and tool results are kept by this key. There is no default,
-/// and [`RunRequest`] does not compile without one. An application without
-/// accounts gives each visitor a key it made and signed, or one fixed key if
-/// all of them may read each other's threads.
+/// Threads, limits and tool results are kept by this key. So one fixed key is one person to
+/// every limit, and a new owner for each visitor who sends no cookie is no limit at all: a proxy
+/// has to count those. There is no default, and [`RunRequest`] does not compile without one. An application without
+/// accounts gives each visitor an id of its own, as [`owner_key`](Self::owner_key) says, or one
+/// fixed key if all of them may read each other's threads.
 ///
 /// ```
 /// use axum::extract::FromRequestParts;
@@ -67,7 +68,16 @@ use crate::Rejection;
 /// }
 /// ```
 pub trait Owner {
-    /// The key of this owner. It is never sent to the page. An empty one is refused.
+    /// The key of this owner. An empty one is refused.
+    ///
+    /// **It is the id of an account, and never a secret**: no session token, and no value of a
+    /// cookie that signs somebody in. The key itself is not sent to the page. But `forma-a2ui`
+    /// makes the id of a thread from a digest of it, and that id is public: it is in the page, in
+    /// each request and in your log, and whoever has it can check a guess of the key against it.
+    ///
+    /// Without accounts, where a cookie is all there is, give a digest of the cookie's value under
+    /// a label of its own, such as the SHA-256 of `"my-app owner\0"` and the value, and make that
+    /// value of 128 random bits or more: nobody finds it from the digest.
     fn owner_key(&self) -> String;
 }
 
@@ -431,8 +441,14 @@ impl WebOrigin {
 /// `"forwardedProps": {"forma": {"replay": {"version": 1}}}`. Your code does not
 /// run, no budget is asked and nothing is saved. The answer ends as the last run
 /// did: with its questions, as cancelled if it was stopped, or as a success. A
-/// thread that is not there gives an empty conversation. The response counts as an
-/// open run of its owner until its last event is handed to the connection.
+/// thread that is not there gives an empty conversation.
+///
+/// # How long a response counts
+///
+/// As an open run of its owner until its last event is handed to the connection, whatever it
+/// answers and however long ago its run ended: until then its events wait in the memory of the
+/// server. So a page that does not read holds one of
+/// [`runs_per_owner`](Limits::runs_per_owner), and no more than those.
 #[derive(Debug)]
 pub struct RunRequest<O> {
     /// Who is asking, as the application's extractor made it.
@@ -451,9 +467,9 @@ pub struct RunRequest<O> {
     store: Arc<dyn ThreadStore>,
     /// `None` for a page that asks for the thread alone: no run is open, and nothing is saved.
     lease: Option<Lease>,
-    /// For a response that asked no budget: it counts as a run until its last event is
-    /// handed to the connection.
-    slot: Option<Arc<Slot>>,
+    /// The response counts as an open run of its owner until its last event is handed to the
+    /// connection, also when the run has ended long before.
+    slot: Arc<Slot>,
     /// Who is asked when the run is about to be opened. `None` without a ledger, and for a
     /// response that opens no run of the application's.
     budget: Option<Arc<dyn RunBudget>>,
@@ -609,25 +625,31 @@ impl<O: Owner> RunRequest<O> {
             repeated_answers: Vec::new(),
             activities: thread.activities().cloned().collect(),
             kept: thread.all_kept().clone(),
+            unfinished: thread.unfinished().to_vec(),
+            on_page: BTreeSet::new(),
             last_state,
             page_is_current,
             state_is_servers,
             audit: None,
         };
         if is_replay {
+            let head = replay::snapshots(&thread, own, &[], &named, state_is_servers);
             return Ok(Self {
                 owner,
-                input: input(&thread, admitted),
+                input: TrustedInput {
+                    on_page: replay::on_page(named, &head),
+                    ..input(&thread, admitted)
+                },
                 ids,
                 dropped: None,
-                head: replay::snapshots(&thread, own, &[], &named, state_is_servers),
+                head,
                 thread,
                 revision,
                 ignored: Vec::new(),
                 consents,
                 store: endpoint.store,
                 lease: None,
-                slot: Some(lease.slot()),
+                slot: lease.slot(),
                 budget: None,
                 key,
             });
@@ -669,6 +691,7 @@ impl<O: Owner> RunRequest<O> {
                 brought,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
+                on_page: replay::on_page(named, &head),
                 audit: endpoint
                     .audit
                     .map(|audit| RunAudit::new(audit, whose(), taken.late)),
@@ -682,7 +705,7 @@ impl<O: Owner> RunRequest<O> {
             ignored: taken.ignored,
             consents,
             store: endpoint.store,
-            slot: asks_again.then(|| lease.slot()),
+            slot: lease.slot(),
             lease: Some(lease),
             // To ask again costs nothing, and the page could not go on without it.
             budget: endpoint.budget.filter(|_| !asks_again),
@@ -857,11 +880,10 @@ impl<O> RunRequest<O> {
     ///
     /// Everything else holds as for any run: how often the owner may ask, one open run for the
     /// thread, and the save. The response counts as an open run of its owner until its last
-    /// event is handed to the connection, as every response does that costs no budget.
+    /// event is handed to the connection, as every response does.
     #[must_use]
     pub fn without_budget(mut self) -> Self {
         self.budget = None;
-        self.slot = self.slot.or_else(|| self.lease.as_ref().map(Lease::slot));
         self
     }
 
@@ -991,6 +1013,7 @@ impl<O> RunRequest<O> {
                 audit: input.audit.clone(),
                 state_is_servers: input.state_is_servers,
                 is_unsaved: false,
+                noted: None,
             };
             Ok(RunStream::spawn(move |page| {
                 // Now, and not when the work is first polled: if the page has left by then it

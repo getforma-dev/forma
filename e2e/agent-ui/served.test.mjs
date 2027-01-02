@@ -3,20 +3,17 @@
 // browser gets everything from that server. Where a test needs a document that a server would not write, it changes
 // the response on its way.
 //
-// `FORMA_BROWSER` names the engine: chromium (the default), firefox or webkit. Every page of every test is heard for
+// `FORMA_BROWSER` names the engine, as `engine.mjs` says. Every page of every test is heard for
 // what the policy refuses and for the Trusted Types policies that are made on it, and the last test holds both lists.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import * as engines from '@playwright/test';
+import { OF_A_DEBUG_BUILD, startBrowser } from './engine.mjs';
 import { SERVED, startServer } from './server.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const ENGINE = process.env.FORMA_BROWSER ?? 'chromium';
-if (!['chromium', 'firefox', 'webkit'].includes(ENGINE)) throw new Error(`FORMA_BROWSER is chromium, firefox or webkit, and not ${ENGINE}`);
-const engine = engines[ENGINE];
 /** What the policy of the server refused on any page of this file, and each Trusted Types policy that a page made. */
 const heard = { refused: [], policies: [] };
 let server;
@@ -26,20 +23,12 @@ before(async () => {
   const run = (command, args) => execFileSync(command, args, { cwd: ROOT, stdio: ['ignore', 'ignore', 'inherit'] });
   run('npm', ['run', 'build', '-w', 'packages/compiler', '-w', 'packages/build']);
   run(process.execPath, ['e2e/agent-ui/served-page/build.mjs']);
-  // An installed Chrome stands in for a Chromium that Playwright has not installed. The other two have no stand-in.
-  const channel = ENGINE === 'chromium' ? process.env.FORMA_BROWSER_CHANNEL ?? (existsSync(engine.executablePath()) ? undefined : 'chrome') : undefined;
-  [server, browser] = await Promise.all([startServer(SERVED), engine.launch({ channel })]);
+  [server, browser] = await Promise.all([startServer(SERVED), startBrowser()]);
 });
 after(async () => {
   await browser?.close();
   await server?.stop();
 });
-
-/**
- * What WebKit says on every page of a debug build of forma-server: such a build sends the Trusted Types policy a second
- * time, to report only and to nobody (`report_only_policy` in crates/forma-server/src/csp.rs). A release build does not.
- */
-const OF_A_DEBUG_BUILD = /was delivered in report-only mode, but does not specify a 'report-to'/;
 
 let visitors = 0;
 /** A person with a browser of their own. `scripts: false` is one who has them turned off. `at` is another server than the one of most tests. */
@@ -311,6 +300,153 @@ test('a second tab is served what the first one did, and a press in the older ta
   await person.context.close();
 });
 
+test('with two surfaces a press on one sends the other what changed of it or nothing, and a second tab, a page that is loaded again and a run that was cut between the two get both', async () => {
+  const two = await startServer(SERVED, { beside: true });
+  try {
+    const person = await visitor({ at: two });
+    /** A tab, with what the last run brought of each surface, and what a person sees of both. */
+    const openTwo = async () => {
+      const tab = await person.open();
+      const runs = [];
+      // On its way, and not from the page: a browser forgets the body of a response when the page is loaded again.
+      await tab.page.route('**/agent', async route => {
+        const response = await route.fetch();
+        runs.push(await response.text());
+        await route.fulfill({ response, body: runs.at(-1) });
+      });
+      const remark = tab.page.locator('[data-a2ui-id="remark"] input');
+      return {
+        ...tab, remark,
+        brought: () => runs.at(-1).split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+          .filter(({ type }) => type.startsWith('ACTIVITY')).map(({ type, messageId }) => `${type === 'ACTIVITY_DELTA' ? 'change' : 'paint'} of ${messageId.replace('a2ui-surface-', '')}`),
+        keep: () => tab.settled(() => tab.page.locator('[data-a2ui-id="keep"]').click()),
+        sees: async () => [await tab.rows(), await tab.page.locator('[data-a2ui-id="count"]').textContent()],
+        /** Remembers the elements of both surfaces, and says how many of them have gone since. */
+        mark: () => tab.page.evaluate(() => { window.before = [...document.querySelectorAll('[data-a2ui-surface] *')]; return window.before.length; }),
+        gone: () => tab.page.evaluate(() => window.before.filter(element => !element.isConnected).length),
+      };
+    };
+    const both = kind => [`${kind} of shopping`, `${kind} of beside`];
+    const first = await openTwo();
+    assert.deepEqual(await first.served(), ['shopping', 'beside'].map(surfaceId => ({ surfaceId, refusal: null })));
+    await first.add('Milk');
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [['Milk'], '1 to buy']]);
+
+    // A press on the list changes one text of the other surface, and a press on that one nothing of the list. What was
+    // typed beside the press goes to the thread once.
+    await first.remark.fill('half a remark');
+    assert((await first.mark()) > 10);
+    await first.add('Tea');
+    assert.deepEqual([first.brought(), await first.sees()], [both('change'), [['Milk', 'Tea'], '2 to buy']]);
+    await first.page.locator('[data-a2ui-id="draft"] input').fill('half a wo');
+    await first.keep();
+    assert.deepEqual([first.brought(), await first.sees()], [['change of shopping'], [['Milk', 'Tea'], '2 to buy']]);
+    await first.keep();
+    assert.deepEqual(first.brought(), []);
+    assert.deepEqual([await first.remark.inputValue(), await first.draft(), await first.gone()], ['half a remark', 'half a wo', 0]);
+
+    // A second tab. The first one has missed its run then, so it gets both, and after that changes again.
+    const second = await openTwo();
+    await second.add('Eggs');
+    await first.add('Jam');
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [['Milk', 'Tea', 'Eggs', 'Jam'], '4 to buy']]);
+    assert.equal(await first.remark.inputValue(), 'half a remark');
+    await first.add('Salt');
+    assert.deepEqual([first.brought(), await first.sees()], [both('change'), [['Milk', 'Tea', 'Eggs', 'Jam', 'Salt'], '5 to buy']]);
+
+    // The same for a page that is loaded again, where nothing stands in a field: its document has all of it.
+    await first.remark.fill('');
+    await first.keep();
+    await first.page.reload();
+    await first.ready();
+    const all = ['Milk', 'Tea', 'Eggs', 'Jam', 'Salt', 'Rice'];
+    await first.add('Rice');
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [all, '6 to buy']]);
+    await first.keep();
+    assert.deepEqual(first.brought(), []);
+
+    // What was typed last into the surface that was used is there when the page is loaded again (FORMA-689). First it is
+    // beside the press, and goes to the thread as above. Then it is changed and pressed on its own surface, whose screen
+    // leaves it as it is: the page is sent nothing, and the thread has it. Nobody has said a word on this thread, and the
+    // document has an empty field: it says that there is more, and the page asks.
+    await first.remark.fill('Ada');
+    await first.page.locator('[data-a2ui-id="draft"] input').fill('half a wo');
+    await first.keep();
+    await first.add('Yeast');
+    await first.remark.fill('Bob');
+    await first.keep();
+    assert.deepEqual([first.brought(), await first.remark.inputValue()], [[], 'Bob']);
+    await first.page.reload();
+    await first.ready();
+    await first.page.waitForFunction(() => document.querySelector('[data-a2ui-id="remark"] input').value !== '');
+    assert.deepEqual([await first.remark.inputValue(), await first.draft()], ['Bob', '']);
+    all.push('Yeast');
+    // The thread does not come, so the field is empty. The person presses all the same, and that takes nothing from them:
+    // the document had it empty, and nobody emptied it. What they type there is theirs as always.
+    const noThread = route => (route.request().postDataJSON().forwardedProps.forma.replay ? route.fulfill({ status: 502, body: 'Bad Gateway' }) : route.fallback());
+    for (const [typed, stands] of [[undefined, 'Bob'], ['Cleo', 'Cleo'], [undefined, 'Cleo']]) {
+      await first.page.route('**/agent', noThread);
+      await first.page.reload();
+      await first.ready();
+      await first.told('^This may not be everything');
+      assert.equal(await first.remark.inputValue(), '');
+      if (typed) await first.remark.fill(typed);
+      await first.keep();
+      assert.equal(await first.remark.inputValue(), stands);
+      await first.page.unroute('**/agent', noThread);
+    }
+    // And when its first run is cut after the list has come: the other surface is still the document's.
+    await first.page.route('**/agent', noThread);
+    await first.page.reload();
+    await first.ready();
+    await first.told('^This may not be everything');
+    const cutAfterPaint = async route => {
+      const response = await route.fetch();
+      const [start, list] = (await response.text()).split(/(?<=\n\n)(?=data: \{"type":"ACTIVITY_SNAPSHOT")/);
+      await route.fulfill({ response, body: start + list });
+    };
+    await first.page.route('**/agent', cutAfterPaint);
+    await first.add('Flour');
+    all.push('Flour');
+    await first.told('^The connection was lost');
+    assert.deepEqual([(await first.sees())[0], await first.remark.inputValue()], [all, '']);
+    await first.page.unroute('**/agent', cutAfterPaint);
+    await first.keep();
+    assert.equal(await first.remark.inputValue(), 'Cleo');
+    await first.page.unroute('**/agent', noThread);
+    person.problems.splice(0, person.problems.length, ...person.problems.filter(problem => !/502/.test(problem)));
+    // Once it is sent, an empty field is what the person left there.
+    await first.remark.fill('');
+    await first.keep();
+    await first.page.reload();
+    await first.ready();
+    assert.equal(await first.page.getAttribute('[data-forma-thread]', 'data-more'), null);
+    assert.equal(await first.remark.inputValue(), '');
+    await first.remark.fill('Bob');
+    await first.keep();
+
+    // The connection is lost when the list has come and the other surface has not.
+    const cut = async route => {
+      const response = await route.fetch();
+      const [start, list] = (await response.text()).split(/(?<=\n\n)(?=data: \{"type":"ACTIVITY_DELTA")/);
+      await route.fulfill({ response, body: start + list });
+    };
+    await first.page.route('**/agent', cut);
+    await first.add('Oil');
+    await first.told('^The connection was lost');
+    assert.deepEqual(await first.sees(), [[...all, 'Oil'], '8 to buy']);
+    await first.page.unroute('**/agent', cut);
+    await first.keep();
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [[...all, 'Oil'], '9 to buy']]);
+    // And so does a new page, which has the thread.
+    assert.deepEqual(await (await openTwo()).sees(), await first.sees());
+    assert.deepEqual(person.problems, []);
+    await person.context.close();
+  } finally {
+    await two.stop();
+  }
+});
+
 /** Documents that a page does not take over, each made of what the server wrote. */
 const REFUSED = {
   // Another version of the block than the page's script knows.
@@ -535,7 +671,7 @@ test('a question that waits for an answer is there after a reload and in a secon
 
   await decide(tab, 'Approve');
   assert.deepEqual(await tab.rows(), []);
-  assert.equal(await question(tab).count(), 0);
+  assert.equal(await question(tab).textContent(), '');
   assert.equal(await tab.notice(), '');
   await tab.settled(() => tab.page.press('#words', 'Enter'));
   assert.deepEqual(await tab.rows(), ['Eggs']);
@@ -544,8 +680,13 @@ test('a question that waits for an answer is there after a reload and in a secon
 
   // A no leaves the list as it is.
   await tab.say('clear the list');
-  await decide(tab, 'Decline');
-  assert.equal(await question(tab).count(), 0);
+  // By the keyboard. The person is back in the field from which they asked, and not at the top of the page.
+  await tab.page.waitForTimeout(600);
+  await question(tab).getByRole('button', { name: 'Decline' }).focus();
+  await tab.settled(() => tab.page.keyboard.press('Enter'));
+  await tab.page.waitForFunction(() => document.querySelector('#question').textContent === '' && document.activeElement !== document.body);
+  assert.equal(await tab.page.evaluate(() => document.activeElement.id), 'words');
+  assert.equal(await question(tab).textContent(), '');
   assert.deepEqual(await tab.rows(), ['Eggs', 'Tea']);
   assert.deepEqual(person.problems, []);
   await person.context.close();
@@ -566,7 +707,7 @@ test('an approval that comes a second time, from a tab that still shows the ques
   assert.match(await question(first).textContent(), /^Clear the list\?/);
   await approve(first);
   assert.deepEqual(await first.rows(), ['Jam']);
-  assert.equal(await question(first).count(), 0, 'and it is not asked again');
+  assert.equal(await question(first).textContent(), '', 'and it is not asked again');
   await second.page.reload();
   await second.ready();
   assert.deepEqual(await second.rows(), ['Jam']);
@@ -636,6 +777,205 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
   } finally {
     await stepped.stop();
   }
+});
+
+test('whoever loads the page again in the middle of an answer in words reads once that the rest is missing, and nothing after an answer that was whole', async () => {
+  // Its agent says the second half of its sentence with the next step.
+  const stepped = await startServer(SERVED, { stepped: true });
+  const NOT_DONE = 'An earlier answer was not finished. Ask again if you still need it.';
+  try {
+    const person = await visitor({ at: stepped });
+    const tab = await person.open();
+    const words = () => tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
+    const again = async () => { await tab.page.reload(); await tab.page.waitForSelector('main[data-served]'); };
+    // Whole: the page is loaded again, and nobody says anything.
+    await tab.settled(async () => { await tab.enter('how many'); stepped.step(); });
+    await again();
+    assert.equal(await tab.notice(), '');
+
+    const begun = words();
+    await tab.enter('how many');
+    await begun;
+    await again();
+    await tab.told('^An earlier answer was not finished');
+    assert.equal(await tab.notice(), NOT_DONE);
+    // Once: neither this page, loaded once more, nor another tab says it again.
+    await again();
+    assert.equal(await tab.notice(), '');
+    const second = await person.open();
+    assert.equal(await second.notice(), '');
+
+    // With the next answer on a tab that was there already, whichever comes first.
+    const more = words();
+    await tab.enter('how many');
+    await more;
+    await tab.page.goto(`${stepped.origin}/basket.svg`);
+    await second.page.waitForFunction(() => document.querySelector('form button').disabled === false);
+    for (let tries = 0; await second.notice() !== NOT_DONE; tries += 1) {
+      assert(tries < 50, await second.notice());
+      await second.settled(async () => { await second.enter('Milk'); stepped.step(); stepped.step(); });
+    }
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
+test('an answer that broke off is told to the page that shows it: not to a tab without it, and after the question where one is open', async () => {
+  const NOT_DONE = 'An earlier answer was not finished. Ask again if you still need it.';
+  const stepped = await startServer(SERVED, { stepped: true, beside: true });
+  try {
+    const person = await visitor({ at: stepped });
+    const answer = tab => tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
+    const half = async tab => {
+      await tab.page.waitForSelector('form button:enabled');
+      await tab.enter('how many');
+      await tab.page.waitForFunction(() => /There are/.test(document.querySelector('#said').textContent));
+      await tab.page.close();
+    };
+    const talk = tab => tab.page.locator('#said li').count();
+    /** Acts until the server has seen that the other tab is gone. A run takes two steps, and a request that is refused none. */
+    const settles = async (tab, act) => {
+      let isTaken = false;
+      for (let tries = 0; !isTaken; tries += 1) {
+        assert(tries < 50, 'the run does not end');
+        await tab.settled(async () => {
+          const came = answer(tab);
+          await act();
+          isTaken = (await came).status() === 200;
+          if (isTaken) stepped.step(2);
+        });
+      }
+    };
+    // Both tabs are there before the first words, so the second one has nothing of them, and its press goes well.
+    const [first, second] = [await person.open(), await person.open()];
+    await half(first);
+    await settles(second, () => second.page.locator('[data-a2ui-id="keep"]').click());
+    assert.deepEqual([await second.notice(), await talk(second)], ['', 0]);
+    const third = await person.open();
+    assert.deepEqual([await third.notice(), await talk(third)], [NOT_DONE, 2]);
+
+    // The next one breaks off while a tab is open that has the talk, and the run that names it asks something.
+    const fourth = await person.open();
+    await half(fourth);
+    await settles(third, () => third.enter('clear the list'));
+    const no = third.page.getByRole('button', { name: 'Decline' });
+    await no.waitFor();
+    assert.equal(await third.notice(), '');
+    // A question takes no press for half a second after it came.
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await settles(third, () => no.click());
+    assert.equal(await third.notice(), NOT_DONE);
+    assert.deepEqual(person.problems.filter(text => !/409/.test(text)), []);
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
+/**
+ * Writes down what comes into the lines of the page that can be read out, from now on and in each document after this
+ * one: which document, which element, its role by then, and the words. The browser keeps it for the tab, so that what
+ * is written into a page that goes is there for the next one.
+ */
+async function listenTo(page) {
+  const listen = () => {
+    const note = (element, text) => sessionStorage.setItem('heard', JSON.stringify([...JSON.parse(sessionStorage.getItem('heard') ?? '[]'), { at: performance.timeOrigin, id: element.id, role: element.getAttribute('role'), text }]));
+    new MutationObserver(records => {
+      for (const { type, target, addedNodes } of records) {
+        const element = (target.nodeType === 1 ? target : target.parentElement)?.closest('#said, #notice');
+        const text = type === 'characterData' ? target.data : [...addedNodes].map(node => node.textContent).join('');
+        if (element && text) note(element, text);
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  };
+  await page.addInitScript(listen);
+  await page.evaluate(listen);
+  return {
+    here: () => page.evaluate(() => performance.timeOrigin),
+    heard: () => page.evaluate(() => JSON.parse(sessionStorage.getItem('heard') ?? '[]')),
+    clear: () => page.evaluate(() => sessionStorage.removeItem('heard')),
+  };
+}
+
+test('a page that is loaded again in the middle of an answer writes nothing into the one that goes, and the talk that it opens with is no news', async () => {
+  const stepped = await startServer(SERVED, { stepped: true });
+  try {
+    const person = await visitor({ at: stepped });
+    const tab = await person.open();
+    const lines = () => tab.page.locator('#said li').allTextContents();
+    const isLive = () => tab.page.waitForFunction(() => document.querySelector('#said').getAttribute('role') === 'log');
+    await isLive();
+    await tab.settled(async () => { await tab.enter('how many'); stepped.step(); });
+    const whole = await lines();
+    assert.equal(whole.length, 2);
+
+    const ear = await listenTo(tab.page);
+    await tab.enter('how many');
+    await tab.page.waitForFunction(() => document.querySelectorAll('#said li').length === 4);
+    const old = await ear.here();
+    assert((await ear.heard()).some(({ at, id, role }) => at === old && id === 'said' && role === 'log'), 'what is said on an open page is heard');
+    await ear.clear();
+    await tab.page.reload();
+    await tab.ready();
+    await isLive();
+    const heard = await ear.heard();
+    assert.deepEqual(heard.filter(({ at }) => at === old), [], 'the page that goes');
+    // The lines come while the list is no live region, and only after that it is one.
+    const talk = heard.filter(({ id }) => id === 'said');
+    assert.deepEqual([...new Set(talk.map(({ role }) => role))], [null]);
+    assert.equal((await lines()).length, 4);
+    for (const line of await lines()) assert(talk.some(({ text }) => text.includes(line)), line);
+
+    await ear.clear();
+    await tab.settled(async () => { await tab.enter('how many'); stepped.step(); stepped.step(); });
+    assert.deepEqual([...new Set((await ear.heard()).filter(({ id }) => id === 'said').map(({ role }) => role))], ['log']);
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
+test('a page that opens without a network gets the button that loads it again when the network is back, and with it all that is there', async () => {
+  const person = await visitor();
+  const first = await person.open();
+  await first.say('how many');
+  const lines = await first.page.locator('#said li').allTextContents();
+  assert.equal(lines.length, 2);
+
+  let page;
+  let isThere = false;
+  /** Not every engine of the test runner tells its page: there the page is told by hand. */
+  const reach = async () => {
+    await person.context.setOffline(!isThere);
+    if (await page.evaluate(() => navigator.onLine) === isThere) return;
+    assert.equal(ENGINE, 'webkit');
+    await page.evaluate(isThere => { Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => isThere }); dispatchEvent(new Event(isThere ? 'online' : 'offline')); }, isThere);
+  };
+  const second = await person.open({
+    agent: async route => {
+      if (isThere) return route.continue();
+      // The document has come, and the network goes before the thread does.
+      page = route.request().frame().page();
+      await reach();
+      return route.abort('internetdisconnected');
+    },
+  });
+  const BEHIND = 'This may not be everything. Load the page again to see all of it.';
+  assert.deepEqual([await second.notice(), await second.page.locator('#notice button').count()], [BEHIND, 0]);
+  // What the person presses meanwhile is told first. It changes nothing of what the page lacks.
+  await second.add('Bread');
+  assert.equal(await second.notice(), 'There is no network connection. What you typed is still here.');
+  isThere = true;
+  await reach();
+  const button = second.page.locator('#notice').getByRole('button', { name: 'Load the page again' });
+  await button.waitFor();
+  assert.equal(await second.notice(), `${BEHIND}Load the page again`);
+  await button.click();
+  await second.page.waitForFunction(count => document.querySelectorAll('#said li').length === count, lines.length);
+  await second.ready();
+  assert.deepEqual([await second.page.locator('#said li').allTextContents(), await second.notice()], [lines, '']);
+  await person.context.close();
 });
 
 /** What a page asked the agent for, in order, and the status of each answer. Give `of` a request on its way. */

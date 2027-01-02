@@ -109,6 +109,17 @@
       "strict": [{"code":"VALIDATION_FAILED","path":"/later"},{"code":"VALIDATION_FAILED","path":"/theme"}]
     },
     {
+      "name": "a member components of a message that brings none",
+      "messages": [
+        {"version":"1.0","createSurface":{"surfaceId":"s"}},
+        {"version":"1.0","updateDataModel":{"surfaceId":"s","path":"/n","value":1,"components":[{"component":"Nope","text":{"@call":"nope"}}]}},
+        {"version":"1.0","deleteSurface":{"surfaceId":"s","components":[{"component":"t"}]}}
+      ],
+      "forma": [null,null,null],
+      "permissive": [null,null,null],
+      "strict": [null,{"code":"VALIDATION_FAILED","path":"/components"},{"code":"VALIDATION_FAILED","path":"/components"}]
+    },
+    {
       "name": "surface metadata that is not known",
       "messages": [
         {"version":"1.0","createSurface":{"surfaceId":"s","catalogId":"urn:forma:corpus:tree","components":[{"id":"root","component":"Text","text":"root"}],"metadata":{"owner":"me"}}}

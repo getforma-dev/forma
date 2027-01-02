@@ -4,12 +4,13 @@ import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
+import { HELD, type Held } from '../engine/judged.js';
 import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
 import type { CatalogParts, ComponentParts, Has } from './parts.js';
 import type { ComponentImplementation, Count, PageLocale, RenderContext, WritableBinding } from './types.js';
-import { formsOf, kindsOf, type Get, type Kind, type Rule } from './values.js';
+import { formsOf, kindsOf, type Get, type Kind, type Rule, type Shown } from './values.js';
 
 /** A catalog that a page can draw, from the parts that the generator wrote. */
 export function createCatalog({ id, schema, components, functions = {}, document, root }: CatalogParts): Catalog<ComponentImplementation> {
@@ -27,6 +28,9 @@ export function createCatalog({ id, schema, components, functions = {}, document
     })),
   };
 }
+
+/** Whether a setting holds something: a text, an entry, a tick or a number. 0 is one. */
+export const holds = (value: unknown): boolean => value === 0 || !!((value as { readonly length?: number } | undefined)?.length ?? value);
 
 /** What one instance of a compiled component holds. */
 export interface Self {
@@ -61,17 +65,25 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
   };
   const rules = Object.entries({ ...derive, ...later } as Record<string, (props: object, row?: object, has?: Has | PageLocale) => unknown>).map(([target, work]): Rule => {
     const dot = target.lastIndexOf('.');
+    /** What a server wrote: `props` in `ssr/draw.rs` of `forma-a2ui`. */
+    const before = ({ props }: Shown): unknown => {
+      const stands = first[target];
+      if (typeof stands !== 'object') return stands;
+      const { [stands.missing]: value, error } = props as { readonly [name: string]: unknown };
+      return holds(value) ? '' : error;
+    };
     return {
       list: target.slice(0, Math.max(dot, 0)), name: target.slice(dot + 1),
-      work({ context, props }, row) {
+      work(shown, row) {
+        const { context, props } = shown;
         if (!Object.hasOwn(first, target)) return work(props, row, has);
-        if (context.adopting()) return first[target];
+        if (context.adopting()) return before(shown);
         try {
           return work(props, row, context.page);
         } catch (detail) {
           // Thrown on, it would take the row off the page and keep it off.
           context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${target.replaceAll('.', '/')}`, detail, message: `Component "${context.componentId}": "${target}" could not be worked out, and has its first value.` });
-          return first[target];
+          return before(shown);
         }
       },
     };
@@ -126,7 +138,17 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
     if (place !== undefined) giveValue(name, held, kindOf(place, name), value => (isObject(value) ? own(value, name) : undefined));
   }
   for (const name of Object.keys(state)) give(name, ({ bindings }) => (bindings.get(name) as WritableBinding<unknown>).value);
-  for (const { list, name, work } of rules) if (list === '') give(name, self => createComputed(() => work(self)));
+  for (const { list, name, work } of rules) if (list === '') give(name, self => {
+    // The two sentences under a field that are read out stay while an answer is drawn and what the person entered is put
+    // back over it: the answer takes the mark away, the entry brings it again, and the line is then left alone.
+    const get = createComputed<unknown>(before => {
+      const now = work(self);
+      return /^(?:problem|advice)$/.test(name) && (self.context.page as Held)[HELD]?.() ? before ?? now : now;
+    });
+    // A browser refuses a value that is none for the `type` of the field, such as a time in one for dates. What reads the
+    // `type` hears of each new value too, and stands before it in the view, so it is written first.
+    return name === 'type' ? () => (self.props.value, get()) : get;
+  });
   give('domId', ({ context }) => () => context.domId());
   if (Object.hasOwn(settings, '@checks')) {
     give('@checks', ({ context }) => context.checks());

@@ -639,7 +639,8 @@ It holds for a sheet that a page imports, and for `cssEntries` with one input, w
 | `?v=4.7.0`, `#iefix` and `?#iefix&v=4.7.0` | Are no part of the file's name, and stay behind the new one |
 | An address without a file, in a sheet that a page imports | The build stops before anything is written. One message has them all, each with its sheet, its line and the path that was looked at |
 | The same in `cssEntries`, and an `@import` there without a file | Stays as it is written, and the build goes on: your server may answer it. One warning has them all, also with what a browser will ask for. `url(../images/pin.png)` is `/images/pin.png` there. Written so, with the slash, the build says nothing of it |
-| What a sheet can bring | Pictures and fonts: `png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `apng`, `svg`, `ico`, `cur`, `bmp`, `woff2`, `woff`, `ttf`, `otf`, `eot`. Any other file is none, as if it were not there, because what a sheet names is public. A sheet in `node_modules` can name files in `node_modules` and no others, also not through a link. Your own sheets can name a file anywhere |
+| What a sheet can bring | Pictures and fonts: `png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `apng`, `svg`, `ico`, `cur`, `bmp`, `woff2`, `woff`, `ttf`, `otf`, `eot`. Any other file is none, as if it were not there, because what a sheet names is public. The sheet of an installed package can name files of packages that you have in your `node_modules`, installed or linked from your workspace, and the same holds for the sheets that it imports and for `composes`. So a theme can import the tokens of your workspace, `@import "@acme/tokens/tokens.css"`. A folder that is linked there is a package if it has a `package.json`. The sheet has to say the name of the package: an alias for it, from the `imports` or `browser` field of the theme, can stop the build. It cannot name a file by a path that leads out of packages, nor by a link inside of a package that leads out of it, nor a file of the application that is built or of a folder above it, also where `node_modules` links that. Your own sheets can name a file anywhere, and so can those of a package that you link from your own folders |
+| The sheet of an installed package that names another file | The build stops, or warns for `cssEntries`. There are two ways. Take the address out of that sheet with a patch of the package (`pnpm patch`, `yarn patch`, `patch-package`), and name the file in a sheet of your own. Or keep the package in a folder of your own that `node_modules` links to, as a workspace does: then its sheets can name any file of yours |
 | Two sheets, one file | One output. So have two paths to one file, and two files of one name and content |
 | In the manifest | Each is in `assets` with its digest, `immutable`. So it has the long cache, the service worker keeps it once the page has asked for it and checks it with its digest, and [retention](#retention-a-tab-opened-before-a-deploy) keeps it for open tabs. It is part of the deployment identity |
 | Size | The files are in no figure of a route, because a browser loads only what the page shows, and no page preloads them. The report has one line with their number and bytes. What the service worker keeps of them costs every page with a script: a row in `sw.js`, about 60 B gzip for each file. So it keeps at most 64 of an application, the fonts first and then the pictures in the order in which the sheets name them. That is about 4,000 B at the most, and a sheet with 500 flags costs no more. What is over comes from the network and the browser's own cache, which keeps it as long |
@@ -647,7 +648,8 @@ It holds for a sheet that a page imports, and for `cssEntries` with one input, w
 | Watch mode | A change of such a file is a new file and a new sheet, which the manifest then names. An address that leads nowhere, in a sheet that a page imports, is an error at its place, and the last good sheet stays. Watch mode makes the sheets of `cssEntries` once, at its start, and so their files too |
 | `fontDir` | A font that it copies is not written twice: the sheet names the copy, which the pages preload. So `url(./inter.woff2)` and `url(/_assets/inter.woff2)` work as before |
 | `cssEntries` whose sheets name no file | Joined as they are, every byte as before, also where they have addresses without a file. Where a file answers an address or an `@import` in one of them, the inputs are bundled as a page's sheet is, in their order and whatever their endings are. An `@import` of another host is then at the top, where a browser follows it |
-| `@import` in `cssEntries` | Brings a sheet beside the one that says it, or of an installed package: a `.css` file, or one with the ending of an input |
+| `@import` in `cssEntries` | Brings a sheet beside the one that says it, or of a package in `node_modules`: a `.css` file, or one with the ending of an input. In the sheet of an installed package it brings sheets of packages alone, as above |
+| `@import` with `tailwind: true` | Tailwind's own tool follows it, by its own rules. A sheet that it reads can also load a script (`@plugin`), so import a package's sheet there only if you would run that package's script |
 | `tailwind: true` | Tailwind leaves a relative address as the sheet says it and does not say whose it was. So where there is one, the build runs it again with `--map`, and once more to minify. A Tailwind that has no `--map` leaves such addresses as they are, with a warning |
 | `@import url(./x.css)` with `tailwind: true` | Brings nothing: write `@import "./x.css"`. Before `@import "tailwindcss"`, Tailwind leaves it in the sheet, a browser asks for `/_assets/x.css`, and the build warns. Behind it, Tailwind drops it with a warning of its own |
 | A picture in a script, `import logo from './logo.png'` | Is another thing, and fails as it did: `No loader is configured` |
@@ -760,13 +762,15 @@ await build({
 
 | | With the name of a package in `catalogs` |
 |---|---|
-| The package | Has `./views.json` among its exports: `{ "id", "server", "views", "document" }`, with the catalog's id, its `server.json`, a file for each compiled view and the file of its document, each beside `views.json` |
+| The package | Has `./views.json` among its exports: `{ "id", "server", "views", "document" }`, with the catalog's id, its `server.json`, a file for each compiled view and the file of its document. Each is in the folder of `views.json` or below it, with links followed. A view has the name of its component, such as `Table`, and is a compiled module. The document is JSON whose `catalogId` is the `id` |
 | In the output | The document, at the path its id names: `a2ui/catalogs/data/v1/catalog.json` for `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. A server reads it there, as it reads your own |
 | With `ssr: true` | `catalogs` in the manifest has the package's catalog after your own and before the Basic Catalog. Its views are copied as they were released, each a file of `assets` |
 | Written | Nothing in the package, and no `generated/` folder |
 | A catalog of your own with the same id | Goes before the package's, in the manifest and in the output |
 | A catalog of another id with the same path, yours or another package's | Fails the build: both documents would be one file. The path of an id leaves out its host |
 | Without the package, or without `./views.json` in it | `BUILD-809`, before anything is written |
+| An entry of `views.json` that is not as above | `BUILD-809`, before anything is written: the message has the package, the entry and the reason |
+| What you trust with it | Its compiled views are the markup that your server writes, so they are trusted as a script of the package is |
 
 A name is a package when it is no file and reads `@scope/name`. Any other name that is no file is refused as before.
 
@@ -1053,6 +1057,48 @@ Use a registered `browserOnly()` component for an explicitly browser-rendered
 subtree, or `ssr: false` on an entry for a whole browser-only route. An unsupported
 SSR expression cannot opt out of the gate merely by setting `strict: false`.
 
+### The codes that a build stops or warns with
+
+Every code that the sources of this package name, and no other. Each leads to the one place where it is explained, with
+what to do. The codes below `BUILD-800` are the compiler's: the build reports them where it finds the same fault
+itself, or says what the author of a catalog's view can do about one.
+The [catalogue](../compiler/docs/subset.md#diagnostic-catalogue) has the compiler's other codes, which a build prints too.
+
+| Code | What it is |
+|---|---|
+| [`BUILD-304`](../compiler/docs/subset.md#build-304--signal-read-once-in-a-reactive-position) | Signal read once in a reactive position |
+| [`BUILD-602`](../compiler/docs/subset.md#build-602--page-component-the-compiler-cannot-resolve) | Page component the compiler cannot resolve |
+| [`BUILD-606`](../compiler/docs/subset.md#build-606--module-emission-failed) | Module emission failed |
+| [`BUILD-610`](../compiler/docs/subset.md#build-610--invalid-declared-page-props) | Invalid declared page props |
+| [`BUILD-611`](../compiler/docs/subset.md#build-611--unsupported-islands-only-entry-or-static-route) | Unsupported islands-only entry or static route |
+| [`BUILD-612`](../compiler/docs/subset.md#build-612--list-key-that-is-not-a-property-path-of-its-row) | List key that is not a property path of its row |
+| [`BUILD-615`](../compiler/docs/subset.md#build-615--condition-that-is-not-boolean-typed) | Condition that is not boolean-typed |
+| [`BUILD-616`](../compiler/docs/subset.md#build-616--list-source-that-is-not-a-function) | List source that is not a function |
+| [`BUILD-801`](../compiler/docs/subset.md#build-801--ssr-build-without-getformacompiler) | SSR build without @getforma/compiler |
+| [`BUILD-805`](../compiler/docs/subset.md#build-805--preview-frame-runtime-missing-from-getformacore) | Preview frame runtime missing from @getforma/core |
+| [`BUILD-806`](../compiler/docs/subset.md#build-806--preview-frame-runtime-that-cannot-be-inlined) | Preview frame runtime that cannot be inlined |
+| [`BUILD-807`](../compiler/docs/subset.md#build-807--bundles-that-import-more-than-one-getformacore) | Bundles that import more than one @getforma/core |
+| [`BUILD-808`](../compiler/docs/subset.md#build-808--server-functions-were-removed) | Server functions were removed |
+| [`BUILD-809`](../compiler/docs/subset.md#build-809--package-or-renderer-compatibility-cannot-be-satisfied) | Package or renderer compatibility cannot be satisfied |
+| [`BUILD-810`](../compiler/docs/subset.md#build-810--raw-entry-not-on-the-allowlist-forma-raw-lint) | Raw entry not on the allowlist (forma-raw-lint) |
+| [`BUILD-811`](../compiler/docs/subset.md#build-811--allowlist-entry-past-its-end-date-forma-raw-lint) | Allowlist entry past its end date (forma-raw-lint) |
+| [`BUILD-812`](../compiler/docs/subset.md#build-812--allowlist-file-the-lint-cannot-use-forma-raw-lint) | Allowlist file the lint cannot use (forma-raw-lint) |
+| [`BUILD-813`](../compiler/docs/subset.md#build-813--allowlist-entry-that-lists-fewer-uses-than-it-says-forma-raw-lint-note) | Allowlist entry that lists fewer uses than it says (forma-raw-lint; note) |
+| [`BUILD-814`](../compiler/docs/subset.md#build-814--source-file-the-lint-cannot-read-forma-raw-lint) | Source file the lint cannot read (forma-raw-lint) |
+| [`BUILD-815`](../compiler/docs/subset.md#build-815--application-identity-is-missing-or-invalid) | Application identity is missing or invalid |
+| [`BUILD-816`](../compiler/docs/subset.md#build-816--the-build-contains-multiple-physical-copies-of-core) | The build contains multiple physical copies of core |
+| [`BUILD-817`](../compiler/docs/subset.md#build-817--manifest-references-an-asset-the-build-did-not-emit) | Manifest references an asset the build did not emit |
+| [`BUILD-818`](../compiler/docs/subset.md#build-818--worker-metadata-cannot-authenticate-an-asset) | Worker metadata cannot authenticate an asset |
+| [`BUILD-819`](../compiler/docs/subset.md#build-819--a-route-is-over-its-size-policy) | A route is over its size policy |
+| [`BUILD-820`](../compiler/docs/subset.md#build-820--the-previous-release-for-retention-is-not-usable) | The previous release for retention is not usable |
+| [`BUILD-821`](../compiler/docs/subset.md#build-821--a-retained-asset-cannot-be-vouched-for) | A retained asset cannot be vouched for |
+| [`BUILD-822`](../compiler/docs/subset.md#build-822--forma_security_release-is-not-a-value-the-build-understands) | FORMA_SECURITY_RELEASE is not a value the build understands |
+| [`BUILD-823`](../compiler/docs/subset.md#build-823--preview-frame-runtime-that-cannot-be-minified) | Preview frame runtime that cannot be minified |
+| [`BUILD-824`](../compiler/docs/subset.md#build-824--outputdir-is-a-symbolic-link) | outputDir is a symbolic link |
+| [`BUILD-826`](../compiler/docs/subset.md#build-826--invalid-application-size-budget) | Invalid application size budget |
+| [`BUILD-827`](../compiler/docs/subset.md#build-827--navigation-group-is-not-a-closed-native-product) | Navigation group is not a closed native product |
+| [`BUILD-828`](../compiler/docs/subset.md#build-828--cascade-layer-of-an-imported-sheet-that-loses-to-the-applications-warning) | Cascade layer of an imported sheet that loses to the application's (warning) |
+
 ### Development service worker
 
 Watch builds emit a network-only worker for stable `/_assets/` URLs. It bypasses
@@ -1129,8 +1175,8 @@ directories, or leave committed bundles out with `--exclude` (for example
 (`BUILD-810`), an entry past its end date (`BUILD-811`) or a source file it
 cannot parse (`BUILD-814`); 2, a usage error or an allowlist it cannot use
 (`BUILD-812`). An entry that lists fewer uses than its count, or none
-(`BUILD-813`), is a note. The codes
-are in the build diagnostics catalogue, [`docs/DIAGNOSTICS.md`](https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md).
+(`BUILD-813`), is a note. [The codes](#the-codes-that-a-build-stops-or-warns-with)
+have their explanations.
 
 ```text
 BUILD-810 error body_prefix in src/server/mod.rs:772:9 (in index_handler): body_prefix: body_prefix set to a value not traced to RawHtml::trusted (a string still works in 0.2.x); not on the allowlist

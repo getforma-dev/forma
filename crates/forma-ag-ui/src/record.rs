@@ -21,10 +21,10 @@ use crate::store::{
     keeps, keeps_under_a_name, unanswered, Entry, Origin, StoreError, Thread, ThreadStore,
 };
 use crate::types::{
-    AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
-    RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, TokenUsage, ToolCall,
-    ToolCallResultEvent, ToolCallResultEventContent, ToolMessage, ToolMessageContent, UserMessage,
-    UserMessageContent,
+    ActivityDeltaEvent, AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt,
+    Message, RunErrorEvent, RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole,
+    TokenUsage, ToolCall, ToolCallResultEvent, ToolCallResultEventContent, ToolMessage,
+    ToolMessageContent, UserMessage, UserMessageContent,
 };
 
 /// How long a run that was stopped waits for the store before it lets go of the thread.
@@ -162,6 +162,8 @@ pub(crate) struct Open {
     pub(crate) state_is_servers: bool,
     /// Whether the thread was given something since it was saved last that a page may not see before it is saved.
     pub(crate) is_unsaved: bool,
+    /// What goes into the thread with the next event of its activity: see [`Run::note_activity`].
+    pub(crate) noted: Option<ActivityDeltaEvent>,
 }
 
 impl Open {
@@ -176,6 +178,15 @@ impl Open {
 
     /// Takes an event that the page has, or will have with the end.
     fn take(&mut self, event: &Event) {
+        let about = match event {
+            Event::ActivitySnapshot(event) => Some(&event.message_id),
+            Event::ActivityDelta(event) => Some(&event.message_id),
+            _ => None,
+        };
+        let is_about = |noted: &mut ActivityDeltaEvent| Some(&noted.message_id) == about;
+        if let Some(noted) = self.noted.take_if(is_about) {
+            self.record.thread.change_activity(&noted);
+        }
         self.record.take(event);
         if let (Some(audit), Event::ToolCallResult(result)) = (&self.audit, event) {
             audit.answered(&self.record.thread, &result.tool_call_id, &result.content);
@@ -322,6 +333,23 @@ impl Run<ThreadSink> {
         self.flush().await?;
         let sink = self.sink_mut().ok_or(SequenceError::RunOver)?;
         sink.save(state).await.map_err(RunError::Sink)
+    }
+
+    /// Writes a change of an activity into the thread and sends nothing, because it says what the page of this request
+    /// has already. An activity that the thread does not have stays unknown.
+    ///
+    /// The change is the page's word. With `waits` an event of the same activity comes, which has the last word on it. So
+    /// the change goes in together with that event, just before it, and stays out where the event does not go out: the page
+    /// has gone, or the run may send no more. For `forma-a2ui`.
+    #[doc(hidden)]
+    pub fn note_activity(&mut self, change: ActivityDeltaEvent, waits: bool) {
+        if let Some(open) = self.sink_mut().and_then(|sink| sink.open.as_mut()) {
+            if waits {
+                open.noted = Some(change);
+            } else {
+                open.record.thread.change_activity(&change);
+            }
+        }
     }
 }
 
@@ -817,7 +845,7 @@ impl Record {
         let in_order = matches!(end, Event::RunFinished(end)
             if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
         let mut thread = self.thread.clone();
-        thread.finish(in_order, self.painted, self.called.clone());
+        thread.finish(in_order, self.painted, self.called.clone(), &self.before);
         if let Some(interrupts) = asks(end) {
             thread.ask(interrupts);
         }

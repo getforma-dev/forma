@@ -349,9 +349,9 @@ async fn a_second_tab_cannot_borrow_what_the_first_one_has() {
 | `page.saying(words)`, `page.run(request)` | The request of a sentence. And what sends a request: it gives the events of the answer, or the refusal with its status and code. A person who leaves in the middle is a `page.run(..)` that is dropped: put it into `tokio::select!` beside what the agent has come to |
 | `page.open()` | What the script of a page does when it opens: it asks for its thread, and then for the screen |
 | `page.surface(id)`, `page.last_words()` | The components and the data of a surface, and what the agent said last |
-| `page.answering(&ResumeEntryStatus::Resolved, Some(&json!({ "day": "2027-02-03" })))` | The request that answers every open question in the same way: a yes with what a form would send, a yes to the message alone with `None`, and a no with `&ResumeEntryStatus::Cancelled` and `None`. `page.questions()` has what is open |
-| `page.refused()` | The code with which the last run said that something was not done: `PRESS_REFUSED`, or a code of your agent. `None` when it refused nothing |
-| `page.failed()` | The code with which the last run ended in an error, such as `REPLY_FAILED` when `reply` gave one. `None` when the run came to its end |
+| `page.answering(&ResumeEntryStatus::Resolved, Some(&json!({ "day": "2027-02-03" })))` | The request that answers every open question in the same way: a yes with what a form would send, a yes to the message alone with `None`, and a no with `&ResumeEntryStatus::Cancelled` and `None`. Another client may say its no as `Resolved` with `Some(&json!({ "approved": false }))`, so test that one too. `page.questions()` has what is open |
+| `page.refused()` | The code with which the last run said that something was not done: [`PRESS_REFUSED`](troubleshooting.md#what-the-page-says-of-a-request), or a code of your agent. `None` when it refused nothing |
+| `page.failed()` | The code with which the last run ended in an error, such as [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error) when `reply` gave one. `None` when the run came to its end |
 
 **A run that ended in an error does not fail the test by itself.** `page.run(..)` gives its events all the same: the
 run began, and the page has what it sent until then. So where a test finds less on the page than it expected, look at

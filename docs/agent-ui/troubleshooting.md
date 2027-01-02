@@ -21,18 +21,24 @@ row has a code that is gone.
 
 | Code | What it means | What to do |
 |---|---|---|
-| `BUILD-809` | `catalogs` of the build names a catalog, and the package that brings it is not installed where the build looks: `@getforma/a2ui`, or the package that is named | Install the package in the application, or take the name out of `catalogs`. Until the first release the packages come from a clone: the [quickstart](quickstart.md#before-the-first-release) has the lines |
-| `BUILD-602` | The file of a view cannot be read, or does not export its component as a function | Correct the file, and export the component from it as a function with the name of the component. A component that draws itself, as an `impl`, needs `browserOnly: true` in `catalog.ts` |
-| `BUILD-606` | The compiler made no module of a view, so a server could not draw the component | Read what the compiler printed above it, for the view that the line names |
-| `BUILD-610` | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). A list in a view has [one form](components.md#a-list-in-a-view). Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
-| `BUILD-612` | The key of a `createList` is no field of its row, such as a position in the list, or two fields put together | Give every row a field that tells it apart, and name that one, as in `gift => gift.id`: [Components](components.md#a-list-in-a-view) |
-| `BUILD-613` | A row of a `createList` is not one element: it is a text, two elements, or nothing | Put what the row draws into one element, such as a `li`: [Components](components.md#a-list-in-a-view) |
-| `BUILD-615` | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
-| `BUILD-819` | A route loads more script than a page may. With an agent that is most often the whole of the agent UI code in one file | Build with `codeSplitting: true`, and name the script of the page as an entry of its own with `ssr: false`. What few visits need is then a file that a page asks for when it needs it |
-| `BUILD-828` | A warning. The sheet that a page imports, such as `basic.css`, is in a layer, and every layer of your own sheet wins over it, the reset too: fields and buttons have no edge | Write the lines that the warning gives. They say the order of the layers: [How it looks](look.md#beside-tailwind) |
-| `FORMA_E_CATALOG_PUBLISHED` | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
+| [`BUILD-809`](../../packages/compiler/docs/subset.md#build-809--package-or-renderer-compatibility-cannot-be-satisfied) | `catalogs` of the build names a catalog, and the package that brings it is not installed where the build looks: `@getforma/a2ui`, or the package that is named | Install the package in the application, or take the name out of `catalogs`. Until the first release the packages come from a clone: the [quickstart](quickstart.md#before-the-first-release) has the lines |
+| [`BUILD-602`](../../packages/compiler/docs/subset.md#build-602--page-component-the-compiler-cannot-resolve) | The file of a view cannot be read, or does not export its component as a function | Correct the file, and export the component from it as a function with the name of the component. A component that draws itself, as an `impl`, needs `browserOnly: true` in `catalog.ts` |
+| [`BUILD-606`](../../packages/compiler/docs/subset.md#build-606--module-emission-failed) | The compiler made no module of a view, so a server could not draw the component | Read what the compiler printed above it, for the view that the line names |
+| [`BUILD-610`](../../packages/compiler/docs/subset.md#build-610--invalid-declared-page-props) | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). A list in a view has [one form](components.md#a-list-in-a-view). Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
+| [`BUILD-612`](../../packages/compiler/docs/subset.md#build-612--list-key-that-is-not-a-property-path-of-its-row) | The key of a `createList` is no field of its row, such as a position in the list, or two fields put together | Give every row a field that tells it apart, and name that one, as in `gift => gift.id`: [Components](components.md#a-list-in-a-view) |
+| [`BUILD-613`](../../packages/compiler/docs/subset.md#build-613--list-row-without-one-stable-owned-root) | A row of a `createList` is not one element: it is a text, two elements, or nothing | Put what the row draws into one element, such as a `li`: [Components](components.md#a-list-in-a-view) |
+| [`BUILD-615`](../../packages/compiler/docs/subset.md#build-615--condition-that-is-not-boolean-typed) | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
+| [`BUILD-819`](../../packages/compiler/docs/subset.md#build-819--a-route-is-over-its-size-policy) | A route loads more script than a page may. With an agent that is most often the whole of the agent UI code in one file | Build with `codeSplitting: true`, and name the script of the page as an entry of its own with `ssr: false`. What few visits need is then a file that a page asks for when it needs it |
+| [`BUILD-828`](../../packages/compiler/docs/subset.md#build-828--cascade-layer-of-an-imported-sheet-that-loses-to-the-applications-warning) | A warning. The sheet that a page imports, such as `basic.css`, is in a layer, and every layer of your own sheet wins over it, the reset too: fields and buttons have no edge | Write the lines that the warning gives. They say the order of the layers: [How it looks](look.md#beside-tailwind) |
+| [`FORMA_E_CATALOG_PUBLISHED`](../DIAGNOSTICS.md#forma_e_catalog_published-a-published-catalog-changed-without-a-new-id) | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
 
-The build's own documentation has its other codes: [`@getforma/build`](../../packages/build/README.md).
+Each of these codes leads to its explanation. For a `BUILD-` code that is the catalogue of the compiler, which speaks
+of a page and not of a view of a catalog. Where it gives other advice than the row here, as at `BUILD-615`, follow
+the row.
+
+A build can stop with other codes too. The build has
+[a list of its own](../../packages/build/README.md#the-codes-that-a-build-stops-or-warns-with), and
+[the catalogue](../../packages/compiler/docs/subset.md#diagnostic-catalogue) has the rest.
 
 ## When the server starts, and when it draws a page
 
@@ -49,7 +55,8 @@ server.
 
 A build for development says on the console why the page drew a surface again in place of taking it over. That is
 which setting differs, with what each side has, or one of these. Nobody sees a wrong screen, but in that surface the
-person loses the focus and what they typed before the script ran.
+person loses the focus and what they typed before the script ran. [Diagnostics](../DIAGNOSTICS.md#examples) has an
+example of each.
 
 | Code | What it means | What to do |
 |---|---|---|
@@ -78,7 +85,7 @@ These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-i
 | Code | Status | What it means | What to do |
 |---|---|---|---|
 | `NO_OWNER` | 401 | The server does not know whose request this is. The person has to sign in, or the session is over. | Send the person to your sign-in. `tellPerson` says that they are signed out, also after every other answer with the status 401 |
-| `REDIRECTED` | Below 404 | The answer is no run, and came from another address than the agent's: the request was redirected, as a sign-in does that has ended. Have the agent's route answer 401 and not a redirect: the page of a sign-in is nothing that a run can read, and a redirect to another origin looks like a network that failed. | As the sentence says. Until then `tellPerson` reads it as signed out, which is what it most often is |
+| `REDIRECTED` | Below 404, or none | The request was redirected and got no run there, as with a sign-in that has ended. With a status, that is the answer of the other address. Without one, no answer came that a page may read: a browser refuses a redirect to another origin. Have the agent's route answer 401 and not a redirect. | As the sentence says. Until then `tellPerson` reads it as signed out, which is what it most often is. Without a status the redirect led to another origin, where no page can follow, or nothing answered at the new address. The page knows of it because it [asks once more](security.md#who-somebody-is), without the request and without following. If such a redirect has no code, and the person reads that the assistant did not get it, a service worker or a `fetch` of your own stands between. In the worker hand on the request as it is, `fetch(event.request)`, or leave it alone. In your `fetch` hand on `redirect`, and do not throw for an answer of the type `opaqueredirect` |
 | `CROSS_SITE` | 403 | The browser says that the request came from another site. The page and the agent must have one origin. | Name your public origin in the `Setup` as a browser writes it, from your configuration. Behind a proxy it is the origin that the person sees |
 | `THREAD_NOT_YOURS` | 403 | The request names a thread of another person. The page was opened under another sign-in: the person has to load it again. | The same after a server that kept its threads in memory was started again. The person loads the page again, and a store that outlives the server spares them that |
 
@@ -87,9 +94,9 @@ These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-i
 | Code | Status | What it means | What to do |
 |---|---|---|---|
 | `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that opens waits and asks again. The browser writes a red 409 into its console each time, every few seconds, and that is normal. By hand, ask again and wait longer each time, up to five seconds |
-| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that opens begins again by itself, and has `behind` after the fifth time: then it has to be loaded again |
+| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant did not get that. Try again.`, with the button that loads the page again, and sends it again. A page that opens begins again by itself, and has `behind` after the fifth time: then it has to be loaded again |
 | `TOO_MANY_REQUESTS` | 429 | The person made more requests than the server takes in a minute. | The answer says when the next one is taken, in `Retry-After`, and `tellPerson` reads it out. The endpoint sets how many a person may make |
-| `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. | Wait for one of them to end |
+| `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. An answer counts as open until the page has read it to its end. | Wait for one of them to end. A page that is written by hand reads every answer to its end, or cancels it. [What it may cost](security.md#what-it-may-cost) has the limits |
 | `BUDGET_SPENT` | 429 | The person has used what the server allows for now. | The budget of the endpoint is yours to set: [What it may cost](security.md#what-it-may-cost) |
 
 ### A page of another release, and a thread that cannot be read
@@ -161,7 +168,7 @@ These three are on an outcome and come from no refusal.
 | Code | What it means | What to do |
 |---|---|---|
 | `PRESS_REFUSED` | The person pressed a button that the thread does not offer any more, as on a tab that is older than its thread. The outcome is `refused` | Nothing: the page has been sent the screen as it is, and the person reads that the page was out of date. In `reply`, act only on what `turn.said()` and `turn.pressed(..)` give |
-| `NOT_FINISHED` | The outcome is `done`, and a surface that an earlier answer began to write was taken away, because that answer never came to its end | Nothing: the person reads that the assistant did not finish its last answer, and asks again |
+| `NOT_FINISHED` | The outcome is `done`, and an earlier answer never came to its end, as when its page was loaded again. What it had said so far stands there, and a surface that it began to write was taken away | Nothing: the person reads that an earlier answer was not finished, and asks again if they still need it |
 | `TOOL_ROUNDS` | An agent called the tools of the page eight times in a row for one sentence, and the page stopped it. The outcome is `failed`, with no `outcome.result` | Have the agent end its run without a call once it has what it needs. The person is told to look at the page first: the agent may have acted |
 
 ### A page that cannot hold a conversation
@@ -203,7 +210,7 @@ the sections above: `STORE_FAILED`, `STATE_UNREADABLE`, `TOO_LARGE`, `STATE_NOT_
 | Code | What it means | What to do |
 |---|---|---|
 | `SCREEN_FAILED` | `screen` gave an error, or put a surface into a place that the page does not have. The page comes with its place empty, and its script asks for the screen | Read the reason. A place has to be one of `places` in your `Setup` |
-| `NOT_DRAWN` | The screen could not be written into the first HTML: a surface with a mistake in it, one that is larger than a document may hold, or a handler that set another language than `locale`. The page is sent without it and asks for the screen | Read the reason. Let `serve` set the language, and show fewer rows: [When the screen cannot be drawn](first-response.md#when-the-screen-cannot-be-drawn) |
+| `NOT_DRAWN` | The screen could not be written into the first HTML: a surface with a mistake in it, one that is larger than a document may hold, a handler that set another language than `locale`, or too many pages that are drawn at once. The page is sent without it and asks for the screen | Read the reason. Let `serve` set the language, and show fewer rows: [When the screen cannot be drawn](first-response.md#when-the-screen-cannot-be-drawn) |
 | `NOT_ENTERED` | `turn.entered.set` named a surface that the screen does not make, or one that does not return its data. What was set does not reach the field | Build that surface with `send_data_model()`, and name one that `screen` makes |
 
 Why a press was not taken is one of five codes. `turn.refused()` has it, the reason of `PRESS_REFUSED` in your log

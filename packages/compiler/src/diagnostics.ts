@@ -272,8 +272,8 @@ export const DIAGNOSTIC_CATALOGUE: readonly DiagnosticEntry[] = Object.freeze([
     'Forma builds browser code; a server function body must never ship as a browser implementation.',
     'Move server-side work to an authenticated Rust route and call that route from the browser.'),
   entry('BUILD-809', 'Package or renderer compatibility cannot be satisfied',
-    'The installed compiler or resolved forma-server does not accept this writer, or the nearest Cargo.lock cannot establish one unambiguous renderer version.',
-    'Use one compatible package set, upgrade the renderer first within its major, and fix the nearest Cargo.lock before rebuilding.'),
+    'The installed compiler or resolved forma-server does not accept this writer, or the nearest Cargo.lock cannot establish one unambiguous renderer version. Or a package that `catalogs` names is not installed, has no `./views.json`, or names a file there that is not its own or not of its kind.',
+    'Use one compatible package set, upgrade the renderer first within its major, and fix the nearest Cargo.lock before rebuilding. For a catalog, install a release of the package that has it, or take it out of `catalogs`.'),
   // The raw-entry lint, forma-raw-lint (FORMA-126, SR8): reported by @getforma/build's
   // bin, never in a build's report. RAW_LINT_CATALOGUE in packages/build/src/raw-lint.ts
   // holds the same entries (packages/build/tests/raw-lint.test.ts keeps them equal).

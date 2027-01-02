@@ -146,6 +146,23 @@ it.each([
   expect(most).toBeLessThanOrEqual(20);
 });
 
+it('a page that was loaded again reads in `run` that the last answer was cut, and not behind the loop, which asks for the screen next', async () => {
+  const [, when = ''] = /Ask for it in `run`, right behind `client\.run`:\s+`(if \(.*\))`/.exec(GUIDE) ?? [];
+  const RUNS = 'const result = await client.run(request, bridge.hooks(client.store));\n';
+  const reads = (code: string): string => code.replace(RUNS, () => `${RUNS}${when} globalThis.hears('cut');\n`).replace(`${LAST}\n`, () => `${LAST}\nglobalThis.hears(client.store.outcome()?.type);\n`);
+  expect(CODE).toContain(RUNS);
+  const ends = (type: string): Fields => ({ type: 'RUN_FINISHED', outcome: { type } });
+  for (const [last, heard] of [['cancelled', ['cut', 'success']], ['success', ['success']]] as const) {
+    const { fetch, requests } = scriptAgent([ends(last)], [painted(1), ends('success')]);
+    vi.stubGlobal('fetch', fetch);
+    const hears = vi.fn();
+    vi.stubGlobal('hears', hears);
+    const { processor } = await open(reads(RELOADED));
+    expect(requests.map(({ forwardedProps }) => Object.keys((forwardedProps as { forma: Fields }).forma)[0])).toEqual(['replay', 'paint']);
+    expect([hears.mock.calls.flat(), processor.surface('s')?.dataModel.get('/')]).toEqual([heard, { n: 1 }]);
+  }
+});
+
 it('the page with a bridge paints, takes changes, sends a press once and undoes', async () => {
   const { fetch, requests } = scriptAgent([painted(1)], [append([data('/n', 2)])], [append([data('/n', 1)])]);
   vi.stubGlobal('fetch', fetch);
@@ -281,6 +298,40 @@ describe('the page that arrives drawn while a run is open', () => {
     const { processor } = await Promise.race([open(DRAWN, BEHIND), late]);
     expect(processor.surface('s')!.dataModel.get('/')).toEqual({ n: 1 });
     await vi.waitFor(() => expect(asks(agent.requests as never)).toEqual(['replay']));
+  });
+});
+
+/** The two loops of the guide: the page that asks for its thread, and the one that a server drew. */
+const LOOPS: [name: string, code: string, body?: string][] = [
+  ['reload.ts', RELOADED],
+  ['drawn.ts', DRAWN, '<main data-thread="t" data-behind></main>'],
+];
+describe.each(LOOPS)('the loop of %s', (name, code, body) => {
+  const forma = (requests: readonly Fields[]): string[] => requests.map(({ forwardedProps }) => ((forwardedProps as Fields).forma as Fields).replay !== undefined ? 'thread' : 'screen');
+  const BUSY = (): Response => refuse(409, 'THREAD_BUSY');
+  const CHANGED = (): Response => refuse(409, 'THREAD_CHANGED');
+  /** A thread that has words and no surface yet, so the page needs its screen. */
+  const THREAD = [{ type: 'STATE_SNAPSHOT', snapshot: { n: 1 } }, { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'u', role: 'user', content: 'Hi' }] }] as never;
+  const opened = async (...answers: Answer[]) => {
+    vi.useFakeTimers();
+    const agent = scriptAgent(...answers);
+    vi.stubGlobal('fetch', agent.fetch);
+    const opening = open(code, body);
+    await vi.advanceTimersByTimeAsync(60_000);
+    return { ...await opening, asked: forma(agent.requests as never) };
+  };
+
+  it('asks for the screen again while the run of another tab is open', async () => {
+    const { asked, processor } = await opened(THREAD, BUSY, BUSY, [painted(1)]);
+    expect([asked, processor.surface('s')?.dataModel.get('/')]).toEqual([['thread', 'screen', 'screen', 'screen'], { n: 1 }]);
+  });
+
+  it('begins again with the thread when somebody wrote to it in between, and gives up the fifth time', async () => {
+    const { asked, processor } = await opened(THREAD, CHANGED, THREAD, [painted(2)]);
+    expect([asked, processor.surface('s')?.dataModel.get('/')]).toEqual([['thread', 'screen', 'thread', 'screen'], { n: 2 }]);
+    const always = await opened(...Array.from({ length: 7 }, () => [THREAD, CHANGED]).flat());
+    expect(always.asked).toEqual(Array.from({ length: 5 }, () => ['thread', 'screen']).flat());
+    if (name === 'drawn.ts') expect(document.body.textContent).toContain('Load the page again.');
   });
 });
 

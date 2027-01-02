@@ -402,15 +402,34 @@ test.describe('on a page that a server drew', () => {
 
   test('no field is marked in the first HTML, after the takeover and after the agent painted it again', async ({ page }) => {
     await arrive(page, await write(page, [[paint(EMPTY)]]));
-    expect(await states(page)).toEqual(all(() => RIGHT));
+    expect(await states(page)).toEqual(all(hint));
     await listen(page);
     expect(await taking(page)).toEqual({ served: 1, errors: [] });
-    await expect.poll(() => states(page)).toEqual(all(hint));
+    expect(await states(page)).toEqual(all(hint));
     for (const id of CHOSEN) await first(page, id).focus();
     await button(page).focus();
     expect([await states(page), await heard(page)]).toEqual([{ ...all(error), name: hint(SENTENCES[0]!), day: hint(SENTENCES[1]!) }, SENTENCES.slice(2)]);
     await page.evaluate(paint => taken.send(rig.messages.remove(), paint), paint(EMPTY) as Record<string, unknown>);
     expect(await states(page)).toEqual(all(hint));
+  });
+
+  test('five fields that are required and empty say so in the first HTML, and the page that takes it over writes nothing under them', async ({ page }) => {
+    const asked = FORM.map(each => ('value' in each ? { ...each, ...needs((each.value as Body)['@path'] as string, sentenceOf(String(each.id))) } : each));
+    const create = { version: '1.0', createSurface: { surfaceId: 's', catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json', components: asked, dataModel: { way: [] } } };
+    await arrive(page, await write(page, [[create]]));
+    expect(await states(page)).toEqual(all(hint));
+    await page.evaluate(() => {
+      globalThis.heard = [];
+      new MutationObserver(records => { for (const { target } of records) if ((target.nodeType === 1 ? target as Element : target.parentElement)?.closest('.a2ui-hint:last-child')) globalThis.heard.push(target.textContent ?? ''); })
+        .observe(document.body, { subtree: true, childList: true, characterData: true });
+    });
+    expect(await taking(page)).toEqual({ served: 1, errors: [] });
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+    expect([await states(page), await heard(page)]).toEqual([all(hint), []]);
+    // And it is the field that the page knows: who passes through one is told.
+    await first(page, 'bags').focus();
+    await button(page).focus();
+    expect(await stateOf(page, 'bags')).toEqual(error(sentenceOf('bags')));
   });
 
   test('what a person chose before the scripts load is judged as what they choose afterwards, and a box that they did not touch is not', async ({ page }) => {
