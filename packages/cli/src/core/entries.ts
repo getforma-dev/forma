@@ -40,7 +40,7 @@ export interface CssEntry {
   outfile: string;
   /** The files that it is made of, as written; null for one that build.ts computes (BB-323). */
   input: Array<string | null>;
-  /** Tailwind makes another sheet, of the first file alone. */
+  /** Tailwind makes another sheet, of the first file alone and of what that one @imports. */
   tailwind: boolean;
 }
 

@@ -11,8 +11,10 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { appImports } from '../../src/core/app-imports.js';
 import type { PageBundle } from '../../src/core/bundle.js';
 import { parseBuildConfig } from '../../src/core/entries.js';
+import { linkedPackages } from '../../src/core/linked-packages.js';
 import { importedSheets } from '../../src/core/lint.js';
 
 import { installRealEsbuild } from '../check-fixtures.js';
@@ -134,7 +136,7 @@ describe('BB-320: where no import is found to point at', () => {
     const npmDir = path.join(root, 'admin'), file = path.join(npmDir, 'build.ts');
     const config = parseBuildConfig(readFileSync(file, 'utf8').replace(/outfile: 'home\.css'/, `outfile: '${outfile}'`), file);
     const entry = path.join(npmDir, 'src/home/app.tsx');
-    return importedSheets(config, { entries: [{ page: 'home', file: entry, browser: true }], info: [], bundled: { kind: 'bundle', errors: [], inputs: [], second, own: [entry], outside: [], unread: [], replaced: [], passes: 1 } }, { root });
+    return importedSheets(config, { entries: [{ page: 'home', file: entry, browser: true }], info: [], bundled: { kind: 'bundle', errors: [], inputs: [], second, own: [entry], outside: [], unread: [], replaced: [], passes: 1 } }, { root }, appImports(root, linkedPackages({ root, npmDir })));
   };
 
   it("an error at the page's entry, where the app's own sheet is replaced; where nothing is lost, nothing is said", () => {

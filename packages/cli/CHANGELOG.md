@@ -45,6 +45,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   those pages either.
 - The note of `CHECK-104` stays until a route of that page lists the style sheet.
   It ended as soon as `cssEntries` had it, and the page was still without it.
+- `CHECK-104` says nothing of a widget's style sheet that the app's own Tailwind
+  sheet takes by an `@import`: its rules are on the page. It said that no route
+  links it.
 - Where a package's own script imports its style sheet, and the page is in a
   navigation group, `CHECK-104` says to put the widget on a page outside the
   group. An entry in `cssEntries`, which it named, does not help there.

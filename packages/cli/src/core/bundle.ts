@@ -309,7 +309,7 @@ const CSS_COMMENT = /\/\*[^]*?(?:\*\/|$)/g;
  * @imports that the build takes are among them. It passes over others, by what
  * stands before each; in the stand-in esbuild does so again.
  */
-function cssHead(file: string): string[] {
+export function cssHead(file: string): string[] {
   const read = readRegular(file, SOURCE_FILE_CAP);
   if (!read.ok) return [];
   const [head] = `${read.text.replace(CSS_COMMENT, ' ').replace(/[\r\n]+/g, ' ')};`.split('{');

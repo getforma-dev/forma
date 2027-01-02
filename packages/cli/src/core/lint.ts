@@ -74,7 +74,7 @@ import { isBuiltin } from 'node:module';
 import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
-import { noLoaderFor, reaches, SCRIPT, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
+import { cssHead, noLoaderFor, reaches, SCRIPT, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
 import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
@@ -1607,7 +1607,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     // One line for one file: not one that the compiler layer has named.
     for (const { file, why } of taken.unread) if (!alreadyNamed.has(realOrNull(file) ?? file)) layer.info.push(notReadInfo(projectPath(file, ctx), why));
 
-    for (const d of importedSheets(config, bundle, ctx)) add(d);
+    for (const d of importedSheets(config, bundle, ctx, leads)) add(d);
 
     // The files of the app's own that the bundle took.
     for (const file of ordered(taken.own.filter(isSource), (own) => own)) {
@@ -1705,6 +1705,33 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   return layer;
 }
 
+/** A sheet that cssEntries makes, and the files that it has the rules of, by real path. */
+interface MadeSheet {
+  outfile: string;
+  tailwind: boolean;
+  /** Those that the entry names; null for one that build.ts computes. */
+  input: Array<string | null>;
+  /** Those that Tailwind takes by an @import of its file (BB-325): one level of them, and by a name in quotes, as url(…) stays in the sheet as it is. */
+  taken: string[];
+}
+
+const realPath = (file: string): string => realOrNull(file) ?? file;
+
+/** The sheets that cssEntries makes; undefined where their names were not read. */
+function madeSheets(config: BuildConfig, leads: AppImports): MadeSheet[] | undefined {
+  return config.cssEntries?.map(({ outfile, input, tailwind }) => {
+    // Tailwind takes the first file alone.
+    const files = (tailwind ? input.slice(0, 1) : input).map((name) => name && realPath(path.resolve(path.dirname(config.file), name)));
+    const sheet = tailwind ? files[0] : null;
+    const names = sheet ? cssHead(sheet).flatMap((statement) => /^\s*@import\s+(["'])(.+?)\1/.exec(statement)?.[2] ?? []) : [];
+    const taken = names.flatMap((name) => {
+      const lead = leads(path.dirname(sheet!), name);
+      return lead !== null && 'file' in lead ? realPath(lead.file) : [];
+    });
+    return { outfile, tailwind, input: files, taken };
+  });
+}
+
 /** A CHECK-104; `unsure` where it says what may be, by what was not read of build.ts (BB-306): verify gives such a note as a line. */
 export type ImportedSheet = RawDiagnostic & { unsure?: true };
 
@@ -1714,8 +1741,8 @@ export type ImportedSheet = RawDiagnostic & { unsure?: true };
  * It writes the sheets of a page to <page>.css, which no route links: an error
  * where that is an outfile of cssEntries, whose sheet is then lost, or where the
  * page is in a navigation group, at which the build stops; else a note, which
- * ends when cssEntries makes the sheet too and a route of the page lists it
- * (BB-307). Where cssEntries or codeSplitting was not read, or an input of the one
+ * ends when a sheet of cssEntries has its rules too and a route of the page lists
+ * that one (BB-307). Where cssEntries or codeSplitting was not read, or an input of the one
  * that is replaced, nobody knows whether one is lost: a note that says so, in the
  * name of the command (`who`) that did not read it. Nothing where only the input
  * of a sheet by another name was not read, which may be this one (BB-323), and
@@ -1723,16 +1750,14 @@ export type ImportedSheet = RawDiagnostic & { unsure?: true };
  * that is always said: where no import leads to the one that takes its place, at
  * the page's entry (BB-320).
  */
-export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext, who = 'check'): ImportedSheet[] {
+export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext, leads: AppImports, who = 'check'): ImportedSheet[] {
   const found = new Map<string, ImportedSheet>();
   const levels = new Map<string, number>();
   if (bundled.kind !== 'bundle' || !bundled.second) return [];
   const { inputs, sheets } = bundled.second;
   const own = new Set(bundled.own);
-  const real = (file: string): string => realOrNull(file) ?? file;
   const { codeSplitting, linked } = config;
-  // Tailwind takes the first file alone.
-  const made = config.cssEntries?.map(({ outfile, input, tailwind }) => ({ outfile, tailwind, input: (tailwind ? input.slice(0, 1) : input).map((name) => name && real(path.resolve(path.dirname(config.file), name))) }));
+  const made = sheets.some((written) => written.length > 0) ? madeSheets(config, leads) : [];
   /** The name of a sheet of cssEntries in the css list of a route. */
   const nameOf = (outfile: string) => path.posix.basename(outfile, '.css');
   for (const [i, { page, file: entry, server }] of entries.entries()) {
@@ -1741,7 +1766,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     const css = `${page}.css`;
     /** Whether a route of the page lists that sheet; where routes was not read, as if one does. */
     const listed = ({ outfile }: { outfile: string }) => !linked || !!linked[page]?.includes(nameOf(outfile));
-    const makers = (sheet: string) => made?.filter(({ input }) => input.includes(sheet)) ?? [];
+    const makers = (sheet: string) => made?.filter(({ input, taken }) => input.includes(sheet) || taken.includes(sheet)) ?? [];
     // The client of a navigation group is of no page.
     const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
     const same = codeSplitting ? undefined : made?.find(({ outfile }) => outfile === css);
@@ -1761,7 +1786,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     /** Whether a sheet that the page has may be made of any file. */
     const open = made?.some((sheet) => sheet.input.includes(null) && listed(sheet));
     const level = error ? 3 : unread ? 2 : 1;
-    const reach = reaches(inputs, [real(entry)], own);
+    const reach = reaches(inputs, [realPath(entry)], own);
     /** One finding for an import (`key`): that of the first page of which there is most to say. */
     const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column' | 'fix'>, subject: string, sheet: string): void => {
       if (level <= (levels.get(key) ?? 0)) return;
