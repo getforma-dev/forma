@@ -155,6 +155,8 @@ const ASKED: Readonly<Record<string, readonly [says: string | readonly string[],
     // What only a browser works out is not known yet, so it says nothing, and a later rule that fails does.
     'a-late-rule': ['', field('TextField', [late])],
     'second-after-a-late-one': ['Fill this in.', field('TextField', [late, ...asks])],
+    // The field counts as empty until the page has the value. Then the sentence is said as of a value.
+    'a-late-value': ['A code first.', field('TextField', [required('/code', 'A code first.')], { value: { '@call': 'formatCurrency', args: { value: 3, currency: 'USD' } } })],
     'another-path': ['Closed today.', field('CheckBox', [{ condition: at('/open'), message: 'Closed today.' }]), { value: false, open: false }],
     'without-words': ['', field('TextField', [{ condition: { '@call': 'required', args: { value: at('/value') } } }])],
     'a-warning': ['', field('TextField', [{ condition: at('/found') }]), { found: { valid: false, severity: 'warning', message: 'Nobody knows.' } }],
@@ -183,6 +185,7 @@ export const sentences = new Map(Object.entries(ASKED).map(([id, [says]]) => [`a
 export const asked = (): Surface[] => [
   ...Object.entries(ASKED).map(([id, [, components, data]]) => surface(`asked-${id}`, BASIC, components, data)),
   ...[undefined, 'Ada'].map((answer, index) => surface(`asked-own-${index}`, CONTROLS, [{ id: 'root', component: 'Question', question: 'Who?', answer: at('/answer'), '@checks': [{ condition: { '@call': 'required', catalogId: BASIC, args: { value: at('/answer') } }, message: 'Say who.' }] }], { ...(answer && { answer }) })),
+  surface('asked-own-late', CONTROLS, [{ id: 'root', component: 'Question', question: 'How many?', answer: late, '@checks': [{ condition: { '@call': 'required', catalogId: BASIC, args: { value: at('/code') } }, message: 'A code first.' }] }], { number: 3 }),
 ];
 
 /** What random surfaces found, each made small. */

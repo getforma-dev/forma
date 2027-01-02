@@ -151,15 +151,15 @@ Each must find no difference:
 | The catalogs of an application | 16 | 16 | 16 | 16 | 16 |
 | The gallery of Forma Data | 33 | 33 | 33 | 33 | 33 |
 | Texts with Markdown, in a Column and in a Button | 183 | 183 | 183 | 183 | 183 |
-| Fields that a rule asks something of | 36 | 36 | 36 | 36 | 36 |
+| Fields that a rule asks something of | 38 | 38 | 38 | 38 | 38 |
 | What random surfaces found, made small | 15 | 15 | 15 | 15 | 15 |
 | Random surfaces | 240 | 240 | 240 | 240 | 240 |
-| All | 757 | 746 | 746 | 746 | 746 |
+| All | 759 | 748 | 748 | 748 | 748 |
 
 - The page of the gate starts with what reads a pattern loaded, as a page does that asks for it before it takes over ([SSR.md](SSR.md) section 4.2). The gate is about what the two sides draw, and `packages/a2ui/e2e/pattern-file.spec.ts` holds a page that waits for the file.
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
-- **Fields that a rule asks something of** (FORMA-681) are each kind of field with a rule that fails or holds, for an empty value and for one that the data has, in rows, in a closed dialog and in another language, and a field of an application's own. A test reads the sentence under each with scripts off, and that the page writes none over it.
+- **Fields that a rule asks something of** (FORMA-681) are each kind of field with a rule that fails or holds, for an empty value and for one that the data has, in rows, in a closed dialog and in another language, and a field of an application's own. A test reads the sentence under each with scripts off, and that the page writes none over it, but where a rule or the value itself is late.
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
 - **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 763 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
 - **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,404 faults in all.
@@ -170,6 +170,7 @@ Each must find no difference:
 | Left out | Decided by |
 |---|---|
 | What a late function gives, and the sentence of a check rule that reaches one | [SSR.md](SSR.md) section 3 |
+| The place of the sentence under a field whose own value is late: the field counts as empty until the page has the value, and then the sentence is said in the line of an error | [SSR.md](SSR.md) section 3, D87 in [ARCHITECTURE.md](ARCHITECTURE.md) |
 | A value that only the page works out (`inPage`) | [DEFINITION.md](DEFINITION.md) sections 8 and 9 |
 | The mark on every option but the first that the data chooses, where one can be chosen. The server marks each, so a browser shows the last one until the page takes over, and with scripts off | [DEFINITION.md](DEFINITION.md) section 9, ChoicePicker |
 | What only a page knows, such as whether a picture is there, and the words of the package | [SSR.md](SSR.md) section 2 |
@@ -207,7 +208,7 @@ Each must find no difference:
 | Photo | 2 | 1 | `alt` |
 | Player | 1 | 1 | Nothing |
 | Popup | 1 | 1 | Nothing |
-| Question | 2 | 2 | Nothing |
+| Question | 3 | 2 | `value`, a text |
 | Reference | 1 | 1 | Nothing |
 | Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
@@ -217,7 +218,7 @@ Each must find no difference:
 | Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
 | Text | 1155 | 1119 | a text |
-| TextField | 61 | 53 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| TextField | 62 | 53 | `aria-describedby`, `aria-description`, `aria-invalid`, `value`, a text |
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 

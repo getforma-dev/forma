@@ -19,7 +19,7 @@ const isAscii = (value: string | null): boolean => /^[\0-\x7f]*$/.test(value ?? 
 const isPlain = (address: string): boolean => /^[\w\-./~!$&'()*+,;=:@%]*(?:[?#][!-[\]-~]*)?$/.test(address) && !/(?:^|\/)(?:\.|%2e){1,2}(?:\/|$)/i.test(address.replace(/[?#].*/, ''));
 /** The calls that wait for the page: every function but those that `COMPUTED` of the crate names. In a template they stand as `${name(`. */
 const LATE = /"@call":"(?:formatNumber|formatCurrency|formatDate|pluralize)"|\$\{(?:[^}]*[^\w])?(?:formatNumber|formatCurrency|formatDate|pluralize)\(/;
-const isLate = (component: Fields | undefined): boolean => LATE.test(JSON.stringify(component ?? {}));
+const isLate = (value: unknown): boolean => LATE.test(JSON.stringify(value ?? null));
 const labelOf = (component: Fields | undefined): boolean => isFields(component?.['@accessibility']);
 
 /** The attributes and texts that a view makes of an `inPage` value, by the component: `tag.class@name`. What the server wrote is the `first` of its `server.json`. */
@@ -77,6 +77,11 @@ export const RULES: readonly Rule[] = [
     name: 'a late value', section: 'SSR.md 3',
     why: 'It asks for the language data of the browser, or it is a function of the application. The server leaves its place empty.',
     explains: ({ kind, from }, component) => (kind === 'attribute' || kind === 'text' || kind === 'made') && isNothing(from) && isLate(component),
+  },
+  {
+    name: 'the sentence of an empty field whose value is late', section: 'D87; SSR.md 3',
+    why: 'A late value counts as nothing until the page has it. Then the field holds something, and what is wrong is said as of a value, in another line.',
+    explains: (write, component) => write.kind === 'text' && write.to === '' && /^p\.(?:a2ui-hint|needs)@#text$/.test(spot(write)) && isLate(component?.[typeOf(component) === 'Question' ? 'answer' : 'value']),
   },
   {
     name: 'a check rule that waits for the page', section: 'SSR.md 3',
