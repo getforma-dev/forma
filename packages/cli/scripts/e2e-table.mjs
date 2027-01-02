@@ -337,6 +337,20 @@ export const PLANTS = Object.freeze({
     fx.remove('admin/node_modules/@babel/traverse/package.json');
     fx.editJson('admin/package-lock.json', ({ packages: { 'node_modules/@babel/traverse': _, ...packages }, ...lock }) => ({ ...lock, packages }));
   },
+  // BB-312: yarn 4 has installed with Plug'n'Play beside the starter's package-lock.json, and nothing stands in node_modules but this CLI.
+  'yarn-plug-and-play': (fx) => {
+    fx.write('admin/.pnp.cjs', '');
+    fx.write('admin/yarn.lock', '__metadata:\n  version: 10\n');
+    fx.remove('admin/node_modules/.package-lock.json');
+    fx.remove('admin/node_modules/@getforma/core/package.json');
+  },
+  // BB-318: the block and the skill copy as an older CLI wrote them.
+  'agents-files-of-an-older-cli': (fx) => {
+    fx.replace('AGENTS.md', / cli=\S+ -->/, ' cli=3.2.7 -->');
+    fx.replace('.claude/skills/forma-stack/SKILL.md', /@getforma\/cli@\d+\.\d+\.\d+/g, '@getforma/cli@3.2.7');
+  },
+  // BB-315: the folder where forma new runs is a Git repository.
+  'git-repository': (fx) => fx.write('.git/HEAD', 'ref: refs/heads/main\n'),
   // BB-048: @getforma/core is not installed (its package.json is gone), so the
   // version gate refuses with CLI-003 and names the folder in `dir`.
   'core-not-installed': (fx) => fx.remove('admin/node_modules/@getforma/core/package.json'),
@@ -619,6 +633,16 @@ main.push(
       codes: ['CLI-003'],
       json: { ...VERIFY_JSON, equal: { done: false, ok: false, total: 1, 'steps.build': 'failed', 'next.0': COMPILER_REPAIR }, contains: { 'diagnostics.0.message': ['@babel/traverse, which @getforma/compiler needs, is gone'] } },
       forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    // BB-312: npm ci would rewrite yarn's lockfile.
+    id: 'minimal/check/yarn-plug-and-play',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'yarn-plug-and-play',
+    expect: {
+      exit: 3,
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.length': 1, 'next.0': 'Set nodeLinker: node-modules in admin/.yarnrc.yml, then run yarn install in admin/' } },
+      forbid: ['npm ci', 'npm install'],
     },
   },
   {
@@ -915,6 +939,15 @@ main.push(
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
     },
   },
+  {
+    // BB-318: after an update of the CLI the lines work in the order that they stand.
+    id: 'minimal/agents/check/after-an-update',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'claude', '--skill', '--check'], setup: [['agents', '--client', 'claude', '--skill']], plant: 'agents-files-of-an-older-cli', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'next.length': 2, 'next.0': 'cd admin && npx --offline --no-install @getforma/cli agents --client claude' }, contains: { 'next.1': ['delete .claude/skills/forma-stack/ and re-run with --skill'] } },
+    },
+  },
   // BB-032, D67: an AGENTS.md over the read cap is never read. --check mirrors
   // the write door: the same CLI-021 refusal, and no 'stale' answer.
   {
@@ -1205,6 +1238,12 @@ main.push(
     },
   })),
   {
+    // BB-315: what a commit in the outer repository leaves out, and how the app becomes a part of it.
+    id: 'cli-host/new/in-a-repository',
+    app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['e2e-app', '--template', 'minimal'], plant: 'git-repository', cleanup: ['e2e-app'],
+    expect: { exit: 0, json: { ...NEW_JSON, equal: { ok: true, 'steps.length': 3 }, contains: { 'steps.1': ['delete e2e-app/.git before you add the app there'] } }, files: { present: ['e2e-app/.git/HEAD'] } },
+  },
+  {
     id: 'cli-host/new/CLI-018',
     app: 'cli-host', door: 'cli-text', launch: 'node', command: 'new', args: ['taken', '--template', 'minimal'], plant: 'new-target-exists',
     expect: { exit: 2, codes: ['CLI-018'], text: ['taken already exists here; forma new creates only a new folder', 'next: Pick another name'], files: { present: ['taken/README.md'], absent: ['taken/admin', 'taken/AGENTS.md'] } },
@@ -1482,6 +1521,12 @@ const adversarial = [
     id: 'outside/info/no-app',
     app: 'no-app', door: 'cli-json', launch: 'node-abs', command: 'info', args: [],
     expect: { exit: 3, codes: ['CLI-003'], json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003' } } },
+  },
+  {
+    // BB-319: forma new, not create-app.
+    id: 'outside/check/no-app',
+    app: 'no-app', door: 'cli-json', launch: 'node-abs', command: 'check', args: [],
+    expect: { exit: 3, json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.length': 1, 'next.0': NEW_APP } }, forbid: ['create-app'] },
   },
   {
     id: 'outside/explain/no-app',
