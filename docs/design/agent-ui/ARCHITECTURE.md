@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D85, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D86, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -2714,6 +2714,26 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **The crates have no layer that checks the host name** | Which names are a server's is known to the application alone, and often its proxy does this already. The guide has the few lines | A setting beside `origin`: two places that say who the server is |
 
 - Cost if wrong: a person with four tabs on a line so slow that all four responses are still on their way is told to wait at the fifth request. And two owners of one place draw one after the other.
+
+### 9.20 Room on the page (FORMA-687)
+
+**D86. A page carries what its own code reads, and a table that only a test reads is a second table.** After the review before the first release the heaviest page of the guides, with a question, a table and a tool, had 68,130 bytes of agent UI code of the 68,500 that it may have, and a build warns from 68,157. The two packages were read for what is said twice, for what no message and no catalog reaches, and for what only few pages need. This is what was found, and what each is worth.
+
+| Found | Gzip | |
+|---|---|---|
+| **The two rows of the Basic Catalog's table that choose among the others**: `BasicComponent` by `component`, and `BasicFunctionCall` by `@call`. A page checks a component by the row of its type and a call by the row of its function, as it does for a catalog of an application, which has no such rows. So only tests read them, and every page with the Basic Catalog carried them | 203 on the page with both packages, 209 on the heaviest page of the guides | **Built.** `A2UI_BASIC_MEMBERS` is the page's table. `A2UI_BASIC_SCHEMA` is that with the two rows after it, in the same file, and no page names it. The generator has one setting for it, `apart` |
+| **The sentence for an `@index` that has no row**, which the tree of a surface and a call that runs both said, too far apart on a page for a compressor to see that it is one | 72 before compression. 4 to 28 on a page of the guides | **Built**: `NO_ROW` of `engine/errors.ts` |
+| **The 27 sentences of the forms for an agent's questions.** A page with `askPerson` loads the forms with its first question, and has their sentences from the start, because the table of every word holds them (section 9.4) | 431 on a page with `askPerson`, and 429 of what `./conversation` adds | **Not built.** Section 9.4 decided that every word stays in one table, and three tests hold that: the list of files that may have a word, the list of every sentence, and the words of a page's first load. With the forms they would come in the same file, with no request more |
+| **The checker**, which each of the two packages bundles (section 2) | 748 and 732. A page with both has it twice, and so the 93 bytes of `shared/json.ts` | No: D1. One copy needs a package that both import, or `@getforma/a2ui` to import `@getforma/ag-ui` |
+| **The sentence about function calls between agent and renderer**, in the processor and in the bridge | About 70 | Not now: another ticket was changing the bridge |
+| **`ComponentCommon` and `Surface`**, two rows of `A2UI_SCHEMA` that no page reads | About 45 | No: `A2UI_SCHEMA_ID` names the rows, so every generated catalog would have to be generated again |
+| **`renderer/dialog.ts` as a file that comes with the first Modal that is drawn** | 1,160 | No, as in section 9.3: a press within the time of one request would open nothing |
+| **What no test runs.** The unit tests run every statement of the engine and of `@getforma/ag-ui` but a few that stand in for a value that cannot be missing, and two that a message can still reach: a tree that is too deep beside a cycle that the settings allow, and a call that allows less depth than the surface has | Nothing | Nothing is taken out |
+
+- **The forms did not get smaller.** The ticket asked for 60 bytes of room in what `./approvals` adds. The forms say nothing twice that a compressor does not fold already: a helper for what they repeat three times made them 5 bytes larger.
+- **A compressed size moves by more than a small change saves.** Taking the 72 bytes of the sentence out made the page with both packages 15 bytes larger, what `./approvals` adds 39 smaller and what `./conversation` adds 27 smaller, and nothing in those two entries had changed. So an allowance with less room than that passes or fails by what stands beside the entry. Only a change of some hundred bytes can be read off these figures.
+- **Speed.** No statement that runs was changed: the rows of a table have other places, and a sentence is a constant.
+- Cost if wrong: a test or a tool that checks any component of the Basic Catalog by one row has to name `A2UI_BASIC_SCHEMA`, and a page that named it would carry the two rows again. `scripts/agent-ui-codegen-a2ui.test.mjs` > "the rows that only choose among the Basic Catalog stand apart, and a page that checks each component by its own row does not carry them" holds that the page's files do not.
 
 ## 10. Seams for tickets that own no module above
 
