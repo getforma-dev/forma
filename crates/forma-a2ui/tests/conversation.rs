@@ -4992,7 +4992,11 @@ async fn what_was_entered_is_noted_also_where_the_screen_cleans_it_or_lacks_it_w
             let mut button = "go";
             match from {
                 "the agent" => button = "set",
-                _ => tab.write("form", "/note", " typed "),
+                _ => {
+                    tab.write("form", "/note", " typed ");
+                    // A request may return whatever it likes. The screen has no such member.
+                    tab.write("form", "/invented", "x");
+                }
             }
             if from == "the run before" {
                 server.talk.app().shows(&[Made::Cleaned]);
@@ -5001,6 +5005,9 @@ async fn what_was_entered_is_noted_also_where_the_screen_cleans_it_or_lacks_it_w
             server.talk.app().shows(shows);
             tab.run(tab.pressing("form", button)).await.unwrap();
             assert_eq!(tab.surface("form").data()["note"], "typed", "{case}");
+            let thread = server.stored("ann", "form").await.unwrap();
+            let kept = thread.kept("forma.a2ui").expect("the surfaces");
+            assert_eq!(kept["entered"], json!({ "form": ["note"] }), "{case}");
 
             let html = server.document("ann", "form").await;
             assert!(html.contains(MORE), "{case}: {html}");
