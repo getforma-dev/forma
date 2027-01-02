@@ -59,13 +59,18 @@ fn a_no_changes_nothing_whatever_client_it_comes_from() {
         assert!(!answered("approval", &no), "{no}");
     }
     // It is paused for the day that was entered, and asked about once more for an entry without one. A no is neither.
-    for entered in [json!({ "day": "2027-01-12" }), json!({ "day": "" })] {
+    let beside_a_yes = json!({ "approved": true, "day": "2027-01-12" });
+    for entered in [json!({ "day": "2027-01-12" }), json!({ "day": "" }), beside_a_yes] {
         assert!(answered("input", &resolved(entered.clone())), "{entered}");
     }
     for no in [
         json!({ "interruptId": "a", "status": "cancelled" }),
         resolved(json!({ "approved": false })),
         resolved(json!({ "approved": false, "day": "2027-01-12" })),
+        resolved(json!({ "approved": "false", "day": "2027-01-12" })),
+        resolved(json!({ "approved": "no", "day": "2027-01-12" })),
+        resolved(json!({ "approved": 0, "day": "2027-01-12" })),
+        resolved(json!({ "approved": null, "day": "2027-01-12" })),
     ] {
         assert!(!answered("input", &no), "{no}");
     }

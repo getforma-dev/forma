@@ -131,7 +131,7 @@ The server checks again all the same, because a request need not come from a for
 
 ```rust
 let entered = answer.entry.payload.as_ref();
-let is_no = entered.is_some_and(|entered| entered["approved"] == false);
+let is_no = entered.and_then(|entered| entered.get("approved")).is_some_and(|approved| approved != true);
 if is_no || answer.entry.status != ResumeEntryStatus::Resolved {
     return Ok(None); // a no, or a question whose time was over
 }
@@ -146,9 +146,10 @@ let (Some(day), Some(people)) = (day, people) else {
 ```
 
 `ResumeEntryStatus` is of `forma_ag_ui::types`. **With fields, what was entered is the yes.** So `book` does not ask
-`is_yes()`, which is `false` for a payload that says nothing of `approved`. It looks for a no first, as `cancelled` or
-as `approved: false`, and then for the fields, and books nothing without them. A question that has a field `approved`
-among others goes by both: `is_yes()`, and then the rest of the payload.
+`is_yes()`, which is `false` for a payload that says nothing of `approved`. It looks for a no first, and then for the
+fields, and books nothing without them. A no is `cancelled`, or an `approved` that is anything but `true`: `false`, and
+also `"no"`, `0` or `null`, as a page that is not ours may write it. A question that has a field `approved` among others
+goes by both: `is_yes()`, and then the rest of the payload.
 
 No payload is held to the schema on the server: what a page sent is read and bounded as anything else that a page
 sends. Give `BOOKING_NOT_VALID` its sentence in `tellPerson`, as for every code of your own.

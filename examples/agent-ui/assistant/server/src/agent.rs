@@ -138,9 +138,10 @@ fn until_when(run: &str, name: &str, now: SystemTime, entered: (&str, Option<&st
 }
 
 /// Whether the person agreed. `resolved` only says that the question was answered, and another client than ours can send
-/// its no so, with `{"approved": false}`. To a question with fields, what was entered is the yes.
+/// its no so, with `{"approved": false}`. To a question with fields, what was entered is the yes, unless an `approved`
+/// beside it is anything but `true`.
 pub(crate) fn agreed(answer: &Answer) -> bool {
-    let is_no = |payload: &Value| payload["approved"] == false;
+    let is_no = |payload: &Value| payload.get("approved").is_some_and(|approved| approved != true);
     match answer.interrupt.reason.as_str() {
         "approval" => answer.is_yes(),
         _ => answer.entry.status == ResumeEntryStatus::Resolved && !answer.entry.payload.as_ref().is_some_and(is_no),

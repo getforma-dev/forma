@@ -45,12 +45,14 @@ impl Answer {
     ///
     /// - `resolved` with a payload whose `approved` is `true`, whatever else is in it.
     /// - `resolved` without a payload, to a question without a schema. To one with a
-    ///   schema it is a yes to the message alone: the page could not show the rest.
+    ///   schema it is no yes: the page could not show the rest, and the person agreed
+    ///   to the message alone.
     ///
     /// Everything else is none. The [audit log](crate::Audit) goes by this too.
     ///
     /// A question that asks for more, such as a date, is answered by its fields, so this is
-    /// `false` for it. Read the payload there, and take `{"approved": false}` for a no.
+    /// `false` for it. Read the payload there, and take an `approved` that is not `true` for
+    /// a no, whatever stands beside it.
     ///
     /// ```
     /// use forma_ag_ui::types::{Interrupt, ResumeEntry, ResumeEntryStatus};

@@ -195,7 +195,7 @@ async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Faile
 /// bounded here, as anything else that a page sends.
 async fn book(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<Option<Booking>, Failed> {
     let entered = answer.entry.payload.as_ref();
-    let is_no = entered.is_some_and(|entered| entered["approved"] == false);
+    let is_no = entered.and_then(|entered| entered.get("approved")).is_some_and(|approved| approved != true);
     if is_no || answer.entry.status != ResumeEntryStatus::Resolved {
         return Ok(None); // a no, or a question whose time was over
     }
@@ -503,10 +503,11 @@ async fn a_question_with_fields_brings_what_was_entered_and_the_server_checks_it
     }
     // A no books nothing, and says nothing: that of our form, and those of another client, also with every field in it.
     let no = json!({ "approved": false });
-    let filled_in = json!({ "approved": false, "day": "2027-02-03", "people": 4 });
-    for (status, payload) in
-        [(Status::Resolved, Some(&no)), (Status::Resolved, Some(&filled_in)), (Status::Cancelled, None)]
-    {
+    // What is not `true` is a no, however another client writes it.
+    let noes = [json!(false), json!("false"), json!("no"), json!(0), Value::Null];
+    let filled_in = noes.map(|no| json!({ "approved": no, "day": "2027-02-03", "people": 4 }));
+    let resolved = [&no].into_iter().chain(&filled_in).map(|payload| (Status::Resolved, Some(payload)));
+    for (status, payload) in resolved.chain([(Status::Cancelled, None)]) {
         let events = tab.run(tab.answering(&status, payload)).await.unwrap();
         assert!(refused(&events).is_empty(), "{payload:?}");
         assert_eq!(server.booked().await.len(), 2, "{payload:?}");
@@ -515,9 +516,10 @@ async fn a_question_with_fields_brings_what_was_entered_and_the_server_checks_it
         }
     }
 
-    // What was entered is booked, in the first room that is free. This page has no tool, so the agent says so.
+    // What was entered is booked, in the first room that is free, also beside a yes. This page has no tool, so the agent
+    // says so.
     tab.run(tab.pressing("desk", "book")).await.unwrap();
-    let entered = json!({ "day": "2027-02-03", "people": 5, "note": "Bring the plans." });
+    let entered = json!({ "approved": true, "day": "2027-02-03", "people": 5, "note": "Bring the plans." });
     tab.run(tab.answering(&Status::Resolved, Some(&entered))).await.unwrap();
     assert_eq!(server.booked().await, ["Room 1", "Room 2", "Room 3"]);
     assert_eq!(tab.last_words(), "Room 3 is booked.");
