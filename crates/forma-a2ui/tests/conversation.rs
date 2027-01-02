@@ -4333,7 +4333,8 @@ async fn every_surface_of_a_screen_is_sent_what_changed_and_one_that_did_not_cha
     tab.write("right", "/note", "half a sen");
     // Each press empties `/what` on its own surface, which is one message of the change.
     for (on, what, expected) in [
-        ("left", "left", &[("left", "2")][..]),
+        // What was typed beside it is on the page, and goes to the thread once.
+        ("left", "left", &[("left", "2"), ("right", "1")][..]),
         ("left", "right", &[("left", "1"), ("right", "1")]),
         ("right", "nothing", &[("right", "1")]),
         ("left", "hidden", &[("left", "1")]),
@@ -4362,6 +4363,7 @@ async fn every_surface_of_a_screen_is_sent_what_changed_and_one_that_did_not_cha
     let mut loaded = server.tab("ann", "desk").await;
     loaded.reload().await.unwrap();
     assert_eq!(picture(&loaded), picture(&tab));
+    assert_eq!(loaded.surface("right").data()["note"], "half a sen");
     assert!(server.talk.app().log.lock().unwrap().is_empty());
 }
 
@@ -4433,6 +4435,80 @@ async fn a_page_whose_run_could_not_bring_it_what_it_lacks_is_painted_in_full_wi
     assert_eq!(picture(&one), screen_of(&server).await);
 }
 
+/// A tab may claim what is not so: that it has the thread's last run, and every surface as that run left it. Nobody but
+/// that tab sees a wrong picture for it, and only until it is painted again.
+#[tokio::test]
+async fn a_name_that_is_not_true_spoils_only_the_picture_of_the_page_that_sent_it() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let (mut liar, mut other) = (
+        server.tab("ann", "desk").await,
+        server.tab("ann", "desk").await,
+    );
+    paint(&mut liar).await;
+    paint(&mut other).await;
+    for _ in 0..2 {
+        press(&mut other, "left", "right").await;
+    }
+    let last_run = server.stored("ann", "desk").await.unwrap();
+    liar.write("left", "/what", "left");
+    let mut claims = liar.pressing("left", "go");
+    let names = json!(["right", "third", "__proto__", "", "right", "left"]);
+    claims.forwarded_props.as_mut().unwrap()["forma"] = json!({
+        "follows": { "version": 1, "runId": last_run.last_run() },
+        "surface": { "version": 1, "surfaceId": "left", "others": names },
+    });
+    let events = liar.run(claims).await.unwrap();
+    // It is sent what changed since the run that it says it has. So it lacks a component that came with that one. The
+    // data is right even so, because a page returns what it has of that.
+    assert_eq!(brought(&events), told(&[("left", "2"), ("right", "1")]));
+    assert_ne!(picture(&liar), screen_of(&server).await);
+    press(&mut other, "right", "x").await;
+    assert_eq!(picture(&other), screen_of(&server).await);
+    liar.reload().await.unwrap();
+    assert_eq!(picture(&liar), screen_of(&server).await);
+    // Nothing of what it named is in the thread.
+    let thread = server.stored("ann", "desk").await.unwrap();
+    let ids: Vec<&str> = thread.activities().map(|it| it.id.as_str()).collect();
+    assert_eq!(ids, ["a2ui-surface-left", "a2ui-surface-right"]);
+}
+
+/// A tab of a page from before FORMA-647, which names one surface.
+async fn older_tab(server: &Server<Desk>) -> SurfacePage {
+    async fn forget_the_others(request: Request, next: Next) -> Response {
+        let (parts, body) = request.into_parts();
+        let body = to_bytes(body, usize::MAX).await.unwrap();
+        let mut input: Value = serde_json::from_slice(&body).unwrap();
+        if let Some(surface) = input.pointer_mut("/forwardedProps/forma/surface") {
+            surface.as_object_mut().unwrap().remove("others");
+        }
+        next.run(Request::from_parts(parts, Body::from(input.to_string())))
+            .await
+    }
+    let router = Router::new().route("/agent", server.talk.agent());
+    let router = router.layer(axum::middleware::from_fn(forget_the_others));
+    let id = server.talk.open(&visitor("ann"), "desk").await;
+    let page = TestPage::new(router, "/agent").header("x-visitor", "ann");
+    let catalogs = vec![Arc::clone(&server.catalog)];
+    SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), catalogs)
+}
+
+/// BRIDGE.md 6: a page of before with this server.
+#[tokio::test]
+async fn an_older_page_is_sent_what_changed_of_the_surface_that_it_names_and_the_others_in_full() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = older_tab(&server).await;
+    paint(&mut tab).await;
+    for (on, what, expected) in [
+        ("left", "left", [("left", "2"), ("right", "paint")]),
+        ("right", "nothing", [("left", "paint"), ("right", "1")]),
+        ("left", "both", [("left", "3"), ("right", "paint")]),
+    ] {
+        let events = press(&mut tab, on, what).await;
+        assert_eq!(brought(&events), told(&expected), "{what} on {on}");
+        assert_eq!(picture(&tab), screen_of(&server).await, "{what} on {on}");
+    }
+}
+
 /// The generator of Steele, Lea and Flood (`SplitMix64`).
 fn by_chance(seed: &mut u64, below: usize) -> usize {
     *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
@@ -4441,7 +4517,7 @@ fn by_chance(seed: &mut u64, below: usize) -> usize {
     usize::try_from((mixed ^ (mixed >> 31)) % below as u64).unwrap()
 }
 
-/// Two tabs, and whatever they do in whatever order: after each run that came to its end and showed the screen, the page,
+/// Two tabs, one of them of an older page every other time, and whatever they do in whatever order: after each run that came to its end and showed the screen, the page,
 /// the thread and the screen of the state are one picture. `FORMA_CHANCES` makes more programs of it.
 #[tokio::test]
 async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture() {
@@ -4463,10 +4539,11 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
     for program in 0..programs {
         let mut seed = program;
         let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
-        let mut tabs = [
-            server.tab("ann", "desk").await,
-            server.tab("ann", "desk").await,
-        ];
+        let second = match program % 2 {
+            0 => server.tab("ann", "desk").await,
+            _ => older_tab(&server).await,
+        };
+        let mut tabs = [server.tab("ann", "desk").await, second];
         for tab in &mut tabs {
             paint(tab).await;
         }
@@ -4476,13 +4553,18 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
             let at = usize::from(by_chance(&mut seed, 4) == 0);
             let tab = &mut tabs[at];
             let what = DONE[by_chance(&mut seed, DONE.len())];
+            let typed = ["left", "right"][by_chance(&mut seed, 2)];
+            if by_chance(&mut seed, 3) == 0 {
+                tab.write(typed, "/note", format!("note {}", done.len()));
+            }
             let on = ["left", "right", "third"][by_chance(&mut seed, 3)];
             let on = if tab.surface_ids().any(|id| id == on) {
                 on
             } else {
                 "left"
             };
-            let events = match by_chance(&mut seed, 8) {
+            let does = by_chance(&mut seed, 8);
+            let events = match does {
                 0 => {
                     done.push(format!("{at} is loaded again"));
                     tab.reload().await.unwrap();
@@ -4519,11 +4601,23 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
                 screen,
                 "program {program}, the thread: {done:#?}"
             );
+            // What was typed beside the surface of the press is the thread's too.
+            for id in ["left", "right"]
+                .into_iter()
+                .filter(|id| does > 1 && *id != on)
+            {
+                let note = |tab: &SurfacePage| tab.surface(id).data()["note"].clone();
+                assert_eq!(
+                    note(&loaded),
+                    note(tab),
+                    "program {program}, {id}: {done:#?}"
+                );
+            }
         }
     }
     let least = usize::try_from(programs).unwrap();
     assert!(
-        changes > least && paints > least && nothing > least,
+        changes > least && paints > least && 3 * nothing > least,
         "{changes} changes, {paints} paints, {nothing} with a surface that was sent nothing"
     );
 }

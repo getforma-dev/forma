@@ -503,7 +503,7 @@ pub struct Turn<'a, C: Conversation> {
     sent: BTreeMap<String, Surface>,
     /// The surfaces that the screen made when it was shown last.
     screen: Vec<String>,
-    /// The surfaces that an earlier run began to write and never ended, and those that only the page has, until this
+    /// The surfaces that an earlier run began to write and never ended, and one that only the page has, until this
     /// one takes them away.
     unwritten: Vec<String>,
     /// Those that an earlier run began and this one took away, until this one writes them to their end: see
@@ -671,7 +671,7 @@ impl<C: Conversation> Turn<'_, C> {
         let left = self.screen.iter().chain(&self.unwritten);
         let is_there = |id: &&String| !made.contains(id) && !self.surfaces.is_removed(id);
         let gone: Vec<String> = left.filter(is_there).cloned().collect();
-        // Not one that only the page has: nobody waits for it, or the press on it was refused, which the person hears.
+        // Not one that only the page has: the press on it was refused, and the person hears that.
         let halves = self.surfaces.unwritten();
         let is_half = |id: &String| self.unwritten.contains(id) && halves.contains(id);
         let taken: Vec<String> = gone.iter().filter(|id| is_half(id)).cloned().collect();
@@ -1616,7 +1616,7 @@ impl<C: Conversation> Conversations<C> {
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();
             let mut unwritten = surfaces.unwritten();
-            unwritten.extend(page.unknown().cloned());
+            unwritten.extend(page.unknown().map(str::to_owned));
             #[cfg(feature = "agent")]
             let placed = press::placed_of(input.kept(press::PLACED), &screen);
             // Now, and not when a model is asked: by then `show` may have put another screen on the surface.

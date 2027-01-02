@@ -163,7 +163,7 @@ A removal makes its surface before it deletes it, and a page that already has 32
 | It finished, and the page names another surface | Nothing. The server forgets the removal |
 | It was cut, or the page names no surface for any other reason | The removal again, and full paints of the surfaces that are there |
 
-**This is kept for a thread, which may be open in a second tab (F).** That tab does not read the runs of the first one. So a surface that such a run took away stays on it until its own next run, which brings it the thread ([ARCHITECTURE.md](ARCHITECTURE.md) D31). What is pressed on that surface is refused. Where the run said no words, nothing shows that the tab missed something. A tab of a conversation (4.6) is then told by its own names: a surface that it names in `forma.surface`, and that the thread took away, is taken off it with its next run (FORMA-647). An older page names one surface, and a page that is not of a conversation none of that kind, so there a surface can stay longer. So a run that takes a surface away should also say something.
+**This is kept for a thread, which may be open in a second tab (F).** That tab does not read the runs of the first one. So a surface that such a run took away stays on it until its own next run, which brings it the thread ([ARCHITECTURE.md](ARCHITECTURE.md) D31). What is pressed on that surface is refused. Where the run said no words, and another page said since that it has everything, the list of removals is empty. So a request without a surface that counts gets the removal again of each surface whose activity in the thread ends with one, the last 32 (FORMA-647). Where the state is the page's, an equal state is taken for having everything, so there a surface can stay longer, and a run that takes one away should also say something.
 
 While the flag is false, or no surface is live, the request carries no `forma.surface`, and the server paints in full. The rule asks nothing about the reason and has no exceptions.
 AG-UI recommends the same to a producer that cannot be sure of the page's copy (S, `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:26-29`).
@@ -296,12 +296,12 @@ What goes out for a surface that the screen has, in a run of a conversation:
 
 | The page | The surface | What is sent | The log of the page and of the thread |
 |---|---|---|---|
-| Names it | Did not change | Nothing | Stays as it is, in both |
-| Names it | Changed | A delta with the messages of the difference (2.4) | Gets the same messages at its end, in both |
+| Names it | Did not change, and nobody typed into it since | Nothing | Stays as it is, in both |
+| Names it | Changed, or a person typed into it and it is not the one that they used | A delta with the messages of the difference (2.4) | Gets the same messages at its end, in both |
 | Names it | Changed, and a change does not do or has no room (2.4) | A snapshot | Begins anew, in both |
 | Does not name it, or lacks the last run | Any | A snapshot, also where nothing changed | Begins anew, in both |
 
-What a person typed and sent is in the log only when an event said so. Where the page has it already nothing is sent, so a page that is loaded later draws the field as the screen writes it.
+**What a person typed beside the surface that they used goes back to the page once** (F, FORMA-647). The page has it, and the screen was made with it, but the log of the thread does not have it. A page that gets the surface from there would show what stood in the field before. So the change of a surface of `others` is one that makes the new surface of both, of what the page has and of the log. Where they differ and no such change is found, a snapshot goes out. In the surface that the person used it is as it was before: what they typed and what the screen leaves as it is goes out with nothing.
 
 ### 4.2 `paint`
 

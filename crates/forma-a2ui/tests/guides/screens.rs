@@ -557,15 +557,26 @@ async fn a_press_sends_each_surface_what_changed_of_it_and_nothing_of_one_that_d
     let left = tab.surface("classes").data()["classes"][41]["left"].as_u64().unwrap();
     let events = tab.run(taking(&tab, 41)).await.unwrap();
     assert_eq!(tab.last_words(), "2 of the places in Pottery on Mondays are yours.");
-    // Of the hundred rows one number goes over the line, and nothing of the form.
+    // Of the hundred rows one number goes over the line. Of the form it is what she typed, which the thread did not
+    // have yet: a page that gets the form from there has to show it.
     let row = json!({ "surfaceId": "classes", "path": "/classes/41/left", "value": left - 2 });
     let change = json!({ "version": "1.0", "updateDataModel": row });
-    assert_eq!(sent(&events), [change.clone()]);
+    let (typed, listed): (Vec<Value>, Vec<Value>) =
+        sent(&events).into_iter().partition(|message| message["updateDataModel"]["surfaceId"] == "details");
+    assert_eq!(listed, std::slice::from_ref(&change));
+    let values: Vec<&Value> = typed.iter().map(|message| &message["updateDataModel"]["value"]).collect();
+    assert_eq!(json!(values), json!(["ada@example.org", "Ada", 2]));
+    let typed: usize = typed.iter().map(|message| message.to_string().len()).sum();
     assert_eq!(tab.surface("classes").data()["classes"][41]["left"], left - 2);
-    // The guide has the message and the three sizes.
+    // Once, and never again.
+    let again = tab.run(taking(&tab, 41)).await.unwrap();
+    assert_eq!(sent(&again).len(), 1, "{again:?}");
+    // The guide has the message and the four sizes.
     let change = change.to_string();
     assert!(GUIDE.contains(&change), "{change}");
-    for (what, bytes) in [("the message", change.len()), ("the list", list), ("the form", form)] {
+    for (what, bytes) in
+        [("the message", change.len()), ("what was typed", typed), ("the list", list), ("the form", form)]
+    {
         assert!(GUIDE.contains(&format!("{} bytes", written(bytes))), "{what} has {bytes} bytes");
     }
     // A page that lacks the last run gets both of them whole, as the guide says too.

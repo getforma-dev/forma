@@ -556,12 +556,15 @@ impl SurfacePage {
         self.paint(activity, &messages, !is_same);
         // One that stays as it is was painted too.
         let made = messages_of(content).iter();
-        for id in made.filter_map(|message| surface_of(message, "createSurface")) {
-            if self.owner(&id) == Some(activity) {
-                self.sure.retain(|sure| *sure != id);
-                self.sure.push(id);
-            }
-        }
+        let mut made: Vec<String> = made
+            .filter_map(|message| surface_of(message, "createSurface"))
+            .filter(|id| self.owner(id) == Some(activity))
+            .collect();
+        // One that is made twice has the place of the first time.
+        let mut seen = BTreeSet::new();
+        made.retain(|id| seen.insert(id.clone()));
+        self.sure.retain(|id| !made.contains(id));
+        self.sure.extend(made);
         if content.get(LEFT_BEHIND) == Some(&Value::Bool(true)) {
             for id in self.owned.get(activity).into_iter().flatten() {
                 // What is not reached now is no mistake. The end of the run still finds what did not come.

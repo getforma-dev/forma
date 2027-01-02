@@ -62,7 +62,11 @@ export interface SurfaceBridge {
 
 /** 2.4: an activity with more messages is due for a full paint, which starts it anew. */
 const MAX_MESSAGES = 200;
-/** 2.4: and so is one with more JSON values. The reader takes 100,000 after a change, and a server sends changes of up to the other half. */
+/**
+ * 2.4: and so is one with more JSON values. The reader takes 100,000 after a change, and a server sends changes of up to
+ * the other half. And of the press, the data and the state in a request together: a server takes 100,000 in all of it,
+ * and the rest needs room as well.
+ */
 const MAX_VALUES = 50_000;
 /** 3.1: the first ones are kept. */
 const MAX_WAITING = 32;
@@ -73,8 +77,6 @@ const MAX_REPORT = 4_096;
  * A server takes no more data than this back, and a request that is too large never gets through.
  */
 const MAX_DATA = 1_048_576;
-/** JSON values, of all three together too. A server takes 100,000 in a request, and the rest of it needs room as well. */
-const MAX_DATA_VALUES = 50_000;
 /** 4.1: the bytes of all the names that a request has beside the first one. */
 const MAX_OTHERS = 1_024;
 /** Each counts as this many at least, so there are 16 at the most. */
@@ -94,7 +96,7 @@ function isTaken(json: string): boolean {
     else if (isText) index += Number(char === '\\');
     else if (',[{'.includes(char)) values += 1;
   }
-  return values <= MAX_DATA_VALUES;
+  return values <= MAX_VALUES;
 }
 
 /** One bridge, with its processor, serves one client: the data of a surface goes to the agent that made it. */
@@ -167,8 +169,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
 
   /** Whether an activity may send this. A surface is its last activity's, and an older one draws nothing on it. */
   const mayDraw = (activity: string, message: unknown, created: ReadonlySet<string>): boolean => {
-    const surfaceId = targetOf(message);
-    if (surfaceId === undefined || created.has(surfaceId) || owners.get(surfaceId) === activity || !processor.surface(surfaceId)) return true;
+    const surfaceId = targetOf(message) ?? '';
+    if (created.has(surfaceId) || owners.get(surfaceId) === activity || !processor.surface(surfaceId)) return true;
     say('error', `Another activity has the surface: ${surfaceId}.`, surfaceId);
     return false;
   };
@@ -179,9 +181,10 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     for (const surfaceId of created) if (processor.surface(surfaceId)) {
       owners.set(surfaceId, activity);
       sure.delete(surfaceId);
-      if (!isRight) continue;
-      sure.add(surfaceId);
-      doubts = 0;
+      if (isRight) {
+        sure.add(surfaceId);
+        doubts = 0;
+      }
     }
     // In their order: one that is deleted after it was refused is not missed, and one that is refused after that is.
     for (const message of messages) {
@@ -260,7 +263,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
   /** 2.5: for each surface that a restated conversation draws otherwise than before, the last activity that makes it. */
   const heirsIn = (live: ReadonlyMap<string, Content>): Heirs => {
     const heirs = new Map<string, string>();
-    const surfacesOf = (content: Content | undefined): Set<string> => createdBy((content && messagesIn(content)) ?? []);
+    const surfacesOf = (content: Content | undefined): Set<string> => createdBy(messagesIn(content) ?? []);
     const changed = new Set([...contents.keys(), ...live.keys()].filter(activity => !jsonEquals(contents.get(activity), live.get(activity)))
       .flatMap(activity => [...surfacesOf(contents.get(activity)), ...surfacesOf(live.get(activity))]));
     if (changed.size > 0) for (const [activity, content] of live) for (const surfaceId of surfacesOf(content)) if (changed.has(surfaceId)) heirs.set(surfaceId, activity);

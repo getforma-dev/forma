@@ -31,12 +31,14 @@ use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
 #[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::conversation::reads::{is_known_catalog, Writes};
-use crate::diff::compare;
+use crate::diff::{compare, of_both};
 use crate::returned_data::read_each;
 use crate::surface::{creation, message, Surface, MAX_EVENT};
 #[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::topology::Ways;
-use crate::types::{ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage};
+use crate::types::{
+    AgentToRendererMessage, ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage,
+};
 use crate::validate::{SurfaceState, ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
 
@@ -116,9 +118,6 @@ pub struct PageRequest {
     /// Whether it names a surface at all, and has the thread's last run. Only a page whose last run came to its
     /// end does (2.7).
     is_whole: bool,
-    /// The surfaces that it names and that this thread has taken away.
-    #[cfg(feature = "conversation")]
-    gone: Vec<String>,
     /// The surface of a refused press, and whether this thread has a record of it.
     #[cfg(feature = "conversation")]
     refused_on: Option<(String, bool)>,
@@ -257,13 +256,6 @@ impl PageRequest {
             }
             Some((id?.to_owned(), state.clone()))
         });
-        // Also of a page that missed the run which took one away: it keeps the surface, and nothing else would say so.
-        #[cfg(feature = "conversation")]
-        let gone = {
-            let first = shows.iter().map(|(id, _)| id);
-            let named = first.chain(others.iter().flatten());
-            named.filter(|id| surfaces.took_away(id)).cloned().collect()
-        };
         // It may have missed a run, or another tab had one. Then it has another copy than it says, or than this
         // server sent last.
         let shows = shows.filter(|(_, state)| input.page_shows(state));
@@ -283,7 +275,7 @@ impl PageRequest {
         let mut others = others
             .filter(|_| is_whole && input.page_shows(&Value::Null))
             .unwrap_or_default();
-        others.retain(|id| may_change(id));
+        others.retain(|id| may_change(id) && shows.as_ref().is_none_or(|(first, _)| first != id));
         #[cfg(feature = "conversation")]
         let refused_on = refused.map(|id| (id.to_owned(), is_known(id)));
         Ok(Self {
@@ -295,8 +287,6 @@ impl PageRequest {
             shows,
             others,
             is_whole,
-            #[cfg(feature = "conversation")]
-            gone,
             #[cfg(feature = "conversation")]
             refused_on,
             #[cfg(feature = "conversation")]
@@ -321,13 +311,12 @@ impl PageRequest {
         self.is_whole = false;
     }
 
-    /// The surfaces that only the page has, and that nothing but a removal takes off it: those that this thread took
-    /// away, and that of a refused press which the thread has no record of. That one was sent in a run whose end was
-    /// not saved, or by a thread that was deleted since.
+    /// The surface of a refused press that this thread has no record of: it was sent in a run whose end was not
+    /// saved, or by a thread that was deleted since. Nothing but a removal takes it off the page.
     #[cfg(feature = "conversation")]
-    pub(crate) fn unknown(&self) -> impl Iterator<Item = &String> {
-        let pressed = self.refused_on.iter().filter(|(_, is_known)| !is_known);
-        self.gone.iter().chain(pressed.map(|(id, _)| id))
+    pub(crate) fn unknown(&self) -> Option<&str> {
+        let (id, is_known) = self.refused_on.as_ref()?;
+        (!is_known).then_some(id)
     }
 
     /// The offers that the press of this request fits, as the thread kept them. None without a press that was taken.
@@ -447,6 +436,12 @@ pub struct PageSurfaces {
     sent: BTreeMap<String, Sent>,
     #[serde(skip)]
     page: Option<Validator>,
+    /// The surfaces that [`shown`](Self::shown) gave with what a person typed beside the surface that they used.
+    #[serde(skip)]
+    typed: BTreeSet<String>,
+    /// The surfaces whose activity ends with their removal, as the runs before this one left the thread.
+    #[serde(skip)]
+    gone: Vec<String>,
     /// What drew the surfaces on the page, until `page` is made of it.
     #[serde(skip)]
     drawn: BTreeMap<String, Vec<Value>>,
@@ -547,6 +542,10 @@ impl PageSurfaces {
                 // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
                 let over = over_half(&activity.content);
                 surfaces.added.insert(id.to_owned(), over);
+                let last = messages.last();
+                if last.is_some_and(|last| last.get("deleteSurface").is_some()) {
+                    surfaces.gone.push(id.to_owned());
+                }
                 surfaces.drawn.insert(id.to_owned(), messages.clone());
             }
         }
@@ -574,13 +573,6 @@ impl PageSurfaces {
     /// response leaves**: a press on a served button is taken only from a thread that has recorded it.
     pub fn keep_in(&self, thread: &mut Thread) {
         thread.keep(KEPT, json!(self));
-    }
-
-    /// Whether the thread had this surface and took it away.
-    #[cfg(feature = "conversation")]
-    fn took_away(&self, surface_id: &str) -> bool {
-        let last = self.drawn.get(surface_id).and_then(|drawn| drawn.last());
-        last.is_some_and(|message| message.get("deleteSurface").is_some())
     }
 
     /// Whether a page returns the data of this surface with each request.
@@ -620,7 +612,10 @@ impl PageSurfaces {
         let sent = self.sent.get(new.id());
         let is_lacking = sent.is_some_and(|sent| !sent.is_whole);
         let (creation, changes) = match old.filter(|_| !is_lacking) {
-            Some(old) => compare(old, new)?,
+            Some(old) => {
+                let (paint, changes) = compare(old, new)?;
+                (paint, self.with_typed(old, new, changes))
+            }
             None => (new.paint()?, None),
         };
         let creation = json!(creation);
@@ -682,7 +677,27 @@ impl PageSurfaces {
         let returned = request.data.as_ref();
         let returned = returned.and_then(|data| data.surfaces.get(surface_id));
         let returned = returned.map(|data| json!(data));
+        let is_beside = request.others.contains(surface_id);
+        if is_beside && returned.as_ref().is_some_and(|data| *data != held.data()) {
+            self.typed.insert(surface_id.to_owned());
+        }
         Surface::recalled(surface_id, held, &request.catalogs, returned)
+    }
+
+    /// The changes with what a person typed into a surface beside the one that they used, where the screen shows it. The
+    /// page has that. The thread does not, and a page that gets the surface from there would show what stood there before.
+    fn with_typed(
+        &mut self,
+        old: &Surface,
+        new: &Surface,
+        changes: Option<Vec<AgentToRendererMessage>>,
+    ) -> Option<Vec<AgentToRendererMessage>> {
+        if !self.typed.remove(new.id()) {
+            return changes;
+        }
+        let held = self.page.as_ref()?.surface(new.id())?;
+        let kept = Surface::recalled(new.id(), held, new.catalogs(), None)?;
+        of_both(old, &kept, new, changes?)
     }
 
     /// Records what a whole surface offers.
@@ -1028,7 +1043,8 @@ impl PageSurfaces {
     }
 
     /// Takes away again what [`remove`](Self::remove) took, as long as the page may have lost it. Send these at
-    /// the start of each run. There are none once the page says that it has all of its last run.
+    /// the start of each run. There are none for a page that says that it has all of the thread's last run. A page that
+    /// does not may be a second tab, which still has what another one saw leave long ago.
     ///
     /// A full paint does not do this: it is of the surfaces that are there. A client that is not Forma's never
     /// says what it has, so it gets the last 32 removals with every run. They change nothing on a page that has
@@ -1038,6 +1054,13 @@ impl PageSurfaces {
     pub fn remove_again(&mut self, page: &PageRequest) -> Vec<SurfaceUpdate> {
         if page.is_whole {
             self.removed.clear();
+        } else {
+            let removed = &self.removed;
+            let mut gone = std::mem::take(&mut self.gone);
+            gone.retain(|id| !removed.contains(id));
+            gone.append(&mut self.removed);
+            // A page has no more surfaces than this.
+            self.removed = gone.split_off(gone.len().saturating_sub(MAX_SURFACES));
         }
         // One that was drawn again since is there.
         let issued = &self.issued;
@@ -1305,7 +1328,6 @@ mod tests {
                 shows: None,
                 others: BTreeSet::new(),
                 is_whole: true,
-                gone: Vec::new(),
                 refused_on: None,
                 other_release: None,
                 offered: Vec::new(),
