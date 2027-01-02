@@ -644,9 +644,9 @@ away. What the agent had said so far in words stays, perhaps in the middle of a 
 reads once that the assistant did not finish its last answer: on the page that is loaded again, or with the next
 answer on another tab, whichever comes first. Their own sentence is still there, and they ask again.
 
-Two things are not told. A page whose own request broke off has said so already, and whoever ended the answer
-themselves, with `talk.client.stop()`, knows it. And where the agent had said nothing yet, the person's sentence
-stands there without an answer.
+Two things are not told. Whoever had asked for something when the answer broke off has read that already, and
+whoever ended the answer themselves, with `talk.client.stop()`, knows it. And where the agent had said nothing yet,
+the person's sentence stands there without an answer.
 
 A question that was open is there again after the reload, with its buttons.
 
