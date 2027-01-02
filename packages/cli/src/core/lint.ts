@@ -71,7 +71,7 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { noLoaderFor, reaches, subjectOf, unresolvedName, type Bundled, type BundleError, type KeptImport, type Lost, type Reach } from './bundle.js';
-import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES } from './compiler.js';
+import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES } from './compiler.js';
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
@@ -1143,16 +1143,16 @@ export function esbuildWords(text: string, file: string, project: Project, ctx: 
 
 /**
  * The fix line of its own of a file that the build has no loader for, where the
- * app itself names it: a picture that a page imports (BB-305); a style sheet in
- * another language (BB-310). Any other, and one that a package names, has the
- * code's.
+ * app itself names it: a picture that a page imports (BB-305), which the Rust
+ * server gives, or the app's own (BB-311); a style sheet in another language
+ * (BB-310). Any other, and one that a package names, has the code's.
  */
-export function loaderFix(text: string, file: string): { fix?: string } {
+export function loaderFix(text: string, file: string, project: Project): { fix?: string } {
   const ext = noLoaderFor(text)?.ext.toLowerCase() ?? '';
   if (ext === '' || inNodeModules(file)) return {};
   const language = SHEET_LANGUAGES.get(ext);
   if (language !== undefined) return { fix: compiledSheetFix(language) };
-  return /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file) ? { fix: PICTURE_FIX } : {};
+  return /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file) ? { fix: project.mode === 'stack' ? PICTURE_FIX : OWN_SERVER_PICTURE_FIX } : {};
 }
 
 /** What esbuild says of linking two files that both parse: a name that is not exported, or that two files export, an assignment to an import or a constant. */
@@ -1500,7 +1500,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       }
       // What is not resolved here is a pattern of files.
       const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
-      refuse({ ...placed(e), ...loaderFix(e.text, e.file) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      refuse({ ...placed(e), ...loaderFix(e.text, e.file, project) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
     for (const { from, errors } of inPackages.values()) {
       const [first, ...more] = errors;

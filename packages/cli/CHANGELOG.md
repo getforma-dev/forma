@@ -27,6 +27,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
   compile it to `.css` first. It named `cssEntries`, which copies a file as it is,
   so that none of its rules worked.
+- In an app without a Rust server, the advice on a picture that a page imports
+  speaks of the app's own server. It named `src/main.rs`.
 
 ## [3.2.7]
 
