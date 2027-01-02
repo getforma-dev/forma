@@ -11,10 +11,12 @@
 // Why: in create-app 3.2.0's own lockfiles packages stand nested below the Forma
 // package that asks for them and at the top as well, and npm install takes both
 // away. So npm writes these itself, from the starter's package.json with the
-// ranges of NEWER, for every platform. First with each other package of the
-// starter's lockfile pinned at its version, and then without the pins: npm keeps
-// what it has locked, so the app gets the versions that the release was tried
-// with.
+// ranges of NEWER, for every platform. First with each other package that stands at
+// the top of the starter's lockfile pinned at its version, and then without the
+// pins: npm keeps what it has locked. Where @getforma/build and the compiler had an
+// older copy nested below them, they use the one at the top now: esbuild 0.28.2 for
+// 0.28.1, @babel/parser 7.29.9 and @babel/traverse 7.29.10 for 7.29.8, and
+// @jridgewell/sourcemap-codec 1.6.0 for 1.5.5.
 // Node built-ins only.
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

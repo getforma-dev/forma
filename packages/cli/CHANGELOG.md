@@ -13,7 +13,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   away packages that the build needs, also after `npm ci`, and the build stopped:
   "Cannot find package '@babel/parser'". The cause is the lockfile that create-app
   3.2.0 brings. `forma new` now puts one that npm wrote itself in its place, with
-  `@getforma/compiler` 3.2.1.
+  `@getforma/compiler` 3.2.1. The build tools in it are one step newer than those
+  that the starter gave to the build: esbuild 0.28.2, @babel/parser 7.29.9 and
+  @babel/traverse 7.29.10.
 - An app that `npm install` has broken already needs one command, in `admin/`:
   `npm i -D -E @getforma/compiler@3.2.1`. `forma check` and `forma verify` give it
   now. The check named `npm install`, which brings a Babel that compiler 3.2.0
