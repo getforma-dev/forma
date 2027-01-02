@@ -413,6 +413,41 @@ async fn a_page_without_a_common_catalog_is_refused_before_the_stream() {
     assert_eq!(Rejection::from(error).status(), 422);
 }
 
+/// BRIDGE.md 3.3 (FORMA-691).
+#[tokio::test]
+async fn a_page_that_names_no_catalog_is_taken_to_have_the_first_one_of_the_server_alone() {
+    let surfaces = PageSurfaces::default();
+    let (basic, own) = (pairs::basic(), grid());
+    let given = |catalogs: [&Arc<Catalog>; 2], props: Value| {
+        let served = ServedCatalogs::new(catalogs.map(Arc::clone).to_vec());
+        let surfaces = &surfaces;
+        async move {
+            let page = sent(&asking(&props), surfaces, served).await.expect("read");
+            let ids = page.catalogs.iter().map(|it| it.id().to_owned());
+            ids.collect::<Vec<_>>()
+        }
+    };
+    // A standard client, one that returns its data and no more, and one whose additions are of a later version.
+    let names = |version: u8| {
+        let capabilities = capabilities(&[own.id(), basic.id()]);
+        json!({ "forma": { "a2ui": { "version": version, "a2uiRendererCapabilities": capabilities } } })
+    };
+    let silent = [
+        json!({}),
+        json!({ "forma": { "a2ui": { "version": 1 } } }),
+        names(2),
+    ];
+    for props in silent {
+        assert_eq!(given([&basic, &own], props.clone()).await, [basic.id()]);
+        assert_eq!(given([&own, &basic], props).await, [own.id()]);
+    }
+    // One that names them gets what it names.
+    assert_eq!(
+        given([&basic, &own], names(1)).await,
+        [own.id(), basic.id()]
+    );
+}
+
 #[tokio::test]
 async fn data_that_is_refused_is_dropped_and_the_run_goes_on() {
     let surfaces = painted();

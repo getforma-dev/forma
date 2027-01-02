@@ -230,21 +230,19 @@ test('another renderer in the place of our first HTML shows the same screen, onc
   });
 });
 
-// A page that lists none should get the Basic Catalog alone (BRIDGE.md 3.3). That it is sent the other one is a fault of
-// our server, FORMA-691. Its repair turns this red, and then the row in compatibility.md goes too.
-test('a screen with our second catalog: the server refuses a page that lists its catalogs without it, and a page that lists none gets what it cannot draw', async t => {
+// A page that lists none is taken to have the server's default catalog, the Basic Catalog here (BRIDGE.md 3.3).
+test('a screen with our second catalog is not sent to a page that lists its catalogs without it, nor to one that lists none', async t => {
   const server = await serve(binaries.board);
   t.after(() => server.stop());
   for (const name of THEIRS) await t.test(name, async t => {
-    const page = await opened(t, server, name);
-    const printed = server.output().length;
-    assert.deepEqual(await page.open(), { code: 'REPLY_FAILED', message: 'The assistant could not answer.' });
-    assert.equal((await page.picture()).words, '');
-    assert.match(server.output().slice(printed), /names the catalog .*catalogs\/data\/v1\/catalog\.json.* which is not here/);
-    const silent = await opened(t, server, name, { query: '?silent' });
-    assert.deepEqual(await silent.open(), DONE);
-    assert.deepEqual((await silent.picture()).controls, []);
-    assert.match((await silent.problems()).join(), name === 'copilotkit' ? /'@catalogId'/ : /^A2uiCatalogError: Catalog not found: https:\/\/getforma\.dev\/a2ui\/catalogs\/data\/v1\/catalog\.json$/);
+    for (const query of ['', '?silent']) {
+      const page = await opened(t, server, name, { query });
+      const printed = server.output().length;
+      assert.deepEqual(await page.open(), { code: 'REPLY_FAILED', message: 'The assistant could not answer.' });
+      assert.equal((await page.picture()).words, '');
+      assert.match(server.output().slice(printed), /names the catalog .*catalogs\/data\/v1\/catalog\.json.* which is not here/);
+      await nothingWrong(page);
+    }
   });
 });
 

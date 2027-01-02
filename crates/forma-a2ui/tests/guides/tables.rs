@@ -484,15 +484,26 @@ async fn each_of_the_three_places_that_does_not_name_the_second_catalog_says_so_
     let both = start(bakery());
     let id = both.talk.open(&You, "week").await;
     let route = axum::Router::new().route("/agent", both.talk.agent());
-    let tab = forma_ag_ui::testing::TestPage::new(route, "/agent").on_thread(id.as_str()).naming_runs();
-    let mut tab = forma_a2ui::testing::SurfacePage::new(tab, vec![Arc::clone(&both.talk.catalogs()[0])]);
-    let mut paint = tab.request();
-    paint.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
-    let events = tab.run(paint).await.unwrap();
-    assert_eq!(json!(events.last())["code"], "REPLY_FAILED", "{events:?}");
+    let page = || forma_ag_ui::testing::TestPage::new(route.clone(), "/agent").on_thread(id.as_str()).naming_runs();
+    let asks_for_the_screen = |mut request: forma_ag_ui::types::RunAgentInput| {
+        request.forwarded_props = Some(json!({ "forma": { "paint": { "version": 1 } } }));
+        request
+    };
+    let mut tab = forma_a2ui::testing::SurfacePage::new(page(), vec![Arc::clone(&both.talk.catalogs()[0])]);
+    let named = tab.run(asks_for_the_screen(tab.request())).await.unwrap();
+    // And a page of somebody else that names none, which is taken to have the first one of the server (FORMA-691).
+    let mut silent = page();
+    let unnamed = silent.run(asks_for_the_screen(silent.request())).await.unwrap();
+    for events in [named, unnamed] {
+        assert_eq!(json!(events.last())["code"], "REPLY_FAILED", "{events:?}");
+        assert!(!json!(events).to_string().contains(dataset::CATALOG_ID), "it is sent nothing that it cannot draw");
+    }
     let log = std::mem::take(&mut *both.talk.app().log.lock().unwrap());
-    assert!(matches!(&log[..], [one] if one.starts_with("REPLY_FAILED") && one.contains("is not here")), "{log:?}");
-    assert!(log[0].contains(basic::CATALOG_ID) && GUIDE.contains("`REPLY_FAILED`"), "{log:?}");
+    assert_eq!(log.len(), 2, "{log:?}");
+    for line in &log {
+        assert!(line.starts_with("REPLY_FAILED") && line.contains("is not here"), "{line}");
+        assert!(line.contains(basic::CATALOG_ID) && GUIDE.contains("`REPLY_FAILED`"), "{line}");
+    }
 
     // And records that do not fit: the page leaves without the table, and the log has the sentence.
     let html = document(&server, "week").await;

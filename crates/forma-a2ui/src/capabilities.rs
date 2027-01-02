@@ -68,8 +68,9 @@ impl ServedCatalogs {
     /// a surface with the first one.
     ///
     /// `capabilities` is the page's `a2uiRendererCapabilities` as it arrived. A page that sent none
-    /// has stated no preference and gets the current catalogs. A catalog that the page describes
-    /// itself, under `inlineCatalogs`, is never read.
+    /// has stated no preference and gets the current catalogs, as the standard has it. It may be
+    /// unable to draw some of them, so over AG-UI `PageRequest::read` gives such a page the first
+    /// one alone. A catalog that the page describes itself, under `inlineCatalogs`, is never read.
     ///
     /// # Errors
     ///

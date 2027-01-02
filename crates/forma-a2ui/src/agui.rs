@@ -100,7 +100,8 @@ pub fn allow_surfaces(policy: DefaultTrustPolicy) -> DefaultTrustPolicy {
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub struct PageRequest {
-    /// The catalogs that the page and the server both have, the page's preferred one first. Draw with these.
+    /// The catalogs that the page and the server both have, the page's preferred one first. Draw with these. A page
+    /// that names none is taken to have the first one of the server, and no other.
     pub catalogs: Vec<Arc<Catalog>>,
     /// What the request is for.
     pub asks: Asks,
@@ -187,7 +188,11 @@ impl PageRequest {
         let declared = a2ui.and_then(|a2ui| a2ui.get(RENDERER_CAPABILITIES));
         let described = declared.is_none().then(|| described(input)).flatten();
         let declared = declared.or(described.as_ref());
-        let catalogs = served.agree(declared, now)?;
+        let mut catalogs = served.agree(declared, now)?;
+        if declared.is_none() {
+            // Nothing says what this page has, so it is taken to have the server's default and no other (3.3).
+            catalogs.truncate(1);
+        }
         #[cfg(feature = "conversation")]
         let other_release = served.other_release(declared, now);
         let data = a2ui.and_then(|a2ui| a2ui.get("a2uiRendererDataModel"));

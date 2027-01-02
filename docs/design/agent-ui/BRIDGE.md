@@ -206,7 +206,7 @@ AG-UI's request has no metadata field and strips members it does not know (`agui
 **Capabilities** count for the request that carries them (F; A2UI asks each binding to say, `a2ui/docs/a2ui_protocol.md:1663`).
 
 - `supportedCatalogIds` lists the page's catalogs, preferred first. The server draws with the first one it has. If it has none, or cannot read the capabilities, it refuses the request before the stream opens, with HTTP 422 and the code `A2UI_CATALOG_MISMATCH`.
-- A request with neither capabilities nor a context entry is served with the server's default catalog. A standard client that knows no A2UI ignores the activity (S, `agui/docs/spec/1.0/events/activity.mdx:29-30`).
+- A request with neither capabilities nor a context entry is served with the server's default catalog, which is the first one that the server was given, and with no other. What needs another one is then refused as for any page that lacks it. `ServedCatalogs::agree` by itself gives all of them for such a request, as upstream's suite asks of an agent's SDK (`test_absent_capabilities_activate_every_catalog`), so `PageRequest::read` takes the first. A standard client that knows no A2UI ignores the activity (S, `agui/docs/spec/1.0/events/activity.mdx:29-30`).
 - `inlineCatalogs` may be sent only to an agent that declared `acceptsInlineCatalogs` (S, `a2ui/json/renderer_capabilities.json:19`). AG-UI 1.0 carries no such declaration on the wire (`agui/docs/spec/1.0/basic/capabilities.mdx:113-118`). The page's author sets it as an option, off by default (F).
 - Our server declares `"acceptsInlineCatalogs": false`. If inline catalogs arrive anyway, it ignores them.
 
