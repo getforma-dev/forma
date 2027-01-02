@@ -297,7 +297,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
     for (const rule of all) expect(entry.css).toContain(rule);
   });
 
-  it('are never the application\'s own where a package names it, or a package beside it, by the name that a workspace links', async () => {
+  it("are never the application's own where a package names it, or a package beside it, by the name that a workspace links", async () => {
     const app = application();
     const web = app.at('apps/web');
     app.write('apps/web/src/private.css', '.private { color: red; }\n');
