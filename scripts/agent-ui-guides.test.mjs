@@ -791,6 +791,11 @@ test('the guide on components: what it says of the types, of the text for a mode
   // A setting without its sentence does not compile, and the build refuses it too.
   says('Without the sentence the build stops');
   assert.match(after('catalog.ts', "target: [number, 'What is needed. More than 0.'],", 'target: [number],'), /catalog\.ts:\d+: .*not assignable/);
+  // The hint under a field: the two lines are those of a component that the build takes, that a server draws and that a page takes over.
+  for (const [file, line] of [['catalog.ts', "derive: { needs: inPage(missing('answer')) },"], ['Question.tsx', "export const derive: QuestionDerive = { needs: ({ answer, error }) => (answer ? '' : error) };"]]) {
+    says(`\`${line}\``);
+    assert(read(`packages/a2ui/tests/fixtures/controls/${file}`).includes(line), `${file} has: ${line}`);
+  }
   // A handler writes what is bound, and raises what is declared.
   says("`set('label', ...)` is right, and `set('target', ...)` and `raise('take')` are mistakes");
   const click = "if ((event.target as Element).closest('button')) raise('give', 'once');";
