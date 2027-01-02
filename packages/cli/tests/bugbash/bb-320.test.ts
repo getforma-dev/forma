@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { appImports } from '../../src/core/app-imports.js';
-import type { PageBundle } from '../../src/core/bundle.js';
+import { PACKAGE_FILES_READ, type PageBundle } from '../../src/core/bundle.js';
 import { parseBuildConfig } from '../../src/core/entries.js';
 import { linkedPackages } from '../../src/core/linked-packages.js';
 import { importedSheets } from '../../src/core/lint.js';
@@ -129,6 +129,32 @@ await build({
       expect(r).toMatchObject({ exit: 2, data: { done: false, steps: { build: 'ok', dist: 'failed' }, diagnostics: [{ code: 'CHECK-104', line: 2 }] } });
     }
   }, 60_000);
+});
+
+describe("BB-320: a sheet that the build's second step alone brings, where the first shows nothing of it", () => {
+  // Of a package's branch for production alone check reads a few files, and one below each. Where a sheet of the app may be lost, that step is made whatever they say.
+  const PROD = "if (process.env.NODE_ENV === 'production') module.exports = require('./prod');\nelse exports.widget = 1;\n";
+  const WIDGET = { 'node_modules/widget/index.js': PROD, 'node_modules/widget/prod.js': "module.exports = require('./styles');\n", 'node_modules/widget/styles.js': "require('./w.css');\nexports.widget = 1;\n", 'node_modules/widget/w.css': '.w {}\n' };
+  const IMPORT = "import { widget } from 'widget';\nconsole.log(widget);\n";
+  const LOST = [['CHECK-104', 'error', 'home', HOME, 1, 24, "'widget' brings the style sheet admin/node_modules/widget/w.css, which replaces home.css of cssEntries"]];
+
+  it.each(DOORS)('%s: two files below the branch', async (_door, door) => {
+    expect(await said(app(IMPORT, { files: WIDGET }), door)).toEqual(LOST);
+  });
+
+  it('in a package with more files than check reads', async () => {
+    const parts = Array.from({ length: PACKAGE_FILES_READ }, (_, i) => `part-${i}`);
+    const many = { 'node_modules/many/index.js': parts.map((name) => `require('./${name}');\n`).join(''), ...Object.fromEntries(parts.map((name) => [`node_modules/many/${name}.js`, 'exports.a = 1;\n'])) };
+    expect(await said(app(`${IMPORT}import 'many';\n`, { files: { ...WIDGET, ...many, 'node_modules/widget/index.js': "if (process.env.NODE_ENV === 'production') require('./w.css');\nexports.widget = 1;\n" } }))).toEqual(LOST);
+  }, 60_000);
+
+  it('where cssEntries is computed, the note; and nothing where the branch brings none', async () => {
+    const root = app(IMPORT, { files: WIDGET });
+    const file = path.join(root, 'admin/build.ts');
+    write(file, readFileSync(file, 'utf8').replace(/cssEntries: \[.*\],/, "cssEntries: ['home'].map((name) => ({ input: 'src/app.css', outfile: `${name}.css` })),"));
+    expect((await said(root)).map(([code, severity, , at, line]) => [code, severity, at, line])).toEqual([['CHECK-104', 'note', HOME, 1]]);
+    expect(await said(app(IMPORT, { files: { ...WIDGET, 'node_modules/widget/styles.js': 'exports.widget = 1;\n' } }))).toEqual([]);
+  });
 });
 
 describe('BB-320: where no import is found to point at', () => {

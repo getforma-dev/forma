@@ -786,6 +786,10 @@ export function isPageSheet(config: BuildConfig, outfile: string, page: string):
   return own === css || (own.toLowerCase() === css.toLowerCase() && existsSync(path.join(path.dirname(config.file), path.basename(config.file).toUpperCase())));
 }
 
+/** Whether the build may write the style sheets of a page over one of cssEntries, as far as build.ts was read. */
+export const mayReplaceSheet = (config: BuildConfig): boolean =>
+  !config.codeSplitting && (config.cssEntries?.some(({ outfile }) => config.entryPoints.some(({ page }) => isPageSheet(config, outfile, page))) ?? true);
+
 /** CHECK-103's message: why the pages of `unread` (pagesUnread) were not found, and what the real build does not say of them either (BB-306). */
 export function pagesNotFound(unread: string[]): string {
   const start = 'check could not find the pages statically:', run = 'forma verify build runs the real build';

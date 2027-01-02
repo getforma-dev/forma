@@ -49,7 +49,7 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { logListened, parseServerLog } from '../core/bind-parse.js';
-import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, mayReplaceSheet, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
 import { realOrNull } from '../core/linked-packages.js';
 import { readLog, type LogText } from '../core/log-input.js';
@@ -328,6 +328,7 @@ export async function pagesBundle(
     entries: entries.map(({ file }) => file),
     server: entries.flatMap(({ server }, entry) => (server ? [entry] : [])),
     mounts: entries.flatMap(({ mount }, entry) => (mount ? [{ entry, ...mount }] : [])),
+    mayReplace: mayReplaceSheet(config),
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };
