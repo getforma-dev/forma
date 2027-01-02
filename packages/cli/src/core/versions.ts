@@ -18,7 +18,7 @@ import { CliRefusal } from './codes.js';
 import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked } from './install-links.js';
 import { INSTALL_RECORDS, plugAndPlay } from './install-recovery.js';
 import { lookUp } from './npm-lock.js';
-import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, installHow, leftOut, linkNote, notReadInfo, npmFolderName, npmLock, ownInstall, readContained, readJsonFile, reinstallLine, serverNear, stackAround, type Project } from './project.js';
+import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, installHow, leftOut, linkNote, notReadInfo, npmFolderName, npmLock, ownInstall, readContained, readJsonFile, reinstallLine, serverNear, stackAround, whereRun, type Project, type RunsIn } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, npmAdmits, rangeAdmitsMinor, STRICT_SEMVER } from './semver-range.js';
 export { olderVersion, STRICT_SEMVER } from './semver-range.js';
@@ -198,17 +198,18 @@ export function parseCargoLock(text: string, own?: string): Map<string, string[]
   return out;
 }
 
-/** The next lines for an app whose Forma minor is `appMinor`, in its npm folder; one of them installs. */
-export function nextLinesFor(appMinor: string | null, npmDir: string): string[] {
+/** The next lines for an app whose Forma minor is `appMinor`; one of them installs, in its npm folder, or `at` where forma runs (BB-313). */
+export function nextLinesFor(appMinor: string | null, npmDir: string, at?: RunsIn): string[] {
   if (adminLinked(npmDir)) return [ADMIN_LINKED_NEXT];
   if (appMinor === null) return [LIST_VERSIONS_LINE];
+  const pin = (version: string) => {
+    const line = ownInstall(npmDir, addCli(npmDir, version));
+    return at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
+  };
   const served = Object.keys(COMPAT).sort(compareMinor);
-  if (compareMinor(appMinor, served[0]) < 0) {
-    return [UPGRADE_GUIDE_LINE, ownInstall(npmDir, addCli(npmDir, COMPAT[served[0]]))];
-  }
+  if (compareMinor(appMinor, served[0]) < 0) return [UPGRADE_GUIDE_LINE, pin(COMPAT[served[0]])];
   const exact = COMPAT[appMinor];
-  if (exact !== undefined) return [ownInstall(npmDir, addCli(npmDir, exact))];
-  return [LIST_VERSIONS_LINE, ownInstall(npmDir, addCli(npmDir, `<the newest ${appMinor}.x it lists>`))];
+  return exact !== undefined ? [pin(exact)] : [LIST_VERSIONS_LINE, pin(`<the newest ${appMinor}.x it lists>`)];
 }
 
 /** The crates of one Forma release, in the order cargo can move them: each pins the next one exactly. */
@@ -249,7 +250,7 @@ function pinnedCrates(project: Project, targetVersion: string): string[] {
  * after the crates that Cargo.toml pins elsewhere. With no crate read (BB-211),
  * an npm package ahead of the CLI is answered by the CLI for its minor.
  */
-function disagreement(project: Project, npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string): { next: string[]; message: string; how: string } | null {
+function disagreement(project: Project, npm: readonly Mismatch[], crates: readonly Mismatch[], cliVersion: string, cwd: string): { next: string[]; message: string; how: string } | null {
   const minors = new Set([...npm, ...crates].flatMap(({ version }) => projectMinor(version) ?? []));
   if (minors.size < 2) return null;
   const cliMinor = majorMinor(cliVersion) ?? '';
@@ -258,7 +259,7 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   const npmIsOff = npmMinor === null || npm.some(({ version }) => projectMinor(version) !== npmMinor) || compareMinor(npmMinor, cliMinor) < 0;
   const off = npmIsOff ? npm.filter(({ version }) => projectMinor(version) !== cliMinor) : crates.filter(({ version }) => projectMinor(version) !== npmMinor);
   const lines = npmIsOff
-    ? [ownInstall(project.npmDir, addCommand(project.npmDir, '', off.map(({ name }) => `${name}@${cliMinor}`).join(' ')))]
+    ? [fromNpmDir(project, cwd, ownInstall(project.npmDir, addCommand(project.npmDir, '', off.map(({ name }) => `${name}@${cliMinor}`).join(' '))))]
     : [...new Set(off.map(({ name }) => `cargo update -p ${name} --precise ${npm[0].version}`))];
   // When Cargo.lock predates a manifest edit, Cargo can first select the stable
   // release even on a --precise prerelease update. Resolve the manifest before
@@ -268,12 +269,13 @@ function disagreement(project: Project, npm: readonly Mismatch[], crates: readon
   const old = off.some(({ version }) => compareMinor(projectMinor(version) ?? oldest, oldest) < 0);
   // An npm side below the oldest Forma served, beside crates, gets as nextLinesFor gives it the CLI for where its line takes it:
   // this one. With no crate, that line is the CLI that is answering, and changes nothing (BB-211).
-  if (old && npmIsOff && crates.length > 0) lines.push(addCli(project.npmDir, cliVersion));
+  if (old && npmIsOff && crates.length > 0) lines.push(fromNpmDir(project, cwd, addCli(project.npmDir, cliVersion)));
   const pinned = npmIsOff ? [] : pinnedCrates(project, npm[0].version);
   const pins = pinned.length ? [`Set ${pinned.join(' and ')} to ${npm[0].version} in Cargo.toml (in the app root)`] : [];
   // In an admin/ that is another checkout's, cargo takes that one for the workspace (BB-292).
   const linked = adminLinked(project.npmDir);
-  const how = npmIsOff ? installHow(project.npmDir, `run the next lines in ${npmFolderName(project)}`) : `run the next lines in ${linked ? 'the app root' : npmFolderName(project)}`;
+  const run = `run the next lines${whereRun(project, cwd)}`;
+  const how = npmIsOff ? installHow(project.npmDir, run) : linked ? 'run the next lines in the app root' : run;
   return {
     next: npmIsOff && linked ? [ADMIN_LINKED_NEXT] : [...pins, ...(old ? [UPGRADE_GUIDE_LINE] : []), ...lines],
     message: `Forma versions differ: npm has ${sideInText(npm)}${crates.length > 0 ? ` and Cargo.lock has ${sideInText(crates)}` : ''}; this CLI (${cliVersion}) is for Forma ${cliMinor}.x; ${how}`,
@@ -769,14 +771,14 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
     const message = `Installed ${list} ${named.length > 1 ? 'are' : 'is'} older than what ${stale} in ${where} gives (Forma ${cliMinor}.x): the install is stale; ${how}`;
     return { versions: full, match: false, mismatched, next: [install.next], message, how, ...extra };
   }
-  const apart = disagreement(project, npm, locked, cliVersion);
+  const apart = disagreement(project, npm, locked, cliVersion, cwd);
   if (apart) return { versions: full, match: false, mismatched, ...apart, ...extra };
-  const how = installHow(project.npmDir, `run the next line in ${where}`);
+  const how = installHow(project.npmDir, `run the next line${whereRun(project, cwd)}`);
   return {
     versions: full,
     match: false,
     mismatched,
-    next: nextLinesFor(firstMinor, project.npmDir),
+    next: nextLinesFor(firstMinor, project.npmDir, { project, cwd }),
     message: `Installed ${list} does not match this CLI (${cliVersion}, for Forma ${cliMinor}.x); ${how}`,
     how,
     ...extra,
@@ -841,9 +843,10 @@ function compilerBabel(project: Project): { version: string; compiler: string; p
  * the next line, or null for any other pair (BB-121): from 7.29.16 on, Babel 7
  * calls every import reassigned, so the compiler no longer knows its own
  * `mount` and refuses every page with BUILD-611. `again` ends the sentence for
- * a command that is to be run again.
+ * a command that is to be run again. The line is for the folder forma ran in
+ * (BB-313); pnpm's, a sentence, names its own.
  */
-export function babelMisread(project: Project, again?: string): { message: string; next: string } | null {
+export function babelMisread(project: Project, again?: string, cwd: string = project.npmDir): { message: string; next: string } | null {
   const babel = compilerBabel(project);
   const release = babel && /^7\.(\d{1,9})\.(\d{1,9})$/.exec(babel.version);
   if (!release || Number(release[1]) < 29 || (Number(release[1]) === 29 && Number(release[2]) < 16)) return null;
@@ -853,12 +856,13 @@ export function babelMisread(project: Project, again?: string): { message: strin
     const deps = pkg?.[field];
     return deps !== null && typeof deps === 'object' && Object.hasOwn(deps, '@babel/traverse');
   });
-  const next = pnpm
-    ? adminLinked(project.npmDir) ? ADMIN_LINKED_NEXT : BABEL_NEXT_PNPM.replace(BABEL_INSTALL_PNPM, (install) => ownInstall(project.npmDir, install))
-    : ownInstall(project.npmDir, isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : `${declared ? BABEL_NEXT_SCOPED : BABEL_NEXT}${includeDev(project.npmDir)}`);
   const where = npmFolderName(project);
+  const next = pnpm
+    ? adminLinked(project.npmDir) ? ADMIN_LINKED_NEXT : BABEL_NEXT_PNPM.replace(BABEL_INSTALL_PNPM, (install) => `${ownInstall(project.npmDir, install)} in ${where}`)
+    : fromNpmDir(project, cwd, ownInstall(project.npmDir, isFile(path.join(project.npmDir, 'yarn.lock')) ? BABEL_NEXT_YARN : `${declared ? BABEL_NEXT_SCOPED : BABEL_NEXT}${includeDev(project.npmDir)}`));
+  const how = `${pnpm ? `follow the next line in ${where}` : `run the next line${whereRun(project, cwd)}`}${again === undefined ? '' : `, then ${again} again`}`;
   return {
-    message: `@babel/traverse ${babel.version} does not work with @getforma/compiler ${babel.compiler}: it refuses pages that are right (BUILD-611); ${installHow(project.npmDir, `${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`)}`,
+    message: `@babel/traverse ${babel.version} does not work with @getforma/compiler ${babel.compiler}: it refuses pages that are right (BUILD-611); ${installHow(project.npmDir, how)}`,
     next,
   };
 }

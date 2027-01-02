@@ -517,7 +517,7 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
     }
   }
   // BB-121: a Babel the compiler misreads makes its refusals false, so one finding of ours stands in their place.
-  const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`) : null;
+  const misread = failed && findings.some((d) => d.severity === 'error' && d.code.startsWith('BUILD-')) ? babelMisread(project, `forma verify ${level}`, cwd) : null;
   if (misread !== null) {
     findings.splice(0, findings.length, cliFinding('CLI-001', 'build', misread.message));
     st.next.push(misread.next);

@@ -448,7 +448,7 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       const next = shape.pages.some((p) => p.flag === 'CLI-007') ? [ssrBuildLine(project, ctx.cwd)] : [];
       if (config.notRead || config.parseError || pagesUnread(config).length) data.pages_unread = true;
       // BB-121: the compiler refuses every server-rendered page of this app.
-      const misread = shape.pages.some((p) => p.mode_declared === 'ssr') ? babelMisread(project) : null;
+      const misread = shape.pages.some((p) => p.mode_declared === 'ssr') ? babelMisread(project, undefined, ctx.cwd) : null;
       if (misread !== null) {
         info.unshift(misread.message);
         data.next.unshift(misread.next);

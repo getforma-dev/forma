@@ -455,6 +455,11 @@ export function fromNpmDir(project: Project, cwd: string, command: string): stri
   return folder === null ? command : `cd ${folder} && ${command}`;
 }
 
+/** Where a message says to run a line that fromNpmDir gave: nothing where the line itself goes to the npm folder. */
+export function whereRun(project: Project, cwd: string): string {
+  return npmFolderFrom(project, cwd) === null ? ` in ${npmFolderName(project)}` : '';
+}
+
 /** Where forma runs, for the lines it prints: the app, and the folder the command ran in (forma mcp: the app root). */
 export interface RunsIn {
   project: Project;
