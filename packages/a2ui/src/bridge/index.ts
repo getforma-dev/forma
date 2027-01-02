@@ -54,7 +54,11 @@ export interface SurfaceBridge {
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;
   /** Tracked: the activities that have a status now, in the order in which they came. */
   statuses(): readonly SurfaceStatus[];
-  /** Whether the page is still what the server painted: it has a surface, and nothing was in doubt since the last full paint. If not, the next request asks for a full paint of what is in doubt. Nobody can know it while a run is open, so it is false then. */
+  /**
+   * Whether the page is still what the server painted: it has a surface, and none that the agent drew is in doubt or was
+   * refused since the last full paint. If not, the next request asks for a full paint of what is in doubt. Nobody can
+   * know it while a run is open, so it is false then.
+   */
   trusted(): boolean;
   /** Stops following. The surfaces stay, and are the processor's. */
   dispose(): void;
@@ -385,7 +389,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     },
 
     statuses,
-    trusted: () => doubts === 0 && nameable().length > 0,
+    trusted: () => nameable().length > 0 && (doubts === 0 || (lost.size === 0 && [...owners.keys()].every(id => sure.has(id)))),
     dispose() {
       isDisposed = true;
       stopReports();

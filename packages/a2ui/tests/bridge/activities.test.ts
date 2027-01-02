@@ -1,4 +1,6 @@
 // Which activity a surface belongs to, what an activity shows without a surface, and what waits for the next request.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { createSurfaceBridge } from '../../src/ag-ui.js';
@@ -487,6 +489,49 @@ describe('what the next request says', () => {
       expect(asked().forma.surface).toBe(undefined);
       expect(processor.surfaceIds().sort()).toEqual(['one', 'two']);
     }
+  });
+
+  it.each<[string, Fields, Fields[]]>([
+    ['is about one that the page does not have', components([label('root', 'x')], 'nowhere'), []],
+    ['is about one that the agent then takes away', components([{ id: 'root', component: 'Marquee' }], 'two'), [append([remove('two')], 'two')]],
+    ['is about a new one that the agent then takes away', create('three', { catalogId: 'nobody-has-it' }), [append([remove('three')], 'two')]],
+  ])('an error does not leave the page in doubt for good: it %s', async (_name, wrong, after) => {
+    const { run, bridge, errors } = page();
+    await run([snapshot([surface('One', 'one')], 'one'), snapshot([surface('Two', 'two')], 'two')]);
+    await run([append([wrong], 'two')]);
+    expect(errors()).toHaveLength(1);
+    // While something is in doubt or missing the page says so, and no run without a full paint changes that.
+    if (after.length > 0) {
+      await run();
+      expect(bridge.trusted()).toBe(false);
+      await run(after);
+    }
+    expect([errors().length, bridge.trusted()]).toEqual([1, true]);
+  });
+
+  it('a surface that leaves takes only its own doubt with it', async () => {
+    const { run, asked, bridge } = page();
+    const ids = ['one', 'two', 'three'];
+    await run(ids.map(id => snapshot([surface(id, id)], id)));
+    await run(['two', 'three'].map(id => append([components([{ id: 'root', component: 'Marquee' }], id)], id)));
+    await run([append([remove('two')], 'two')]);
+    expect(bridge.trusted()).toBe(false);
+    await run([snapshot([surface('Three', 'three')], 'three')]);
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one' });
+    expect(bridge.trusted()).toBe(true);
+  });
+
+  it('names the surfaces in the order in which the test page of the crate names them', async () => {
+    const file = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/named-surfaces.json'), 'utf8')) as { steps: { what: string; events: Fields[]; names: Fields }[] };
+    expect(file.steps).toHaveLength(6);
+    const { run, asked, reports } = page();
+    for (const [at, { events }] of file.steps.entries()) {
+      await run(events);
+      if (at > 0) expect(asked().forma.surface, file.steps[at - 1]!.what).toEqual(file.steps[at - 1]!.names);
+    }
+    await run();
+    expect(asked().forma.surface).toEqual(file.steps.at(-1)!.names);
+    expect(reports).toEqual([]);
   });
 
   it.each([

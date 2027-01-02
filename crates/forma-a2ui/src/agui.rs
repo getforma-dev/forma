@@ -271,7 +271,8 @@ impl PageRequest {
         let may_change = |id: &str| refused != Some(id) || !is_known(id);
         let shows = shows.filter(|(id, _)| may_change(id));
         // Nothing says which state these were drawn from, and a run may save another one without drawing them. So they
-        // count only for a page that names the thread's last run, and is taken to have what that run left.
+        // count only for a page that names the thread's last run, and is taken to have what that run left. `Null` is no
+        // state that a run leaves: where the state is the page's, this holds only before the thread's first run.
         let mut others = others
             .filter(|_| is_whole && input.page_shows(&Value::Null))
             .unwrap_or_default();

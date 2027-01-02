@@ -694,6 +694,30 @@ async fn the_other_surfaces_that_a_page_names_are_sent_changes_and_a_list_that_i
     assert!(surfaces.shown(&page, "orders").is_none());
 }
 
+/// BRIDGE.md 4.1. Here the state is the page's. Before its first run a thread has no surface, so a name that is read
+/// does nothing. After it none is read, whatever state the page has.
+#[tokio::test]
+async fn where_the_state_is_the_pages_no_other_name_is_read_once_the_thread_had_a_run() {
+    for state in [None, Some(json!({})), Some(json!({ "range": "today" }))] {
+        let store = Arc::new(MemoryThreadStore::new());
+        for (run, is_read) in [("r1", true), ("r2", false)] {
+            let mut request = naming(&json!(["orders"]));
+            request["runId"] = json!(run);
+            match &state {
+                Some(state) => request["state"] = state.clone(),
+                None => drop(request.as_object_mut().expect("members").remove("state")),
+            }
+            let endpoint = RunEndpoint::new(Arc::clone(&store));
+            let page = sent_to(endpoint, &request, &painted(), served()).await;
+            let page = page.unwrap_or_else(|refusal| panic!("{refusal:?}"));
+            // The first surface counts both times: the page has the state that the last run left.
+            assert!(page.shown("first").is_some(), "{state:?}, {run}");
+            let other = painted().shown(&page, "orders");
+            assert_eq!(other.is_some(), is_read, "{state:?}, {run}");
+        }
+    }
+}
+
 #[tokio::test]
 async fn only_error_reports_are_taken_from_the_messages_and_only_so_many() {
     let surfaces = painted();

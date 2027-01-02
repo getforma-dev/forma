@@ -414,12 +414,12 @@ impl SurfacePage {
                     self.draw(id, &event.content, &BTreeMap::new(), is_same);
                 }
                 Event::ActivityDelta(event) if event.activity_type == ACTIVITY => {
-                    for operation in &event.patch {
-                        let JsonPatchOperation::Add(add) = operation else {
-                            panic!("a page reads only messages that are added: {operation:?}");
-                        };
-                        self.append(&event.message_id, &add.value);
-                    }
+                    let added = event.patch.iter().map(|operation| match operation {
+                        JsonPatchOperation::Add(add) => add.value.clone(),
+                        _ => panic!("a page reads only messages that are added: {operation:?}"),
+                    });
+                    let added: Vec<Value> = added.collect();
+                    self.append(&event.message_id, &added);
                 }
                 Event::MessagesSnapshot(event) => {
                     let activities = event.messages.iter().filter_map(|message| match message {
@@ -556,16 +556,7 @@ impl SurfacePage {
         let messages: Vec<&Value> = messages.iter().filter(is_its).collect();
         self.paint(activity, &messages, !is_same);
         // One that stays as it is was painted too.
-        let made = messages_of(content).iter();
-        let mut made: Vec<String> = made
-            .filter_map(|message| surface_of(message, "createSurface"))
-            .filter(|id| self.owner(id) == Some(activity))
-            .collect();
-        // One that is made twice has the place of the first time.
-        let mut seen = BTreeSet::new();
-        made.retain(|id| seen.insert(id.clone()));
-        self.sure.retain(|id| !made.contains(id));
-        self.sure.extend(made);
+        self.count_painted(activity, messages_of(content));
         if content.get(LEFT_BEHIND) == Some(&Value::Bool(true)) {
             for id in self.owned.get(activity).into_iter().flatten() {
                 // What is not reached now is no mistake. The end of the run still finds what did not come.
@@ -584,7 +575,21 @@ impl SurfacePage {
         let messages: Vec<&Value> = messages_of(content).iter().filter(is_back).collect();
         if !messages.is_empty() {
             self.paint(activity, &messages, false);
+            self.count_painted(activity, messages);
         }
+    }
+
+    /// 2.7: what these messages made, and is the activity's, had its full paint. One that is made twice has the place
+    /// of the first time.
+    fn count_painted<'a>(&mut self, activity: &str, messages: impl IntoIterator<Item = &'a Value>) {
+        let made = messages.into_iter();
+        let made = made.filter_map(|message| surface_of(message, "createSurface"));
+        let mut seen = BTreeSet::new();
+        let made: Vec<String> = made
+            .filter(|id| self.owner(id) == Some(activity) && seen.insert(id.clone()))
+            .collect();
+        self.sure.retain(|id| !seen.contains(id));
+        self.sure.extend(made);
     }
 
     /// An activity that is gone takes its surfaces with it.
@@ -619,22 +624,24 @@ impl SurfacePage {
         }
     }
 
-    /// 2.4: a message that came after the others of its activity.
-    fn append(&mut self, activity: &str, added: &Value) {
+    /// 2.4: the messages that one event brought after the others of its activity.
+    fn append(&mut self, activity: &str, added: &[Value]) {
         let mut content = self.content(activity).cloned().unwrap_or_default();
         let messages = content.entry(OPERATIONS.to_owned()).or_insert(json!([]));
         if let Some(messages) = messages.as_array_mut() {
-            messages.push(added.clone());
+            messages.extend_from_slice(added);
         }
         self.hold(activity, content.clone());
         // It takes a surface over, and the page needs all of it for that.
-        let made = surface_of(added, "createSurface");
         let is_anothers = |id: &String| self.owner(id).is_some_and(|owner| owner != activity);
-        if made.as_ref().is_some_and(is_anothers) {
+        if created_by(added).iter().any(is_anothers) {
             self.draw(activity, &content, &BTreeMap::new(), false);
-        } else {
-            self.apply(activity, added);
+            return;
         }
+        for message in added {
+            self.apply(activity, message);
+        }
+        self.count_painted(activity, added);
     }
 
     fn disown(&mut self, surface_id: &str) {
@@ -665,7 +672,6 @@ impl SurfacePage {
         }
         if let Some(made) = made {
             self.disown(&made);
-            self.sure.push(made.clone());
             self.owned
                 .entry(activity.to_owned())
                 .or_default()
