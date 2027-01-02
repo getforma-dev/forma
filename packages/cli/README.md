@@ -6,7 +6,7 @@ signal that would leave the UI stuck on its first value. You can do this in
 the terminal or ask your editor for the same project map, diagnostics and
 diff. Only the CLI can apply the diff or run the app.
 
-**CLI 3.2.7** works with **Forma 3.2.x**, including the **3.2.0** starters.
+**CLI 3.2.8** works with **Forma 3.2.x**, including the **3.2.0** starters.
 It adds `forma add` and `scaffold`, the fifth read-only tool in the project's
 Model Context Protocol (MCP) server. The CLI and framework share a minor
 version and ship on separate schedules. A minor mismatch gives `CLI-001`.
@@ -25,7 +25,7 @@ In the app's `admin/` folder, next to `package.json`, pin the CLI and inspect
 the project.
 
 ```sh
-npm i -D -E @getforma/cli@3.2.7
+npm i -D -E @getforma/cli@3.2.8
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -40,10 +40,10 @@ Omit `--agents claude` to use the CLI on its own, or
 [choose another editor](#connect-an-editor).
 
 ```sh
-npx -y @getforma/cli@3.2.7 new my-app --template minimal --agents claude
+npx -y @getforma/cli@3.2.8 new my-app --template minimal --agents claude
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.7
+npm i -D -E @getforma/cli@3.2.8
 npx --offline --no-install @getforma/cli info
 ```
 
@@ -360,10 +360,17 @@ verify findings also include a `doc.see` command such as
 When Forma dependencies are missing, run `npm ci` if the install directory
 contains a `package-lock.json` or `npm-shrinkwrap.json` that agrees with
 `package.json`. Otherwise run `npm install`. In an app that pnpm or yarn
-installed, use the command that the CLI prints: it is theirs. No install brings
+installed, use the command that the CLI prints: it is theirs. With yarn's
+Plug'n'Play, the default of yarn 4, it is a step that switches yarn to
+`node_modules`, which the CLI reads. No install brings
 a Forma package that `package.json` does not declare: `CLI-003` then prints the
 line that adds it. A shared package or a monorepo root is no app of its own, so
 run `forma` in the app's folder.
+
+In an app that create-app 3.2.0 or an older CLI made, `npm install` can take away
+packages that the build needs, and the build stops with "Cannot find package
+'@babel/parser'". Run `npm i -D -E @getforma/compiler@3.2.1` in `admin/`. An app
+that this version makes takes `npm install` as well as `npm ci`.
 
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
@@ -539,8 +546,16 @@ stale too. One that differs from the shipped skill in another way is an `info` l
 as `process.execPath` with an argv array, no shell and no prompts; create-app
 copies the template and attempts the app's initial Git commit. The command
 has a 60-second timeout (`CLI-006`). With `--agents` it then writes the agent files, left
-for your next commit. The answer includes `dir`, `files[]`, `steps[]` and
-`next[]`. The last item in `next[]` is the command you can paste in `admin/`,
+for your next commit. Last it changes `admin/package.json` and
+`admin/package-lock.json` (`src/core/new-app.ts`), without npm, and leaves both
+for that commit too. A `minimal` or `native-router` app gets its lockfile from
+`lockfiles/`, and the compiler 3.2.1 and router 3.2.1 that it holds: with the
+starter's own, `npm install` takes away packages that the build needs.
+`dashboard` gets router 3.2.1 in both files (`CHECK-105`). Where a file is not the
+starter's, neither changes, and a step gives the command. Inside another Git
+repository a step says that the app has one of its own, and what to delete for an
+app that is to be part of the outer one. The answer includes
+`dir`, `files[]`, `steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
 `npx --offline --no-install @getforma/cli verify full`. The timing note in
 `steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
 it in the background.
@@ -553,7 +568,8 @@ its BEGIN marker (move it below, then re-run); `CLI-009` when a different
 hard link, and also when a target is a directory or a folder on the way to it
 is a file (the refusal says which, and its next line is for that fault);
 `CLI-018` when `forma new`'s folder already exists (it is left
-untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
+untouched); `CLI-003` when `yarn dlx` runs `forma new` with yarn's Plug'n'Play
+(use the `npx` line that it prints); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
 denied or a read-only file system); and `CLI-021` when `AGENTS.md` or
 `CLAUDE.md` is not UTF-8 text (a UTF-16 or UTF-32 file, or one that holds NUL
@@ -627,21 +643,30 @@ without running it and reports three layers, in this order:
 - `lint` (`src/core/lint.ts`, whose head has the rules): `CHECK-001`, what the
   app's build refuses of any page, in esbuild's words. The check makes the
   first pass of the build itself, in memory, with the esbuild that the build
-  loads and the installed packages (`src/core/bundle.ts`). `CHECK-001` is also
-  an entry of `build.ts` that is not there, (a note) a navigation group's
-  client that is not there, and a package that is not installed, unless
-  `package.json` names it. `BUILD-808`: a `'use server'` directive.
+  loads and the installed packages, and the second where code for production
+  alone or a style sheet may change it (`src/core/bundle.ts`). `CHECK-001` is
+  also an entry of `build.ts` that is not there, a name in a route that no
+  entry makes, (a note) a navigation group's client that is not there, and a
+  package that is not installed, unless `package.json` names it. `BUILD-808`: a
+  `'use server'` directive, in the app or in a package that it imports.
   `CHECK-101`: a signal or memo that can change, read once as a JSX child or
   non-event attribute. `CHECK-102` (a note): a mounted SSR page missing from
   `ssrEntryPoints`. `CHECK-103`: a syntax error in `build.ts`, or (a note)
-  entries that are not a plain literal or not there. `CHECK-104`: a style
-  sheet that a page imports, an error where it replaces one of `cssEntries`
-  (in `forma verify` too) or where the page is in a navigation group, else a
-  note that no route links it. What is outside the app root is not read, and
-  an info line names it;
+  entries that are not a plain literal or not there. `CHECK-104`: a style sheet
+  that a page imports, by its name or by a pattern, an error where it replaces
+  one of `cssEntries` (in `forma verify` too) or where the page is in a
+  navigation group, else a note: no route links it, the page has it twice, or
+  `cssEntries` is computed and may make one that it replaces (an info line in
+  `forma verify`).
+  What is outside the app root is not read, and an info line names it;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>`; `--no-types`
   skips it. TypeScript 7 has no JavaScript API: with it the layer is `n/a`.
+
+`CHECK-105`, a note among the lint layer's findings, asks nothing of `build.ts`
+(`src/core/router-release.ts`): the app has `@getforma/router` 3.2.0, or a
+release candidate of it, whose faults its visitors see. It has the one command
+that brings 3.2.1. `forma verify` and `forma info` have one info line on it.
 
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no
@@ -760,11 +785,16 @@ npm run bundle-knowledge -- --tag v3.2.0 --vendor-site <site checkout> --commit 
 `recipes/index.json` and rehashes the manifest (`--check` fails until you do).
 Each recipe stays within 1,200 tokens, estimated as ceil(characters / 4).
 
-`skills/forma-stack/SKILL.md` is the portable skill for 3.2.7: the install
+`skills/forma-stack/SKILL.md` is the portable skill for 3.2.8: the install
 lines, the CLI loop and the done rule.
 
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed
 block's two texts; `templates/docs-slugs.json` lists the docs slugs they may
 name.
+
+`lockfiles/` holds the `admin/package-lock.json` of a new `minimal` and
+`native-router` app, as npm wrote it. When the pinned create-app or a release of
+Forma's packages changes, run `node scripts/make-lockfiles.mjs`, which needs the
+registry, then `npm test -- forma-684`.
 
 </details>

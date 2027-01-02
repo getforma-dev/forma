@@ -42,7 +42,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, needsStackApp, ownInstall, readJsonFile, restoreCommand, STACK_APP_LINE, type Project } from './core/project.js';
+import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, needsStackApp, ownInstall, readJsonFile, restoreCommand, stackAppLine, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { adminLinked } from './core/install-links.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
@@ -181,7 +181,7 @@ interface Started {
  * CLI-015's next lines in a Stack app: the launch, and before it the install
  * where admin/ has no CLI (BB-241), each for the folder forma ran in (BB-259).
  * In a TypeScript-only app, which has no admin/, no line runs a file there, and
- * `needs` is the message (BB-296). In no app the code's own line stands.
+ * `needs` is the message (BB-296). In no app it is the way to one (BB-331).
  * `note`: what the message says of a link that is in the way of that install
  * (BB-292).
  */
@@ -191,10 +191,10 @@ function installThenLaunch({ cwd, cliVersion }: Started): { next?: string[]; not
   try {
     project = findProject(cwd);
     from = realpathSync.native(cwd);
-  } catch {
-    return {};
+  } catch (err) {
+    return err instanceof CliRefusal && err.code === 'CLI-003' ? { next: [stackAppLine()] } : {};
   }
-  if (project.mode !== 'stack') return { next: [STACK_APP_LINE], needs: needsStackApp('forma mcp', project) };
+  if (project.mode !== 'stack') return { next: [stackAppLine()], needs: needsStackApp('forma mcp', project) };
   const bin = path.join(project.root, ...BIN_UNDER_ROOT);
   // Only from outside the root (a linked admin/) does a folder's name stand in the way there: one that is not plain gives the root's own line.
   const there = path.relative(from, bin).split(path.sep).join('/');
@@ -425,14 +425,24 @@ function failureResult(err: unknown): CallToolResult {
   };
 }
 
+/** Whether this CLI's own files are there: a session stays open when they go. */
+function hasOwnFiles(): boolean {
+  try {
+    ownPackageDir();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** The root must be the app itself: no tool may answer for an enclosing app (D37). */
 function assertBound(root: string): void {
   let found;
   try {
     found = findProject(root);
   } catch (err) {
-    // No app at all: each command refuses (or, for explain, answers) as it does in a shell.
-    if (err instanceof CliRefusal && err.code === 'CLI-003') return;
+    // No app at all: each command refuses (or, for explain, answers) as it does in a shell. Where the app took this CLI's files with it, none has an answer (BB-331).
+    if (err instanceof CliRefusal && err.code === 'CLI-003' && hasOwnFiles()) return;
     throw err;
   }
   if (found.root !== root) {

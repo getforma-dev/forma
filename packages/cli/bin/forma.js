@@ -118,7 +118,13 @@ function npmInstallOwner(target, linked) {
   }
   return owner ?? (recorded ? null : target);
 }
+var INSTALL_RECORDS = { npm: [".package-lock.json"], pnpm: [".modules.yaml"], yarn: [".yarn-integrity", ".yarn-state.yml"] };
+function plugAndPlay(dir) {
+  const has = (name) => fileExists(path2.join(dir, name));
+  return has(".pnp.cjs") && has("yarn.lock") && !Object.values(INSTALL_RECORDS).flat().some((name) => has(`node_modules/${name}`));
+}
 function otherInstaller(dir) {
+  if (plugAndPlay(dir)) return "yarn";
   const has = (...names) => names.some((name) => fileExists(path2.join(dir, name)));
   const npm = has("package-lock.json", "npm-shrinkwrap.json");
   if (npm && has("node_modules/.package-lock.json")) return null;
@@ -126,7 +132,7 @@ function otherInstaller(dir) {
   return has("yarn.lock") && (!npm || has("node_modules/.yarn-integrity", "node_modules/.yarn-state.yml")) ? "yarn" : null;
 }
 function isYarn1(dir) {
-  if ([".yarnrc.yml", "node_modules/.yarn-state.yml"].some((name) => fileExists(path2.join(dir, name)))) return false;
+  if (plugAndPlay(dir) || [".yarnrc.yml", "node_modules/.yarn-state.yml"].some((name) => fileExists(path2.join(dir, name)))) return false;
   let pinned;
   try {
     pinned = JSON.parse(readFileSync(path2.join(dir, "package.json"), "utf8")).packageManager;
@@ -203,6 +209,7 @@ function recoveryIn(target, folder, other, local) {
   else if (links.length) next.push(unlinkCommand(links));
   const message = `${BROKEN}; ${links.length ? linksNote(links, false, "the next lines give this app") : `reinstall the dependencies of the ${other === null ? "npm " : ""}project that owns it`}`;
   if (other !== null) {
+    if (plugAndPlay(target)) next.push("Set nodeLinker: node-modules in that project's .yarnrc.yml");
     const flags = other === "pnpm" ? " --force --prod=false" : isYarn1(target) ? " --check-files --production=false" : "";
     next.push(`${other} ${other === "pnpm" ? "--dir" : "--cwd"} ${prefix} install${flags}`);
     return { message, next };

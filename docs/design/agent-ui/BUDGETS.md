@@ -51,6 +51,7 @@ Minified, for production, without `@getforma/core` and `alien-signals`. The byte
 | A route with an assistant, gzip | Warning above | The build stops above | Today | Held by |
 | --- | --- | --- | --- | --- |
 <<<<<<< e12/p10
+<<<<<<< e12/p10
 | Code of the agent UI | 68,157 B | 68,500 B | 66,550 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
 | Forma's own code | No warning | 31,000 B | 24,337 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
 | All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,109 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
@@ -59,6 +60,11 @@ Minified, for production, without `@getforma/core` and `alien-signals`. The byte
 | Forma's own code | No warning | 31,000 B | 24,337 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
 | All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,129 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
 >>>>>>> e12/s10d
+=======
+| Code of the agent UI | 68,157 B | 68,500 B | 66,544 B | `packages/build/tests/route-size.test.ts` > "fails a build whose agent UI code is over the allowance" |
+| Forma's own code | No warning | 31,000 B | 24,337 B | `packages/build/tests/route-size.test.ts` > "passes at both ceilings and fails one byte over either, naming the figure" |
+| All script of the route | 90 % of what stops it | 76,800 B and the agent UI code that the route has | 93,101 B | `packages/build/tests/route-size.test.ts` > "adds the measured agent UI bytes, up to 68,500 B, to the JavaScript ceiling of every class that may ship any" |
+>>>>>>> origin/main
 <!-- end -->
 
 "Today" is the route of the example in `e2e/agent-ui/served-page`: a list that a server draws, with an assistant. A route without agent UI code has other limits, which did not change for this.

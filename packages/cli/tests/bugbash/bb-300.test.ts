@@ -36,10 +36,10 @@ describe('BB-300: the line for the Babel that the compiler misreads, beside an o
     ['of a version', { '@babel/traverse': '^7.23.2' }],
     ['with overrides of its own', { '@babel/traverse': { '.': '^7.23.2', debug: '4.4.0' } }],
   ])('an override for every package, %s: the scoped one', async (_how, overrides) => {
-    expect(await nextOf(overrides)).toEqual(['npm pkg set "overrides.@getforma/compiler.@babel/traverse=7.29.15" && npm install']);
+    expect(await nextOf(overrides)).toEqual(['cd admin && npm pkg set "overrides.@getforma/compiler.@babel/traverse=7.29.15" && npm install']);
   });
 
   it('control: an override of another package: the install line', async () => {
-    expect(await nextOf({ debug: '4.4.0' })).toEqual(['npm install --save-dev --save-exact @babel/traverse@7.29.15']);
+    expect(await nextOf({ debug: '4.4.0' })).toEqual(['cd admin && npm install --save-dev --save-exact @babel/traverse@7.29.15']);
   });
 });

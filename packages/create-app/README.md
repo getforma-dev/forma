@@ -23,10 +23,15 @@ Scaffold a new [Forma](https://getforma.dev) application — Rust server + TypeS
 
 `@getforma/create-app@3.2.0` supplies the framework templates. Use it
 directly for a starter, or use the separately released
-[`@getforma/cli@3.2.7`](https://github.com/getforma-dev/forma/tree/main/packages/cli)
+[`@getforma/cli@3.2.8`](https://github.com/getforma-dev/forma/tree/main/packages/cli)
 to create the same app with editor setup. The
 [CLI and MCP guide](https://getforma.dev/docs/3.2/agents/) walks through
 previewing a page, adding an interactive island and checking the running app.
+
+In an app that create-app 3.2.0 made from `minimal` or `native-router`, install
+with `npm ci`. A plain `npm install` takes away packages that the build needs:
+"Cannot find package '@babel/parser'". `npm i -D -E @getforma/compiler@3.2.1` in
+`admin/` repairs such an app. Apps that CLI 3.2.8 makes do not have this fault.
 
 For a connected native router application, choose `native-router`.
 
@@ -76,7 +81,7 @@ For structured output with the published tools, run the project CLI with
 an explicit name and template.
 
 ```sh
-npx -y @getforma/cli@3.2.7 new my-app --template minimal --json
+npx -y @getforma/cli@3.2.8 new my-app --template minimal --json
 ```
 
 This command returns `forma-new/1`. The `dir` field is relative to where
