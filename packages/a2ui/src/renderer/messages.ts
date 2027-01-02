@@ -1,5 +1,6 @@
-// Everything that the package itself says to a person. What an agent or an application says is not here. Three tables, so
-// that a page which draws no question of an agent, or does not call `showTalk`, does not carry the words for it.
+// Everything that the package itself says to a person, but for the sentences of the forms for an agent's questions: those
+// come with the forms. What an agent or an application says is not here. A page that does not call `showTalk` does not
+// carry its sentence.
 // Verified by: packages/a2ui/tests/renderer/messages.test.ts > "no other file of the renderer or the Basic Catalog has a word for a person"
 import { own } from '../engine/json.js';
 
@@ -30,55 +31,24 @@ const ENGLISH = {
   unchecked: 'This could not be checked.',
 };
 
-/** The forms for the questions of an agent (`renderInterrupts`). `{label}` is what the application calls the agent's place. */
-const QUESTIONS = {
-  /** The name of the frame around one of several questions. That of a single one is `{label}` alone. */
-  question: '{label}: question {number} of {all}',
-  /** Stands above the questions, and then how it goes on. */
-  asked: '{label} is waiting for your answer.',
-  sending: 'Your answer is being sent.',
-  /** Until the run that took the answer has ended. */
-  sent: 'Your answer was sent.',
-  /** The server refused the request before any run: nothing was done with the answer. Why, and what to do, is said beside it. */
-  untaken: 'Your answer was not taken.',
-  /** Every other failure: a network that failed, an answer that broke off, a run that failed. The agent may have the answer, and may have acted on it. */
-  unsure: 'It is not certain that your answer arrived. Look at the page before you send it again.',
-  answered: 'This was answered already.',
-  /** Stands above a question whose answer the server left out, because it does not know the question any more. */
-  lost: 'This question is not open any more, so your answer did not count.',
-  /** Stands in place of the fields when the time is over. */
-  expired: 'The time to answer this is over.',
-  /** Stands with the message when the agent wants an answer that the form has no fields for. */
-  unseen: 'More was asked for than can be shown here. Your answer goes without it.',
-  /** Stands with a question that has its answer, while another one has none. `{answer}` is what the person pressed. */
-  kept: '{answer}: this is sent when every question has its answer.',
-  /** The buttons. `approve` says yes to a question without fields, and `send` sends what was entered. */
-  approve: 'Approve',
-  send: 'Send',
-  decline: 'Decline',
-  proceed: 'Continue without an answer',
-  change: 'Change',
-  optional: '{label} (optional)',
-  yes: 'Yes',
-  no: 'No',
-  /** Picks nothing, where nothing has to be picked. */
-  none: 'No answer',
-  /** What is wrong with an entry. */
-  needed: 'Please answer this.',
-  number: 'Please enter a number.',
-  whole: 'Please enter a whole number.',
-  shortest: 'Please enter at least {limit} characters.',
-  longest: 'Please enter at most {limit} characters.',
-  least: 'Please enter {limit} or more.',
-  most: 'Please enter {limit} or less.',
-};
+/**
+ * The names of what the forms for the questions of an agent say (`renderInterrupts`, `askPerson`). Their sentences come
+ * with the forms, in `approvals/response-schema.ts`: a page has them from its first question on, and one that is never
+ * asked anything never loads them. The names are here for `Messages`, and for `untold`.
+ */
+const QUESTIONS = [
+  'question', 'asked', 'sending', 'sent', 'untaken', 'unsure', 'answered', 'lost', 'expired', 'unseen', 'kept',
+  'approve', 'send', 'decline', 'proceed', 'change', 'optional', 'yes', 'no', 'none',
+  'needed', 'number', 'whole', 'shortest', 'longest', 'least', 'most',
+] as const;
 
 /** What `showTalk` says while the agent works: the name `working`. A constant by itself, so that it stands only in a page that calls that. */
 export const WORKING = 'The assistant is working on it.';
 
 /** What the renderer and the components say. */
 export type Key = keyof typeof ENGLISH;
-export type MessageKey = Key | keyof typeof QUESTIONS;
+export type QuestionKey = (typeof QUESTIONS)[number];
+export type MessageKey = Key | QuestionKey;
 
 /** The words of an application, in place of the package's own. What it leaves out stays as it is, in English. */
 export interface Messages extends Partial<Readonly<Record<MessageKey | 'working', string>>> {
@@ -111,13 +81,13 @@ function filled(key: MessageKey, english: string, messages: Messages = {}, value
  */
 export function untold(messages: Messages, icons: readonly string[]): string[] {
   const silent = icons.filter(name => !Object.hasOwn(messages.icons ?? {}, name));
-  const names = Object.keys({ ...ENGLISH, ...QUESTIONS, working: WORKING }).filter(name => !Object.hasOwn(messages, name));
+  const names = [...Object.keys(ENGLISH), ...QUESTIONS, 'working'].filter(name => !Object.hasOwn(messages, name));
   return [...(silent.length < icons.length ? silent.map(name => `icons.${name}`) : icons.length > 0 ? ['icons'] : []), ...names];
 }
 
 export const wordsFor = (key: Key, messages?: Messages, values?: Values): Words => filled(key, ENGLISH[key], messages, values);
-/** The same for a form, which says some of the others too. */
-export const questionWords = (key: MessageKey, messages?: Messages, values?: Values): Words => filled(key, { ...ENGLISH, ...QUESTIONS }[key], messages, values);
+/** The same for a form, which says some of these and has sentences of its own: `own` is their table. */
+export const formWords = (own: Readonly<Record<QuestionKey, string>>) => (key: MessageKey, messages?: Messages, values?: Values): Words => filled(key, { ...ENGLISH, ...own }[key], messages, values);
 
 /** `shoppingCart` in words. An ending that only tells two drawings of one thing apart is left out. */
 const inWords = (name: string): string => name.replace(/(?:Circle|Horiz|On|Today|Vert)$/, '').replace(/[A-Z]/g, ' $&').toLowerCase();
