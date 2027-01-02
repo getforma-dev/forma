@@ -4,8 +4,7 @@
 #[path = "../examples/surface_server.rs"]
 mod server;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::response::IntoResponse;
@@ -158,11 +157,19 @@ fn drawn_with(messages: Value, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
 /// A page whose agent answers its first request with the first of these lists of events, its second with the second,
 /// and so on, each as one run.
 fn stepping(steps: Vec<Vec<Value>>) -> SurfacePage {
-    let next = Arc::new(AtomicUsize::new(0));
+    stepping_and_heard(steps).0
+}
+
+/// The same, with the requests that the agent was sent.
+fn stepping_and_heard(steps: Vec<Vec<Value>>) -> (SurfacePage, Arc<Mutex<Vec<RunAgentInput>>>) {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let hears = heard.clone();
     let answer = move |body: String| {
-        let brings = steps.get(next.fetch_add(1, Ordering::SeqCst)).cloned();
+        let input: RunAgentInput = serde_json::from_str(&body).expect("a request");
+        let mut heard = hears.lock().expect("the requests");
+        let brings = steps.get(heard.len()).cloned();
+        heard.push(input.clone());
         async move {
-            let input: RunAgentInput = serde_json::from_str(&body).expect("a request");
             let ids = json!({"threadId": input.thread_id, "runId": input.run_id});
             let mut events = vec![json!({"type": "RUN_STARTED", "protocolVersion": "1.0"})];
             events.extend(brings.expect("a step for each request"));
@@ -177,7 +184,8 @@ fn stepping(steps: Vec<Vec<Value>>) -> SurfacePage {
         }
     };
     let router = Router::new().route("/", post(answer));
-    SurfacePage::new(TestPage::new(router, "/"), vec![basic()])
+    let page = SurfacePage::new(TestPage::new(router, "/"), vec![basic()]);
+    (page, heard)
 }
 
 /// FORMA-666. The test page applies a thread that is said again as the page's bridge does: a surface whose activity
@@ -190,7 +198,7 @@ async fn a_page_that_is_sent_its_thread_again_keeps_what_a_person_typed_where_th
     let file = include_str!("../../../packages/a2ui/tests/fixtures/second-tab.json");
     let file: Value = serde_json::from_str(file).expect("JSON");
     let steps = file["steps"].as_array().expect("steps");
-    assert_eq!(steps.len(), 10);
+    assert_eq!(steps.len(), 12);
     let events = |step: &Value| step["events"].as_array().expect("events").clone();
     let mut page = stepping(steps.iter().map(events).collect());
     let text = |value: &Value| value.as_str().expect("a text").to_owned();
@@ -236,7 +244,28 @@ async fn a_page_that_is_sent_its_thread_again_keeps_what_a_person_typed_where_th
         }
     }
     // The steps are about what stays, so most of them find something that a person typed.
-    assert_eq!(kept_what_was_typed, 11);
+    assert_eq!(kept_what_was_typed, 14);
+}
+
+/// BRIDGE.md 4.1. The bridge is held to the same steps in `packages/a2ui/tests/bridge/activities.test.ts`.
+#[tokio::test]
+async fn a_page_names_its_surfaces_in_the_order_in_which_the_bridge_names_them() {
+    let file = include_str!("../../../packages/a2ui/tests/fixtures/named-surfaces.json");
+    let file: Value = serde_json::from_str(file).expect("JSON");
+    let steps = file["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 6);
+    let events = |step: &Value| step["events"].as_array().expect("events").clone();
+    let runs = steps.iter().map(events).chain([Vec::new()]).collect();
+    let (mut page, heard) = stepping_and_heard(runs);
+    for _ in 0..=steps.len() {
+        page.run(page.request()).await.expect("a run");
+    }
+    let heard = heard.lock().expect("the requests");
+    // What a step leaves on the page is named by the request after it.
+    for (step, next) in steps.iter().zip(&heard[1..]) {
+        let props = next.forwarded_props.as_ref().expect("what a page says");
+        assert_eq!(props["forma"]["surface"], step["names"], "{}", step["what"]);
+    }
 }
 
 fn screen(components: Value, data: Value) -> Value {

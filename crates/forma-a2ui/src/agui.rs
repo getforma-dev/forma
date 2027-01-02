@@ -31,12 +31,14 @@ use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
 #[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::conversation::reads::{is_known_catalog, Writes};
-use crate::diff::compare;
+use crate::diff::{compare, of_both};
 use crate::returned_data::read_each;
 use crate::surface::{creation, message, Surface, MAX_EVENT};
 #[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::topology::Ways;
-use crate::types::{ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage};
+use crate::types::{
+    AgentToRendererMessage, ErrorCode, RendererDataModel, RendererError, RendererToAgentMessage,
+};
 use crate::validate::{SurfaceState, ValidationConfig, Validator, MAX_SURFACES};
 use crate::PROTOCOL_VERSION;
 
@@ -62,6 +64,9 @@ const MAX_MESSAGES: usize = 32;
 /// The messages that a surface's activity gathers after a full paint. The next one starts it anew, so what a
 /// thread keeps of a surface, and what a page is given again after a reload, has a bound.
 const MAX_CHANGES: usize = 256;
+/// The surfaces that a request names beside the first one, and the bytes of their names together (4.1).
+pub(crate) const MAX_OTHERS: usize = 16;
+pub(crate) const MAX_OTHERS_BYTES: usize = 1_024;
 /// The name under which a thread keeps its [`PageSurfaces`].
 const KEPT: &str = "forma.a2ui";
 /// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
@@ -108,6 +113,8 @@ pub struct PageRequest {
     pub ignored: Vec<String>,
     /// The surface the page wants changes for, and the state it was drawn from.
     shows: Option<(String, Value)>,
+    /// The other surfaces that the page has as this thread has them (4.1).
+    others: BTreeSet<String>,
     /// Whether it names a surface at all, and has the thread's last run. Only a page whose last run came to its
     /// end does (2.7).
     is_whole: bool,
@@ -234,6 +241,13 @@ impl PageRequest {
             }
             Asks::Question | Asks::Paint => {}
         }
+        let others = shows.and_then(|shows| {
+            let others = others_in(shows.get("others")?);
+            if others.is_none() {
+                ignored.push(format!("{FORMA}.surface.others: no list of at most {MAX_OTHERS} names with {MAX_OTHERS_BYTES} bytes"));
+            }
+            others
+        });
         let shows = shows.and_then(|shows| {
             let state = shows.get("shows").unwrap_or(input.state());
             let id = shows.get("surfaceId").and_then(Value::as_str);
@@ -254,7 +268,15 @@ impl PageRequest {
         );
         let refused = refused.and_then(|action| action.get("surfaceId")?.as_str());
         let is_known = |id: &str| surfaces.issued.sends_data_model(id).is_some();
-        let shows = shows.filter(|(id, _)| refused != Some(id.as_str()) || !is_known(id));
+        let may_change = |id: &str| refused != Some(id) || !is_known(id);
+        let shows = shows.filter(|(id, _)| may_change(id));
+        // Nothing says which state these were drawn from, and a run may save another one without drawing them. So they
+        // count only for a page that names the thread's last run, and is taken to have what that run left. `Null` is no
+        // state that a run leaves: where the state is the page's, this holds only before the thread's first run.
+        let mut others = others
+            .filter(|_| is_whole && input.page_shows(&Value::Null))
+            .unwrap_or_default();
+        others.retain(|id| may_change(id) && shows.as_ref().is_none_or(|(first, _)| first != id));
         #[cfg(feature = "conversation")]
         let refused_on = refused.map(|id| (id.to_owned(), is_known(id)));
         Ok(Self {
@@ -264,6 +286,7 @@ impl PageRequest {
             errors,
             ignored,
             shows,
+            others,
             is_whole,
             #[cfg(feature = "conversation")]
             refused_on,
@@ -279,6 +302,14 @@ impl PageRequest {
     #[cfg(feature = "conversation")]
     pub(crate) fn other_release(&self) -> Option<&CapabilitiesError> {
         self.other_release.as_ref()
+    }
+
+    /// The page lacks a part of what the thread's last run left, so nothing that it says of its surfaces counts.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn claims_nothing(&mut self) {
+        self.shows = None;
+        self.others.clear();
+        self.is_whole = false;
     }
 
     /// The surface of a refused press that this thread has no record of: it was sent in a run whose end was not
@@ -305,7 +336,8 @@ impl PageRequest {
     /// changes only. Build the old surface from it, for [`PageSurfaces::show`].
     ///
     /// `None` too when that is not the state this thread's last run left: the page missed a run, or another tab
-    /// had one.
+    /// had one. And `None` for the other surfaces that the page names as its own, because it does not say from which
+    /// state those were drawn. [`PageSurfaces::shown`] has them too.
     ///
     /// **The page says so, and it can say anything.** Read it as you read the state. If it does not read, paint in
     /// full. A wrong one spoils that page's own picture and nothing else.
@@ -314,6 +346,22 @@ impl PageRequest {
         let (id, state) = self.shows.as_ref()?;
         (id == surface_id).then_some(state)
     }
+
+    /// Whether the page has this surface as the thread has it, and so takes a change of it.
+    fn has(&self, surface_id: &str) -> bool {
+        self.shown(surface_id).is_some() || self.others.contains(surface_id)
+    }
+}
+
+/// The names beside the first one, when a page may send so many (4.1).
+fn others_in(names: &Value) -> Option<BTreeSet<String>> {
+    let names = names.as_array()?;
+    let ids: Option<Vec<&str>> = names.iter().map(Value::as_str).collect();
+    let ids = ids.filter(|ids| {
+        let bytes: usize = ids.iter().map(|id| id.len()).sum();
+        ids.len() <= MAX_OTHERS && bytes <= MAX_OTHERS_BYTES
+    })?;
+    Some(ids.into_iter().map(str::to_owned).collect())
 }
 
 /// The capabilities of a page that has only the context entry: the one catalog it describes.
@@ -389,6 +437,12 @@ pub struct PageSurfaces {
     sent: BTreeMap<String, Sent>,
     #[serde(skip)]
     page: Option<Validator>,
+    /// The surfaces that [`shown`](Self::shown) gave with what a person typed beside the surface that they used.
+    #[serde(skip)]
+    typed: BTreeSet<String>,
+    /// The surfaces whose activity ends with their removal, as the runs before this one left the thread.
+    #[serde(skip)]
+    gone: Vec<String>,
     /// What drew the surfaces on the page, until `page` is made of it.
     #[serde(skip)]
     drawn: BTreeMap<String, Vec<Value>>,
@@ -489,6 +543,10 @@ impl PageSurfaces {
                 // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
                 let over = over_half(&activity.content);
                 surfaces.added.insert(id.to_owned(), over);
+                let last = messages.last();
+                if last.is_some_and(|last| last.get("deleteSurface").is_some()) {
+                    surfaces.gone.push(id.to_owned());
+                }
                 surfaces.drawn.insert(id.to_owned(), messages.clone());
             }
         }
@@ -555,7 +613,10 @@ impl PageSurfaces {
         let sent = self.sent.get(new.id());
         let is_lacking = sent.is_some_and(|sent| !sent.is_whole);
         let (creation, changes) = match old.filter(|_| !is_lacking) {
-            Some(old) => compare(old, new)?,
+            Some(old) => {
+                let (paint, changes) = compare(old, new)?;
+                (paint, self.with_typed(old, new, changes))
+            }
             None => (new.paint()?, None),
         };
         let creation = json!(creation);
@@ -601,17 +662,43 @@ impl PageSurfaces {
     /// It comes from this server's own record, and not from a state that is drawn again. So it is right also where
     /// the screen shows data that the thread does not hold, such as rows of a database that somebody else changed.
     ///
-    /// `None` when the page does not say that it has all of the thread's last run ([`PageRequest::shown`]), or
-    /// the thread has no such surface. Then `show` paints in full.
+    /// It is there for each surface that the page names, and so for every one that it is sure of where the state is
+    /// the server's ([`RunEndpoint::state_from_thread`](forma_ag_ui::RunEndpoint::state_from_thread)).
+    ///
+    /// `None` when the page does not say that it has the surface and all of the thread's last run, or the thread has
+    /// no such surface. Then `show` paints in full. **Do that in the same run, for each surface that the page should
+    /// have**: a page that reads this run to its end names it with its next request, and is taken to have them all.
     #[must_use]
     pub fn shown(&mut self, request: &PageRequest, surface_id: &str) -> Option<Surface> {
-        request.shown(surface_id)?;
+        if !request.has(surface_id) {
+            return None;
+        }
         self.recall(&request.catalogs);
         let held = self.page.as_ref()?.surface(surface_id)?;
         let returned = request.data.as_ref();
         let returned = returned.and_then(|data| data.surfaces.get(surface_id));
         let returned = returned.map(|data| json!(data));
+        let is_beside = request.others.contains(surface_id);
+        if is_beside && returned.as_ref().is_some_and(|data| *data != held.data()) {
+            self.typed.insert(surface_id.to_owned());
+        }
         Surface::recalled(surface_id, held, &request.catalogs, returned)
+    }
+
+    /// The changes with what a person typed into a surface beside the one that they used, where the screen shows it. The
+    /// page has that. The thread does not, and a page that gets the surface from there would show what stood there before.
+    fn with_typed(
+        &mut self,
+        old: &Surface,
+        new: &Surface,
+        changes: Option<Vec<AgentToRendererMessage>>,
+    ) -> Option<Vec<AgentToRendererMessage>> {
+        if !self.typed.remove(new.id()) {
+            return changes;
+        }
+        let held = self.page.as_ref()?.surface(new.id())?;
+        let kept = Surface::recalled(new.id(), held, new.catalogs(), None)?;
+        of_both(old, &kept, new, changes?)
     }
 
     /// Records what a whole surface offers.
@@ -745,7 +832,7 @@ impl PageSurfaces {
         self.writing.insert(surface_id.to_owned());
         let before = self.sent.get(surface_id).copied();
         let mut sent = before.unwrap_or(Sent {
-            is_whole: request.shown(surface_id).is_some(),
+            is_whole: request.has(surface_id),
             ..Sent::default()
         });
         sent.messages += messages.len();
@@ -957,7 +1044,8 @@ impl PageSurfaces {
     }
 
     /// Takes away again what [`remove`](Self::remove) took, as long as the page may have lost it. Send these at
-    /// the start of each run. There are none once the page says that it has all of its last run.
+    /// the start of each run. There are none for a page that says that it has all of the thread's last run. A page that
+    /// does not may be a second tab, which still has what another one saw leave long ago.
     ///
     /// A full paint does not do this: it is of the surfaces that are there. A client that is not Forma's never
     /// says what it has, so it gets the last 32 removals with every run. They change nothing on a page that has
@@ -967,6 +1055,13 @@ impl PageSurfaces {
     pub fn remove_again(&mut self, page: &PageRequest) -> Vec<SurfaceUpdate> {
         if page.is_whole {
             self.removed.clear();
+        } else {
+            let removed = &self.removed;
+            let mut gone = std::mem::take(&mut self.gone);
+            gone.retain(|id| !removed.contains(id));
+            gone.append(&mut self.removed);
+            // A page has no more surfaces than this.
+            self.removed = gone.split_off(gone.len().saturating_sub(MAX_SURFACES));
         }
         // One that was drawn again since is there.
         let issued = &self.issued;
@@ -1232,6 +1327,7 @@ mod tests {
                 errors: Vec::new(),
                 ignored: Vec::new(),
                 shows: None,
+                others: BTreeSet::new(),
                 is_whole: true,
                 refused_on: None,
                 other_release: None,

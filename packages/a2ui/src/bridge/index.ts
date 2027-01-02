@@ -54,7 +54,11 @@ export interface SurfaceBridge {
   input(request?: BridgeRequest): Promise<Pick<RunAgentInput, 'forwardedProps' | 'context'>>;
   /** Tracked: the activities that have a status now, in the order in which they came. */
   statuses(): readonly SurfaceStatus[];
-  /** Whether a surface on the page is still what the server painted. If not, the next request asks for a full paint. Nobody can know it while a run is open, so it is false then. */
+  /**
+   * Whether the page is still what the server painted: it has a surface, and none that the agent drew is in doubt or was
+   * refused since the last full paint. If not, the next request asks for a full paint of what is in doubt. Nobody can
+   * know it while a run is open, so it is false then.
+   */
   trusted(): boolean;
   /** Stops following. The surfaces stay, and are the processor's. */
   dispose(): void;
@@ -62,7 +66,11 @@ export interface SurfaceBridge {
 
 /** 2.4: an activity with more messages is due for a full paint, which starts it anew. */
 const MAX_MESSAGES = 200;
-/** 2.4: and so is one with more JSON values. The reader takes 100,000 after a change, and a server sends changes of up to the other half. */
+/**
+ * 2.4: and so is one with more JSON values. The reader takes 100,000 after a change, and a server sends changes of up to
+ * the other half. And of the press, the data and the state in a request together: a server takes 100,000 in all of it,
+ * and the rest needs room as well.
+ */
 const MAX_VALUES = 50_000;
 /** 3.1: the first ones are kept. */
 const MAX_WAITING = 32;
@@ -73,8 +81,10 @@ const MAX_REPORT = 4_096;
  * A server takes no more data than this back, and a request that is too large never gets through.
  */
 const MAX_DATA = 1_048_576;
-/** JSON values, of all three together too. A server takes 100,000 in a request, and the rest of it needs room as well. */
-const MAX_DATA_VALUES = 50_000;
+/** 4.1: the bytes of all the names that a request has beside the first one. */
+const MAX_OTHERS = 1_024;
+/** Each counts as this many at least, so there are 16 at the most. */
+const MIN_OTHER = 64;
 
 /** By surface id, the activity that has it now. Empty when none changes hands. */
 type Heirs = ReadonlyMap<string, string>;
@@ -90,7 +100,7 @@ function isTaken(json: string): boolean {
     else if (isText) index += Number(char === '\\');
     else if (',[{'.includes(char)) values += 1;
   }
-  return values <= MAX_DATA_VALUES;
+  return values <= MAX_VALUES;
 }
 
 /** One bridge, with its processor, serves one client: the data of a surface goes to the agent that made it. */
@@ -105,6 +115,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
   const sure = new Set<string>();
   /** 2.6: by activity, the surfaces that it was to leave on the page and that the page refused. */
   const lost = new Map<string, Set<string>>();
+  /** How often something was in doubt since a surface had its last full paint. */
   let doubts = 0;
   let waiting: ErrorMessage[] = [];
   let sent: RunAgentInput | undefined;
@@ -112,15 +123,17 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
   let isCancelled = false;
   let isDisposed = false;
 
-  const doubt = (): void => {
+  /** Of one surface, when it is known that only that one may be another than the server painted. */
+  const doubt = (surfaceId = ''): void => {
     doubts += 1;
-    sure.clear();
+    if (surfaceId) sure.delete(surfaceId);
+    else sure.clear();
   };
 
   const stopReports = processor.onReport(report => {
     const error = toWireError(report);
     if (error === undefined) return;
-    doubt();
+    doubt(report.surfaceId);
     // As the client will send it, because what was sent is compared with what waits.
     const json = wellFormed(JSON.stringify(error));
     if (waiting.length < MAX_WAITING && json.length <= MAX_REPORT) waiting.push({ version: '1.0', error: JSON.parse(json) as typeof error });
@@ -160,8 +173,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
 
   /** Whether an activity may send this. A surface is its last activity's, and an older one draws nothing on it. */
   const mayDraw = (activity: string, message: unknown, created: ReadonlySet<string>): boolean => {
-    const surfaceId = targetOf(message);
-    if (surfaceId === undefined || created.has(surfaceId) || owners.get(surfaceId) === activity || !processor.surface(surfaceId)) return true;
+    const surfaceId = targetOf(message) ?? '';
+    if (created.has(surfaceId) || owners.get(surfaceId) === activity || !processor.surface(surfaceId)) return true;
     say('error', `Another activity has the surface: ${surfaceId}.`, surfaceId);
     return false;
   };
@@ -172,7 +185,10 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     for (const surfaceId of created) if (processor.surface(surfaceId)) {
       owners.set(surfaceId, activity);
       sure.delete(surfaceId);
-      if (isRight) sure.add(surfaceId);
+      if (isRight) {
+        sure.add(surfaceId);
+        doubts = 0;
+      }
     }
     // In their order: one that is deleted after it was refused is not missed, and one that is refused after that is.
     for (const message of messages) {
@@ -183,8 +199,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
 
   /**
    * 2.3: draws an activity from its start. What it drew before, and does not any more, goes, unless this is a part of it.
-   * `isSame`: the page has drawn these very messages, and the agent has touched nothing since. So a surface keeps its
-   * data also when it is in doubt.
+   * `isSame`: this activity has painted these very messages, and the agent has touched nothing since. So a surface that
+   * is still the activity's keeps its data, also when it is in doubt.
    */
   const paint = (activity: string, messages: readonly unknown[], isWhole = true, isSame = false): void => {
     const created = createdBy(messages);
@@ -192,12 +208,12 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     const kept = new Map<string, unknown[]>();
     /** What the root of these does not reach is no mistake. */
     const judged = new Set(holdsLeftBehind(contents.get(activity)) ? created : []);
-    const mayStay = (surfaceId: string): boolean => isSame || sure.has(surfaceId);
-    if ([...created].some(mayStay)) {
+    const isOwn = (surfaceId: string): boolean => isSame && owners.get(surfaceId) === activity;
+    if ([...created].some(surfaceId => processor.surface(surfaceId))) {
       const next = tried(processor, messages);
       for (const surfaceId of created) {
         const [live, fresh] = [processor.surface(surfaceId), next?.surface(surfaceId)];
-        const changes = live && fresh && mayStay(surfaceId) && changesTo(live, fresh, isSame);
+        const changes = live && fresh && (isOwn(surfaceId) || sure.has(surfaceId)) && changesTo(live, fresh, isOwn(surfaceId));
         if (!next || !changes) continue;
         kept.set(surfaceId, changes);
         // The changes bring every component at once, so the live surface cannot tell which of them a message left behind.
@@ -250,7 +266,7 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
   /** 2.5: for each surface that a restated conversation draws otherwise than before, the last activity that makes it. */
   const heirsIn = (live: ReadonlyMap<string, Content>): Heirs => {
     const heirs = new Map<string, string>();
-    const surfacesOf = (content: Content | undefined): Set<string> => createdBy((content && messagesIn(content)) ?? []);
+    const surfacesOf = (content: Content | undefined): Set<string> => createdBy(messagesIn(content) ?? []);
     const changed = new Set([...contents.keys(), ...live.keys()].filter(activity => !jsonEquals(contents.get(activity), live.get(activity)))
       .flatMap(activity => [...surfacesOf(contents.get(activity)), ...surfacesOf(live.get(activity))]));
     if (changed.size > 0) for (const [activity, content] of live) for (const surfaceId of surfacesOf(content)) if (changed.has(surfaceId)) heirs.set(surfaceId, activity);
@@ -298,14 +314,13 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     }
   };
 
-  /** 4.1: the surface that the next request names, by choice the one it is about. */
-  const nameable = (wanted?: string): string | undefined => {
-    if (sent !== undefined) return undefined;
-    return [wanted, ...[...sure].reverse()].find(surfaceId => {
-      if (surfaceId === undefined || !sure.has(surfaceId) || !processor.surface(surfaceId)) return false;
+  /** 4.1: the surfaces that the next request names: by choice the one it is about, and then the last that was painted. */
+  const nameable = (wanted = ''): string[] => {
+    let room = MAX_OTHERS;
+    return sent ? [] : [...new Set([wanted, ...[...sure].reverse()])].filter(surfaceId => {
       const content = contents.get(owners.get(surfaceId) ?? '');
-      return content !== undefined && (messagesIn(content)?.length ?? 0) <= MAX_MESSAGES && countValues(content) <= MAX_VALUES;
-    });
+      return sure.has(surfaceId) && content && (messagesIn(content) ?? []).length <= MAX_MESSAGES && countValues(content) <= MAX_VALUES;
+    }).filter((surfaceId, at) => !at || (room -= Math.max(MIN_OTHER, new TextEncoder().encode(surfaceId).length)) >= 0);
   };
 
   return {
@@ -369,12 +384,12 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const data = held && isTaken(JSON.stringify(held) + press) ? held : undefined;
       const isShown = shows === undefined || isTaken(JSON.stringify([shows, data]) + press);
       return writeRequest({
-        action, paint, replay, shows, capabilities, data, messages: [...waiting], surfaceId: isShown ? nameable(action?.surfaceId) : undefined, catalog: processor.catalogs[0],
+        action, paint, replay, shows, capabilities, data, messages: [...waiting], surfaces: isShown ? nameable(action?.surfaceId) : [], catalog: processor.catalogs[0],
       });
     },
 
     statuses,
-    trusted: () => nameable() !== undefined,
+    trusted: () => nameable().length > 0 && (doubts === 0 || (lost.size === 0 && [...owners.keys()].every(id => sure.has(id)))),
     dispose() {
       isDisposed = true;
       stopReports();

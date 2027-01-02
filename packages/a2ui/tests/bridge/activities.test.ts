@@ -1,4 +1,6 @@
 // Which activity a surface belongs to, what an activity shows without a surface, and what waits for the next request.
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { worked } from '../../../ag-ui/tests/processor-time.js';
 import { createSurfaceBridge } from '../../src/ag-ui.js';
@@ -30,6 +32,21 @@ describe('one owner for a surface', () => {
     await run([snapshot([surface('Third')], 'one')]);
     await run([append([components([label('root', 'Fourth')])], 'one')]);
     expect(textOf(processor)).toBe('Fourth');
+  });
+
+  it('a paint that only says its activity again takes back what another one drew since, with its own data and not with theirs', async () => {
+    const { run, processor } = page();
+    const typed = (surfaceId: string, name: string): unknown => processor.surface(surfaceId)!.dataModel.set('/name', name);
+    const both = [surface('Form', 'form', { dataModel: { name: '' } }), surface('List', 'list', { dataModel: { name: 'mine' } })];
+    await run([snapshot(both)]);
+    typed('form', 'Ada');
+    await run([snapshot([surface('Their list', 'list', { dataModel: { name: 'theirs' } })], 'b')]);
+    typed('list', 'typed into theirs');
+    await run([snapshot(both, 'a', { metadata: { forma: { restated: { version: 1 } } } })]);
+    // The form was this activity's all the time, so what a person typed there stays.
+    const loaded = new MessageProcessor({ catalogs: [BASIC] });
+    loaded.processMessages([surface('Form', 'form', { dataModel: { name: 'Ada' } }), both[1]]);
+    expect(shown(processor)).toEqual(shown(loaded));
   });
 
   it('a change that makes a surface of another activity takes it over, whole', async () => {
@@ -430,6 +447,113 @@ describe('what the next request says', () => {
     expect(asked().forma.surface).toMatchObject({ surfaceId: 'one' });
     processor.processMessages([remove('one'), remove('two')]);
     expect(bridge.trusted()).toBe(false);
+  });
+
+  it('names every other surface that it is sure of beside the first, each once, and the last that was painted first', async () => {
+    const { run, asked, processor } = page();
+    processor.processMessages([surface('Of the application', 'own')]);
+    await run([snapshot([surface('One', 'one')], 'a'), snapshot([surface('Two', 'two'), surface('Three', 'three')], 'b')]);
+    await run();
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'three', others: ['two', 'one'] });
+    const action = { name: 'go', surfaceId: 'two', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: {} };
+    await run([append([data('/n', 1, 'one')], 'a')], { action, shows: { n: 0 } });
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'two', shows: { n: 0 }, others: ['three', 'one'] });
+    processor.processMessages([remove('three')]);
+    await run([], { action: { ...action, surfaceId: 'one' } });
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one', others: ['two'] });
+    processor.processMessages([remove('two')]);
+    await run();
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one' });
+  });
+
+  it('a surface that is in doubt is not named, and the others are: what the page could not apply of one says nothing of them', async () => {
+    const bad = components([{ id: 'root', component: 'Marquee' }], 'two');
+    for (const order of [['one', 'two'], ['two', 'one']]) {
+      const { run, asked, bridge, processor } = page();
+      const paint = (surfaceId: string) => snapshot([surface(surfaceId, surfaceId)], surfaceId);
+      await run(order.map(paint));
+      await run([append([bad], 'two')]);
+      // The application hears that something is wrong, and asks for what is missing.
+      expect(bridge.trusted()).toBe(false);
+      await run([paint('two')]);
+      expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one' });
+      expect(bridge.trusted()).toBe(true);
+      await run();
+      expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'two', others: ['one'] });
+      // What names no surface can be about any of them, and so can a change that does not apply.
+      await run([append([7], 'two')]);
+      await run(order.map(paint));
+      expect(asked().forma.surface).toBe(undefined);
+      await run([patch([{ op: 'remove', path: '/nothing' }], 'two')]);
+      await run();
+      expect(asked().forma.surface).toBe(undefined);
+      expect(processor.surfaceIds().sort()).toEqual(['one', 'two']);
+    }
+  });
+
+  it.each<[string, Fields, Fields[]]>([
+    ['is about one that the page does not have', components([label('root', 'x')], 'nowhere'), []],
+    ['is about one that the agent then takes away', components([{ id: 'root', component: 'Marquee' }], 'two'), [append([remove('two')], 'two')]],
+    ['is about a new one that the agent then takes away', create('three', { catalogId: 'nobody-has-it' }), [append([remove('three')], 'two')]],
+  ])('an error does not leave the page in doubt for good: it %s', async (_name, wrong, after) => {
+    const { run, bridge, errors } = page();
+    await run([snapshot([surface('One', 'one')], 'one'), snapshot([surface('Two', 'two')], 'two')]);
+    await run([append([wrong], 'two')]);
+    expect(errors()).toHaveLength(1);
+    // While something is in doubt or missing the page says so, and no run without a full paint changes that.
+    if (after.length > 0) {
+      await run();
+      expect(bridge.trusted()).toBe(false);
+      await run(after);
+    }
+    expect([errors().length, bridge.trusted()]).toEqual([1, true]);
+  });
+
+  it('a surface that leaves takes only its own doubt with it', async () => {
+    const { run, asked, bridge } = page();
+    const ids = ['one', 'two', 'three'];
+    await run(ids.map(id => snapshot([surface(id, id)], id)));
+    await run(['two', 'three'].map(id => append([components([{ id: 'root', component: 'Marquee' }], id)], id)));
+    await run([append([remove('two')], 'two')]);
+    expect(bridge.trusted()).toBe(false);
+    await run([snapshot([surface('Three', 'three')], 'three')]);
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one' });
+    expect(bridge.trusted()).toBe(true);
+  });
+
+  it('names the surfaces in the order in which the test page of the crate names them', async () => {
+    const file = JSON.parse(readFileSync(resolve(import.meta.dirname, '../fixtures/named-surfaces.json'), 'utf8')) as { steps: { what: string; events: Fields[]; names: Fields }[] };
+    expect(file.steps).toHaveLength(6);
+    const { run, asked, reports } = page();
+    for (const [at, { events }] of file.steps.entries()) {
+      await run(events);
+      if (at > 0) expect(asked().forma.surface, file.steps[at - 1]!.what).toEqual(file.steps[at - 1]!.names);
+    }
+    await run();
+    expect(asked().forma.surface).toEqual(file.steps.at(-1)!.names);
+    expect(reports).toEqual([]);
+  });
+
+  it.each([
+    ['sixteen names beside the first, and no more', Array.from({ length: 20 }, (_, index) => `s${index}`), 16],
+    ['as many as 1,024 bytes hold', Array.from({ length: 12 }, (_, index) => `${index + 10}${'x'.repeat(198)}`), 5],
+    ['bytes, and not characters', Array.from({ length: 12 }, (_, index) => `${index + 10}${'é'.repeat(99)}`), 5],
+    ['a name that fits to the byte', ['last', 'x'.repeat(1_024)].reverse(), 1],
+    ['none that is a byte too long', ['last', 'x'.repeat(1_025)].reverse(), 0],
+  ])('names other surfaces within bounds: %s', async (_name, ids, count) => {
+    const { run, asked } = page();
+    await run(ids.map(id => snapshot([surface(id, id)], `of ${id}`)));
+    await run();
+    const [first, ...others] = [...ids].reverse();
+    const named = others.slice(0, count);
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: first, ...(count > 0 && { others: named }) });
+  });
+
+  it('a surface whose activity is due for a new start is not named beside another one either', async () => {
+    const { run, asked } = page();
+    await run([snapshot([surface('Long', 'long'), ...Array.from({ length: 200 }, (_, n) => data('/n', n, 'long'))], 'a'), snapshot([surface('Short', 'short')], 'b')]);
+    await run();
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'short' });
   });
 
   it('a report waits until a run that carried it has started, and starts none by itself', async () => {

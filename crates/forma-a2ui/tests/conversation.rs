@@ -4127,3 +4127,518 @@ async fn a_page_may_name_its_catalogs_in_another_order_than_the_server() {
     }
     assert!(talk.app().log().is_empty());
 }
+
+/// Three surfaces that say how often something was done, for FORMA-647. What is to be done comes with a press, in the
+/// data of the surface, so a run says no words and another tab sees nothing of it.
+#[derive(Default)]
+struct Desk {
+    /// What a surface shows and no thread holds, as a row of a database.
+    outside: AtomicUsize,
+    log: Mutex<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Done {
+    left: usize,
+    right: usize,
+    /// No surface shows it.
+    hidden: usize,
+    has_third: bool,
+    is_huge: bool,
+}
+
+impl Desk {
+    fn surface(
+        id: &str,
+        done: usize,
+        outside: usize,
+        typed: [&str; 2],
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Surface, Failed> {
+        // Each third time it has one component more, so what changes is not the data alone.
+        let (children, more): (&[&str], _) = match done % 3 {
+            2 => (&["title", "note", "go", "more"], true),
+            _ => (&["title", "note", "go"], false),
+        };
+        let go = json!({ "event": { "name": "go", "context": { "what": { "@path": "/what" } } } });
+        let mut surface = Surface::new(id, catalogs)?;
+        surface
+            .component("root", "Column", json!({ "children": children }))?
+            .component("title", "Text", json!({ "text": { "@path": "/done" } }))?
+            .component(
+                "note",
+                "TextField",
+                json!({ "label": "Note", "value": { "@path": "/note" } }),
+            )?
+            .component("go", "Button", json!({ "child": "title", "action": go }))?
+            .data("/done", json!(format!("{id}: {done}")))?
+            .data("/outside", json!(outside))?
+            .data("/note", json!(typed[0]))?
+            .data("/what", json!(typed[1]))?
+            .send_data_model();
+        if more {
+            surface.component("more", "Text", json!({ "text": format!("{done}") }))?;
+        }
+        Ok(surface)
+    }
+
+    fn surfaces(
+        &self,
+        done: &Done,
+        typed: impl Fn(&str) -> [String; 2],
+        catalogs: &[Arc<Catalog>],
+    ) -> Result<Vec<Surface>, Failed> {
+        let outside = self.outside.load(Ordering::Relaxed);
+        let third = done.has_third.then_some(("third", 0, 0));
+        let all = [("left", done.left, 0), ("right", done.right, outside)];
+        let surfaces = all.into_iter().chain(third).map(|(id, times, outside)| {
+            let [note, what] = typed(id);
+            let mut surface = Self::surface(id, times, outside, [&note, &what], catalogs)?;
+            if done.is_huge {
+                surface.data("/huge", json!("x".repeat(1_500_000)))?;
+            }
+            Ok(surface)
+        });
+        surfaces.collect()
+    }
+}
+
+impl Conversation for Desk {
+    type Owner = Visitor;
+    type State = Done;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let typed =
+            |id: &str| ["note", "what"].map(|name| showing.entered.text(id, name).to_owned());
+        let surfaces = self.surfaces(showing.state, typed, showing.catalogs)?;
+        Ok(surfaces.into_iter().fold(Screen::empty(), Screen::and))
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        let Some(press) = turn.pressed("go") else {
+            return turn.show().await;
+        };
+        turn.entered.set(&press.surface_id, "what", json!(""));
+        match press.text("what") {
+            "left" => turn.state.left += 1,
+            "right" => turn.state.right += 1,
+            "both" => {
+                turn.state.left += 1;
+                turn.state.right += 1;
+            }
+            "hidden" => turn.state.hidden += 1,
+            "outside" => drop(self.outside.fetch_add(1, Ordering::Relaxed)),
+            "third" => turn.state.has_third = !turn.state.has_third,
+            "in the middle" => {
+                turn.state.left += 1;
+                turn.show().await?;
+                turn.state.right += 1;
+                turn.state.hidden += 1;
+            }
+            "away and back" => {
+                turn.state.has_third = false;
+                turn.show().await?;
+                turn.state.has_third = true;
+            }
+            "fail" => {
+                turn.state.right += 1;
+                turn.show().await?;
+                return Err(Failed::other("the database is gone"));
+            }
+            "too much" => {
+                turn.state.is_huge = true;
+                let refused = turn.show().await;
+                assert!(matches!(refused, Err(Failed::TooLarge)));
+                return Ok(());
+            }
+            _ => {}
+        }
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        self.log.lock().unwrap().push(failure.to_string());
+    }
+}
+
+/// Has the agent do it, with a press on this surface.
+async fn press(tab: &mut SurfacePage, surface_id: &str, what: &str) -> Vec<Event> {
+    tab.write(surface_id, "/what", what);
+    let events = tab.run(tab.pressing(surface_id, "go")).await;
+    events.expect("a run")
+}
+
+/// The events of each surface, by its id: `paint`, or how many messages a change has.
+fn brought(events: &[Event]) -> Vec<(String, String)> {
+    let of = |id: &str| id.trim_start_matches("a2ui-surface-").to_owned();
+    let events = events.iter().filter_map(|event| match event {
+        Event::ActivitySnapshot(it) => Some((of(&it.message_id), "paint".to_owned())),
+        Event::ActivityDelta(it) => Some((of(&it.message_id), it.patch.len().to_string())),
+        _ => None,
+    });
+    events.collect()
+}
+
+fn told(list: &[(&str, &str)]) -> Vec<(String, String)> {
+    let told = list
+        .iter()
+        .map(|(id, how)| ((*id).to_owned(), (*how).to_owned()));
+    told.collect()
+}
+
+/// What a surface shows, without what a person typed.
+fn seen(surface: &forma_a2ui::SurfaceState) -> Value {
+    let mut data = surface.data();
+    data["note"].take();
+    data["what"].take();
+    // A component that an update took off is still there, and nothing shows it.
+    let root = surface.component("root").unwrap();
+    let parts = root["children"].as_array().unwrap().iter();
+    let parts = parts.map(|part| surface.component(part.as_str().unwrap()).unwrap().clone());
+    json!({ "data": data, "parts": parts.collect::<Vec<Value>>() })
+}
+
+/// What a page shows.
+fn picture(tab: &SurfacePage) -> BTreeMap<String, Value> {
+    let ids = tab.surface_ids();
+    ids.map(|id| (id.to_owned(), seen(tab.surface(id))))
+        .collect()
+}
+
+/// The same of the screen for the state that the thread has.
+async fn screen_of(server: &Server<Desk>) -> BTreeMap<String, Value> {
+    let done: Done = serde_json::from_value(server.state("ann", "desk").await).unwrap();
+    let catalogs = vec![Arc::clone(&server.catalog)];
+    let nothing = |_: &str| [String::new(), String::new()];
+    let surfaces = server.talk.app().surfaces(&done, nothing, &catalogs);
+    let mut page = Validator::new(catalogs, forma_a2ui::ValidationConfig::outgoing());
+    for surface in surfaces.unwrap() {
+        page.check(&json!(surface.paint().unwrap())).unwrap();
+    }
+    let ids = page.surface_ids();
+    ids.map(|id| (id.to_owned(), seen(page.surface(id).unwrap())))
+        .collect()
+}
+
+/// FORMA-647: the page names every surface that it has as the thread has it, and each is sent what changed of it.
+#[tokio::test]
+async fn every_surface_of_a_screen_is_sent_what_changed_and_one_that_did_not_change_is_sent_nothing(
+) {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "desk").await;
+    let all = told(&[("left", "paint"), ("right", "paint")]);
+    assert_eq!(brought(&paint(&mut tab).await), all);
+
+    tab.write("right", "/note", "half a sen");
+    // Each press empties `/what` on its own surface, which is one message of the change.
+    for (on, what, expected) in [
+        // What was typed beside it is on the page, and goes to the thread once.
+        ("left", "left", &[("left", "2"), ("right", "1")][..]),
+        ("left", "right", &[("left", "1"), ("right", "1")]),
+        ("right", "nothing", &[("right", "1")]),
+        ("left", "hidden", &[("left", "1")]),
+        ("left", "outside", &[("left", "1"), ("right", "1")]),
+        // A surface that is new is painted, and takes none of the others with it.
+        ("left", "third", &[("left", "1"), ("third", "paint")]),
+        (
+            "third",
+            "both",
+            &[("left", "2"), ("right", "2"), ("third", "1")],
+        ),
+        ("left", "in the middle", &[("left", "3"), ("right", "2")]),
+        (
+            "left",
+            "away and back",
+            &[("left", "1"), ("third", "paint"), ("third", "paint")],
+        ),
+        ("left", "left", &[("left", "2")]),
+    ] {
+        let events = press(&mut tab, on, what).await;
+        assert_eq!(brought(&events), told(expected), "{what} on {on}");
+        assert_eq!(picture(&tab), screen_of(&server).await, "{what} on {on}");
+        assert_eq!(tab.surface("right").data()["note"], "half a sen");
+    }
+    // The thread has what the page has: a page that gets all of it from there shows the same.
+    let mut loaded = server.tab("ann", "desk").await;
+    loaded.reload().await.unwrap();
+    assert_eq!(picture(&loaded), picture(&tab));
+    assert_eq!(loaded.surface("right").data()["note"], "half a sen");
+    assert!(server.talk.app().log.lock().unwrap().is_empty());
+}
+
+/// A name counts for the last run of the thread and no other, and a run that failed leaves none.
+#[tokio::test]
+async fn a_page_that_lacks_a_run_is_painted_in_full_whatever_it_names() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let all = told(&[("left", "paint"), ("right", "paint")]);
+    let (mut one, mut two) = (
+        server.tab("ann", "desk").await,
+        server.tab("ann", "desk").await,
+    );
+    paint(&mut one).await;
+    paint(&mut two).await;
+    // Two tabs that take turns: each has missed a run, and then has it all.
+    for (tab, what) in [(&mut one, "right"), (&mut two, "left")] {
+        assert_eq!(brought(&press(tab, "left", what).await), all);
+        assert_eq!(picture(tab), screen_of(&server).await);
+        assert_eq!(
+            brought(&press(tab, "left", "x").await),
+            told(&[("left", "1")])
+        );
+    }
+    // The run drew the other surface, and failed after that.
+    let events = press(&mut two, "left", "fail").await;
+    assert_eq!(run_error(&events).as_deref(), Some("REPLY_FAILED"));
+    assert_eq!(brought(&press(&mut two, "left", "x").await), all);
+    assert_eq!(picture(&two), screen_of(&server).await);
+    // A page that is loaded again names what the thread gave it only after a run of its own.
+    two.reload().await.unwrap();
+    assert_eq!(brought(&press(&mut two, "right", "x").await), all);
+    assert_eq!(
+        brought(&press(&mut two, "right", "x").await),
+        told(&[("right", "1")])
+    );
+}
+
+/// BRIDGE.md 2.7. No run here says a word, so nothing but the removal tells a tab that a surface has gone.
+#[tokio::test]
+async fn a_surface_that_one_tab_took_away_leaves_the_other_with_its_next_run_however_late_that_is()
+{
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let (mut one, mut two) = (server.tab("ann", "desk").await, older_tab(&server).await);
+    let has = |tab: &SurfacePage| tab.surface_ids().any(|id| id == "third");
+    paint(&mut one).await;
+    press(&mut one, "left", "third").await;
+    paint(&mut two).await;
+    assert!(has(&one) && has(&two));
+    press(&mut one, "left", "third").await;
+    // The first tab has it all, so the server is done with the removal as far as that one goes.
+    press(&mut one, "left", "x").await;
+    press(&mut one, "left", "x").await;
+    assert!(!has(&one) && has(&two));
+    press(&mut two, "left", "x").await;
+    assert!(!has(&two));
+    assert_eq!(picture(&two), screen_of(&server).await);
+}
+
+/// The run of a tab that had missed one came to its end, and showed nothing. The tab names that run, which is the last
+/// one of the thread, and still has the surfaces of before the run that it missed.
+#[tokio::test]
+async fn a_page_whose_run_could_not_bring_it_what_it_lacks_is_painted_in_full_with_the_next_one() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let all = told(&[("left", "paint"), ("right", "paint")]);
+    let (mut one, mut two) = (
+        server.tab("ann", "desk").await,
+        server.tab("ann", "desk").await,
+    );
+    paint(&mut one).await;
+    paint(&mut two).await;
+    paint(&mut one).await;
+    press(&mut two, "left", "both").await;
+    for _ in 0..2 {
+        let events = press(&mut one, "left", "too much").await;
+        assert_eq!(refused(&events), ["TOO_LARGE"]);
+        assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED");
+        assert_eq!(brought(&events), []);
+    }
+    assert_eq!(brought(&press(&mut one, "left", "left").await), all);
+    assert_eq!(picture(&one), screen_of(&server).await);
+    // That run brought it all, so from here on it is sent changes. And a run that shows nothing takes nothing from a
+    // page that lacks nothing.
+    assert_eq!(
+        brought(&press(&mut one, "left", "x").await),
+        told(&[("left", "1")])
+    );
+    press(&mut one, "left", "too much").await;
+    let events = press(&mut one, "left", "right").await;
+    assert_eq!(brought(&events), told(&[("left", "1"), ("right", "2")]));
+    assert_eq!(picture(&one), screen_of(&server).await);
+}
+
+/// A tab may claim what is not so: that it has the thread's last run, and every surface as that run left it. Nobody but
+/// that tab sees a wrong picture for it, and only until it is painted again.
+#[tokio::test]
+async fn a_name_that_is_not_true_spoils_only_the_picture_of_the_page_that_sent_it() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let (mut liar, mut other) = (
+        server.tab("ann", "desk").await,
+        server.tab("ann", "desk").await,
+    );
+    paint(&mut liar).await;
+    paint(&mut other).await;
+    for _ in 0..2 {
+        press(&mut other, "left", "right").await;
+    }
+    let last_run = server.stored("ann", "desk").await.unwrap();
+    liar.write("left", "/what", "left");
+    let mut claims = liar.pressing("left", "go");
+    let names = json!(["right", "third", "__proto__", "", "right", "left"]);
+    claims.forwarded_props.as_mut().unwrap()["forma"] = json!({
+        "follows": { "version": 1, "runId": last_run.last_run() },
+        "surface": { "version": 1, "surfaceId": "left", "others": names },
+    });
+    let events = liar.run(claims).await.unwrap();
+    // It is sent what changed since the run that it says it has. So it lacks a component that came with that one. The
+    // data is right even so, because a page returns what it has of that.
+    assert_eq!(brought(&events), told(&[("left", "2"), ("right", "1")]));
+    assert_ne!(picture(&liar), screen_of(&server).await);
+    press(&mut other, "right", "x").await;
+    assert_eq!(picture(&other), screen_of(&server).await);
+    liar.reload().await.unwrap();
+    assert_eq!(picture(&liar), screen_of(&server).await);
+    // Nothing of what it named is in the thread.
+    let thread = server.stored("ann", "desk").await.unwrap();
+    let ids: Vec<&str> = thread.activities().map(|it| it.id.as_str()).collect();
+    assert_eq!(ids, ["a2ui-surface-left", "a2ui-surface-right"]);
+}
+
+/// A tab of a page from before FORMA-647, which names one surface.
+async fn older_tab(server: &Server<Desk>) -> SurfacePage {
+    async fn forget_the_others(request: Request, next: Next) -> Response {
+        let (parts, body) = request.into_parts();
+        let body = to_bytes(body, usize::MAX).await.unwrap();
+        let mut input: Value = serde_json::from_slice(&body).unwrap();
+        if let Some(surface) = input.pointer_mut("/forwardedProps/forma/surface") {
+            surface.as_object_mut().unwrap().remove("others");
+        }
+        next.run(Request::from_parts(parts, Body::from(input.to_string())))
+            .await
+    }
+    let router = Router::new().route("/agent", server.talk.agent());
+    let router = router.layer(axum::middleware::from_fn(forget_the_others));
+    let id = server.talk.open(&visitor("ann"), "desk").await;
+    let page = TestPage::new(router, "/agent").header("x-visitor", "ann");
+    let catalogs = vec![Arc::clone(&server.catalog)];
+    SurfacePage::new(page.on_thread(id.as_str()).naming_runs(), catalogs)
+}
+
+/// BRIDGE.md 6: a page of before with this server.
+#[tokio::test]
+async fn an_older_page_is_sent_what_changed_of_the_surface_that_it_names_and_the_others_in_full() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = older_tab(&server).await;
+    paint(&mut tab).await;
+    for (on, what, expected) in [
+        ("left", "left", [("left", "2"), ("right", "paint")]),
+        ("right", "nothing", [("left", "paint"), ("right", "1")]),
+        ("left", "both", [("left", "3"), ("right", "paint")]),
+    ] {
+        let events = press(&mut tab, on, what).await;
+        assert_eq!(brought(&events), told(&expected), "{what} on {on}");
+        assert_eq!(picture(&tab), screen_of(&server).await, "{what} on {on}");
+    }
+}
+
+/// The generator of Steele, Lea and Flood (`SplitMix64`).
+fn by_chance(seed: &mut u64, below: usize) -> usize {
+    *seed = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mixed = (*seed ^ (*seed >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    let mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    usize::try_from((mixed ^ (mixed >> 31)) % below as u64).unwrap()
+}
+
+/// Two tabs, one of them of an older page every other time, and whatever they do in whatever order: after each run that came to its end and showed the screen, the page,
+/// the thread and the screen of the state are one picture. `FORMA_CHANCES` makes more programs of it.
+#[tokio::test]
+async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture() {
+    const DONE: [&str; 11] = [
+        "left",
+        "right",
+        "both",
+        "hidden",
+        "outside",
+        "third",
+        "in the middle",
+        "away and back",
+        "fail",
+        "too much",
+        "nothing",
+    ];
+    let programs = std::env::var("FORMA_CHANCES").map_or(20, |many| many.parse().unwrap());
+    let (mut changes, mut paints, mut nothing) = (0, 0, 0);
+    for program in 0..programs {
+        let mut seed = program;
+        let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+        let second = match program % 2 {
+            0 => server.tab("ann", "desk").await,
+            _ => older_tab(&server).await,
+        };
+        let mut tabs = [server.tab("ann", "desk").await, second];
+        for tab in &mut tabs {
+            paint(tab).await;
+        }
+        let mut done = Vec::new();
+        for _ in 0..14 {
+            // Mostly the tab that had the last run.
+            let at = usize::from(by_chance(&mut seed, 4) == 0);
+            let tab = &mut tabs[at];
+            let what = DONE[by_chance(&mut seed, DONE.len())];
+            let typed = ["left", "right"][by_chance(&mut seed, 2)];
+            if by_chance(&mut seed, 3) == 0 {
+                tab.write(typed, "/note", format!("note {}", done.len()));
+            }
+            let on = ["left", "right", "third"][by_chance(&mut seed, 3)];
+            let on = if tab.surface_ids().any(|id| id == on) {
+                on
+            } else {
+                "left"
+            };
+            let does = by_chance(&mut seed, 8);
+            let events = match does {
+                0 => {
+                    done.push(format!("{at} is loaded again"));
+                    tab.reload().await.unwrap();
+                    paint(tab).await
+                }
+                1 => {
+                    done.push(format!("{at} is painted"));
+                    paint(tab).await
+                }
+                _ => {
+                    done.push(format!("{at}: {what} on {on}"));
+                    press(tab, on, what).await
+                }
+            };
+            let shows = !kinds(&events).contains(&"RUN_ERROR".to_owned())
+                && !refused(&events).contains(&"TOO_LARGE".to_owned());
+            if !shows {
+                continue;
+            }
+            for (_, how) in brought(&events) {
+                *if how == "paint" {
+                    &mut paints
+                } else {
+                    &mut changes
+                } += 1;
+            }
+            nothing += usize::from(brought(&events).len() < 2);
+            let screen = screen_of(&server).await;
+            assert_eq!(picture(tab), screen, "program {program}: {done:#?}");
+            let mut loaded = server.tab("ann", "desk").await;
+            loaded.reload().await.unwrap();
+            assert_eq!(
+                picture(&loaded),
+                screen,
+                "program {program}, the thread: {done:#?}"
+            );
+            // What was typed beside the surface of the press is the thread's too.
+            for id in ["left", "right"]
+                .into_iter()
+                .filter(|id| does > 1 && *id != on)
+            {
+                let note = |tab: &SurfacePage| tab.surface(id).data()["note"].clone();
+                assert_eq!(
+                    note(&loaded),
+                    note(tab),
+                    "program {program}, {id}: {done:#?}"
+                );
+            }
+        }
+    }
+    let least = usize::try_from(programs).unwrap();
+    assert!(
+        changes > least && paints > least && 3 * nothing > least,
+        "{changes} changes, {paints} paints, {nothing} with a surface that was sent nothing"
+    );
+}

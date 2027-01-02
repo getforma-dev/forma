@@ -13,7 +13,8 @@ cargo run --manifest-path e2e/agent-ui/served-page/server/Cargo.toml
 
 The server prints the address it listens on. Open `/list`. With `STEP=1` the agent waits for a line on the standard input
 before it draws, and for another one before its run ends, so you can load the page in the middle of a run. With
-`CHANGES=1` each line makes the next save find a thread that somebody else has changed.
+`CHANGES=1` each line makes the next save find a thread that somebody else has changed. With `BESIDE=1` the screen has a
+second surface beside the list.
 
 | File | What it shows |
 |---|---|

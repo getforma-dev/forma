@@ -408,14 +408,23 @@ this goes over the line:
 {"updateDataModel":{"path":"/classes/41/left","surfaceId":"classes","value":10},"version":"1.0"}
 ```
 
-That is 96 bytes, where the whole list is 9,937 bytes. The row on the page keeps its elements, and one text in it
-changes.
+That is 96 bytes. The row on the page keeps its elements, and one text in it changes.
 
-A request names one surface: the one that the person used. Only that one is sent as changes. Every other surface of
-the screen is sent whole with each `show`, changed or not: with the press above, the form, 1,793 bytes. And when Ada
-pressed **Save** on the form, the list went whole. The page keeps its elements for a surface that comes again as it
-was, so nobody sees it. It is bytes. So put what is long on the surface where people press, and keep a surface that
-stands beside it small.
+Each surface of the screen is sent what changed of it, whichever one the person used. Nothing is sent of a surface that
+did not change. Ada typed her details, pressed **Save**, and then took two places:
+
+| Press | For the list | For the form |
+|---|---|---|
+| **Save** on the form | Nothing. The whole list is 9,937 bytes | Nothing: what Ada typed is on her page |
+| **Take a place** in one row | 96 bytes | What she had typed, 274 bytes. The whole form is 1,793 bytes |
+| **Take a place** once more | 96 bytes | Nothing |
+
+What a person typed into one surface goes to the thread with the next press on another, so that a page which is loaded
+later shows it. So a long list may stand beside the form where people press.
+
+The page says with each request which surfaces it has: the one that was used, and up to 16 others, with names of 1,024
+bytes together. One that it does not name is sent whole. The page keeps its elements also for a surface that comes again
+as it was, so nobody sees it. It is bytes.
 
 | | |
 |---|---|

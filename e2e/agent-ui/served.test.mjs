@@ -311,6 +311,91 @@ test('a second tab is served what the first one did, and a press in the older ta
   await person.context.close();
 });
 
+test('with two surfaces a press on one sends the other what changed of it or nothing, and a second tab, a page that is loaded again and a run that was cut between the two get both', async () => {
+  const two = await startServer(SERVED, { beside: true });
+  try {
+    const person = await visitor({ at: two });
+    /** A tab, with what the last run brought of each surface, and what a person sees of both. */
+    const openTwo = async () => {
+      const tab = await person.open();
+      const runs = [];
+      // On its way, and not from the page: a browser forgets the body of a response when the page is loaded again.
+      await tab.page.route('**/agent', async route => {
+        const response = await route.fetch();
+        runs.push(await response.text());
+        await route.fulfill({ response, body: runs.at(-1) });
+      });
+      const remark = tab.page.locator('[data-a2ui-id="remark"] input');
+      return {
+        ...tab, remark,
+        brought: () => runs.at(-1).split('\n').filter(line => line.startsWith('data: ')).map(line => JSON.parse(line.slice(6)))
+          .filter(({ type }) => type.startsWith('ACTIVITY')).map(({ type, messageId }) => `${type === 'ACTIVITY_DELTA' ? 'change' : 'paint'} of ${messageId.replace('a2ui-surface-', '')}`),
+        keep: () => tab.settled(() => tab.page.locator('[data-a2ui-id="keep"]').click()),
+        sees: async () => [await tab.rows(), await tab.page.locator('[data-a2ui-id="count"]').textContent()],
+        /** Remembers the elements of both surfaces, and says how many of them have gone since. */
+        mark: () => tab.page.evaluate(() => { window.before = [...document.querySelectorAll('[data-a2ui-surface] *')]; return window.before.length; }),
+        gone: () => tab.page.evaluate(() => window.before.filter(element => !element.isConnected).length),
+      };
+    };
+    const both = kind => [`${kind} of shopping`, `${kind} of beside`];
+    const first = await openTwo();
+    assert.deepEqual(await first.served(), ['shopping', 'beside'].map(surfaceId => ({ surfaceId, refusal: null })));
+    await first.add('Milk');
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [['Milk'], '1 to buy']]);
+
+    // A press on the list changes one text of the other surface, and a press on that one nothing of the list. What was
+    // typed beside the press goes to the thread once.
+    await first.remark.fill('half a remark');
+    assert((await first.mark()) > 10);
+    await first.add('Tea');
+    assert.deepEqual([first.brought(), await first.sees()], [both('change'), [['Milk', 'Tea'], '2 to buy']]);
+    await first.page.locator('[data-a2ui-id="draft"] input').fill('half a wo');
+    await first.keep();
+    assert.deepEqual([first.brought(), await first.sees()], [['change of shopping'], [['Milk', 'Tea'], '2 to buy']]);
+    await first.keep();
+    assert.deepEqual(first.brought(), []);
+    assert.deepEqual([await first.remark.inputValue(), await first.draft(), await first.gone()], ['half a remark', 'half a wo', 0]);
+
+    // A second tab. The first one has missed its run then, so it gets both, and after that changes again.
+    const second = await openTwo();
+    await second.add('Eggs');
+    await first.add('Jam');
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [['Milk', 'Tea', 'Eggs', 'Jam'], '4 to buy']]);
+    assert.equal(await first.remark.inputValue(), 'half a remark');
+    await first.add('Salt');
+    assert.deepEqual([first.brought(), await first.sees()], [both('change'), [['Milk', 'Tea', 'Eggs', 'Jam', 'Salt'], '5 to buy']]);
+
+    // The same for a page that is loaded again.
+    await first.page.reload();
+    await first.ready();
+    const all = ['Milk', 'Tea', 'Eggs', 'Jam', 'Salt', 'Rice'];
+    await first.add('Rice');
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [all, '6 to buy']]);
+    await first.keep();
+    assert.deepEqual(first.brought(), []);
+
+    // The connection is lost when the list has come and the other surface has not.
+    const cut = async route => {
+      const response = await route.fetch();
+      const [start, list] = (await response.text()).split(/(?<=\n\n)(?=data: \{"type":"ACTIVITY_DELTA")/);
+      await route.fulfill({ response, body: start + list });
+    };
+    await first.page.route('**/agent', cut);
+    await first.add('Oil');
+    await first.told('^The connection was lost');
+    assert.deepEqual(await first.sees(), [[...all, 'Oil'], '6 to buy']);
+    await first.page.unroute('**/agent', cut);
+    await first.keep();
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [[...all, 'Oil'], '7 to buy']]);
+    // And so does a new page, which has the thread.
+    assert.deepEqual(await (await openTwo()).sees(), await first.sees());
+    assert.deepEqual(person.problems, []);
+    await person.context.close();
+  } finally {
+    await two.stop();
+  }
+});
+
 /** Documents that a page does not take over, each made of what the server wrote. */
 const REFUSED = {
   // Another version of the block than the page's script knows.

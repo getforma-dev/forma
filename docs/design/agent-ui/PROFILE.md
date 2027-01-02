@@ -172,7 +172,7 @@ Each one sits in an extension point and carries a version.
 <!-- generated: additions -->
 | Addition | Where it travels | Version field | A standard peer | Upstream discussion | Ticket |
 |---|---|---|---|---|---|
-| Updates that send only what changed | The request's `forwardedProps.forma.surface`, naming the surface and what the page already shows | `forwardedProps.forma.surface.version` | Ignores it and sends full paints | JSON Patch for updates (#1316) | FORMA-484 |
+| Updates that send only what changed | The request's `forwardedProps.forma.surface`, naming the surfaces that the page has, and the state of the one that was used | `forwardedProps.forma.surface.version` | Ignores it and sends full paints | JSON Patch for updates (#1316) | FORMA-484 |
 | A run that does not finish makes the next request a full paint | Nothing on the wire: the page leaves `forwardedProps.forma.surface` out | Not needed | Is not affected |  | FORMA-484 |
 | Draw the state I sent: Undo | The request's `forwardedProps.forma.paint` | `forwardedProps.forma.paint.version` | Ignores it, and may answer the last message again |  | FORMA-484 |
 | A2UI's reports, capabilities and data model on the way to the agent | The request's `forwardedProps.forma.a2ui`, under A2UI's own names. The same name is reserved for a custom event to the page | `forwardedProps.forma.a2ui.version` | Ignores it. It still reads the preferred catalog from the context entry upstream's middleware uses |  | FORMA-479, FORMA-484 |

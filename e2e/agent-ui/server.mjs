@@ -42,10 +42,11 @@ const built = which => {
 /**
  * `stepped`: the recorded model of the example writes its next piece when `step()` is called, so a test is its clock.
  * `restless`, for the served page: each `step()` makes the next save find a thread that somebody else has changed.
+ * `beside`, for the served page: its screen has a second surface beside the list.
  * @returns {Promise<{ origin: string, stop(): Promise<void>, step(count?: number): void }>}
  */
-export async function startServer(which = RUNS, { stepped = false, restless = false } = {}) {
-  const env = { ...process.env, PORT: '0', ...(stepped && { STEP: '1' }), ...(restless && { CHANGES: '1' }) };
+export async function startServer(which = RUNS, { stepped = false, restless = false, beside = false } = {}) {
+  const env = { ...process.env, PORT: '0', ...(stepped && { STEP: '1' }), ...(restless && { CHANGES: '1' }), ...(beside && { BESIDE: '1' }) };
   const child = spawn(await built(which), { env, stdio: [stepped || restless ? 'pipe' : 'ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit').catch(() => undefined);
   const stop = async () => {

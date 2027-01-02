@@ -897,6 +897,173 @@
         "in": "Note"
       },
       "types": []
+    },
+    {
+      "what": "another activity draws the list, with data of its own, and the page has both",
+      "events": [
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "other",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": [
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "list",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "filter"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Four rows"
+                    },
+                    {
+                      "id": "filter",
+                      "component": "TextField",
+                      "label": "Filter",
+                      "value": {
+                        "@path": "/filter"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "filter": "theirs"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Four rows"
+        },
+        "fields": {
+          "Note": "mine",
+          "Filter": "theirs"
+        }
+      },
+      "types": [
+        {
+          "field": "Filter",
+          "text": " too",
+          "leaves": true
+        }
+      ]
+    },
+    {
+      "what": "the first activity says both again, with the mark for it: the form stays as it is, and the list is its own again, with its own data",
+      "events": [
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "screen",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": [
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "form",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "note"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Your note"
+                    },
+                    {
+                      "id": "note",
+                      "component": "TextField",
+                      "label": "Note",
+                      "value": {
+                        "@path": "/note"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "note": ""
+                  }
+                }
+              },
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "list",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "filter"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Three rows"
+                    },
+                    {
+                      "id": "filter",
+                      "component": "TextField",
+                      "label": "Filter",
+                      "value": {
+                        "@path": "/filter"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "filter": ""
+                  }
+                }
+              }
+            ]
+          },
+          "metadata": {
+            "forma": {
+              "restated": {
+                "version": 1
+              }
+            }
+          }
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "mine",
+          "Filter": ""
+        }
+      },
+      "types": []
     }
   ]
 }

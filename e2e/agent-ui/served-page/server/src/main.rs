@@ -14,7 +14,8 @@
 //!
 //! With `STEP=1` the agent waits for a line on the standard input before it draws, and for another one before its run
 //! ends. So you can load the page in the middle of a run. With `CHANGES=1` each line makes the next save find a thread
-//! that somebody else has changed ([`restless`]).
+//! that somebody else has changed ([`restless`]). With `BESIDE=1` a second surface stands beside the list
+//! ([`beside`]).
 //!
 //! This file is the application: its state, its conversation, the handler of its page, and how it starts.
 //! [`agent`] has the surface and what the agent does, and [`visitor`] stands in for a sign-in.
@@ -40,6 +41,7 @@ use tokio::sync::Semaphore;
 use visitor::Visitor;
 
 mod agent;
+mod beside;
 mod restless;
 #[cfg(test)]
 mod tests;
@@ -71,6 +73,8 @@ struct Shopping {
 struct Shop {
     /// With `STEP=1`, the clock of the scripted agent.
     steps: OnceLock<Arc<Semaphore>>,
+    /// With `BESIDE=1`, whether the screen has two surfaces.
+    has_two: bool,
 }
 
 impl Conversation for Shop {
@@ -80,7 +84,12 @@ impl Conversation for Shop {
     async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
         // `showing.owner` and `showing.thread` say whose list it is, and which: for a list in your database.
         let draft = showing.entered.text("shopping", "draft");
-        Ok(agent::screen(showing.catalogs, showing.state, draft)?.into())
+        let screen = Screen::from(agent::screen(showing.catalogs, showing.state, draft)?);
+        if !self.has_two {
+            return Ok(screen);
+        }
+        let remark = showing.entered.text("beside", "remark");
+        Ok(screen.and(beside::surface(showing.catalogs, showing.state, remark)?))
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
@@ -145,7 +154,11 @@ fn start(origin: &str, store: impl ThreadStore + 'static) -> io::Result<App> {
         endpoint: RunEndpoint::new(store),
         options: Options::default(),
     };
-    let talk = Conversations::new(Shop::default(), setup).map_err(io::Error::other)?;
+    let shop = Shop {
+        has_two: std::env::var_os("BESIDE").is_some(),
+        ..Shop::default()
+    };
+    let talk = Conversations::new(shop, setup).map_err(io::Error::other)?;
     Ok(App { talk, list })
 }
 

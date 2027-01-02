@@ -15,7 +15,7 @@ use tokio::sync::Semaphore;
 use crate::{Shop, Shopping};
 
 /// The builders of the catalog. Yours come from your build script: see `forma_a2ui::build`.
-mod basic {
+pub(crate) mod basic {
     include!("../../../../../crates/forma-a2ui/examples/builders/basic.rs");
 }
 
