@@ -531,6 +531,37 @@ ${'/*#'} sourceMappingURL=main.css.map */
     }
   });
 
+  it.each(Object.entries(LAYOUTS))('come by the name of their package, and not by every alias that another package has for it, as %s lays packages out', async (layout, { install }) => {
+    const app = application(REAL);
+    app.write('packages/tokens/package.json', '{"name":"tokens","version":"1.0.0"}');
+    app.write('packages/tokens/tokens.css', '.tokens { color: red; }\n');
+    install(app, ['tokens', 'packages/tokens']);
+    inMap(app, 'own.css', '.own { color: red; }\n');
+    inMap(app, 'package.json', JSON.stringify({
+      name: 'map', version: '1.0.0',
+      imports: { '#own': './own.css', '#other': 'other/other.css', '#tokens': 'tokens/tokens.css' },
+      browser: { 'its-own': './own.css', 'its-other': 'other/other.css', 'its-tokens': 'tokens/tokens.css' },
+    }));
+    // Nothing but its place shows that the file behind an alias is a package's. So the changelog and the README name those that stop.
+    const stopped = ['#tokens', 'its-tokens', ...({ 'the store of pnpm for a whole computer': ['#other', 'its-other'], "Plug'n'Play": ['#other'] }[layout] ?? [])];
+    for (const name of ['own', 'other', 'tokens']) {
+      const named = await both(app, `@import "${name === 'own' ? './own.css' : `${name}/${name}.css`}";`);
+      for (const way of [named.page, named.entries]) expect(way, name).toContain(`.${name}{`);
+      expect(named.said, name).toBe('');
+      for (const alias of [`#${name}`, `its-${name}`]) {
+        const made = await both(app, `@import "${alias}";`), isStopped = stopped.includes(alias);
+        const refusal = new RegExp(`map\\.css:1  ${alias}: \\S*/${name}\\.css ${outside}`);
+        if (isStopped) expect(made.page, alias).toMatch(refusal);
+        else expect(made.page, alias).toContain(`.${name}{`);
+        // In cssEntries an address that begins with # has always stayed as it is written.
+        const isLeft = isStopped || alias.startsWith('#');
+        expect(made.entries.includes(`.${name}{`), alias).toBe(!isLeft);
+        expect(made.entries.includes(`@import"${alias}"`), alias).toBe(isLeft);
+        if (isStopped && !alias.startsWith('#')) expect(made.said, alias).toMatch(refusal);
+      }
+    }
+  }, 60_000);
+
   it('that a package cannot bring have a message of their own, and both ways that it names work', async () => {
     const app = application();
     app.write('src/private.css', '.private { color: red; }\n');
