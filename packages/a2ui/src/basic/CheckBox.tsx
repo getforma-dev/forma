@@ -1,20 +1,23 @@
 import { h } from '@getforma/core';
-import type { CheckBoxHandlers, CheckBoxProps } from '../generated/basic-props';
+import type { CheckBoxDerive, CheckBoxHandlers, CheckBoxProps } from '../generated/basic-props';
+import { notes } from './notes';
+import { chosen, judged, visited } from './typed-values';
 
 export function CheckBox(props: CheckBoxProps) {
   return (
     <div class="a2ui-checkbox">
       <label>
-        <input type="checkbox" data-control="" checked={() => props.value} aria-invalid={() => props.invalid} aria-describedby={props.domId} />
+        <input type="checkbox" data-control="" checked={() => props.value} aria-invalid={() => props.wrong} aria-describedby={props.domId} />
         <span>{() => props.label}</span>
       </label>
-      <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
-        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
-      </div>
+      {notes(props)}
     </div>
   );
 }
+export const derive: CheckBoxDerive = judged;
 export const on: CheckBoxHandlers = {
-  change({ event, set }) { set('value', (event.target as HTMLInputElement).checked); },
+  ...visited,
+  change(gesture) {
+    chosen(gesture, () => gesture.set('value', (gesture.event.target as HTMLInputElement).checked));
+  },
 };

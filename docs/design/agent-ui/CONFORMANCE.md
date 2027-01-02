@@ -159,8 +159,8 @@ Each must find no difference:
 - **Texts with Markdown** (FORMA-622) are the 183 texts of `spec/agent-ui/corpus/markdown/cases.json`, which hold the page's reader and the server's to one tree. Each stands on a surface three times: as it is sent, in a Button, where a block is its words, and as a value of the data. The server writes a heading as an `h2`, and the page takes each element and each text over and writes nothing: of the 549 Texts of this group none has a write.
 - The server writes only a surface that is whole. The others are surfaces that are still arriving, or that need a catalog, a component or a function that is not there. A component that nobody refers to is in none of the HTML, on either side (FORMA-603).
 - **Random surfaces** are made from the documents of three catalogs, with bindings, templates with and without keys, checks, calls in calls, states, choices, and texts in several scripts and with markup in them. The number of one is its seed. Each run takes the first 240. `FORMA_PARITY=1000` takes a thousand, or any other number. A surface with a difference is made as small as it goes before it is reported.
-- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 762 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
-- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,150 faults in all.
+- **The comparisons can fail.** A test puts faults into the HTML and into the page: an attribute more, less or other, a text, a marker, an order, a key, a node, or what stands in a field. The first comparison finds 710, the second 763 and the third 221, and none is missed. Each judges as it does for the gate. Core keeps three kinds by its contract, so the second cannot find them: an attribute that the page does not describe and rows in another order are found by the third, and rows without a key by the first.
+- **Only the first comparison sees a wrong attribute that the page puts right**, such as an `aria-description`: core does not compare what the page does not describe. Until the page takes over, and with scripts off, a person is told the wrong thing. So the first comparison does not take what the page writes later for a reason, and a second test holds it to every attribute of every surface that somebody wrote: less, other, or one more, 45,404 faults in all.
 - A Button in a Button is the one arrangement that is refused on purpose: the parser takes the two apart ([SSR.md](SSR.md) section 2). The page then draws the surface itself, and a test holds that.
 
 **What a server leaves out** is a list in `packages/a2ui/e2e/support/parity/rules.ts`. Each entry has its reason and the section that decides it, and each is used by a surface above. Nothing else may differ.
@@ -188,8 +188,8 @@ Each must find no difference:
 | AudioPlayer | 12 | 0 | `aria-labelledby`, `data-state`, `hidden`, `lang`, `src`, a text |
 | Button | 286 | 279 | `aria-describedby`, `aria-description`, a text |
 | Card | 127 | 127 | Nothing |
-| CheckBox | 17 | 16 | `aria-describedby`, `aria-description` |
-| ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-label`, `aria-labelledby`, `checked`, `id` |
+| CheckBox | 17 | 14 | `aria-describedby`, `aria-description`, `aria-invalid`, a text |
+| ChoicePicker | 27 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-label`, `aria-labelledby`, `checked`, `id`, a text |
 | Column | 368 | 368 | Nothing |
 | DateTimeInput | 18 | 1 | `aria-describedby`, `aria-description`, `aria-invalid`, `max`, `min`, `value`, a text |
 | Divider | 26 | 26 | Nothing |
@@ -209,7 +209,7 @@ Each must find no difference:
 | Row | 179 | 179 | Nothing |
 | Sections | 1 | 1 | Nothing |
 | Sheet | 2 | 1 | `hidden` |
-| Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-valuetext`, `data-empty`, `step` |
+| Slider | 13 | 0 | `aria-describedby`, `aria-description`, `aria-invalid`, `aria-valuetext`, `data-empty`, `step`, a text |
 | SummaryTable | 1 | 1 | Nothing |
 | Table | 19 | 0 | `hidden`, `lang`, a text |
 | Tabs | 10 | 0 | `aria-controls`, `aria-labelledby`, `id` |
@@ -218,7 +218,7 @@ Each must find no difference:
 | Trend | 1 | 0 | an element |
 | Video | 11 | 1 | `data-state`, `hidden`, `lang`, `poster`, `src`, a text |
 
-**What a person sees.** The gallery and upstream's examples are 193 screens that the server writes. With scripts off each is there, and 160 have all their words. When the page takes over, nothing moves in 174 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
+**What a person sees.** The gallery and upstream's examples are 194 screens that the server writes. With scripts off each is there, and 151 have all their words. When the page takes over, nothing moves in 172 of them, by the count of layout shift that Chrome keeps, on macOS. The others:
 
 | Screen | Layout shift | Why |
 |---|---|---|
@@ -230,12 +230,15 @@ Each must find no difference:
 | `example-product-card` | 0.0012 | a late value; what only a page knows, and the words of the package |
 | `example-track-list` | 0.0011 | a late value; what only a page knows, and the words of the package |
 | `example-stats-card` | 0.0009 | a late value |
+| `choice-picker-invalid` | 0.0009 | a value that only the page works out |
+| `accessibility-choice-picker-wrong` | 0.0009 | a value that only the page works out; words that are joined, and an attribute that is taken away |
 | `example-purchase-complete` | 0.0007 | a late value; what only a page knows, and the words of the package |
 | `example-calendar-day` | 0.0007 | a late value |
 | `example-coffee-order` | 0.0007 | a late value |
 | `example-step-counter` | 0.0003 | a late value |
 | `example-user-profile` | 0.0001 | a late value; what only a page knows, and the words of the package |
 | `example-weather-current` | 0.0001 | a late value |
+| `choice-picker-invalid-chips` | 0.0001 | a value that only the page works out |
 | `example-flight-status` | 0.0001 | a late value |
 | `example-task-card` | under 0.0001 | a value that only the page works out |
 | `example-workout-summary` | under 0.0001 | a late value |
@@ -275,6 +278,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/date-time-input.spec.ts` | yes | DateTimeInput, in the browser's own control |  |
 | `packages/a2ui/e2e/drawn-again.spec.ts` | yes | Why a page did not keep what a server drew, as a build for development says it, and the time zone that a page takes from the server |  |
 | `packages/a2ui/e2e/fallbacks.spec.ts` | no | What stands in for a component, and the words of the package |  |
+| `packages/a2ui/e2e/field-rules.spec.ts` | yes | When a rule that failed is held against the person, in the five fields of the Basic Catalog | 1 |
 | `packages/a2ui/e2e/first-paint.spec.ts` | no | The first paint |  |
 | `packages/a2ui/e2e/focus.spec.ts` | yes | What a person was doing when something else changes |  |
 | `packages/a2ui/e2e/gallery.spec.ts` | no | Every component in each state, with the stylesheet |  |
@@ -362,6 +366,7 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | In | What a person has | Why |
 |---|---|---|
 | WebKit on macOS | A button, a box, a radio button or a slider that is pressed with the mouse has no focus, and the Tab key goes to fields only. With "Press Tab to highlight each item" it goes to every control, and so does Option with Tab, which is what the tests press | A setting of the system |
+| WebKit | A slider that a finger moved sends `input` and no `change`, and has no focus. So the Slider of the Basic Catalog is judged when the finger lifts. An own component that waits for the `change` hears nothing. Seen in Playwright's build, and not tried on a telephone | Its own slider |
 | WebKit | From the last radio button of a group the arrow key does not go on to the first | Its own way with a group |
 | WebKit | After two digits a date stays in its part: the right arrow goes on. An empty date shows today's date in grey. The sentence about a limit names the day as the attribute has it: "Value must be less than or equal to 2025-12-31" | Its own control and its own sentences |
 | WebKit | What a component draws outside the box of its surface, such as the ring of the focus, is cut at the edge of the box. With `basic.css` the box has 16 pixels of room, and nothing is cut | No `overflow-clip-margin` |

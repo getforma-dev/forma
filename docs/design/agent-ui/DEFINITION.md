@@ -105,8 +105,9 @@ export const on: SummaryTableHandlers = {
 ```ts
 export default fromDocument(document, {
   ChoicePicker: {
-    keys: { options: 'value' }, state: { filter: '' },
+    keys: { options: 'value' }, state: { filter: '', stage: 0 },
     derive: {
+      ...judged,   // `wrong`, `problem`, `advice` and `quiet`, as in each field: section 9
       // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
       group: inPage(''), picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
       'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
@@ -124,10 +125,12 @@ export default fromDocument(document, {
 import { createList, createShow, h } from '@getforma/core';
 import type { ChoicePickerDerive, ChoicePickerHandlers, ChoicePickerProps } from '../generated/basic-props';
 import { counted } from './choice-values';
+import { notes } from './notes';
+import { chosen, judged, visited } from './typed-values';
 
 export function ChoicePicker(props: ChoicePickerProps) {
   return (
-    <fieldset class="a2ui-choice" id={() => props.group} role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.invalid} aria-describedby={props.domId}>
+    <fieldset class="a2ui-choice" id={() => props.group} role={() => props.role} data-style={() => props.displayStyle} aria-invalid={() => props.wrong} aria-describedby={props.domId}>
       <legend>{() => props.label}</legend>
       {createShow(() => props.filterable, () => <input type="search" value={() => props.filter} aria-labelledby={() => props.group} aria-label="Filter" /> as HTMLElement)}
       <div class="a2ui-options">
@@ -139,14 +142,12 @@ export function ChoicePicker(props: ChoicePickerProps) {
         ))}
       </div>
       {createShow(() => props.filterable, () => <p class="a2ui-count" role="status" ref={counted(props)}></p> as HTMLElement)}
-      <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" aria-live="polite">{() => props.error}</p>
-        <p class="a2ui-hint" aria-live="polite">{() => props.hint}</p>
-      </div>
+      {notes(props)}
     </fieldset>
   );
 }
 export const derive: ChoicePickerDerive = {
+  ...judged,
   // The field above the options is named after all of them, also when the agent gives them another name.
   group: ({ domId }) => `${domId}-group`,
   picked({ options, value }) {
@@ -158,12 +159,14 @@ export const derive: ChoicePickerDerive = {
   'options.hidden': (props, option) => props.filterable && !(option.label ?? '').toLowerCase().includes(props.filter.toLowerCase()),
 };
 export const on: ChoicePickerHandlers = {
+  ...visited,   // whether a person was in the field: section 9
   input({ event, key, set }) { if (key === undefined) set('filter', (event.target as HTMLInputElement).value); },
-  change({ event, key, props, set }) {
+  change(gesture) {
+    const { event, key, props, set } = gesture;
     if (key === undefined) return;
     // Of several, one that is not among the options stays: the agent put it there, and nobody has taken it away.
     const others = props.variant === 'multipleSelection' ? props.value.filter(value => value !== key) : [];
-    set('value', (event.target as HTMLInputElement).checked ? [...others, key] : others);
+    chosen(gesture, () => set('value', (event.target as HTMLInputElement).checked ? [...others, key] : others));
   },
 };
 ```
@@ -212,7 +215,7 @@ type PageLocale = { readonly locale: string; readonly timeZone: string | undefin
 type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;   // is it in the list, which is read once for all rows that ask
 function componentParts<P>(parts: ComponentParts<P>): ComponentParts<P>;                      // checks a view against its generated type; no code of its own
 function extendSchema(base: string, rows: Schema): Schema;             // the rows after A2UI_SCHEMA; throws if `base` is another version's
-type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
+type Handlers<P, Written, Raised extends string> = { [E in 'click' | 'change' | 'input' | 'focusin' | 'focusout' | 'mousedown' | 'pointerup' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 interface Gesture<P, Written, Raised extends string> { readonly event: Event; readonly props: Readonly<P>; readonly key: string | undefined;
   set<K extends keyof Written>(name: K, value: Written[K]): void; raise(name: Raised, how?: 'once'): void }
 // @getforma/a2ui/basic. Each entry is laid over the generated one of that name, whose place and limits it keeps. An unknown name throws
@@ -310,14 +313,15 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 
 | Component | Its entry in `basic/catalog.ts`, beside upstream's document |
 |---|---|
-| Text, Video, AudioPlayer, Row, Column, List, Card, Divider, Button, CheckBox | none |
+| Text, Video, AudioPlayer, Row, Column, List, Card, Divider, Button | none |
+| CheckBox | `state: { stage: 0 }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for its checks. They are the same four in each of the five fields, in one constant, `judged` |
 | Image | `alt`: `inPage('')`, from `description`, which may be absent. An image without the attribute is read out by its address |
 | ChoicePicker | section 4. `group`, the id by which its filter is named: `inPage('')`, from `domId` |
 | Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)`. `tabs.tab` and `tabs.panel`, the ids with which a tab and its panel name each other: `inPage('')`, from `domId` and `key` |
 | Modal | `state: { open: false, title: '' }`. `title` is the name of the dialog: the label in `@accessibility`, or else read out of the trigger when a person presses it |
-| TextField | `multiline`, `secret` and `keyboard`: `when('variant', ...)`. `state: { stage: '' }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for the checks of a field that a person types in |
-| DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max`. The four of TextField for its checks. `state: { stage: '', form: '' }`: beside the stage, the last value that was one |
-| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` (`basic/slider-values.ts`). `empty`: `inPage(false)`, and `said`, what a reader hears: `inPage('')`, both from `value`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it |
+| TextField | `multiline`, `secret` and `keyboard`: `when('variant', ...)`. `state: { stage: 0 }`, and the four of CheckBox for its checks |
+| DateTimeInput | `type`: `when('enableDate', ...)` over `when('enableTime', ...)`. `shown`, `earliest` and `latest`: `inPage('')`, from `value`, `min` and `max`. The four of CheckBox for its checks. `state: { stage: 0, form: '' }`: beside the stage, the last value that was one |
+| Slider | `step`: `inPage('any')`, from `min`, `max` and `steps` (`basic/slider-values.ts`). `empty`: `inPage(false)`, and `said`, what a reader hears: `inPage('')`, both from `value`. A browser moves a slider into its range. The adapter puts it back on its value when `min`, `max` or `step` change, so the view does nothing for it. The state and the four of CheckBox for its checks |
 | Icon | `path`: `inPage('')`, from `svgPath`. `name` can be a word or an object with `svgPath`, and the view gets both as `name` and `svgPath`. A word with no `path` is drawn from the default set |
 
 - **Only what is open is in the tree**, as upstream's `tabs_switch_content` and `modal_open_shows_content` require. Tabs draws a panel in `createShow(() => tab.selected, ...)`, and Modal its dialog and content in `createShow(() => props.open, ...)`. What a closed panel held in state is gone. What it held in the data is not.
@@ -353,8 +357,11 @@ Upstream's vendored file is their only declaration. When it changes, the generat
   - A `min` or `max` that is no date, such as `soon`, is no limit, and in development it is a warning in `onReport`, as any setting that does not fit.
   - What is no date leaves the field empty. Where a browser has no such control, the field is a line of text, and what is typed there and is no date is written as `""`.
   - A date outside `min` and `max` is written and marked invalid, with the browser's own sentence, whether a person entered it, the agent sent it or a limit moved. The sentence comes from a control that is not on the page (`rangeSentence`), so it is always about the value and the limits of now. It disables nothing: only a check does.
-- **A field that a person types in is judged when they leave it** (`basic/typed-values.ts`). Until then the sentence of a rule that failed is seen under the field and is its description, but the field is not marked invalid and nothing is read out. The same goes for a field that is still empty. A value that came wrong is marked at once. What is marked stays so until it is right. While a person corrects it, the sentence of the rule that fails now is only seen, and it is read out if one still fails when they leave. So a sentence is read out once each time they leave, and never at a key.
-- **What a person picks is judged as it is**: a CheckBox, a ChoicePicker and a Slider are marked, and their sentence is read out, as soon as a rule fails, also when the surface arrives. None of them is ever half entered. And a box that nobody ticked looks the same as one that somebody unticked, so only the mark tells a person that something is wanted. An agent that does not want a form to begin so gives the rule the severity `warning`, or puts it on the button alone.
+- **The five fields are judged by one rule** (`basic/typed-values.ts`, D84 in [ARCHITECTURE.md](ARCHITECTURE.md)). From the start the sentence of a rule that failed is seen under the field and is its description, but the field is not marked invalid and nothing is read out. It is marked when a person leaves it wrong. An empty field that nobody was in is not, and any other value that came wrong is marked at once. What is marked stays so until it is right. While a person corrects what they typed, the sentence of the rule that fails now is only seen, and it is read out if one still fails when they leave. So a sentence is read out once each time they leave, and never at a letter.
+  - In a TextField and a DateTimeInput a person was when they typed something. Who passes through has given no answer.
+  - In a ChoicePicker, a CheckBox and a Slider they were when the focus came and went. A choice is whole, so what they choose is judged at once, also without the focus, as a screen reader chooses. On a slider that is when the hand lets go, and each key. The way from one option to the next, or from the filter to an option, does not leave the field, and neither does a press on an option that is let go beside it. A press on the legend, or on the sentence under the field, does.
+  - Empty is `""`, no choice, not ticked, and on a slider no number.
+  - Another value of the agent's makes the field what it was before anybody was in it. What a person enters does not: a handler writes it with the stage, by `follow`, `chosen` or `visited`.
 - **Every input marks its notes in one way**: a box of the class `a2ui-notes` with the id of the component, which describes the control. In it `.a2ui-error` and `.a2ui-hint` have `aria-live="polite"`. Not `role="alert"`: that one interrupts, and a person who goes on to the next field would not hear its name. It is also read out when a surface arrives with it. Button has its notes inside itself, where they are read with it and never by themselves.
 - **A view marks its control with `data-control`**, where that is not its own element: the `<input>` in its label, the `<video>` in its box, the list of tabs. What an agent says with `@accessibility` goes there (D33 in [ARCHITECTURE.md](ARCHITECTURE.md)). Name the control with a label, a legend or a text that is seen, and give it no `aria-label` that changes: the agent's would be overwritten.
 - **The filter of a ChoicePicker** has the name of the whole picker, also the one an agent gives, or else "Filter". The line `.a2ui-count` under the options says how many are left, such as "3 of 12", when the person stops typing.

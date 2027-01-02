@@ -67,7 +67,7 @@ test.describe('what every row of a template asks for again has a bound on the su
       const rule = { condition: { '@call': 'required', args: { value: { '@path': 'v' } } }, message: 'm' };
       const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { other: Array.from({ length: 9000 }, () => 0), rows: Array.from({ length: 600 }, () => ({})) }, components: [
         { id: 'root', component: 'Column', children: ['others', 'list'] }, { id: 'others', component: 'List', children: { path: '/other', componentId: 'text' } }, { id: 'text', component: 'Text', text: 't' },
-        { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value: false, '@checks': Array.from({ length: 1000 }, () => rule) }] });
+        { id: 'list', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value: true, '@checks': Array.from({ length: 1000 }, () => rule) }] });
       await null;
       const all = (): HTMLElement[] => set.findAll('.a2ui-checkbox');
       /** The rows whose rules were judged say what the first one found. The others are invalid, and say nothing. */
@@ -93,7 +93,7 @@ test.describe('what every row of a template asks for again has a bound on the su
     const seen = await page.evaluate(async rows => {
       const { messages } = rig;
       const result = (members: number): object => ({ valid: false, ...Object.fromEntries(Array.from({ length: members - 1 }, (_, index) => [`k${index}`, 0])) });
-      const row = { id: 'row', component: 'CheckBox', label: 'l', value: false, '@checks': [{ condition: { '@path': '/result' }, message: 'm' }] };
+      const row = { id: 'row', component: 'CheckBox', label: 'l', value: true, '@checks': [{ condition: { '@path': '/result' }, message: 'm' }] };
       const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { result: result(5000), rows: Array.from({ length: rows }, () => 0) }, components: [{ id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, row] });
       await null;
       const judged = (): number => set.findAll('.a2ui-error').filter(({ textContent }) => textContent === 'm').length;
@@ -120,7 +120,7 @@ test.describe('what every row of a template asks for again has a bound on the su
       const pattern = Array.from({ length: 100 }, (_, index) => String.fromCharCode(0x100 + index)).join('|');
       const rule = { condition: { '@call': 'regex', args: { value: { '@path': '/long' }, pattern } }, message: 'm' };
       const set = rig.show({ catalogId: rig.basicCatalog.id, dataModel: { long: 'a'.repeat(4096), rows: Array.from({ length: rows }, () => 0) }, components: [
-        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value: false, '@checks': [rule] }] });
+        { id: 'root', component: 'List', children: { path: '/rows', componentId: 'row' } }, { id: 'row', component: 'CheckBox', label: 'l', value: true, '@checks': [rule] }] });
       await null;
       const all = set.findAll('.a2ui-checkbox');
       return [all.length, all.filter(row => row.querySelector('.a2ui-error')!.textContent === 'm').length, set.codes()];
@@ -766,7 +766,7 @@ test.describe('the largest honest surfaces draw whole, and nothing is reported',
 
       const call = (name: string, args: object): object => ({ '@call': name, args: { value: { '@path': 'name' }, ...args } });
       const rules = [{ condition: call('required', {}), message: 'Needed' }, { condition: call('length', { max: 4 }), message: 'Too long' }, { condition: call('regex', { pattern: '^[a-z0-9]+$' }), message: 'Small letters' }];
-      const checked = rig.show({ catalogId, dataModel: { rows: Array.from({ length: 1000 }, (_, index) => ({ name: index === 0 ? '' : index === 1 ? 'N' : `n${index}` })) }, components: [list, { id: 'row', component: 'CheckBox', label: 'l', value: { '@path': 'ok' }, '@checks': rules }] });
+      const checked = rig.show({ catalogId, dataModel: { rows: Array.from({ length: 1000 }, (_, index) => ({ name: index === 0 ? '' : index === 1 ? 'N' : `n${index}` })) }, components: [list, { id: 'row', component: 'CheckBox', label: 'l', value: true, '@checks': rules }] });
       await null;
       const errors = (): (string | null)[] => checked.findAll('.a2ui-error').map(({ textContent }) => textContent);
       steps.push([errors().length, errors().slice(0, 3), errors()[999], checked.codes()]);

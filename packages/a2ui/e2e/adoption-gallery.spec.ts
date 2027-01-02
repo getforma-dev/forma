@@ -83,9 +83,10 @@ test('every surface of the gallery is taken over with every node that arrived', 
   const writes = (id: string): boolean => holds(id, ...LATE, '"@checks"', '"@accessibility"', '"weight"');
   expect(seen.first.filter(({ id, texts, attributes }) => texts + attributes > 0 && !writes(id)).map(({ id }) => id)).toEqual([]);
   const quiet = seen.first.filter(({ created, texts, attributes }) => created + texts + attributes === 0);
-  // Most of the gallery is taken over without one write: every entry of Text, Divider, Row, Card, Button and CheckBox among them.
+  // Most of the gallery is taken over without one write: every entry of Text, Divider, Row, Card, Button and CheckBox among
+  // them, but for a box with a rule that failed. Its sentence is the page's to write (D84).
   expect(quiet.length).toBeGreaterThan(60);
-  for (const name of ['Text', 'Divider', 'Row', 'Card', 'Button', 'CheckBox']) expect(seen.first.filter(({ id }) => entry.get(id)!.page === name && !quiet.some(each => each.id === id)).map(({ id }) => id), name).toEqual([]);
+  for (const name of ['Text', 'Divider', 'Row', 'Card', 'Button', 'CheckBox']) expect(seen.first.filter(({ id }) => entry.get(id)!.page === name && !/^check-box-(?:invalid|hint)$/.test(id) && !quiet.some(each => each.id === id)).map(({ id }) => id), name).toEqual([]);
   // The media that the gallery leaves out on purpose, and nothing else.
   expect(problems.splice(0).filter(problem => !/status of 404/.test(problem))).toEqual([]);
   expect(seen.reports.filter(code => !/^(VALIDATION_FAILED|INVALID_REFERENCE)/.test(code))).toEqual([]);

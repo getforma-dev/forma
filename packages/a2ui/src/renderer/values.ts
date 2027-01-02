@@ -55,12 +55,10 @@ const NONE: readonly never[] = /* @__PURE__ */ Object.freeze([]);
 /** The list that was there, if the new one holds the same. */
 const settled = <T>(before: readonly T[], now: readonly T[]): readonly T[] => (now.length === before.length && now.every((each, index) => each === before[index]) ? before : now);
 
-/** Says in development, once for a component and a setting, that a value is there and was left out. */
+/** Says in development, once for a component and a setting, that a value is there and was left out. Whoever calls it asks whether this is development too: then nothing of the question is in a page. */
 export function misfit(reading: Pick<Reading, 'context'>, path: string, needs: () => string): void {
-  if (process.env.NODE_ENV !== 'production') {
-    const { context } = reading;
-    context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${path.replaceAll('.', '/')}`, message: `Component "${context.componentId}": "${path}" needs ${needs()}, and got something else. The component is drawn without it.` });
-  }
+  const { context } = reading;
+  context.report({ code: 'DATA_ERROR', level: 'warning', path: `/${path.replaceAll('.', '/')}`, message: `Component "${context.componentId}": "${path}" needs ${needs()}, and got something else. The component is drawn without it.` });
 }
 declare const process: { readonly env: { readonly NODE_ENV?: string } };
 
@@ -119,7 +117,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: ComponentP
         // The fallback here, so that whoever reads a value does not run again when it is sent in so many words.
         if (value === null || value === undefined) return fallback;
         const fitted = read(value, reading);
-        if (fitted === undefined) misfit(reading, path, () => mark !== undefined ? 'an address that this page allows' : v !== undefined ? `one of ${v.join(', ')}` : t === 'string' ? 'another text' : t === 'integer' ? 'a whole number' : 'a number');
+        if (process.env.NODE_ENV !== 'production' && fitted === undefined) misfit(reading, path, () => mark !== undefined ? 'an address that this page allows' : v !== undefined ? `one of ${v.join(', ')}` : t === 'string' ? 'another text' : t === 'integer' ? 'a whole number' : 'a number');
         return fitted ?? fallback;
       },
       show: now => () => now() ?? fallback,
@@ -134,7 +132,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: ComponentP
 
   const objectOf = (fields: Fields, path: string): Kind => ({
     fit(value, reading) {
-      if (!isObject(value) && value !== null && value !== undefined) misfit(reading, path, () => 'an object');
+      if (process.env.NODE_ENV !== 'production' && !isObject(value) && value !== null && value !== undefined) misfit(reading, path, () => 'an object');
       // Without an object its fields have what they have when left out. So none of them changes when only the object comes.
       return fitted(fields, isObject(value) ? value : {}, reading);
     },
@@ -166,7 +164,7 @@ export function kindsOf(schema: Schema, { keys = {}, defaults = {} }: ComponentP
           const id = named === undefined ? String(index) : isObject(row) ? named[1].fit(own(row, named[0]), reading) as string | undefined : undefined;
           if (isObject(row) && id !== undefined && !found.has(id)) found.set(id, fitted(fields, row, reading));
           // A null stands where a row was taken away.
-          else if (row !== null && row !== undefined) misfit(reading, path, () => named === undefined ? 'an object in each entry' : `an object in each entry, with a "${named[0]}" that no other one has`);
+          else if (process.env.NODE_ENV !== 'production' && row !== null && row !== undefined) misfit(reading, path, () => named === undefined ? 'an object in each entry' : `an object in each entry, with a "${named[0]}" that no other one has`);
         });
         return found;
       },
@@ -213,7 +211,7 @@ function entries(value: unknown, reading: Reading, path: string, rows = false): 
     reading.count(value.length, value.length, rows ? value.length : 0);
     return value;
   }
-  if (value !== null && value !== undefined) misfit(reading, path, () => 'a list');
+  if (process.env.NODE_ENV !== 'production' && value !== null && value !== undefined) misfit(reading, path, () => 'a list');
   return NONE;
 }
 

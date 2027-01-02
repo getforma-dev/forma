@@ -187,15 +187,12 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     const { payload, wrong } = check(question);
     // A field that nobody has touched is not marked as wrong before it hears that its value counts. A browser says that with `change`.
     const inputOf = (index: number): HTMLElement | null | undefined => view?.element.querySelector<HTMLElement>(`[${ID}=field${index}] :is(input, textarea)`);
-    form?.fields.forEach(({ control }, index) => {
-      // A choice is marked by itself, and would take this for a choice.
-      if (!control.options) inputOf(index)?.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    // A choice is marked by itself, and would take this for a choice.
+    form?.fields.forEach(({ control }, index) => control.options || inputOf(index)?.dispatchEvent(new Event('change', { bubbles: true })));
     // Half a date is no value, so only the browser knows of it. It says so, in the language of the person.
     const half = view?.element.querySelector<HTMLInputElement>('input:invalid');
-    if (half) half.reportValidity();
-    else if (wrong >= 0) inputOf(wrong)?.focus();
-    if (half || wrong >= 0) return undefined;
+    if (half) return void half.reportValidity();
+    if (wrong >= 0) return void inputOf(wrong)?.focus();
     // Without a form there is no payload: the person agreed to the message, and nothing claims to fit the schema.
     return interrupts.map(({ id }) => ({ interruptId: id, status: 'resolved', ...(form && { payload }) }));
   };

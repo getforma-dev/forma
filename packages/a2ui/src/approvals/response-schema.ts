@@ -146,12 +146,12 @@ export function schemaReader([isObject, isPrototypeKey, jsonEquals, questionWord
       need(areDistinct(options.map(([label]) => seen(label))) && areDistinct(options.map(([, value]) => value)));
       const keysOf = (values: readonly unknown[]): string[] => options.flatMap(([, value], index) => (values.includes(value) ? [String(index)] : []));
       const wanted = isList && Array.isArray(given) ? given : [given];
-      const start = keysOf(wanted);
       return {
-        ...about, start: start.length === wanted.length ? start : isList ? [] : keysOf([undefined]),
+        // No option is called "". A field that holds something is marked by itself as soon as its rule fails, also when nobody was in it.
+        ...about, start: [...keysOf(keysOf(wanted).length === wanted.length ? wanted : isList ? [] : [undefined]), ''],
         control: { component: 'ChoicePicker', label, variant: isList ? 'multipleSelection' : 'mutuallyExclusive', options: options.map(([label], index) => ({ label, value: String(index) })) },
         read(entered) {
-          const picked = options.filter((_, index) => Array.isArray(entered) && entered.includes(String(index))).map(([, value]) => value);
+          const picked = options.filter((_, index) => [entered].flat().includes(String(index))).map(([, value]) => value);
           if (isList) return picked.length > 0 || isRequired ? { value: picked as Json[] } : {};
           if (picked.length === 0) return { problem: say('needed') };
           return picked[0] === undefined ? {} : { value: picked[0] };

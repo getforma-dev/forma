@@ -41,7 +41,7 @@ test('every component has its place, its types and its signature, and one withou
   }
   for (const [name, ticket] of Object.entries(declared.pending)) assert.match(ticket, /^FORMA-\d+$/, name);
   const server = JSON.parse(text('basic-server.json'));
-  assert.deepEqual(Object.keys(server).sort(), ['Button', 'ChoicePicker', 'DateTimeInput', 'Icon', 'Image', 'Modal', 'Slider', 'Tabs', 'Text', 'TextField']);
+  assert.deepEqual(Object.keys(server).sort(), ['Button', 'CheckBox', 'ChoicePicker', 'DateTimeInput', 'Icon', 'Image', 'Modal', 'Slider', 'Tabs', 'Text', 'TextField']);
   // A server writes the Markdown of a Text as elements, and none of its blocks where they stand in a button (FORMA-622).
   assert.deepEqual([server.Text, server.Button], [{ markdown: ['text'] }, { phrasing: true }]);
   assert.match(text('basic-page.ts'), /^    Button: \/\* @__PURE__ \*\/ componentParts<ButtonProps>\(\{\n      at: BUTTON_COMPONENT,\n      phrasing: true,\n/m);

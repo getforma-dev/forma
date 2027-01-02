@@ -1,6 +1,7 @@
 import { createShow, h } from '@getforma/core';
 import type { TextFieldDerive, TextFieldHandlers, TextFieldProps } from '../generated/basic-props';
 import { numberFrom, unseen } from './text-values';
+import { notes } from './notes';
 import { follow, judged } from './typed-values';
 
 export function TextField(props: TextFieldProps) {
@@ -14,11 +15,7 @@ export function TextField(props: TextFieldProps) {
             () => <input type="password" data-control="" autocomplete="new-password" ref={unseen(() => props.value)} placeholder={() => props.placeholder as string} aria-invalid={() => props.wrong} aria-describedby={props.domId} /> as HTMLElement,
             () => h('input', { type: 'text', 'data-control': '', inputmode: () => props.keyboard, value: () => props.value, placeholder: () => props.placeholder, 'aria-invalid': () => props.wrong, 'aria-describedby': props.domId }) as HTMLElement))}
       </label>
-      <div class="a2ui-notes" id={props.domId}>
-        <p class="a2ui-error" aria-live="polite">{() => props.problem}</p>
-        <p class="a2ui-hint" aria-live="polite">{() => props.advice}</p>
-        <p class="a2ui-hint">{() => props.quiet}</p>
-      </div>
+      {notes(props)}
     </div>
   );
 }
@@ -26,8 +23,7 @@ export const derive: TextFieldDerive = judged;
 export const on: TextFieldHandlers = {
   input(gesture) {
     const { value } = gesture.event.target as HTMLInputElement;
-    follow(gesture);
-    gesture.set('value', gesture.props.variant === 'number' ? numberFrom(value) : value);
+    follow(gesture, () => gesture.set('value', gesture.props.variant === 'number' ? numberFrom(value) : value));
   },
   change: follow,
   focusout: follow,
