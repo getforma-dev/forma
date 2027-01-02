@@ -1,5 +1,7 @@
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createAgUiClient, type AgUiClient, type ClientOptions, type RunHooks, type RunResult } from '../../src/index.js';
+import { createAgUiClient, type AgUiClient, type ClientOptions, type RunResult } from '../../src/index.js';
 import { FINISHED, REQUEST, STARTED, frame, wire } from '../support.js';
 
 /** What a browser gives for a redirect that it was told not to follow: no status, no header and no body. */
@@ -7,13 +9,14 @@ const redirect = (): Response => Object.defineProperties(Response.error(), { typ
 /** What it gives after it has followed one: the answer of the last address, which knows that it was not the first. */
 const followed = (response: Response): Response => Object.defineProperty(response, 'redirected', { value: true });
 const page = (status = 200): Response => new Response('<h1>Sign in</h1>', { status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+/** A network that fails, and a redirect to another origin that the browser was to follow: a page cannot tell them apart. */
 const refused = (): never => { throw new TypeError('Failed to fetch'); };
 const silent = (): Promise<Response> => new Promise(() => undefined);
 
 type Answer = (client: AgUiClient) => Response | Promise<Response>;
 
 /** One run whose requests are answered one after the other. A request too many fails the test. */
-async function run(answers: Answer[], options: Partial<ClientOptions> = {}, hooks: RunHooks = {}): Promise<{ result: RunResult; asked: (RequestInit | undefined)[]; client: AgUiClient }> {
+async function run(answers: Answer[], options: Partial<ClientOptions> = {}): Promise<{ result: RunResult; asked: (RequestInit | undefined)[] }> {
   const asked: (RequestInit | undefined)[] = [];
   const client: AgUiClient = createAgUiClient({
     url: '/run', families: [],
@@ -24,71 +27,86 @@ async function run(answers: Answer[], options: Partial<ClientOptions> = {}, hook
     },
     ...options,
   });
-  return { result: await client.run(REQUEST, hooks), asked, client };
+  return { result: await client.run(REQUEST), asked };
 }
-const SIGNED_OUT = { status: 'rejected', failure: { kind: 'network', message: 'Failed to fetch', code: 'REDIRECTED' } };
+const FAILED = { kind: 'network', message: 'Failed to fetch' };
 
 describe('an address that redirects', () => {
   afterEach(() => vi.useRealTimers());
 
-  it('is asked once without following, and then the same once more, which follows: a route that has moved gives its run', async () => {
-    const onRequest = vi.fn();
-    const { result, asked, client } = await run([redirect, () => followed(wire(STARTED, FINISHED))], {}, { onRequest });
-    expect(result).toEqual({ status: 'finished' });
-    expect(asked.map(init => init?.redirect)).toEqual(['manual', 'follow']);
-    const [first, second] = asked.map(init => ({ ...init, redirect: undefined }));
-    expect(second).toEqual(first);
-    expect(first).toMatchObject({ method: 'POST', mode: 'same-origin', body: JSON.stringify({ ...REQUEST, protocolVersion: '1.0' }) });
-    // It is one request to the page, and one run.
-    expect(onRequest).toHaveBeenCalledTimes(1);
-    expect(client.store.warnings()).toEqual([]);
+  it('is sent the request once, which follows, whatever answers it: a run that began there is not begun again', async () => {
+    const body = JSON.stringify({ ...REQUEST, protocolVersion: '1.0' });
+    for (const answer of [() => followed(wire(STARTED, FINISHED)), () => wire(STARTED, FINISHED), () => followed(page()), () => page(), () => page(401), () => page(503)]) {
+      const { asked } = await run([answer]);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]).toMatchObject({ method: 'POST', mode: 'same-origin', body });
+      expect(asked[0]?.redirect ?? 'follow').toBe('follow');
+    }
+    expect((await run([() => followed(wire(STARTED, FINISHED))])).result).toEqual({ status: 'finished' });
   });
 
-  it('is asked once when it does not redirect, whatever it answers', async () => {
-    for (const answer of [() => wire(STARTED, FINISHED), () => page(), () => page(401), refused]) expect((await run([answer])).asked.map(init => init?.redirect)).toEqual(['manual']);
+  it('is asked once more after the error of a network, without the request and without following, and a redirect has the code REDIRECTED', async () => {
+    const { result, asked } = await run([refused, redirect]);
+    expect(result).toStrictEqual({ status: 'rejected', failure: { ...FAILED, code: 'REDIRECTED' } });
+    expect(asked).toHaveLength(2);
+    // To the sign-in in front of the agent it is the same request: the same method and the same headers.
+    expect(asked[1]).toEqual({ ...asked[0], body: undefined, redirect: 'manual' });
   });
 
-  it('gives the code REDIRECTED when nothing that the page may read answers the second request, and a network that fails has no code', async () => {
-    expect((await run([redirect, refused])).result).toStrictEqual(SIGNED_OUT);
-    expect((await run([refused])).result).toStrictEqual({ status: 'rejected', failure: { kind: 'network', message: 'Failed to fetch' } });
+  it('gives no code when that finds no redirect: a network that fails stays one', async () => {
+    for (const answer of [refused, () => page(), () => page(400), () => wire(STARTED, FINISHED)]) {
+      const { result, asked } = await run([refused, answer]);
+      expect(result).toStrictEqual({ status: 'rejected', failure: FAILED });
+      expect(asked).toHaveLength(2);
+    }
   });
 
-  it('is judged by the answer to the second request, as before', async () => {
-    const failureOf = async (answer: Answer) => (await run([redirect, answer])).result.failure;
+  it('is judged by the answer that the browser followed to', async () => {
+    const failureOf = async (answer: Answer) => (await run([answer])).result.failure;
     expect(await failureOf(() => followed(page()))).toEqual({ kind: 'http', status: 200, message: 'the response is not text/event-stream', code: 'REDIRECTED' });
-    expect(await failureOf(() => followed(page(403)))).toEqual({ kind: 'http', status: 403, message: 'HTTP 403', code: 'REDIRECTED' });
+    // Also where a sign-in redirects an address to itself once.
+    expect(await failureOf(() => followed(page(401)))).toEqual({ kind: 'http', status: 401, message: 'HTTP 401', code: 'REDIRECTED' });
     expect(await failureOf(() => followed(page(404)))).toEqual({ kind: 'http', status: 404, message: 'HTTP 404' });
-    // A proxy that redirects for a moment and then no more: the address itself answers, and nothing was sent on.
-    expect(await failureOf(() => page(503))).toEqual({ kind: 'http', status: 503, message: 'HTTP 503' });
     expect(await failureOf(() => page(401))).toEqual({ kind: 'http', status: 401, message: 'HTTP 401' });
-    expect((await run([redirect, () => wire(STARTED, FINISHED)])).result).toEqual({ status: 'finished' });
-  });
-
-  it('is never asked a third time, also where the fetch of an application follows nothing', async () => {
-    const { result, asked } = await run([redirect, redirect, () => wire(STARTED, FINISHED)]);
-    expect([result.status, result.failure?.kind, asked.length]).toEqual(['rejected', 'http', 2]);
   });
 
   it('is not asked again by a run that was stopped meanwhile, and one that is stopped later settles as stopped', async () => {
-    const before = await run([client => { client.stop(); return redirect(); }]);
+    const before = await run([client => { client.stop(); return refused(); }]);
     expect([before.result, before.asked.length]).toEqual([{ status: 'aborted' }, 1]);
-    const after = await run([redirect, client => { client.stop(); return silent(); }]);
+    const after = await run([refused, client => { client.stop(); return silent(); }]);
     expect([after.result, after.asked.length]).toEqual([{ status: 'aborted' }, 2]);
     expect(after.asked[1]?.signal?.aborted).toBe(true);
   });
 
-  it('starts the time of a silence again with its redirect, and not the time for the whole response', async () => {
+  it('gets no more time for the second answer, and nobody reads that one', async () => {
+    const cancel = vi.fn();
+    const endless = () => new Response(new ReadableStream({ cancel }));
+    expect((await run([refused, endless])).result.failure).toEqual(FAILED);
+    expect(cancel).toHaveBeenCalledTimes(1);
+
     vi.useFakeTimers();
-    const late = (answer: Answer, ms: number): Answer => client => new Promise(resolve => setTimeout(() => resolve(answer(client)), ms));
-    const timed = async (limits: ClientOptions['limits'], ...answers: Answer[]) => {
-      const settled = run(answers, { limits });
-      await vi.advanceTimersByTimeAsync(5_000);
-      return (await settled).result;
-    };
-    const run600 = [late(redirect, 600), late(() => new Response(frame(STARTED, FINISHED), { headers: { 'Content-Type': 'text/event-stream' } }), 600)];
-    expect(await timed({ idleTimeoutMs: 1_000 }, ...run600)).toEqual({ status: 'finished' });
-    expect((await timed({ idleTimeoutMs: 1_000, responseTimeoutMs: 1_000 }, ...run600)).failure).toMatchObject({ kind: 'timeout', limit: 'responseTimeoutMs' });
-    // A second request that nothing answers is a silence like any other, and says nothing of a redirect.
-    expect(await timed({ idleTimeoutMs: 1_000 }, redirect, silent)).toEqual({ status: 'truncated', failure: { kind: 'timeout', message: 'over idleTimeoutMs (1000)', limit: 'idleTimeoutMs' } });
+    const late: Answer = () => new Promise((_resolve, reject) => setTimeout(() => reject(new TypeError('Failed to fetch')), 600));
+    const settled = run([late, silent], { limits: { idleTimeoutMs: 1_000 } });
+    await vi.advanceTimersByTimeAsync(1_001);
+    expect((await settled).result).toEqual({ status: 'truncated', failure: { kind: 'timeout', message: 'over idleTimeoutMs (1000)', limit: 'idleTimeoutMs' } });
+  });
+
+  it.each([307, 308])('is followed outside a browser too, where a fetch shows a redirect as it came: a %s to a run', async status => {
+    const saw: string[] = [];
+    const server = createServer((request, response) => {
+      saw.push(`${request.method} ${request.url}`);
+      if (request.url === '/run') response.writeHead(status, { location: '/moved' }).end();
+      else response.writeHead(200, { 'content-type': 'text/event-stream' }).end(frame(STARTED, FINISHED));
+    });
+    await new Promise<void>(listening => server.listen(0, '127.0.0.1', listening));
+    try {
+      const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const client = createAgUiClient({ url: '/run', families: [], fetch: (url, init) => fetch(new URL(String(url), origin), { ...init, mode: 'cors' }) });
+      expect(await client.run(REQUEST)).toEqual({ status: 'finished' });
+      expect(saw).toEqual(['POST /run', 'POST /moved']);
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

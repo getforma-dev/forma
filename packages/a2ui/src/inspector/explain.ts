@@ -89,7 +89,7 @@ const SERVER: Readonly<Record<string, string>> = {
 };
 /** What the reader of `@getforma/ag-ui` says itself, where the server gave no code. */
 const READER: Readonly<Record<string, string>> = {
-  REDIRECTED: 'The answer is no run, and came from another address than the agent\'s: the request was redirected, as a sign-in does that has ended. Have the agent\'s route answer 401 and not a redirect: the page of a sign-in is nothing that a run can read, and a redirect to another origin looks like a network that failed.',
+  REDIRECTED: 'The request was redirected and got no run there, as with a sign-in that has ended. With a status, that is the answer of the other address. Without one, no answer came that a page may read: a browser refuses a redirect to another origin. Have the agent\'s route answer 401 and not a redirect.',
 };
 export const failureCodes: ReadonlySet<string> = new Set([...Object.keys(SERVER), ...Object.keys(READER)]);
 

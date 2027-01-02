@@ -41,7 +41,7 @@ const WORDS = {
   missing: 'This cannot be used right now.',
   /** The page is of another person or another release than the server takes: `THREAD_NOT_YOURS`, `A2UI_CATALOG_MISMATCH`. */
   stale: 'This page is out of date.',
-  /** The sign-in has ended: the status 401 with or without a code, `NO_OWNER`, and `REDIRECTED`, which is an answer that came from another address and is no run, as the page of a sign-in is. */
+  /** The sign-in has ended: the status 401 with or without a code, `NO_OWNER`, and `REDIRECTED`, which is a request that was sent on to another address and got no run there, as from the page of a sign-in, on this origin or another. */
   signedOut: 'You are signed out. Sign in to go on.',
   /** `BUDGET_SPENT`. */
   spent: 'No more can be asked for now.',
@@ -84,7 +84,7 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  * Each code of the two crates has a sentence, and only what may work the next time says "try again". After a tool of
  * the page has run (`afterTool`) nothing does, and nothing says that nothing was done. A sentence of
  * your own for a code goes first. Whoever is signed out reads that, whatever way the application signs people in: after
- * the status 401, and after an answer that was redirected to a page. The page never loads itself again: a stored
+ * the status 401, and after a redirect to a page, on this origin or another. The page never loads itself again: a stored
  * script that stays old would do so without end. It offers a button.
  */
 export function tellPerson(element: Element, words: Partial<PersonWords> = {}): (outcome: Outcome) => void {

@@ -43,8 +43,8 @@ describe('the endpoint', () => {
     expect((await runAt('data:text/event-stream,data: 1', { href: 'data:text/html,x' })).calls).toEqual([]);
   });
 
-  it('outside a page only a relative address is taken', async () => {
-    expect((await runAt('/run')).calls).toHaveLength(1);
-    for (const url of ['http://localhost/run', '//evil.example/run']) expect((await runAt(url)).calls).toEqual([]);
+  it('outside a page only a relative address is taken, and one of a host that cannot exist', async () => {
+    for (const url of ['/run', 'http://page.invalid/run', '//page.invalid/run']) expect((await runAt(url)).calls).toHaveLength(1);
+    for (const url of ['http://localhost/run', '//evil.example/run', 'https://page.invalid/run']) expect((await runAt(url)).calls).toEqual([]);
   });
 });

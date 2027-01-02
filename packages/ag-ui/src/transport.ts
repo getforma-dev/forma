@@ -1,6 +1,6 @@
 import { ReaderError, messageOf } from './failure.js';
 import type { Message, RunAgentInput } from './generated/types.js';
-import { isContainer, present } from './json.js';
+import { isContainer } from './json.js';
 import type { Limits } from './limits.js';
 import { placeMissing } from './messages.js';
 import type { RunFailure } from './store.js';
@@ -35,7 +35,7 @@ export function buildInput(request: RunRequest, offers: readonly Partial<RunAgen
   return enforce(input);
 }
 
-/** Whether `url` is on the page's own origin. Outside a page only an address without an origin is: `.invalid` is no host's name. */
+/** Whether `url` is on the page's own origin. Outside a page a relative address is, and nothing else that exists: `.invalid` is no host's name. */
 function isSameOrigin(url: string): boolean {
   const { origin = 'http://page.invalid', href = origin } = (globalThis.location ?? {}) as Partial<Location>;
   try {
@@ -77,15 +77,15 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   const failure: RunFailure = {
     kind: 'http', status: response.status,
     message: response.ok ? 'the response is not text/event-stream' : `HTTP ${response.status}`,
-    // The answer is of another address than the one that was asked: the page of a sign-in, usually, or its 401 or 403.
-    // Not from 404 on: then that address is the agent's own route, which has moved, and is not there, takes no POST,
-    // or is busy or down. A code of the server's own stands.
-    ...(response.redirected && response.status < 404 && { code: 'REDIRECTED' }),
   };
+  // The answer is of another address than the one that was asked: the page of a sign-in, usually, or its 401 or 403.
+  // Not from 404 on: then that address is the agent's own route, which has moved, and is not there, takes no POST,
+  // or is busy or down. A code of the server's own stands.
+  if (response.redirected && response.status < 404) failure.code = 'REDIRECTED';
   // A number of seconds, or a date, which HTTP always writes in GMT. No more than 23 days, because a timer waits hardly longer
   // and one that is set for more goes at once.
   const after = response.headers.get('Retry-After') ?? '';
-  const seconds = /GMT$/.test(after) ? (Date.parse(after) - Date.now()) / 1000 : /^\d+$/.test(after) ? Number(after) : NaN;
+  const seconds = /GMT$/.test(after) ? (Date.parse(after) - Date.now()) / 1000 : /^\d+$/.test(after) ? +after : NaN;
   if (seconds < 2e6) failure.retryAfter = Math.ceil(Math.max(seconds, 0));
   const text = new TextDecoder();
   let bytes = 0;
@@ -108,34 +108,41 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
 /**
  * Sends the request. Gives the body of an event stream, or `null` for one without a body. Throws the failure for anything else.
  *
- * The first request follows no redirect, and so the page knows of one: a browser refuses a redirect to another origin with the
- * error of a network that fails. An address that redirects has run nothing, so the same request goes out once more, and follows.
- * `code` is set on that second one. If nothing answers it, the redirect is the reason, most often to a sign-in on a host of its own.
- *
- * The redirect is a sign of life, so `idleTimeoutMs` starts again with the second request. `responseTimeoutMs` is for both.
+ * A browser refuses a redirect to another origin with the error of a network that fails. So after such an error the address is
+ * asked once more, without the request and without following. If it redirects, that is the reason: most often it leads to a
+ * sign-in on a host of its own. The request itself never goes out twice, because its run may have begun.
  */
 export async function openStream(
-  url: string, body: string, limits: Limits, signal: AbortSignal, heard: () => void, send = fetch, code?: 'REDIRECTED',
+  url: string, body: string, limits: Limits, signal: AbortSignal, heard: () => void, send = fetch,
 ): Promise<ReadableStream<Uint8Array> | null> {
   if (!isSameOrigin(url)) throw new ReaderError({ kind: 'network', message: "the endpoint is not on the page's own origin" });
+  /** With a body it is the run. Without one it only asks whether the address redirects. */
+  const ask = async (body?: string) => untilAborted(send(url, {
+    method: 'POST',
+    headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
+    body,
+    // The browser then refuses to follow a redirect to another origin as well.
+    mode: 'same-origin',
+    redirect: body ? undefined : 'manual',
+    signal,
+  }), signal);
   let response: Response;
   try {
-    response = await untilAborted(send(url, {
-      method: 'POST',
-      headers: { Accept: 'text/event-stream', 'Content-Type': 'application/json' },
-      body,
-      // The browser then refuses to follow a redirect to another origin as well.
-      mode: 'same-origin',
-      redirect: code ? 'follow' : 'manual',
-      signal,
-    }), signal);
+    response = await ask(body);
   } catch (error) {
-    throw new ReaderError(present({ kind: 'network', message: messageOf(error), code }));
+    const failure: RunFailure = { kind: 'network', message: messageOf(error) };
+    if (!signal.aborted) try {
+      response = await ask();
+      if (response.type === 'opaqueredirect') failure.code = 'REDIRECTED';
+      // Nobody reads it, and it need not end.
+      await response.body?.cancel();
+    } catch {
+      // Nothing answers this either.
+    }
+    throw new ReaderError(failure);
   }
   // The head alone is a sign of life.
   heard();
-  if (!code && response.type === 'opaqueredirect') return openStream(url, body, limits, signal, heard, send, 'REDIRECTED');
-  const isStream = /^text\/event-stream\s*(;|$)/i.test(response.headers.get('Content-Type') ?? '');
-  if (!response.ok || !isStream) throw new ReaderError(await refusal(response, limits, signal, heard));
-  return response.body;
+  if (response.ok && /^text\/event-stream\s*(;|$)/i.test(response.headers.get('Content-Type') ?? '')) return response.body;
+  throw new ReaderError(await refusal(response, limits, signal, heard));
 }
