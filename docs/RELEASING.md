@@ -245,9 +245,10 @@ apply to their own releases.
 The [router release](https://github.com/getforma-dev/forma/releases/tag/router-v3.2.1)
 records the published archive and workflow.
 
-- Publication authorized on: TO BE FILLED (date)
-- Maintenance checks of the tagged commit: TO BE FILLED (run)
-- Published on: TO BE FILLED (date), by TO BE FILLED (run)
+- Publication authorized on January 1, 2027.
+- All seven [maintenance checks](https://github.com/getforma-dev/forma/actions/runs/53216259369)
+  of the tagged commit passed.
+- Published on January 1, 2027, by the [tagged workflow](https://github.com/getforma-dev/forma/actions/runs/53217731377).
 
 With router 3.2.0 a page that Rust renders goes blank when its reader comes back
 to the tab a second time, with "Recovery stopped. Refresh this page". In every
