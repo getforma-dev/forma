@@ -119,10 +119,10 @@ Serve the page and the agent's route over TLS, as the rest of your application.
 |---|---|---|
 | A redirect to another origin, as to a sign-in of its own host | `You are signed out. Sign in to go on.` To a script a browser refuses such a redirect as if the network had failed, and nothing arrives at the other origin. So the page asks the route once more, without what the person typed and without following, and hears that it redirects. No button stands beside the sentence: loading the page again may lead to your sign-in, but what was typed would be gone | Answer 401 on that route, as `Staff` does: `let id = id.ok_or(StatusCode::UNAUTHORIZED)?.to_owned();` Then the page asks once. The same if the person reads `The assistant did not get that. Try again.` here: then a `fetch` of your own or a service worker [handles the redirect itself](troubleshooting.md#who-asks-and-from-where) |
 
-After a request that got no answer your log has a second one to the agent's route, a POST without a body, and a limit on
-requests counts it. It starts no run: `forma-ag-ui` answers it with 400, and an agent of your own has to refuse a request
-without a body too. The request with the person's words goes out once. A 307 or a 308 on your own origin brings it to the
-new address. After a 301, a 302 or a 303 the browser asks there with a GET.
+After a request that got no answer your log has a second one to the agent's route, a POST without a body, and a limit
+on requests counts it. It starts no run: `forma-ag-ui` answers it with 400, and an agent of your own has to refuse a
+request without a body too. The request with the person's words goes out once. A 307 or a 308 on your own origin brings
+it to the new address. After a 301, a 302 or a 303 the browser asks there with a GET.
 
 ### Whose thread, and for how long
 

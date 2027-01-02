@@ -36,7 +36,7 @@ test.describe('what runs the tools of a page', () => {
   /**
    * Opens the page. Its agent calls the tool when a person says "time", after a sentence when they say "book", and says a word to anything else and to the
    * result of the tool. Gives the files that the page asked for after its own script, by the start of their names,
-   * and each request that reached the agent.
+   * and each request of a run that reached the agent.
    */
   async function open(page: Page, coming: { file: Coming; results?: Results }): Promise<{ asked: string[]; requests: { messages: { role: string; content?: unknown; toolCallId?: string }[]; tools: { name: string }[] }[] }> {
     files ??= build({
@@ -47,6 +47,8 @@ test.describe('what runs the tools of a page', () => {
     const asked: string[] = [];
     const requests: Awaited<ReturnType<typeof open>>['requests'] = [];
     await page.route(`${HERE}/agent`, route => {
+      // After a request that got no answer the page asks without one whether the address redirects (D87). The network is still down.
+      if (coming.results === 'no network' && !route.request().postData()) return route.abort('connectionfailed');
       const body = JSON.parse(route.request().postData() ?? '{}') as (typeof requests)[number] & { threadId: string; runId: string };
       requests.push(body);
       const { threadId, runId } = body;

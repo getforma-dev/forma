@@ -77,11 +77,11 @@ async function refusal(response: Response, limits: Limits, signal: AbortSignal, 
   const failure: RunFailure = {
     kind: 'http', status: response.status,
     message: response.ok ? 'the response is not text/event-stream' : `HTTP ${response.status}`,
+    // The answer is of another address than the one that was asked: the page of a sign-in, usually, or its 401 or 403.
+    // Not from 404 on: then that address is the agent's own route, which has moved, and is not there, takes no POST,
+    // or is busy or down. A code of the server's own stands.
+    ...(response.redirected && response.status < 404 && { code: 'REDIRECTED' }),
   };
-  // The answer is of another address than the one that was asked: the page of a sign-in, usually, or its 401 or 403.
-  // Not from 404 on: then that address is the agent's own route, which has moved, and is not there, takes no POST,
-  // or is busy or down. A code of the server's own stands.
-  if (response.redirected && response.status < 404) failure.code = 'REDIRECTED';
   // A number of seconds, or a date, which HTTP always writes in GMT. No more than 23 days, because a timer waits hardly longer
   // and one that is set for more goes at once.
   const after = response.headers.get('Retry-After') ?? '';
@@ -130,16 +130,16 @@ export async function openStream(
   try {
     response = await ask(body);
   } catch (error) {
-    const failure: RunFailure = { kind: 'network', message: messageOf(error) };
+    let isRedirect: boolean | undefined;
     if (!signal.aborted) try {
       response = await ask();
-      if (response.type === 'opaqueredirect') failure.code = 'REDIRECTED';
+      isRedirect = response.type === 'opaqueredirect';
       // Nobody reads it, and it need not end.
       await response.body?.cancel();
     } catch {
       // Nothing answers this either.
     }
-    throw new ReaderError(failure);
+    throw new ReaderError({ kind: 'network', message: messageOf(error), ...(isRedirect && { code: 'REDIRECTED' }) });
   }
   // The head alone is a sign of life.
   heard();
