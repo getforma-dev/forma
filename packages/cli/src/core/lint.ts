@@ -49,7 +49,8 @@
 // is not installed, or did not answer) one line says so and CHECK-101 is looked
 // for in the files of the layer's own walk, which judges nothing. Also
 // CHECK-001: an entry that is not there (BB-126), and on build.ts a navigation
-// group's client file that is not there (BB-169).
+// group's client file that is not there (BB-169), an outfile that two entries
+// have (BB-127) and a name in a route that nothing makes (BB-324).
 //
 // BUILD-808: a 'use server' directive in a file that the bundle took, the app's
 // or an installed package's (where the packages have few files, bundle.ts). The
@@ -142,6 +143,8 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
 /** The fix line of a sheet that a package's own script brings into a navigation group (BB-308): tried with the native-router starter, its server and a browser. */
 const GROUP_WIDGET_FIX = "A package's script brings this sheet, so an entry in cssEntries does not help here: put the widget on a page outside the navigation group. There, the sheet goes into cssEntries of build.ts, with its name in the css list of that page's route.";
 
+/** The fix line of a name in a route that nothing in build.ts makes (BB-324). */
+const ROUTE_NAMES = 'Each name in the js and css lists of a route is an outfile of build.ts without its .js or .css: correct the name, or add the entry of entryPoints or cssEntries that makes it.';
 /** The fix line of an import of a sheet that cssEntries makes already (BB-322). */
 const TAKE_OUT = 'Take this import out. cssEntries of build.ts makes the style sheet already, and a page has it by its name in the css list of its routes.';
 /** What a fix line that sends a sheet to cssEntries says besides, for a page in a navigation group (BB-321): tried with the native-router starter, its server and a browser. */
@@ -1392,6 +1395,12 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   // BB-127: the build refuses this build.ts before it reads a page.
   for (const { outfile, line, column } of config.repeated ?? []) {
     add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message: repeatedOutfile(outfile) });
+  }
+
+  // BB-324: so does a name in a route that nothing in build.ts makes, in the build's words.
+  for (const { route, list, name, line, column } of config.unmade ?? []) {
+    const message = `routes[${named(route)}].${list} names ${named(name)}, but no ${list === 'css' ? 'cssEntry' : 'entryPoint'} produces ${named(`${name}.${list}`)}`;
+    add({ layer: 'lint', code: BUNDLE_FAILURE, strict: true, page: '', file: config.file, line, column, message, fix: ROUTE_NAMES });
   }
 
   // BB-169: a navigation group's client file, which the build bundles with the

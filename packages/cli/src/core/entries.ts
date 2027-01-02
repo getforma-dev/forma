@@ -63,6 +63,8 @@ export interface BuildConfig {
   codeSplitting?: boolean;
   /** For each page, the style sheets that the css lists of its routes name; absent where `routes` was not read whole (BB-307). Keyed by project text: no prototype (table.ts). */
   linked?: Record<string, string[]>;
+  /** Set when routes name what nothing in build.ts makes (BB-324), which the build refuses: each name, and where build.ts gives it. Only where entryPoints, cssEntries and routes are all written out. */
+  unmade?: Array<{ route: string; list: 'js' | 'css'; name: string; line: number; column: number }>;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
   /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
@@ -368,6 +370,14 @@ function valueAt(object: object, key: string): { line: number; column: number } 
   return startOf(prop?.value ?? literal) ?? { line: 0, column: 0 };
 }
 
+/** Where build.ts gives an item of an object's list: at the item, where the list is written out there, else at the list. */
+function itemAt(object: object, key: string, index: number): { line: number; column: number } {
+  let list: Node = LITERAL.get(object)?.properties.find((p: Node) => p.type === 'ObjectProperty' && propertyKey(p) === key)?.value;
+  while (list?.expression) list = list.expression;
+  const items: Node[] = list?.type === 'ArrayExpression' ? list.elements : [];
+  return (items.every((item) => item && item.type !== 'SpreadElement') ? startOf(items[index]) : undefined) ?? valueAt(object, key);
+}
+
 /** The `entryPoints` key of the build options, when they are an object literal (or a const bound to one). */
 function entryPointsKey(options: Node, scope: Scope): Node {
   let node = options;
@@ -628,6 +638,14 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   } else if (routes !== undefined) config.unread.push('routes');
   if (dropped('routes')) unreadOnce('routes');
   if (listsRead && known(value, 'routes') && !config.unread.includes('routes')) config.linked = linked;
+
+  if (config.linked && config.cssEntries && pagesUnread(config).length === 0) {
+    const made = { js: config.entryPoints.map(({ page }) => page), css: config.cssEntries.map(({ outfile }) => path.posix.basename(outfile, '.css')) };
+    const unmade = Object.entries(routes as Record<string, Record<'js' | 'css', string[]>>).flatMap(([route, lists]) =>
+      (['js', 'css'] as const).flatMap((list) => (lists[list] ?? []).flatMap((name, i) => (made[list].includes(name) ? [] : { route, list, name, ...itemAt(lists, list, i) }))),
+    );
+    if (unmade.length > 0) config.unmade = unmade;
+  }
 
   return config;
 }

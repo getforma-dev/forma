@@ -59,6 +59,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - For a page in a navigation group, the advice on style sheets says that every route
   of the group needs the same `css` list. With the name in the lists of that page
   alone, the build stopped (`BUILD-827`).
+- A name in the `js` or `css` list of a route that no entry of `build.ts` makes is
+  `CHECK-001` at that name, in the build's own words. The build stops there, and
+  the check said "no findings".
 - The advice on style sheets says what an `@apply` needs in an entry with
   `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
 - For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
