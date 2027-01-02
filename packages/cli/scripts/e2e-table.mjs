@@ -418,6 +418,8 @@ const ADD_DIFF = [
 const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude', '.cursor', '.agents', '.github/skills'];
 /** The 3.2.8 block's first line (templates/agents-block.md). */
 const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.8 -->';
+/** The line that starts a new app, with this CLI (BB-319). */
+const NEW_APP = `npx -y @getforma/cli@${/cli=(\S+)/.exec(BLOCK_BEGIN)[1]} new <name> --template minimal`;
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
 const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full';
 /** The MCP door is on (D56): what forma agents and forma new write for claude, and its launch line there (D39). */
@@ -893,7 +895,7 @@ main.push(
     expect: {
       exit: 3,
       codes: ['CLI-003'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': 'cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: npx -y @getforma/create-app@3.2.0 <name> --template minimal' } },
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${NEW_APP}` } },
       forbid: ['npm ci'],
     },
   },

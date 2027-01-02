@@ -84,7 +84,13 @@ describe('BB-171: verify with a node that has no npm beside it', () => {
 
   // npx ships with npm, so its line can run only once there is an npm.
   it('none found: install npm, then a line that runs where it is printed and names the level typed', async () => {
+    // Apps that have the CLI: the line runs that one (BB-314).
+    const withCli = (app: string, npmDir = app) => {
+      write(path.join(npmDir, 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'), '');
+      return app;
+    };
     const root = stackApp('');
+    withCli(root, path.join(root, 'admin'));
     write(path.join(root, 'src', 'x', 'mod.rs'), '');
     const npm = 'Install the npm that ships with Node.js, or put the one you have on PATH';
     const npx = (level: string) => `npx --offline --no-install @getforma/cli verify ${level}`;
@@ -98,6 +104,6 @@ describe('BB-171: verify with a node that has no npm beside it', () => {
       expect([err.code, ...err.next]).toEqual(['CLI-003', npm, next]);
       expect(err.message).toContain('PATH');
     }
-    expect((await refusal(tsOnlyApp(''), 'full')).next).toEqual([npm, npx('full')]);
+    expect((await refusal(withCli(tsOnlyApp('')), 'full')).next).toEqual([npm, npx('full')]);
   }, 60_000);
 });

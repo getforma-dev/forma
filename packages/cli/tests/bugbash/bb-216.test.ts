@@ -13,8 +13,8 @@ import { tempDir, write } from '../fixtures.js';
 import { CLI } from './r3-verify-app.js';
 
 const PAGE = "import { mount } from '@getforma/core';\n// throw: BUILD-611 3 7 the core mount import must be called directly\n";
-const NEXT = 'npm install --save-dev --save-exact @babel/traverse@7.29.15';
-const SCOPED = 'npm pkg set "overrides.@getforma/compiler.@babel/traverse=7.29.15" && npm install';
+const NEXT = 'cd admin && npm install --save-dev --save-exact @babel/traverse@7.29.15';
+const SCOPED = 'cd admin && npm pkg set "overrides.@getforma/compiler.@babel/traverse=7.29.15" && npm install';
 
 /** check's next lines for a stack app whose compiler nests @babel/traverse 7.29.18, and whose admin/package.json declares it under `field`. */
 async function nextOf(field?: 'dependencies' | 'devDependencies'): Promise<string[]> {
