@@ -33,7 +33,8 @@ const COMMAND = 'node scripts/agent-ui-codegen/index.mjs';
  * and `tables` the check tables: each table holds what its roots reach, so a
  * page loads only the tables it imports. A table that `extends` another starts
  * with that table's rows. Rust has no such budget and gets one table for all
- * of `roots`.
+ * of `roots`. `apart` names roots that only choose among the others, and the second
+ * table that holds their rows: a page checks each of the others by its own row.
  */
 export const SOURCES = [
   {
@@ -90,11 +91,11 @@ export function generate(root = REPOSITORY) {
     const model = readSource(source, root);
 
     for (const { file, ...options } of source.types) files.set(`${source.typescript}/${file}`, emitTypes(model, header, options));
-    for (const { file, constant, roots, holds = standard, extends: base, functions, id } of source.tables) {
+    for (const { file, constant, roots, holds = standard, extends: base, functions, id, apart } of source.tables) {
       const extended = source.tables.find(table => table.file === base);
-      const table = buildChecks(model, roots, { extend: extended?.roots, marks: source.marks });
+      const table = buildChecks(model, roots, { extend: extended?.roots, marks: source.marks, apart: apart?.roots });
       files.set(`${source.typescript}/${file}`, emitSchema(table, {
-        header, holds, constant, checkModule: '../../../shared/check.js',
+        header, holds, constant, apart, checkModule: '../../../shared/check.js',
         extend: extended && { constant: extended.constant, module: `./${base.replace(/\.ts$/, '.js')}` },
         functions: functions && { constant: functions, module: './types.js', entries: functionsOf(model) },
         id: id && tableId(table.nodes),

@@ -30,7 +30,7 @@ export interface CheckNode {
 type Slot = CheckNode & { alias?: number };
 
 export interface Marks { readonly roles: Readonly<Record<string, Role>>; readonly bound: string; readonly role: Role }
-export interface CheckTable { readonly base: number; readonly named: ReadonlySet<string>; readonly nodes: readonly CheckNode[]; readonly definitions: ReadonlyMap<string, number> }
+export interface CheckTable { readonly base: number; readonly named: ReadonlySet<string>; readonly nodes: readonly CheckNode[]; readonly definitions: ReadonlyMap<string, number>; readonly apart?: number }
 
 const CHILDREN = ['items', 'rest', 'otherwise'] as const;
 
@@ -60,12 +60,16 @@ export const tableId = (nodes: readonly CheckNode[]): string => createHash('sha2
  * table's nodes, so a file can add its own to them. `base` counts those, and `named` holds
  * the definitions that table already names.
  *
+ * The roots named in `apart` come last, and `apart` of the result counts them. No row names a
+ * root that only chooses among the others, so a file can leave those rows to a second table,
+ * which a page that checks each of the others by its own row does not carry.
+ *
  * `marks` puts a role on nodes, for a reader that walks a component's settings:
  * `{ roles: { [definition]: role }, bound: definition, role }`, where a union
  * with the `bound` definition as a member gets the second. A text that is an
  * address is marked with what it is used for, wherever it stands.
  */
-export function buildChecks(model: Model, roots: readonly string[], { extend = [], marks }: { readonly extend?: readonly string[] | undefined; readonly marks?: Marks | undefined } = {}): CheckTable {
+export function buildChecks(model: Model, roots: readonly string[], { extend = [], marks, apart = [] }: { readonly extend?: readonly string[] | undefined; readonly marks?: Marks | undefined; readonly apart?: readonly string[] | undefined } = {}): CheckTable {
   const nodes: Slot[] = [];
   const slots = new Map<string, number>();
   /** Every place below was given out by `add`, so there is a node at it. */
@@ -208,7 +212,11 @@ export function buildChecks(model: Model, roots: readonly string[], { extend = [
     return [...uses].sort(([, a], [, b]) => b - a).map(([node]) => node);
   };
   const base = reached(extend, []);
-  const sorted = [...base, ...reached(roots, base)];
+  const own = reached(roots, base);
+  const last = new Set(apart.map(root => sameAs(ofDefinition(root))));
+  const ending = own.filter(node => last.has(node));
+  if (ending.length !== last.size || own.some(node => children(nodeAt(node)).some(child => last.has(sameAs(child))))) throw new Error('a root that stands apart is not one of this table, or a row names it');
+  const sorted = [...base, ...own.filter(node => !last.has(node)), ...ending];
   const number = new Map(sorted.map((node, at) => [node, at]));
   const placeOf = (index: number): number => {
     const at = number.get(sameAs(index));
@@ -217,6 +225,7 @@ export function buildChecks(model: Model, roots: readonly string[], { extend = [
   };
   return {
     base: base.length,
+    apart: last.size,
     named,
     nodes: sorted.map(node => withChildren(nodeAt(node), placeOf)),
     definitions: new Map([...slots].filter(([, slot]) => number.has(sameAs(slot))).map(([name, slot]) => [name, placeOf(slot)])),

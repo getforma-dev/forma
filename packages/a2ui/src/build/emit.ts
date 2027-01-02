@@ -61,7 +61,7 @@ export interface PageLayout {
   readonly types: string;
   readonly views: string;
   readonly document: string;
-  /** The catalog's rows, written into the page. A string names a module that has them already, as `A2UI_BASIC_SCHEMA`. */
+  /** The catalog's rows, written into the page. A string names a module that has them already, as `A2UI_BASIC_MEMBERS`. */
   readonly rows: { readonly id: string; readonly table: CheckTable } | string;
 }
 
@@ -98,14 +98,14 @@ export function emitPage({ id, components }: ReadCatalog, { header, runtime, typ
   const names = [...(drawn.length > 0 ? ['componentParts'] : []), ...(own ? ['createCatalog', 'extendSchema'] : [])];
   const imports = [
     names.length > 0 ? `import { ${names.join(', ')}, type CatalogParts } from '${runtime}';\n` : `import type { CatalogParts } from '${runtime}';\n`,
-    own ? '' : `import { A2UI_BASIC_SCHEMA, ${components.map(({ name }) => placeName(`${name}Component`)).join(', ')} } from '${rows}';\n`,
+    own ? '' : `import { A2UI_BASIC_MEMBERS, ${components.map(({ name }) => placeName(`${name}Component`)).join(', ')} } from '${rows}';\n`,
     drawn.length > 0 ? `import type { ${drawn.map(({ name }) => `${name}Props`).join(', ')} } from '${types}';\n` : '',
     ...withView.map(({ name, exports, browserOnly }) => {
       const more = browserOnly ? [] : [...(exports.on ? [`on as ${local(name, 'on')}`] : []), ...(exports.derive ? [`derive as ${local(name, 'derive')}`] : [])];
       return `import { ${[name, ...more].join(', ')} } from '${views}/${name}.js';\n`;
     }),
   ];
-  const schema = own ? `/* @__PURE__ */ extendSchema(${literal(rows.id)}, [\n${tableRows(rows.table).map(row => `    ${row}`).join('')}  ])` : 'A2UI_BASIC_SCHEMA';
+  const schema = own ? `/* @__PURE__ */ extendSchema(${literal(rows.id)}, [\n${tableRows(rows.table).map(row => `    ${row}`).join('')}  ])` : 'A2UI_BASIC_MEMBERS';
   return `${header}
 ${imports.join('')}
 export const parts: CatalogParts = {

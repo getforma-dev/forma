@@ -131,13 +131,15 @@ function node(source: CheckNode, inUnion: boolean): string {
  * The other table is written without knowing this one, so an object in it says its type only if a union there needs that.
  * Where a union here is the first to choose such a row by JSON type, it gets a row of its own that says it, after all others.
  */
-export function tableRows({ nodes, definitions, base }: CheckTable): string[] {
+export function tableRows({ nodes, definitions, base, apart = 0 }: CheckTable): string[] {
   const namesAt = new Map<number, string[]>();
   for (const [name, at] of definitions) namesAt.set(at, [...(namesAt.get(at) ?? []), name]);
   const members = (sources: readonly CheckNode[]): Set<number> => new Set(sources.flatMap(source => (source.variants ?? []).filter(variant => typeof variant === 'number')));
   const before = members(nodes.slice(0, base));
   const added = nodes.slice(base);
   const untyped = [...members(added)].filter(at => at < base && !before.has(at) && !node(nodes[at] ?? {}, false).startsWith('{ t:'));
+  // Such a row would stand after those that are apart, and the table before them would not hold it.
+  if (apart > 0 && untyped.length > 0) throw new Error('a table with rows apart has a union that is the first to choose a row of the other table by JSON type');
   const again = new Map(untyped.map((at, index) => [at, nodes.length + index]));
   const inUnion = new Set([...members(added), ...again.values()]);
   return [...added, ...untyped.map(at => nodes[at] ?? {})].map((source, index) => {
@@ -152,6 +154,8 @@ export interface SchemaOptions {
   readonly extend?: { readonly constant: string; readonly module: string } | undefined;
   readonly functions?: { readonly constant: string; readonly module: string; readonly entries: readonly { readonly key: string; readonly name: string; readonly returns: string; readonly gesture: boolean }[] } | undefined;
   readonly id?: string | undefined;
+  /** The second table, for the rows that `buildChecks` was told to keep apart: its name, what it holds, and a name for those rows by themselves. */
+  readonly apart?: { readonly constant: string; readonly holds: string; readonly rows: string } | undefined;
 }
 
 /**
@@ -164,12 +168,26 @@ export interface SchemaOptions {
  * `module` has the type of `returns`.
  *
  * `id` is written as `<constant>_ID`: a catalog that was generated apart from this table names the rows it starts with.
+ *
+ * `apart`, `{ constant, holds, rows }`, writes the last rows of the table, as many as `table.apart` says, as a second
+ * table that starts with the first. A page that names only the first does not carry them. They stand first in the file,
+ * under the name `rows`: each of them names every row that it chooses among, so they are what a reader looks for first.
  */
-export function emitSchema(table: CheckTable, { header, constant, holds, checkModule, extend, functions, id }: SchemaOptions): string {
-  const { definitions, base, named } = table;
-  const places = [...definitions].filter(([name]) => !named.has(name)).map(([name, at]) => `export const ${placeName(name)}: Place<'${constant}'> = ${at};\n`);
+export function emitSchema(table: CheckTable, { header, constant, holds, checkModule, extend, functions, id, apart }: SchemaOptions): string {
+  const { definitions, base, named, nodes } = table;
+  const whole = apart === undefined ? nodes.length : nodes.length - (table.apart ?? 0);
+  const places = [...definitions].filter(([name]) => !named.has(name)).map(([name, at]) => `export const ${placeName(name)}: Place<'${at < whole ? constant : apart?.constant}'> = ${at};\n`);
   // An array spread counts as a side effect, so a bundler would keep a table nobody uses. A call marked pure is dropped.
   const [type, open, close] = extend === undefined ? [`'${constant}'`, '[', ']'] : [`'${extend.constant}' | '${constant}'`, `/* @__PURE__ */ ${extend.constant}.concat([`, '])'];
+  const rows = tableRows(table).map(row => `  ${row}`);
+  const [first, second] = apart === undefined ? ['', ''] : [`
+/** The last ${nodes.length - whole} rows of ${apart.constant}. They stand first here, because each names all that it chooses among. */
+const ${apart.rows}: Schema = [
+${rows.slice(whole - base).join('')}];
+`, `
+/** ${apart.holds} The first ${whole} rows are ${constant}. */
+export const ${apart.constant}: Schema<${type} | '${apart.constant}'> = /* @__PURE__ */ ${constant}.concat(${apart.rows});
+`];
   const facts = functions === undefined ? '' : `
 /**
  * Each function of the catalog: the place of its call, what it returns, and 1 when it runs only on a user's gesture.
@@ -180,12 +198,12 @@ ${functions.entries.map(({ key: called, name, returns, gesture }) => `  ${key(ca
 `;
   return `${header}
 import type { Place, Schema } from '${checkModule}';
-${extend === undefined ? '' : `import { ${extend.constant} } from '${extend.module}';\n`}${functions === undefined ? '' : `import type { FunctionDefinition } from '${functions.module}';\n`}
+${extend === undefined ? '' : `import { ${extend.constant} } from '${extend.module}';\n`}${functions === undefined ? '' : `import type { FunctionDefinition } from '${functions.module}';\n`}${first}
 /** ${holds} as a table of check nodes. The comment on a row is its place and the definitions it stands for.${extend === undefined ? '' : ` The first ${base} rows are ${extend.constant}.`} */
 export const ${constant}: Schema<${type}> = ${open}
-${tableRows(table).map(row => `  ${row}`).join('')}${close};
-
-// The place of each definition in ${constant}, under its name in capitals.
+${rows.slice(0, whole - base).join('')}${close};
+${second}
+// The place of each definition in ${apart?.constant ?? constant}, under its name in capitals.
 ${places.join('')}${id === undefined ? '' : `
 /** Names the rows of ${constant}. A catalog that was generated over other rows does not fit them. */
 export const ${constant}_ID = ${literal(id)};

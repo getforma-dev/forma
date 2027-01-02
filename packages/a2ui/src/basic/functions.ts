@@ -7,7 +7,7 @@ import { LATE } from '../engine/dynamic.js';
 import { A2uiError } from '../engine/errors.js';
 import { parseTemplate } from '../engine/expression.js';
 import { MAX_EXPRESSION_PARTS, MAX_REGEX_PATTERN, MAX_REGEX_VALUE } from '../engine/limits.js';
-import { A2UI_BASIC_SCHEMA, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
+import { A2UI_BASIC_MEMBERS, BASIC_FUNCTIONS } from '../generated/basic-schema.js';
 import type { ValidationResult } from '../generated/types.js';
 import { wordsFor } from '../renderer/messages.js';
 
@@ -166,4 +166,4 @@ const EXECUTE: Readonly<Record<string, Execute>> = {
 
 /** What each function takes and returns, and which one needs a gesture, is the standard's own catalog. */
 export const functions: Readonly<Record<string, FunctionEntry>> = Object.fromEntries(Object.entries(BASIC_FUNCTIONS).map(([name, [at, returnType, gesture]]) =>
-  [name, { returnType, table: { schema: A2UI_BASIC_SCHEMA, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }), ...(LOAD[name] && { load: LOAD[name] }) }]));
+  [name, { returnType, table: { schema: A2UI_BASIC_MEMBERS, at }, requiresUserActivation: gesture === 1, ...(EXECUTE[name] && { execute: EXECUTE[name] }), ...(LOAD[name] && { load: LOAD[name] }) }]));
