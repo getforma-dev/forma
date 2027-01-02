@@ -13,8 +13,9 @@ export const createShow = () => {}; export const createList = () => {};
 export const __islandRegistration = (component, metadata) => { component.metadata = metadata; return component; };
 export const __adoptionChild = () => {}; export const __adoptionConditional = () => {}; export const __adoptionSignal = () => {}; export const __adoptionWritable = () => {};`;
 
-export function application() {
-  const root = mkdtempSync(join(tmpdir(), 'forma-page-css-')); roots.push(root);
+/** `folder` is where its own folder is made. */
+export function application(folder = tmpdir()) {
+  const root = mkdtempSync(join(folder, 'forma-page-css-')); roots.push(root);
   const at = (file: string): string => join(root, file);
   const write = (file: string, text: string): string => { mkdirSync(dirname(at(file)), { recursive: true }); writeFileSync(at(file), text); return at(file); };
   write('package.json', '{"type":"module"}');

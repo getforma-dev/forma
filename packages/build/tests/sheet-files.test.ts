@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import * as esbuild from 'esbuild';
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { application, from } from './helpers/application';
 import { buildInChild } from './helpers/child-build';
@@ -341,6 +342,8 @@ ${'/*#'} sourceMappingURL=main.css.map */
       ({ manifest, warnings }) => ({ text: sheet(manifest), said: warnings.filter(each => each.startsWith('cssEntries')).join('\n') }),
       (error: Error) => ({ text: error.message, said: '' }));
   };
+  /** Plug'n'Play knows a sheet by its path, and a folder for temporary files can be a link or have a short name. */
+  const REAL = realpathSync.native(tmpdir());
   /** `folder` has the place of each package, and `links` is the folder from which `map` finds the others, where it is another. */
   function lay(app: Application, folder: (name: string) => string, links: string | undefined, link?: [name: string, folder: string]): void {
     const linked = (at: string, to: string): void => { if (existsSync(app.at(at))) return; mkdirSync(dirname(app.at(at)), { recursive: true }); symlinkSync(app.at(to), app.at(at), 'junction'); };
@@ -366,7 +369,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
     inMap(app, 'map.css', `${line}\n.map { color: blue; }\n`);
     app.write('src/pin.png', 'pin');
     const ofPage = (await built(app, page(app, "import 'map/map.css';\n"))).text;
-    const ofEntries = await built(app, entries(app, realpathSync.native(app.write('src/main.css', '@import "map/map.css";\n.pin { background: url(pin.png); }\n'))));
+    const ofEntries = await built(app, entries(app, app.write('src/main.css', '@import "map/map.css";\n.pin { background: url(pin.png); }\n')));
     return { page: ofPage, entries: ofEntries.text, said: ofEntries.said };
   };
   const composed = async (app: Application, address: string): Promise<string> => {
@@ -376,7 +379,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
 
   it.each(Object.entries(LAYOUTS))('come from an installed package by its name, with a scope and without, and by the path to it, as %s lays packages out', async (_, { beside, install }) => {
     for (const [name, rule] of [['other', 'other'], ['@scope/other', 'scopeother']] as const) {
-      const app = application();
+      const app = application(REAL);
       install(app);
       const picture = `url(/_assets/${hashed('other.png', name)})`;
       for (const address of [name, `${name}/other.css`, ...(beside ? [`../${name}/other.css`] : [])]) {
@@ -390,7 +393,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
   }, 60_000);
 
   it.each(Object.entries(LAYOUTS))('come from a package of the workspace that the application links, inside its folder or outside, as %s lays packages out', async (layout, { beside, install }) => {
-    const app = application();
+    const app = application(REAL);
     app.write('packages/tokens/package.json', '{"name":"@acme/tokens","version":"1.0.0","main":"tokens.css"}');
     app.write('packages/tokens/tokens.css', '@import "../../src/more.css";\n.tokens { background: url(./tokens.png); }\n');
     app.write('packages/tokens/tokens.png', 'tokens');
@@ -416,7 +419,7 @@ ${'/*#'} sourceMappingURL=main.css.map */
   }, 60_000);
 
   it.each(Object.entries(LAYOUTS))("are never the application's own, by whatever name it is linked, as %s lays packages out", async (_, { beside, install }) => {
-    const app = application();
+    const app = application(REAL);
     app.write('src/private.css', '.private { color: red; }\n');
     app.write('src/private.module.css', '.its { --of: private; }\n');
     app.write('src/private.png', 'private');
