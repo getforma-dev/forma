@@ -772,6 +772,58 @@ test('whoever loads the page again in the middle of an answer in words reads onc
   }
 });
 
+test('an answer that broke off is told to the page that shows it: not to a tab without it, and after the question where one is open', async () => {
+  const NOT_DONE = 'An earlier answer was not finished. Ask again if you still need it.';
+  const stepped = await startServer(SERVED, { stepped: true, beside: true });
+  try {
+    const person = await visitor({ at: stepped });
+    const answer = tab => tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
+    const half = async tab => {
+      await tab.page.waitForSelector('form button:enabled');
+      await tab.enter('how many');
+      await tab.page.waitForFunction(() => /There are/.test(document.querySelector('#said').textContent));
+      await tab.page.close();
+    };
+    const talk = tab => tab.page.locator('#said li').count();
+    /** Acts until the server has seen that the other tab is gone. A run takes two steps, and a request that is refused none. */
+    const settles = async (tab, act) => {
+      let isTaken = false;
+      for (let tries = 0; !isTaken; tries += 1) {
+        assert(tries < 50, 'the run does not end');
+        await tab.settled(async () => {
+          const came = answer(tab);
+          await act();
+          isTaken = (await came).status() === 200;
+          if (isTaken) stepped.step(2);
+        });
+      }
+    };
+    // Both tabs are there before the first words, so the second one has nothing of them, and its press goes well.
+    const [first, second] = [await person.open(), await person.open()];
+    await half(first);
+    await settles(second, () => second.page.locator('[data-a2ui-id="keep"]').click());
+    assert.deepEqual([await second.notice(), await talk(second)], ['', 0]);
+    const third = await person.open();
+    assert.deepEqual([await third.notice(), await talk(third)], [NOT_DONE, 2]);
+
+    // The next one breaks off while a tab is open that has the talk, and the run that names it asks something.
+    const fourth = await person.open();
+    await half(fourth);
+    await settles(third, () => third.enter('clear the list'));
+    const no = third.page.getByRole('button', { name: 'Decline' });
+    await no.waitFor();
+    assert.equal(await third.notice(), '');
+    // A question takes no press for half a second after it came.
+    await new Promise(resolve => setTimeout(resolve, 700));
+    await settles(third, () => no.click());
+    assert.equal(await third.notice(), NOT_DONE);
+    assert.deepEqual(person.problems.filter(text => !/409/.test(text)), []);
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
 /**
  * Writes down what comes into the lines of the page that can be read out, from now on and in each document after this
  * one: which document, which element, its role by then, and the words. The browser keeps it for the tab, so that what
@@ -862,6 +914,9 @@ test('a page that opens without a network gets the button that loads it again wh
   });
   const BEHIND = 'This may not be everything. Load the page again to see all of it.';
   assert.deepEqual([await second.notice(), await second.page.locator('#notice button').count()], [BEHIND, 0]);
+  // What the person presses meanwhile is told first. It changes nothing of what the page lacks.
+  await second.add('Bread');
+  assert.equal(await second.notice(), 'There is no network connection. What you typed is still here.');
   isThere = true;
   await reach();
   const button = second.page.locator('#notice').getByRole('button', { name: 'Load the page again' });

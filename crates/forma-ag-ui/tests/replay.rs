@@ -777,8 +777,13 @@ async fn what_the_agent_said_in_a_run_that_never_ended_is_named_to_the_next_ones
     let half = |id: &str| text(id, "Half a sent").into_iter().take(2);
     let failed = json!({"end": "failed"});
     let asks = json!([{"id": "delete", "reason": "approval"}]);
+    let calls = [
+        json!({"type": "TOOL_CALL_START", "toolCallId": "c0", "toolCallName": "look", "parentMessageId": "a0"}),
+        json!({"type": "TOOL_CALL_ARGS", "toolCallId": "c0", "delta": "{}"}),
+        json!({"type": "TOOL_CALL_END", "toolCallId": "c0"}),
+    ];
     // What each run does, and what the next one is told.
-    let runs: [(Value, &[&str]); 8] = [
+    let runs: [(Value, &[&str]); 9] = [
         (list(text("a1", "All of it.")), &[]),
         // The run did not end, so nobody knows that its first message is all that it had to say.
         (
@@ -795,6 +800,11 @@ async fn what_the_agent_said_in_a_run_that_never_ended_is_named_to_the_next_ones
         (list([cut()]), &["a2", "a3", "a4"]),
         (list(text("a5", "All of it.")), &[]),
         (list([cut()]), &[]),
+        // An empty text with a call of a tool is a message of the thread, and nothing that the agent had said.
+        (
+            list(text("a0", "").into_iter().chain(calls).chain([cut()])),
+            &[],
+        ),
         // One that failed did not come to its end either.
         (list(half("a6").chain([failed])), &["a6"]),
         // And a run that asks has ended.
@@ -813,6 +823,24 @@ async fn what_the_agent_said_in_a_run_that_never_ended_is_named_to_the_next_ones
     let answer = with(ask("t", ""), json!({"messages": [], "resume": no}));
     server.run("ada", &answer).await;
     assert!(server.last_input().unfinished().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_knows_which_messages_its_page_has() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let (server, tell) = scripted(endpoint(&store));
+    let has = || ["q1", "a1", "q2"].map(|id| server.last_input().page_has(id));
+    tell(list(text("a1", "One.")));
+    server.run("ada", &sends(list([user("q1", "one")]))).await;
+    assert_eq!(has(), [true, false, false]);
+    // A page that opened before there was anything is not sent what another one said.
+    let events = server.run("ada", &sends(list([user("q2", "two")]))).await;
+    assert!(!types(&events).contains(&"MESSAGES_SNAPSHOT"));
+    assert_eq!(has(), [false, false, true]);
+    // One that lacks a part of what it began is, in this response.
+    let events = server.run("ada", &sends(list([user("q1", "one")]))).await;
+    assert_eq!(restated(&events), ["q1", "a1", "q2"]);
+    assert_eq!(has(), [true, true, true]);
 }
 
 #[tokio::test]

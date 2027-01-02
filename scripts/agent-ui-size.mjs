@@ -29,7 +29,7 @@ export const DEVELOPMENT_ENTRIES = Object.freeze(['./testing', './inspector', '.
  * Page entries that most pages do not have, with what each may add to the page that has everything else, gzip. They are
  * no part of the total, so that the ceiling says what it costs to draw what an agent sends.
  */
-export const ADDED_ENTRIES = Object.freeze({ '@getforma/a2ui/approvals': 5_000, '@getforma/a2ui/adopt': 2_100, '@getforma/a2ui/conversation': 4_900, '@getforma/a2ui-data': 3_500 });
+export const ADDED_ENTRIES = Object.freeze({ '@getforma/a2ui/approvals': 5_000, '@getforma/a2ui/adopt': 2_100, '@getforma/a2ui/conversation': 4_960, '@getforma/a2ui-data': 3_500 });
 /**
  * Functions of such an entry that are not in its allowance, because a page that does not name them carries nothing of
  * them. Each has a line of its own, which the size test of the package holds.

@@ -622,8 +622,10 @@ export async function openThread(run: (asks: BridgeRequest) => Promise<RunResult
   loaded again during one, and as long as the agent takes when another tab has it. A run of another tab can take a
   minute with a slow model, so show that the page waits. When it ends with another failure, say so, and offer to load
   the page again.
-- `store.outcome()?.type` is `cancelled` after the request for the thread if the last run was cut. What the agent had
-  said so far stands there, perhaps in the middle of a sentence, so tell the person that the rest is missing.
+- If the last run was cut, what the agent had said so far stands there, perhaps in the middle of a sentence, so tell
+  the person that the rest is missing. Ask for it in `run`, right behind `client.run`:
+  `if (asks.replay && client.store.outcome()?.type === 'cancelled')`. Not behind `openThread` or `recover`: both ask
+  for the screen next, and the outcome is then that of the screen.
 - After a lost connection, do this before you let the person repeat something that changes data. The run may have
   been finished, and only its answer got lost.
 - A page that has part of a conversation gets the rest without asking, at the head of its next run. Without

@@ -258,7 +258,7 @@ export function conversation(options: ConversationOptions): Conversation {
    */
   let lastRun: string | null | undefined;
   let hasStarted = false;
-  /** What an earlier run never finished: the surfaces that a run of this request took away, and the messages that stand there, whose ids are of no surface. The server says it once. */
+  /** What an earlier run never finished: the surfaces that were taken away, and the messages that stand there, whose ids are of no surface. The server says it once, so it is kept until an answer came to its end and nothing else is to be told. */
   let halves: unknown[] = [];
   /**
    * There once the page is about to go, and settled when it is back out of the browser's memory, or has stayed. An answer
@@ -273,6 +273,8 @@ export function conversation(options: ConversationOptions): Conversation {
   const once = async (asks: BridgeRequest = {}, more: Partial<RunRequest> = {}): Promise<Outcome> => {
     // What was entered goes with the request. One for the thread or the screen carries nothing of the person's, so there it waits.
     const carried = new Map(asks.replay || asks.paint ? [] : entered);
+    /** What the person entered after it went out. */
+    const since = () => [...entered].filter(([id, enter]) => carried.get(id) !== enter);
     const runId = crypto.randomUUID();
     let refused: string | undefined;
     isAsked = false;
@@ -296,11 +298,12 @@ export function conversation(options: ConversationOptions): Conversation {
           if (event.name === NOT_FINISHED && lastRun !== null) halves = halves.concat(value?.surfaces ?? [], value?.messages ?? []);
         }
         // An activity and the messages draw. What the person entered since stands in place of the agent's value at once,
-        // and a mark that comes back with it is not read out again.
-        processor[HELD][1](/^[AM]/.test(event.type));
+        // and a mark that comes back with it is not read out again. Every field on the page hears the switch, so it is
+        // turned only where there is something to put back.
+        processor[HELD][1](/^[AM]/.test(event.type) && since().length > 0);
         try {
           onEvent(event);
-          for (const [id, enter] of [...entered]) if (carried.get(id) !== enter) enter(true);
+          for (const [, enter] of since()) enter(true);
         } finally { processor[HELD][1](false); }
       },
     });
@@ -332,13 +335,13 @@ export function conversation(options: ConversationOptions): Conversation {
     return { kind, ...(why !== undefined && { code: why }), ...(http && { status: http }), result };
   };
 
-  /** Says that an earlier run left something unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write a surface in the run after. */
+  /** Says that an earlier run left something unfinished, where nothing else is to be told and it is still not there: the agent may call a tool of the page first, and write a surface in the run after. After a question, a refusal or a failure the next answer says it. */
   const whole = (outcome: Outcome): Outcome =>
-    (outcome.kind === 'done' && selectInterrupts(store).length === 0 && halves.some(id => !processor.surface(String(id))) ? { ...outcome, code: 'NOT_FINISHED' } : outcome);
+    // In this order: they are kept until it is said, or is not true any more.
+    (outcome.kind === 'done' && selectInterrupts(store).length === 0 && halves.splice(0).some(id => !processor.surface(String(id))) ? { ...outcome, code: 'NOT_FINISHED' } : outcome);
 
   /** A request, and then the page's tools for as long as the agent calls them. The door is held all the while, also while a person is asked for consent. */
   const request = async (asks?: BridgeRequest, more?: Partial<RunRequest>): Promise<Outcome> => {
-    halves = [];
     let outcome = await once(asks, more);
     let round = 0;
     for (; tools && outcome.kind === 'done' && !isDisposed && selectInterrupts(store).length === 0 && await tools.run(store); round += 1) {
