@@ -64,11 +64,13 @@ mod press;
 #[cfg(feature = "agent")]
 pub(crate) mod reads;
 
+use std::collections::hash_map::RandomState;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
+use std::hash::BuildHasher;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use axum::extract::{FromRequestParts, Request, State};
 use axum::http::uri::Authority;
@@ -85,7 +87,7 @@ use ring::digest::{digest, SHA256};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::action::{ActionError, DecodedAction};
 use crate::agui::{allow_surfaces, is_too_large, Asks, PageRequest, PageSurfaces, ACTIVITY};
@@ -122,6 +124,41 @@ const NAME: &str = "forma.conversation.name";
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
 /// not yield, so it runs where such work may run, and a few at a time.
 const DRAWN_AT_ONCE: usize = 4;
+
+/// How long a page waits for its turn to be drawn. Then it leaves without its surfaces, and its script asks for them.
+const DRAWING_WAIT: Duration = Duration::from_secs(1);
+
+/// Who is drawn for, a few at a time and one person once: however many pages somebody loads, the others have their turn.
+struct Drawings {
+    all: Arc<Semaphore>,
+    /// One place for each owner, found by a hash that nobody outside can work out. Two owners share one now and then.
+    of_owner: Vec<Arc<Semaphore>>,
+    hasher: RandomState,
+}
+
+impl Drawings {
+    fn new() -> Self {
+        let places = (0..64).map(|_| Arc::new(Semaphore::new(1)));
+        Self {
+            all: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
+            of_owner: places.collect(),
+            hasher: RandomState::new(),
+        }
+    }
+
+    /// A turn for this owner, until both are dropped. `None` when none came in [`DRAWING_WAIT`].
+    async fn turn(&self, owner_key: &str) -> Option<[OwnedSemaphorePermit; 2]> {
+        let place = usize::try_from(self.hasher.hash_one(owner_key) % 64).ok()?;
+        let (own, all) = (self.of_owner.get(place)?.clone(), Arc::clone(&self.all));
+        let turn = async {
+            Some([
+                own.acquire_owned().await.ok()?,
+                all.acquire_owned().await.ok()?,
+            ])
+        };
+        tokio::time::timeout(DRAWING_WAIT, turn).await.ok()?
+    }
+}
 
 /// What only the application knows of a conversation. The two types and the three functions have no default, so
 /// nothing is decided for the application: an implementation without one of them does not compile.
@@ -237,6 +274,10 @@ impl fmt::Debug for Failure<'_> {
 /// `THREAD_NOT_YOURS`. A page stays open when somebody else signs in on the same browser, and what is pressed there
 /// would otherwise be done to the thread of the new person. Nothing is kept for it, so an id is the same after a
 /// restart, and a person has as many threads as the application has names: `"shopping"`, or `"list-42"`.
+///
+/// **An id is public.** It is in the page, in each request and in the log, and it gives nobody the thread. But it is a
+/// digest of the owner's key with no secret in it, so whoever has it can check a guess of the key. So the key is the id
+/// of an account, and never a session token: see [`Owner::owner_key`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadId(String);
 
@@ -1346,7 +1387,7 @@ pub struct Conversations<C: Conversation> {
     drawn_for: Arc<Page>,
     label_of: Option<fn(&str) -> Option<String>>,
     places: Arc<[&'static str]>,
-    drawing: Arc<Semaphore>,
+    drawing: Arc<Drawings>,
 }
 
 impl<C: Conversation> Clone for Conversations<C> {
@@ -1455,7 +1496,7 @@ impl<C: Conversation> Conversations<C> {
             }),
             label_of: options.label_of,
             places: setup.places.into(),
-            drawing: Arc::new(Semaphore::new(DRAWN_AT_ONCE)),
+            drawing: Arc::new(Drawings::new()),
         })
     }
 
@@ -1625,7 +1666,8 @@ impl<C: Conversation> Conversations<C> {
     /// The thread is made here, if it is new: the agent's route takes no thread that the server has not named. What
     /// the surfaces offer is saved with it before this returns, so a press on the page is taken.
     /// A page whose surfaces cannot be read, made, written or kept leaves without them and asks for them, and
-    /// [`Conversation::failed`] hears why. A drawing does not hold up other requests.
+    /// [`Conversation::failed`] hears why. A drawing does not hold up other requests. Four pages are drawn at the same
+    /// time, and one of each person. A page that has no turn within a second leaves without its surfaces too.
     pub async fn serve(&self, owner: &C::Owner, thread: &str, ctx: RenderCtx) -> RenderCtx {
         let thread_id = ThreadId::of(owner, thread);
         let drawn = self.drawn(owner, thread, thread_id.as_str()).await;
@@ -1759,7 +1801,7 @@ impl<C: Conversation> Conversations<C> {
             for (_, surface) in &screen.0 {
                 press::note_screen(&mut placed, surface, None);
             }
-            let Some((written, html)) = self.write(surfaces, screen, &say).await else {
+            let Some((written, html)) = self.write(&key, surfaces, screen, &say).await else {
                 break;
             };
             surfaces = written;
@@ -1799,6 +1841,7 @@ impl<C: Conversation> Conversations<C> {
     /// one of them cannot be written: the page then asks for all of them.
     async fn write(
         &self,
+        key: &str,
         mut surfaces: PageSurfaces,
         screen: Screen,
         say: &(dyn Fn(&'static str, &dyn fmt::Display) + Sync),
@@ -1816,9 +1859,14 @@ impl<C: Conversation> Conversations<C> {
         }
         let (views, page) = (Arc::clone(&self.views), Arc::clone(&self.drawn_for));
         let label_of = self.label_of;
-        let permit = Arc::clone(&self.drawing).acquire_owned().await.ok()?;
+        let Some(turn) = self.drawing.turn(key).await else {
+            let detail =
+                format!("no turn to draw in {DRAWING_WAIT:?}: too many pages are drawn at once");
+            say("NOT_DRAWN", &detail);
+            return None;
+        };
         let work = tokio::task::spawn_blocking(move || {
-            let _permit = permit;
+            let _turn = turn;
             let mut html = Vec::new();
             let mut page = Page::clone(&page);
             let label = page.label.clone();

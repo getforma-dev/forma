@@ -38,7 +38,7 @@ base64 = { version = "0.22", optional = true }
 # Only behind the `conversation` feature: the route that it gives, and the thread on which a surface is drawn for a
 # page. The crates and the versions that `forma-ag-ui` has behind its `axum` feature.
 axum = { version = "0.8", default-features = false, optional = true }
-tokio = { version = "1.37", default-features = false, features = ["rt", "sync"], optional = true }
+tokio = { version = "1.37", default-features = false, features = ["rt", "sync", "time"], optional = true }
 
 # docs.rs shows everything that a feature brings, as the README's table names it.
 [package.metadata.docs.rs]

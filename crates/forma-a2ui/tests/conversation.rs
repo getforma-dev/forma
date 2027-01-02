@@ -652,6 +652,24 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
         catalogs: &[&str],
         messages: Option<&str>,
     ) -> Result<Self, StartError> {
+        let options = Options {
+            // What else a page may send: the result of the one tool that it runs.
+            policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
+            messages,
+            ..Options::default()
+        };
+        Self::start_as(app, endpoint, places, origin, catalogs, options)
+    }
+
+    /// The same, with these options.
+    fn start_as(
+        app: C,
+        endpoint: RunEndpoint,
+        places: &[&'static str],
+        origin: &str,
+        catalogs: &[&str],
+        options: Options<'_>,
+    ) -> Result<Self, StartError> {
         let page = orders();
         let manifest = assets::asset::<Built>("manifest.json").expect("the manifest");
         // A catalog beside the one of the fixture has no component here, and so no view: the build lists it with none.
@@ -672,12 +690,7 @@ impl<C: Conversation<Owner = Visitor>> Server<C> {
             label: "Assistant",
             locale: "en",
             endpoint,
-            options: Options {
-                // What else a page may send: the result of the one tool that it runs.
-                policy: DefaultTrustPolicy::new().allow_page_tool(book(), |_| true),
-                messages,
-                ..Options::default()
-            },
+            options,
         };
         let talk = Conversations::new(app, setup)?;
         let catalog = Arc::clone(&talk.catalogs()[0]);
@@ -1055,6 +1068,21 @@ async fn a_sentence_from_before_a_question_is_not_said_again_with_the_answer_and
         said,
         [clear, "None", "None", clear, r#"Some("Milk")"#, fail, fail]
     );
+}
+
+#[tokio::test]
+async fn a_request_without_words_says_nothing_again_and_gets_the_screen() {
+    let server = shop();
+    let mut page = server.tab("ann", "list").await;
+    // The run failed, so the history ends with what she said.
+    say(&mut page, "fail").await;
+    let seen = || server.talk.app().seen.lock().unwrap().len();
+    assert_eq!(seen(), 1);
+    let mut none = page.saying("");
+    none.messages.clear();
+    let events = page.run(none).await.unwrap();
+    assert_eq!(seen(), 1);
+    assert!(run_error(&events).is_none() && page.surface_ids().any(|id| id == "orders"));
 }
 
 #[tokio::test]
@@ -2481,6 +2509,101 @@ async fn a_drawing_for_a_document_does_not_hold_up_what_else_the_server_does() {
         "something waited {waits:?} for drawings of {one:?}"
     );
     assert!(server.talk.app().log().is_empty());
+}
+
+/// Whether the label of a plan may be given: until then a drawing of one takes its time.
+static MAY_DRAW: AtomicBool = AtomicBool::new(false);
+/// How many plans have begun to be drawn.
+static BEGUN: AtomicUsize = AtomicUsize::new(0);
+
+async fn begun(plans: usize) {
+    while BEGUN.load(Ordering::Relaxed) < plans {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+fn label_when_told(id: &str) -> Option<String> {
+    if id == "plan" {
+        BEGUN.fetch_add(1, Ordering::Relaxed);
+    }
+    let begun = std::time::Instant::now();
+    // Not for ever: a runtime that ends waits for what it draws.
+    while id == "plan"
+        && !MAY_DRAW.load(Ordering::Relaxed)
+        && begun.elapsed() < Duration::from_secs(20)
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    None
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_waits_a_moment_for_its_drawing_and_for_no_other_page_of_one_person() {
+    // Everybody but ben has a plan on the page, which is drawn when the test says so.
+    let store = Arc::new(MemoryThreadStore::new());
+    let state = json!({ "state": { "items": ["Milk"], "notes": "a plan by hand" } });
+    let thread: Thread = serde_json::from_value(state).unwrap();
+    let crowd: Vec<String> = (0..12).map(|n| format!("visitor {n}")).collect();
+    for who in &crowd {
+        let id = ThreadId::of(&visitor(who), "week");
+        store.save(who, id.as_str(), None, &thread).await.unwrap();
+    }
+    let endpoint = RunEndpoint::new(store as Arc<dyn ThreadStore>);
+    let options = Options {
+        label_of: Some(label_when_told),
+        ..Options::default()
+    };
+    let server = Server::start_as(
+        Shop::default(),
+        endpoint,
+        &["orders"],
+        ORIGIN,
+        &[CATALOG],
+        options,
+    )
+    .expect("it starts");
+    let server = Arc::new(server);
+    let load = |who: &str, name: &'static str| {
+        let (server, who) = (Arc::clone(&server), who.to_owned());
+        tokio::spawn(async move { server.document(&who, name).await })
+    };
+    let (surface, more) = ("data-a2ui-surface=\"orders\"", " data-more>");
+    let limit = Duration::from_secs(10);
+
+    // One person loads twenty pages, and others have theirs meanwhile, whole. Two people may share a place, so of
+    // four others one or two may have to wait for her, and never all.
+    let many: Vec<_> = (0..20).map(|_| load(&crowd[0], "week")).collect();
+    begun(1).await;
+    let mut whole = 0;
+    for other in ["ben", "cleo", "dan", "eve"].map(|who| load(who, "list")) {
+        let html = tokio::time::timeout(limit, other).await;
+        let html = html.expect("a page in time").unwrap();
+        whole += usize::from(html.contains(surface));
+    }
+    assert!(whole > 0);
+    assert_eq!(BEGUN.load(Ordering::Relaxed), 1);
+
+    // As many people as there are turns, and more: a page leaves without its surfaces, and asks for them.
+    let crowded: Vec<_> = crowd[1..].iter().map(|who| load(who, "week")).collect();
+    begun(4).await;
+    let html = tokio::time::timeout(limit, load("ben", "list")).await;
+    let html = html.expect("a page in time").unwrap();
+    assert!(!html.contains(surface) && html.contains(more), "{html}");
+    let log = server.talk.app().log();
+    assert!(
+        log.iter()
+            .any(|line| line.starts_with("NOT_DRAWN") && line.contains("no turn to draw in 1s")),
+        "{log:?}"
+    );
+
+    // Those whose turn it was are drawn to their end, and then there is room again.
+    MAY_DRAW.store(true, Ordering::Relaxed);
+    let mut whole = 0;
+    for page in many.into_iter().chain(crowded) {
+        whole += usize::from(page.await.unwrap().contains(surface));
+    }
+    assert!(whole >= 4, "{whole}");
+    assert!(server.document("ben", "list").await.contains(surface));
 }
 
 #[tokio::test]
