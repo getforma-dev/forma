@@ -118,7 +118,7 @@ outside. The person then gets the question with **Approve** and **Decline**, and
 | The person has pressed a button | `Your answer is being sent.` |
 | The agent works on the answer | `Your answer was sent.` The form is gone |
 | The agent is done | Nothing: what came of it is on the page. If it asks once more, the next question stands there |
-| The server refused the request before any run, with a status from 400 to 499 | `Your answer was not taken.` The form is there again, with what was entered. Why, and what to do, is what `tellPerson` says beside it, such as that the person is signed out. After an answer that may have arrived, the sentence of the next row stays |
+| The server refused the request before any run, with a status from 400 to 499, or it was sent on to a sign-in (`REDIRECTED`) | `Your answer was not taken.` The form is there again, with what was entered. Why, and what to do, is what `tellPerson` says beside it, such as that the person is signed out. After an answer that may have arrived, the sentence of the next row stays |
 | Anything else went wrong: the network failed, the answer broke off, or the run failed | `It is not certain that your answer arrived. Look at the page before you send it again.` The form is there again, with what was entered. The agent may have done what the answer allows, so [the same answer a second time](#the-answer-in-the-next-run) does nothing twice. The sentence stays for as long as the question is open, also when the server refuses the next try: the first one may have arrived |
 | The time of every question is over | `The time to answer this is over.` |
 

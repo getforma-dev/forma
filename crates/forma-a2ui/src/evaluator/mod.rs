@@ -1041,7 +1041,7 @@ pub(crate) fn words(issue: &table::Issue) -> String {
 }
 
 /// Equal as JSON: `1` and `1.0` are one number.
-fn same(one: &Value, other: &Value) -> bool {
+pub(crate) fn same(one: &Value, other: &Value) -> bool {
     match (one, other) {
         (Value::Number(one), Value::Number(other)) if one.is_f64() || other.is_f64() => {
             one.as_f64() == other.as_f64()

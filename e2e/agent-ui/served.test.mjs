@@ -354,7 +354,9 @@ test('with two surfaces a press on one sends the other what changed of it or not
     await first.add('Salt');
     assert.deepEqual([first.brought(), await first.sees()], [both('change'), [['Milk', 'Tea', 'Eggs', 'Jam', 'Salt'], '5 to buy']]);
 
-    // The same for a page that is loaded again.
+    // The same for a page that is loaded again, where nothing stands in a field: its document has all of it.
+    await first.remark.fill('');
+    await first.keep();
     await first.page.reload();
     await first.ready();
     const all = ['Milk', 'Tea', 'Eggs', 'Jam', 'Salt', 'Rice'];
@@ -365,11 +367,11 @@ test('with two surfaces a press on one sends the other what changed of it or not
 
     // What was typed last into the surface that was used is there when the page is loaded again (FORMA-689). First it is
     // beside the press, and goes to the thread as above. Then it is changed and pressed on its own surface, whose screen
-    // leaves it as it is: the page is sent nothing, and the thread has it.
+    // leaves it as it is: the page is sent nothing, and the thread has it. Nobody has said a word on this thread, and the
+    // document has an empty field: it says that there is more, and the page asks.
     await first.remark.fill('Ada');
     await first.page.locator('[data-a2ui-id="draft"] input').fill('half a wo');
     await first.keep();
-    await first.say('Flour'); // once something was said, a page that opens asks for its thread
     await first.add('Yeast');
     await first.remark.fill('Bob');
     await first.keep();
@@ -378,7 +380,49 @@ test('with two surfaces a press on one sends the other what changed of it or not
     await first.ready();
     await first.page.waitForFunction(() => document.querySelector('[data-a2ui-id="remark"] input').value !== '');
     assert.deepEqual([await first.remark.inputValue(), await first.draft()], ['Bob', '']);
-    all.push('Flour', 'Yeast');
+    all.push('Yeast');
+    // The thread does not come, so the field is empty. The person presses all the same, and that takes nothing from them:
+    // the document had it empty, and nobody emptied it. What they type there is theirs as always.
+    const noThread = route => (route.request().postDataJSON().forwardedProps.forma.replay ? route.fulfill({ status: 502, body: 'Bad Gateway' }) : route.fallback());
+    for (const [typed, stands] of [[undefined, 'Bob'], ['Cleo', 'Cleo'], [undefined, 'Cleo']]) {
+      await first.page.route('**/agent', noThread);
+      await first.page.reload();
+      await first.ready();
+      await first.told('^This may not be everything');
+      assert.equal(await first.remark.inputValue(), '');
+      if (typed) await first.remark.fill(typed);
+      await first.keep();
+      assert.equal(await first.remark.inputValue(), stands);
+      await first.page.unroute('**/agent', noThread);
+    }
+    // And when its first run is cut after the list has come: the other surface is still the document's.
+    await first.page.route('**/agent', noThread);
+    await first.page.reload();
+    await first.ready();
+    await first.told('^This may not be everything');
+    const cutAfterPaint = async route => {
+      const response = await route.fetch();
+      const [start, list] = (await response.text()).split(/(?<=\n\n)(?=data: \{"type":"ACTIVITY_SNAPSHOT")/);
+      await route.fulfill({ response, body: start + list });
+    };
+    await first.page.route('**/agent', cutAfterPaint);
+    await first.add('Flour');
+    all.push('Flour');
+    await first.told('^The connection was lost');
+    assert.deepEqual([(await first.sees())[0], await first.remark.inputValue()], [all, '']);
+    await first.page.unroute('**/agent', cutAfterPaint);
+    await first.keep();
+    assert.equal(await first.remark.inputValue(), 'Cleo');
+    await first.page.unroute('**/agent', noThread);
+    person.problems.splice(0, person.problems.length, ...person.problems.filter(problem => !/502/.test(problem)));
+    // Once it is sent, an empty field is what the person left there.
+    await first.remark.fill('');
+    await first.keep();
+    await first.page.reload();
+    await first.ready();
+    assert.equal(await first.page.getAttribute('[data-forma-thread]', 'data-more'), null);
+    assert.equal(await first.remark.inputValue(), '');
+    await first.remark.fill('Bob');
     await first.keep();
 
     // The connection is lost when the list has come and the other surface has not.
@@ -627,7 +671,7 @@ test('a question that waits for an answer is there after a reload and in a secon
 
   await decide(tab, 'Approve');
   assert.deepEqual(await tab.rows(), []);
-  assert.equal(await question(tab).count(), 0);
+  assert.equal(await question(tab).textContent(), '');
   assert.equal(await tab.notice(), '');
   await tab.settled(() => tab.page.press('#words', 'Enter'));
   assert.deepEqual(await tab.rows(), ['Eggs']);
@@ -636,8 +680,13 @@ test('a question that waits for an answer is there after a reload and in a secon
 
   // A no leaves the list as it is.
   await tab.say('clear the list');
-  await decide(tab, 'Decline');
-  assert.equal(await question(tab).count(), 0);
+  // By the keyboard. The person is back in the field from which they asked, and not at the top of the page.
+  await tab.page.waitForTimeout(600);
+  await question(tab).getByRole('button', { name: 'Decline' }).focus();
+  await tab.settled(() => tab.page.keyboard.press('Enter'));
+  await tab.page.waitForFunction(() => document.querySelector('#question').textContent === '' && document.activeElement !== document.body);
+  assert.equal(await tab.page.evaluate(() => document.activeElement.id), 'words');
+  assert.equal(await question(tab).textContent(), '');
   assert.deepEqual(await tab.rows(), ['Eggs', 'Tea']);
   assert.deepEqual(person.problems, []);
   await person.context.close();
@@ -658,7 +707,7 @@ test('an approval that comes a second time, from a tab that still shows the ques
   assert.match(await question(first).textContent(), /^Clear the list\?/);
   await approve(first);
   assert.deepEqual(await first.rows(), ['Jam']);
-  assert.equal(await question(first).count(), 0, 'and it is not asked again');
+  assert.equal(await question(first).textContent(), '', 'and it is not asked again');
   await second.page.reload();
   await second.ready();
   assert.deepEqual(await second.rows(), ['Jam']);

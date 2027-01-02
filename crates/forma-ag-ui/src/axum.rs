@@ -39,8 +39,9 @@ use crate::Rejection;
 /// Who is asking. The application implements it for what its own sign-in
 /// extracts from a request, such as a session.
 ///
-/// Threads, limits and tool results are kept by this key. There is no default,
-/// and [`RunRequest`] does not compile without one. An application without
+/// Threads, limits and tool results are kept by this key. So one fixed key is one person to
+/// every limit, and a new owner for each visitor who sends no cookie is no limit at all: a proxy
+/// has to count those. There is no default, and [`RunRequest`] does not compile without one. An application without
 /// accounts gives each visitor an id of its own, as [`owner_key`](Self::owner_key) says, or one
 /// fixed key if all of them may read each other's threads.
 ///
@@ -1012,6 +1013,7 @@ impl<O> RunRequest<O> {
                 audit: input.audit.clone(),
                 state_is_servers: input.state_is_servers,
                 is_unsaved: false,
+                noted: None,
             };
             Ok(RunStream::spawn(move |page| {
                 // Now, and not when the work is first polled: if the page has left by then it

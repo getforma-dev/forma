@@ -283,7 +283,9 @@ Its view then has `props.error`: the sentence of the first rule that fails, or a
 In the first HTML `needs` is the same as `error` while `answer` holds nothing: no value, `""`, `false` or an empty
 list. 0 is a number. While it holds something, `needs` is empty until the script runs. Every rule counts that the
 server can work out, such as `required` or `email`. Your function has to give the same sentence for an empty field
-that nobody was in, as this one does. Otherwise the line changes when the page takes over.
+that nobody was in, as this one does for a text. For a list ask for its length, because an empty one counts as
+something in JavaScript: `({ picked, error }) => (picked?.length ? '' : error)`. Otherwise the line changes when the
+page takes over.
 
 ## A list in a view
 

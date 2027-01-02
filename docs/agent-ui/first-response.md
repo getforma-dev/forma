@@ -204,10 +204,10 @@ To the server these are one thing: a request for the page, answered with a docum
 
 | | What a person sees |
 |---|---|
-| A reload | The screen as the thread has it now. What they had typed into a field and not sent is not in it: the server never had it |
+| A reload | The screen as the thread has it now. What they had typed into a field and not sent is not in it: the server never had it. What they typed and sent comes a moment later, with the thread |
 | Back, and Forward | The same. The browser keeps no copy of the page, so it asks again, and shows what is true now and not what stood there before |
 | A second tab | The same screen. Both tabs are on one thread, and [a conversation](conversation.md#a-second-tab) says what a press in the older one does |
-| The thread has more than a screen | Words that were said, an open question, a screen that a model wrote: the place says so, and the script asks for the thread before anything else goes out |
+| The thread has more than a screen | Words that were said, something that was typed into a field and sent, an open question, a screen that a model wrote: the place says so, and the script asks for the thread before anything else goes out |
 | Scripts are off | The screen, to read. A button does nothing, and a field keeps what is typed to itself |
 | A search engine, or the preview of a link in a mail or a chat | What scripts off gives, for whoever your sign-in takes that reader to be. Behind a sign-in that is your sign-in page, and nothing of a screen |
 

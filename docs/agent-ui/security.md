@@ -66,7 +66,7 @@ test that proves it.
 | Reach the thread of somebody else | The id of a thread holds a digest over its owner, which the server works out again from the sign-in of whoever asks. Another person's id is refused with [`THREAD_NOT_YOURS`](troubleshooting.md#who-asks-and-from-where) |
 | Ask from another site | The agent's route takes a `POST` of JSON from your own origin. A request from elsewhere is refused with [`CROSS_SITE`](troubleshooting.md#who-asks-and-from-where) before its body is read, and no answer has a header that lets another site read it |
 | Press what was not offered | The server takes a press only for a name that it offered on that surface of that thread, with a context of the offered shape. Anything else is [`PRESS_REFUSED`](troubleshooting.md#what-the-page-says-of-a-request) |
-| Say that a person agreed | Nothing in an answer of an agent can mark a question as answered or a tool as allowed. An answer counts once, for the question that it was given to, and the server does what it kept with that question. Ask `answer.is_yes()` whether the person agreed, and not the status: a page that is not ours may send its no as an answer too |
+| Say that a person agreed | Nothing in an answer of an agent can mark a question as answered or a tool as allowed. An answer counts once, for the question that it was given to, and the server does what it kept with that question |
 | Put words into the mouth of the system | The history comes from your store. Of the messages of a request only what the person said now is taken, and what a person typed never becomes an instruction to a model |
 | Show a key or a path in an error | A page gets a code and a fixed sentence. The words of an error go to `failed`, and so to your log |
 | Make your server fetch an address | No crate fetches what a request or a model names: none of them has an HTTP client |
@@ -249,6 +249,10 @@ fn in_the_open(setup: Setup<'_>, ledger: Ledger) -> Setup<'_> {
 | Runs on one thread | 1, always |
 | The body of a request | 2 MiB |
 
+**Every limit counts by the key of the owner.** So one fixed key for all visitors is one person to every limit, and a
+few open answers refuse everybody else. A new owner for each visitor who sends no cookie is no limit at all: whoever
+sends none is somebody new each time. The proxy has to count those, by their address.
+
 A response counts as an open run until the page has read it to its end, also when the run is over, because until then
 the server holds it. So a page that reads has its place back at once. The limits count in the memory of one process.
 Behind several servers, limit at your proxy too, and let the ledger ask a counter that they share. The server does not
@@ -375,7 +379,7 @@ document.addEventListener('fullscreenchange', () => {
 |---|---|---|
 | A tool of the page with side effects | Runs only after the person said yes to that call, in a control of the page. Nothing that an agent sends can say yes | The control. It has to look like your application, and show what the tool gets |
 | The result of a tool | Taken once, for a call that the server made on that thread, if it passes your check | The check, and to treat the result as what a page sent |
-| A question | Shown as it was written, with buttons of the page. The server does what it kept with the question | To ask before what cannot be undone, and to read a payload as any input |
+| A question | Shown as it was written, with buttons of the page. The server does what it kept with the question | To ask before what cannot be undone, and to do it after `answer.is_yes()`, which says whether the person agreed. The status does not: a page that is not ours may send its no as an answer too. And to read a payload as any input |
 | The record | One line for each question, answer and tool, with no text of any | Where it goes, and for how long |
 
 [The guide on questions](questions.md) has each of them with its code.
@@ -396,7 +400,7 @@ Before somebody from outside signs in:
 - Your records say whether something is done, and not the state of a thread. They are marked in one step, before the
   work begins.
 - Work that costs or changes something runs on a task of its own and logs its own errors, and a payment has a key.
-- What cannot be undone is asked first.
+- What cannot be undone is asked first. It is done after `answer.is_yes()`, and never because a question was answered.
 - The endpoint has limits that fit your people, and a budget if a request costs money.
 - A call that can hang has a time limit, and work of more than five minutes has a task of its own,
   whose result goes [into your records](conversation.md#a-lost-connection).

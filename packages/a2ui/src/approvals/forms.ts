@@ -213,9 +213,10 @@ export function drawInterrupts(kit: Kit, questions: () => readonly PendingInterr
     isSending = false;
     const isDone = result?.status === 'finished';
     const { code = '', status = 0 } = result?.failure ?? {};
-    // Only a server that refused the request before any run took nothing for certain, and a request that never went
-    // out: then `answer` gave nothing, or threw. That says nothing of an answer that was sent before.
-    isOut = !isDone && (isOut || (!!result && (status < 400 || status > 499)));
+    // Only a server that refused the request before any run took nothing for certain, or one that sent it on to a sign-in,
+    // and a request that never went out: then `answer` gave nothing, or threw. That says nothing of an answer that was
+    // sent before.
+    isOut = !isDone && (isOut || (!!result && code !== 'REDIRECTED' && (status < 400 || status > 499)));
     // The run may have asked something else since, and that is not to be written over.
     for (const question of shown) if (isDone || question === last) keep(question);
     // The end of one of several questions is not the news here: another one still waits.

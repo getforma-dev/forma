@@ -28,6 +28,7 @@ What you have to do yourself on such a page:
 | Which catalogs the page has | In the same object as `a2uiRendererCapabilities`, or in the entry of `context` that CopilotKit's client sends. See [the second catalog](#what-is-ours-in-a-renderer-that-does-not-know-it) |
 | A question | Arrives as an interrupt of AG-UI, and the page draws it. A no is `status: "cancelled"`. A client may also say it as `resolved` with `{ "approved": false }`, so ask [`answer.is_yes()`](questions.md#the-smallest-that-works-a-yes-or-a-no) before you do what cannot be undone, and not whether the question was answered |
 | Every run | Paints each surface in full, because changes alone go only to a page that asks for them. What was typed and not sent is lost then |
+| A field that your screen empties | Stays filled where nothing else of its surface changed: the paint is then the one that the page has, so the list is the same and nothing is handed over. Delete the surface and hand over the whole list again when the data of the page differs from what the list says |
 
 The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/agent.ts), which you can start from.
 
@@ -37,7 +38,7 @@ The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/
 |---|---|---|
 | One that draws with CopilotKit's A2UI middleware | `@ag-ui/a2ui-middleware` 0.0.16, with `@ag-ui/client` 1.0.5 | **Works.** The middleware sent the screen in paints that grow, and it was there whole at the end. A press got back to the agent with what was typed, and the answer was drawn |
 | A recorded agent of Google's Agent Development Kit, two runs | A2UI 1.0, in Express | **Works**, with the middleware and without |
-| A recorded agent of LangGraph, and one of the Strands SDK | A2UI 0.9 | **No.** We speak 1.0 and nothing older. The person reads `This could not be shown.`, and `onReport` of the page says which version it was |
+| A recorded agent of LangGraph, and one of the Strands SDK | A2UI 0.9 | **No.** We speak 1.0 and nothing older. Behind the middleware the person reads `This could not be shown.`, and `onReport` of the page says which version it was. Without the middleware no screen arrives at all, and the page says nothing |
 | A recorded agent of LangGraph that gave up | | The person reads the same sentence, as they should |
 | The contact form of the specification of A2UI 1.0 | | **Works**, from its first message to the one that takes it away |
 | The Rust crate `ag-ui-a2ui`, by the community | 1.0.0 | **Read, not run.** By its source it sends the same activities with full paints, and reads a press at the same place. It also refuses some screens that the standard takes today, because it follows a text of November 2026 |
@@ -70,6 +71,7 @@ renderer for Lit and CopilotKit's drew it. No test holds it.
 
 ## Try it again
 
-`npm run interop:agent-ui` in a clone of the repository runs all of this, but for the crates and that trial. It
-installs the packages of others with their scripts off. Their code runs in a page that reaches the server on your
-machine and nothing else, and none of it tried to reach anything.
+`npm run interop:agent-ui` in a clone of the repository runs all of this, but for the crates and that trial.
+[Its README](../../e2e/agent-ui/interop/README.md) has the three commands that come before it. It installs the packages
+of others with their scripts off. Their code runs in a page that reaches the server on your machine and nothing else,
+and none of it tried to reach anything.

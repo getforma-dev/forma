@@ -378,11 +378,11 @@ GitHub's machines take up to two and a half times as long. On 2027-01-02, before
 
 | Claim | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| G5, the same HTML, and taken over with no node gone and each write explained | All 515 surfaces | All 515 | All 515 |
-| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All 515 | All 515 | All 515 |
+| G5, the same HTML, and taken over with no node gone and each write explained | All | All | All |
+| G5, the same afterwards: every element with its attributes, its texts, the state of a field, its place and its size | All | All | All |
 | G5, the same afterwards: what a screen reader is told | Yes | No: only Chrome says it to a test | No |
 | G5, what moves when the page takes over | Yes | No: only Chromium keeps that count | No |
-| G5, the faults that are put in and found | 710, 762 and 221 | The same numbers, without another name for a reader | 710, 762 and 222, also without it |
+| G5, the faults that are put in and found | 710, 763 and 221 | The same numbers, without another name for a reader | The same as Firefox |
 | The policy of `forma-server`: nothing refused, and no Trusted Types policy made by the packages | Yes | Yes | Yes |
 | Upstream's cases for a renderer (G3) | All | All but the 8 that ask what a screen reader is told, and their 8 counterparts | The same |
 

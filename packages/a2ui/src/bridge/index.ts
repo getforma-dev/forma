@@ -384,6 +384,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
       const data = held && isTaken(JSON.stringify(held) + press) ? held : undefined;
       const isShown = shows === undefined || isTaken(JSON.stringify([shows, data]) + press);
       return writeRequest({
+        // No run has brought these yet: an empty field there is the document's, and no word of the person.
+        fromDocument: [...owners].flatMap(([surfaceId, activity]) => (contents.has(activity) ? [] : surfaceId)),
         action, paint, replay, shows, capabilities, data, messages: [...waiting], surfaces: isShown ? nameable(action?.surfaceId) : [], catalog: processor.catalogs[0],
       });
     },

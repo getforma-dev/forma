@@ -10,10 +10,9 @@ use std::time::SystemTime;
 
 use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::{
-    ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
+    ActivityDeltaEvent, ActivityMessage, ActivitySnapshotEvent, AddOperation, Event,
+    JsonPatchOperation,
 };
-#[cfg(feature = "conversation")]
-use forma_ag_ui::ThreadSink;
 use forma_ag_ui::{
     count_values, DefaultTrustPolicy, PersonAction, Rejection, Run, RunError, Sink, Thread,
     TrustedInput,
@@ -34,6 +33,8 @@ use crate::check::{refusal_of, Problem};
 #[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::conversation::reads::{is_known_catalog, Writes};
 use crate::diff::{compare, json_bytes, of_both};
+#[cfg(feature = "conversation")]
+use crate::evaluator::same;
 use crate::returned_data::read_each;
 use crate::surface::{creation, message, Surface, MAX_EVENT};
 #[cfg(all(feature = "conversation", feature = "agent"))]
@@ -129,6 +130,10 @@ pub struct PageRequest {
     /// Whether anything that was read says which catalogs the page has.
     #[cfg(feature = "conversation")]
     names_catalogs: bool,
+    /// The returned surfaces that the page has from its document and from no run yet: their data is what the document
+    /// brought, and what a person entered since (3.3).
+    #[cfg(feature = "conversation")]
+    from_document: BTreeSet<String>,
     /// The surface of a refused press, and whether this thread has a record of it.
     #[cfg(feature = "conversation")]
     refused_on: Option<(String, bool)>,
@@ -222,6 +227,16 @@ impl PageRequest {
                 }
             }
         });
+        #[cfg(feature = "conversation")]
+        let from_document = {
+            let ids = a2ui.and_then(|it| it.get("fromDocument")?.as_array());
+            let ids = ids.into_iter().flatten().filter_map(Value::as_str);
+            let is_returned = |id: &&str| {
+                let data: Option<&RendererDataModel> = data.as_ref();
+                data.is_some_and(|data| data.surfaces.contains_key(*id))
+            };
+            ids.filter(is_returned).map(str::to_owned).collect()
+        };
         let messages = a2ui.and_then(|a2ui| a2ui.get("messages"));
         let errors = messages.map_or_else(Vec::new, |messages| errors_in(messages, &mut ignored));
 
@@ -306,6 +321,8 @@ impl PageRequest {
             #[cfg(feature = "conversation")]
             names_catalogs: declared.is_some(),
             #[cfg(feature = "conversation")]
+            from_document,
+            #[cfg(feature = "conversation")]
             refused_on,
             #[cfg(feature = "conversation")]
             other_release,
@@ -368,12 +385,6 @@ impl PageRequest {
     pub fn shown(&self, surface_id: &str) -> Option<&Value> {
         let (id, state) = self.shows.as_ref()?;
         (id == surface_id).then_some(state)
-    }
-
-    /// Whether the surface that the request names first, the one that the person used, is one of these.
-    #[cfg(feature = "conversation")]
-    pub(crate) fn names_first(&self, ids: &[String]) -> bool {
-        self.shows.as_ref().is_some_and(|(id, _)| ids.contains(id))
     }
 
     /// Whether the page has this surface as the thread has it, and so takes a change of it.
@@ -441,7 +452,8 @@ impl From<CapabilitiesError> for Rejection {
 /// What a server knows of the surfaces on a thread's page. A thread keeps its own: [`of`](Self::of) reads it at the
 /// start of a run, and [`keep`](Self::keep) puts it back. So it goes when the thread is deleted or expires.
 ///
-/// It is plain data with serde. As JSON it holds what the surfaces offer. In memory it also holds the page as it was
+/// It is plain data with serde. As JSON it holds what the surfaces offer, and the names of the members of their data in
+/// which something was entered. In memory it also holds the page as it was
 /// painted, from what the thread was shown or from the first full paint, and how much was added since. Then no change
 /// is sent that such a page would refuse.
 ///
@@ -461,7 +473,16 @@ pub struct PageSurfaces {
     /// The surfaces that are written message by message, and were not written to their end.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     writing: BTreeSet<String>,
-    /// Those of them that this run wrote something of.
+    /// By surface, the members of its data that hold what somebody entered there, or the agent for them, and no document
+    /// brings: the thread has it alone (D92).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    entered: BTreeMap<String, BTreeSet<String>>,
+    /// The same for the run that is under way, to its end: with what somebody changed on the page of this request and
+    /// what the agent set. A run may take a surface away while it works and make it again.
+    #[cfg(feature = "conversation")]
+    #[serde(skip)]
+    entered_in_run: BTreeMap<String, BTreeSet<String>>,
+    /// The surfaces written message by message that this run wrote something of.
     #[serde(skip)]
     sent: BTreeMap<String, Sent>,
     #[serde(skip)]
@@ -596,10 +617,7 @@ impl PageSurfaces {
         let kept = input.kept(KEPT).map(Self::deserialize);
         let mut surfaces = kept.and_then(Result::ok).unwrap_or_default();
         for activity in input.activities() {
-            let surface_id = activity.id.strip_prefix(ACTIVITY);
-            let surface_id = surface_id.and_then(|id| id.strip_prefix('-'));
-            let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
-            if let (Some(id), Some(messages)) = (surface_id, messages) {
+            if let Some((id, messages)) = drawing(activity) {
                 // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
                 let (_, log) = paint(id, activity.content.clone());
                 surfaces.logs.insert(id.to_owned(), log);
@@ -746,44 +764,181 @@ impl PageSurfaces {
         Surface::recalled(surface_id, held, &request.catalogs, returned)
     }
 
-    /// Writes into the thread what a person typed into the surface that they used. The page has it and is sent nothing:
-    /// a change would take back what they enter while the agent answers. So the thread has a few messages more than
-    /// the page from here on, and both draw the same.
+    /// What makes the thread's copy of a surface the one that the page returned, when it is the surface that the person
+    /// used and the two differ. The page has it and is sent nothing: a change would take back what they enter while the
+    /// agent answers. So the thread has a few messages more than the page from here on, and both draw the same.
     ///
-    /// Where there is no room for that, the page is not taken to have the surface, and is sent all of it.
+    /// **It is the page's word on every member of the data**, also on those that the application placed. So call this for a
+    /// surface that the screen makes, just before [`show`](Self::show) takes the page from there to the screen, and have the
+    /// thread take the two together.
+    ///
+    /// Where there is no room for that, or this run has written on the surface since, the page is not taken to have the
+    /// surface, and is sent all of it.
     #[cfg(feature = "conversation")]
-    pub(crate) fn note_typed(&mut self, request: &mut PageRequest, run: &mut Run<ThreadSink>) {
-        let first = request.shows.as_ref().map(|(id, _)| id.clone());
-        let Some((id, data)) = first.zip(request.data.as_ref()) else {
-            return;
-        };
+    pub(crate) fn note_returned(
+        &mut self,
+        request: &mut PageRequest,
+        surface_id: &str,
+    ) -> Option<ActivityDeltaEvent> {
+        request.shown(surface_id)?;
+        let returned = json!(request.data.as_ref()?.surfaces.get(surface_id)?);
         self.recall(&request.catalogs);
-        let held = self.page.as_ref().and_then(|page| page.surface(&id));
-        let returned = data.surfaces.get(&id).map(|data| json!(data));
-        let differs = |(held, returned): &(&SurfaceState, Value)| held.data() != *returned;
-        let Some((held, returned)) = held.zip(returned).filter(differs) else {
-            return;
-        };
-        let with = |data| Surface::recalled(&id, held, &request.catalogs, data);
+        let held = self.page.as_ref()?.surface(surface_id)?;
+        if held.data() == returned {
+            return None;
+        }
+        let with = |data| Surface::recalled(surface_id, held, &request.catalogs, data);
+        let is_written = self.sent.contains_key(surface_id);
         let both = with(None).zip(with(Some(returned)));
-        let noted = both.and_then(|(kept, typed)| {
+        let noted = both.filter(|_| !is_written).and_then(|(kept, typed)| {
             let (_, changes) = compare(&kept, &typed).ok()?;
             let messages: Vec<Value> = changes?.iter().map(|message| json!(message)).collect();
-            let log = self.logs.get(&id).copied().unwrap_or_default();
+            let log = self.logs.get(surface_id).copied().unwrap_or_default();
             let log = log.with(&messages);
             if !log.is_taken() || !log.is_kept() || !self.page_takes(&typed, &messages) {
                 return None;
             }
-            self.logs.insert(id.clone(), log);
-            change(&id, &messages)
+            self.logs.insert(surface_id.to_owned(), log);
+            change(surface_id, &messages)
         });
-        match noted {
-            Some(Event::ActivityDelta(event)) => {
-                self.keep(run);
-                run.note_activity(&event);
-            }
-            _ => request.shows = None,
+        if let Some(Event::ActivityDelta(event)) = noted {
+            return Some(event);
         }
+        request.shows = None;
+        None
+    }
+
+    /// Whether a field of these surfaces, which are drawn with nothing entered, stands otherwise in the thread because
+    /// somebody entered something there (D92). Any other difference is the application's: what it shows from elsewhere has
+    /// changed since the last run, and the document has the newer of the two.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn has_entered<'a>(
+        &self,
+        thread: &Thread,
+        mut drawn: impl Iterator<Item = &'a Surface>,
+    ) -> bool {
+        drawn.any(|surface| {
+            let names = self.entered.get(surface.id());
+            let mut activities = thread.activities().filter_map(drawing);
+            let messages = activities.find(|(id, _)| *id == surface.id());
+            let Some((names, (_, messages))) = names.zip(messages) else {
+                return false;
+            };
+            let mut held = Self::default();
+            held.drawn.insert(surface.id().to_owned(), messages.clone());
+            held.recall(surface.catalogs());
+            let model = surface.model();
+            held.data(surface.id()).is_some_and(|held| {
+                let is_other = |name: &String| !is_same(held.get(name), model.get(name));
+                names.iter().any(is_other)
+            })
+        })
+    }
+
+    /// The data of a surface as the thread's page has it.
+    #[cfg(feature = "conversation")]
+    fn data(&self, surface_id: &str) -> Option<Value> {
+        Some(self.page.as_ref()?.surface(surface_id)?.data())
+    }
+
+    /// Whether [`take_returned`](Self::take_returned) has to know what the document of the page brought: of a surface that
+    /// no run has brought there yet, the page returned something else than the thread has.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn needs_document(&mut self, request: &PageRequest) -> bool {
+        self.recall(&request.catalogs);
+        let mut returned = request.data.iter().flat_map(|data| &data.surfaces);
+        returned.any(|(id, data)| {
+            let is_held = |held| same(&held, &json!(data));
+            request.from_document.contains(id) && !self.data(id).is_some_and(is_held)
+        })
+    }
+
+    /// Notes for this run which members of the returned data hold what was entered: those that the thread names, and those
+    /// that somebody changed on the page. These stand neither as the thread has them nor, in a surface that is still the
+    /// document's, as that brought them. Where neither is known, that is each of them. `drawn` are the surfaces with
+    /// nothing entered, as a document has them.
+    ///
+    /// What was entered before the document was loaded is not in it. So there a member that stands as the document brought
+    /// it gets what the thread has (3.3).
+    #[cfg(feature = "conversation")]
+    pub(crate) fn take_returned<'a>(
+        &mut self,
+        request: &mut PageRequest,
+        drawn: impl Iterator<Item = &'a Surface>,
+    ) {
+        self.recall(&request.catalogs);
+        let drawn: BTreeMap<&str, Value> = drawn.map(|it| (it.id(), it.model())).collect();
+        for (id, returned) in request.data.iter_mut().flat_map(|data| &mut data.surfaces) {
+            let held = self.data(id);
+            let drawn = drawn.get(id.as_str());
+            let drawn = drawn.filter(|_| request.from_document.contains(id));
+            let bases: Vec<&Value> = held.iter().chain(drawn).collect();
+            let members = bases.iter().filter_map(|base| base.as_object());
+            let names: BTreeSet<&String> = members
+                .flat_map(|it| it.keys())
+                .chain(returned.keys())
+                .collect();
+            let is_changed = |name: &&String| {
+                let now = returned.get(*name);
+                !bases.iter().any(|base| is_same(base.get(name), now))
+            };
+            let changed = names.into_iter().filter(is_changed);
+            let before = self.entered.get(id).into_iter().flatten();
+            let entered = changed.chain(before).cloned().collect();
+            self.entered_in_run.insert(id.clone(), entered);
+            let (Some(held), Some(drawn)) = (&held, drawn) else {
+                continue;
+            };
+            for name in self.entered.get(id).into_iter().flatten() {
+                let now = returned.remove(name);
+                if let Some(value) = filled(now, drawn.get(name), held.get(name)) {
+                    returned.insert(name.clone(), value);
+                }
+            }
+        }
+    }
+
+    /// Whether somebody entered what this request has in this member of a surface, now or before.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn is_entered(&self, surface_id: &str, name: &str) -> bool {
+        let names = self.entered_in_run.get(surface_id);
+        names.is_some_and(|names| names.contains(name))
+    }
+
+    /// Notes for this run the members that the agent set, by surface.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn note_set(&mut self, set: BTreeMap<String, BTreeSet<String>>) {
+        for (id, names) in set {
+            self.entered_in_run.entry(id).or_default().extend(names);
+        }
+    }
+
+    /// Notes for the thread which members of a surface hold what was entered, once the thread has the surface as the screen
+    /// made it: of those of this run, the ones that the screen was `given` and has. Says whether that is news.
+    ///
+    /// What the screen made of them says nothing: it may show a name without the space at its end, or nothing while the
+    /// agent works. A field that it left empty stands so in the document too, which then says nothing of it.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn note_entered(
+        &mut self,
+        new: &Surface,
+        given: Option<&BTreeMap<String, Value>>,
+    ) -> bool {
+        let before = self.entered.remove(new.id()).unwrap_or_default();
+        let model = new.model();
+        let names = self.entered_in_run.get(new.id()).into_iter().flatten();
+        let is_kept = |name: &&String| {
+            let is_given = given.is_some_and(|given| given.contains_key(*name));
+            is_given && model.get(name).is_some()
+        };
+        // Of a surface that does not return its data the next document could say nothing.
+        let names = names.filter(|_| new.returns_data()).filter(is_kept);
+        let names: BTreeSet<String> = names.cloned().collect();
+        let is_news = names != before;
+        if !names.is_empty() {
+            self.entered.insert(new.id().to_owned(), names);
+        }
+        is_news
     }
 
     /// The changes with what a person typed into a surface beside the one that they used, where the screen shows it. The
@@ -813,6 +968,7 @@ impl PageSurfaces {
         let is_kept = |id: &String| issued.sends_data_model(id).is_some();
         self.changes.retain(|id, _| is_kept(id));
         self.writing.retain(is_kept);
+        self.entered.retain(|id, _| is_kept(id));
     }
 
     /// Writes `new` as HTML for the first response of a page, and records what it offers, as
@@ -1128,6 +1284,7 @@ impl PageSurfaces {
         self.issued.withdraw(surface_id);
         self.changes.remove(surface_id);
         self.writing.remove(surface_id);
+        self.entered.remove(surface_id);
         #[cfg(feature = "conversation")]
         self.before.remove(surface_id);
         #[cfg(all(feature = "conversation", feature = "agent"))]
@@ -1336,6 +1493,46 @@ fn removal(surface_id: &str) -> Event {
     paint(surface_id, content(messages, false)).0
 }
 
+/// The surface that an activity draws, and its messages, when it draws one.
+fn drawing(activity: &ActivityMessage) -> Option<(&str, &Vec<Value>)> {
+    let surface_id = activity.id.strip_prefix(ACTIVITY)?.strip_prefix('-')?;
+    let messages = activity.content.get(OPERATIONS)?.as_array()?;
+    Some((surface_id, messages))
+}
+
+/// Whether two members are the same, or neither is there.
+#[cfg(feature = "conversation")]
+fn is_same(one: Option<&Value>, other: Option<&Value>) -> bool {
+    match (one, other) {
+        (Some(one), Some(other)) => same(one, other),
+        (one, other) => one.is_none() && other.is_none(),
+    }
+}
+
+/// What a page returned, with what the thread has in each place that the page has as its document brought it.
+#[cfg(feature = "conversation")]
+fn filled(returned: Option<Value>, drawn: Option<&Value>, held: Option<&Value>) -> Option<Value> {
+    if is_same(returned.as_ref(), drawn) {
+        return held.cloned();
+    }
+    match (returned, drawn, held) {
+        (
+            Some(Value::Object(mut returned)),
+            Some(Value::Object(drawn)),
+            Some(Value::Object(held)),
+        ) => {
+            for (name, held) in held {
+                let now = returned.remove(name);
+                if let Some(value) = filled(now, drawn.get(name), Some(held)) {
+                    returned.insert(name.clone(), value);
+                }
+            }
+            Some(Value::Object(returned))
+        }
+        (returned, ..) => returned,
+    }
+}
+
 /// What an activity holds after a full paint (2.1, 2.3).
 fn content(messages: Vec<Value>, leaves_out: bool) -> BTreeMap<String, Value> {
     let mut content = BTreeMap::from([(OPERATIONS.to_owned(), Value::Array(messages))]);
@@ -1438,6 +1635,7 @@ mod tests {
                 is_whole: true,
                 refused_on: None,
                 names_catalogs: true,
+                from_document: BTreeSet::new(),
                 other_release: None,
                 offered: Vec::new(),
             };
@@ -1497,6 +1695,30 @@ mod tests {
 
     fn column(children: &[&str]) -> Value {
         json!({ "id": "root", "component": "Column", "children": children })
+    }
+
+    #[test]
+    fn what_stands_as_the_document_brought_it_is_taken_from_the_thread_and_what_was_entered_since_is_not(
+    ) {
+        let drawn =
+            json!({ "a": "", "form": { "name": "", "age": 5, "kinds": [] }, "gone": "", "new": 1 });
+        let held = json!({ "a": "Ada", "form": { "name": "Bob", "age": 7, "kinds": ["x"], "more": true }, "gone": "was", "typed": "only there" });
+        // As the document has it: a browser writes 5.0 as 5.
+        let same = json!({ "a": "", "form": { "name": "", "age": 5.0, "kinds": [] }, "gone": "", "new": 1 });
+        let filled = |returned: Value, drawn: &Value| {
+            filled(Some(returned), Some(drawn), Some(&held)).expect("a value")
+        };
+        assert_eq!(filled(same, &drawn), held);
+        // One field of a form, a list, and a member that is not there any more.
+        let entered =
+            json!({ "a": "", "form": { "name": "Cleo", "age": 5, "kinds": ["y"] }, "new": 1 });
+        let expected = json!({
+            "a": "Ada", "form": { "name": "Cleo", "age": 7, "kinds": ["y"], "more": true }, "new": 1, "typed": "only there",
+        });
+        assert_eq!(filled(entered, &drawn), expected);
+        // Of another kind than the thread has.
+        assert_eq!(filled(json!("x"), &drawn), json!("x"));
+        assert_eq!(filled(json!({ "a": 1 }), &json!(null)), json!({ "a": 1 }));
     }
 
     #[test]
