@@ -23,7 +23,7 @@ import { repairStarter } from '../core/new-app.js';
 import { includeDev, readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
-import { RELEASE_CRATES } from '../core/versions.js';
+import { npxCli, RELEASE_CRATES } from '../core/versions.js';
 import { fileLine, outcomeTail } from './agents.js';
 
 /** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
@@ -75,10 +75,11 @@ export function refusedAppName(name: string): string | null {
 /** create-app's own refusal of a name, as its last stderr line: `Project name "<name>": <rule>.` */
 const CREATE_APP_NAME_REFUSAL = /^Project name (?:"[^"]*": |required\.)/;
 
-/** The process seam: tests spy on spawn and shorten the timeout. */
+/** The process seam: tests spy on spawn, shorten the timeout and say where create-app is. */
 export const newSeams = {
   spawn: spawn as typeof spawn,
   timeoutMs: 60_000,
+  bin: createAppBin,
 };
 
 const input = z
@@ -322,7 +323,13 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
       throw err;
     }
-    const bin = createAppBin();
+    const bin = newSeams.bin();
+    // BB-316: yarn's runtime reads in the zip files of its cache, and the fs.cpSync that create-app copies with does not.
+    if (process.versions.pnp !== undefined && /\.zip[\\/]/.test(bin)) {
+      throw new CliRefusal('CLI-003', "forma new cannot run through yarn's Plug'n'Play: yarn keeps the starter in a zip file, and create-app cannot copy it from there", [
+        npxCli(`new ${name} --template ${template}${client === null ? '' : ` --agents ${client}`}`),
+      ]);
+    }
     let ran: CreateAppRun;
     try {
       ran = await runCreateApp(bin, name, template, cwd);

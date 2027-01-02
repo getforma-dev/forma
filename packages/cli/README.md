@@ -505,7 +505,8 @@ its BEGIN marker (move it below, then re-run); `CLI-009` when a different
 hard link, and also when a target is a directory or a folder on the way to it
 is a file (the refusal says which, and its next line is for that fault);
 `CLI-018` when `forma new`'s folder already exists (it is left
-untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
+untouched); `CLI-003` when `yarn dlx` runs `forma new` with yarn's Plug'n'Play
+(use the `npx` line that it prints); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
 denied or a read-only file system); and `CLI-021` when `AGENTS.md` or
 `CLAUDE.md` is not UTF-8 text (a UTF-16 or UTF-32 file, or one that holds NUL
