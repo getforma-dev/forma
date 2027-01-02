@@ -113,7 +113,7 @@ function Home() {
   return (
     <main>
       <div data-forma-place="screen"></div>
-      <ol id="said" role="log" aria-label="What was said"></ol>
+      <ol id="said" aria-label="What was said"></ol>
       <div id="question" role="group" aria-label="The assistant asks"></div>
       <p id="notice" role="status"></p>
       <p id="working" role="status"></p>
@@ -180,12 +180,12 @@ left out:
 
 | | What it does |
 |---|---|
-| `said` | Gets one child for each message that has a text, in order: an `li` in a list, and a `p` elsewhere. Its class is who said it, `user` or `assistant`, for your stylesheet. The element holds these and nothing else, so send it empty. What was said comes back with the thread when the page is loaded again |
+| `said` | Gets one child for each message that has a text, in order: an `li` in a list, and a `p` elsewhere. Its class is who said it, `user` or `assistant`, for your stylesheet. The element holds these and nothing else, so send it empty, and without a role. What was said comes back with the thread when the page is loaded again. That is no news, so the element gets `role="log"` only after it: a screen reader says what is new from then on, and not the whole talk at each load |
 | `working` | Has the sentence `The assistant is working on it.` from a press or a sentence until its request is done. When the agent calls [a tool of the page](questions.md#a-tool-of-the-page), the sentence goes while that runs and comes again with its results, so a screen reader says it once for each round. Not while the page opens: nobody has asked for anything then |
 | `form` | Its first field for text, an `input` or a `textarea`, and its submit button. The words stay in the field until the agent has them. What a person typed on meanwhile stays too, and a field without words sends nothing |
 
-What an agent says is written as text, and never read as HTML. A line that has not changed is not written again, so
-with `role="log"` and `role="status"` a screen reader says each thing once. Send the button disabled, as above: then no
+What an agent says is written as text, and never read as HTML. A line that has not changed is not written again, so a
+screen reader says each thing once. Send the button disabled, as above: then no
 browser sends the form by itself before the script listens.
 
 The sentence is the name `working` of [the words of the page's language](look.md#in-another-language), or the third
@@ -207,10 +207,11 @@ field.addEventListener('keydown', event => {
 ### Lines of your own
 
 For more than a class, such as a name before each line, write your own in place of `showTalk`. Everything it uses is
-public: the words are in the store of the conversation, and `talk.say` sends. Keep five things. Write every word as
+public: the words are in the store of the conversation, and `talk.say` sends. Keep six things. Write every word as
 text. Leave out a message that has none, as one in which the agent only calls a tool. Write nothing that has not
 changed, or a screen reader says it again. Draw once for all that comes in one piece, because the store calls for
-every event and a drawing looks at every message. And empty the field only after `done`:
+every event and a drawing looks at every message. Make the list a live region only after the page has opened, or a
+screen reader says the whole talk at each load. And empty the field only after `done`:
 
 ```ts
 // lines.ts
@@ -233,6 +234,8 @@ export function showLines(talk: Conversation, said: Element, form: HTMLFormEleme
     isDue = true;
     queueMicrotask(() => { isDue = false; draw(); });
   });
+  // A little later, because a browser may tell of a change a moment after it.
+  void talk.opened.then(() => setTimeout(() => { said.role = 'log'; }, 150));
   const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
   form.addEventListener('submit', async event => {
     event.preventDefault();
@@ -526,12 +529,12 @@ one sentence for each, and after some of them a button that loads the page again
 |---|---|---|---|
 | `sent` | A request goes out. Only `tell` hears this, and what it said of the last request is over | Nothing | No |
 | `done` | The agent has it, and answered | Nothing | No |
-| `done`, with the code `NOT_FINISHED` | The same. And a second surface that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
+| `done`, with the code `NOT_FINISHED` | The same. And an earlier answer never came to its end: what it had said so far stands there, and a second surface that it began to write was taken away | The assistant did not finish its last answer. Ask again. | No |
 | `busy` | Not done: the page has opened, and another request of it, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
 | `busy`, with the code `TOO_MANY_REQUESTS` | Not done: the person made more requests in a minute than the server takes. It says when it takes the next one | Not right now. Try again in 30 seconds. | No |
 | `asked` | Not done: the agent waits for an answer to its question, which another tab may have brought up | The assistant has a question. Answer it first. | No |
 | `refused` | The agent got it and did not do it. `outcome.code` says why | That was not done. | No |
-| `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it, and do that once more. | No |
+| `refused`, with the code `PRESS_REFUSED` | A press on a button that the thread does not offer any more. The page has been sent the screen as it is | The page was out of date. Look at it before you go on. | No |
 | `cut` | The answer broke off, or the page ended the request after [five minutes](#a-lost-connection). The agent may have done it all the same. The same for the answer to a question whose request failed without a refusal of the server, as with a network that failed or a server that is down: nobody knows whether the agent has it | The connection was lost. Look at the page before you try again. | Yes |
 | `failed` | The agent did not get it, or had begun: then the person reads another sentence, which stands below. `outcome.status` and `outcome.code` say why, where the server did | The assistant did not get that. Try again. | Yes |
 | `failed`, without a status | No server answered, as while yours is down and no proxy answers for it. What the person typed is still there, and loading the page would lose it | The assistant did not get that. Try again. | No |
@@ -637,9 +640,13 @@ components in common with it, or another version of a catalog of your own. `repl
 
 The connection of a request is its run, so the run ends with the page that asked. What `show` has saved is kept. A
 second surface that was half written is not: nothing on half a screen can be used, so the next request takes it
-away, and the person reads that the assistant did not finish its last answer. Their sentence is still there, and
-they ask again. When the answer was words, what the agent had said so far stays, and nobody says that the rest is
-missing.
+away. What the agent had said so far in words stays, perhaps in the middle of a sentence. In both cases the person
+reads once that the assistant did not finish its last answer: on the page that is loaded again, or with the next
+answer on another tab, whichever comes first. Their own sentence is still there, and they ask again.
+
+Two things are not told. A page whose own request broke off has said so already, and whoever ended the answer
+themselves, with `talk.client.stop()`, knows it. And where the agent had said nothing yet, the person's sentence
+stands there without an answer.
 
 A question that was open is there again after the reload, with its buttons.
 
