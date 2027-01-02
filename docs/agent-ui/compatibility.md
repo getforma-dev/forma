@@ -60,7 +60,7 @@ The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/
 | Our mark that a paint only restates a surface | Nothing changes |
 | A screen that is written piece by piece | Each piece is there when it comes |
 | The first HTML | The page shows it, and the renderer draws the same screen in its place, once. It cannot take over the elements that are there, so they are made anew, and what was typed before is lost |
-| The second catalog, [Forma Data](tables.md), on a page that says which catalogs it has | It is not sent. The `screen` of the board example draws with nothing else, so the run fails with `REPLY_FAILED`, and your log says which catalog the page lacks |
+| The second catalog, [Forma Data](tables.md), on a page that says which catalogs it has | It is not sent. The `screen` of the board example draws with nothing else, so the run fails with [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error), and your log says which catalog the page lacks |
 | The same, on a page that says nothing | **A fault of our server, FORMA-691.** Such a page should get the Basic Catalog and nothing else. Today it is sent Forma Data too, the renderer refuses the surface, and the person sees nothing. Until that is repaired, let the page say what it has |
 
 To serve both kinds of page, look at the catalogs that `screen` is given, `showing.catalogs`. They are those that this

@@ -88,8 +88,9 @@ mount(() => Home(), '#app');
 
 `places` of your `Setup` lists the names, and the first is the conversation's own: every surface of `screen` stands
 there unless it says otherwise. When your server starts, it renders the page once with every place filled. A place
-that the markup does not have stops the server there, with `RENDER-106` and the name, and no request finds it out.
-An island may stand beside a place. The page's own entry is then sent too, and with `codeSplitting: true` in the
+that the markup does not have stops the server there, with
+[`RENDER-106`](troubleshooting.md#when-the-server-starts-and-when-it-draws-a-page) and the name, and no request finds it
+out. An island may stand beside a place. The page's own entry is then sent too, and with `codeSplitting: true` in the
 build the two share one copy of `@getforma/core`. Without it each has its own, and the build stops.
 
 Into its own place `serve` writes three things:
@@ -140,9 +141,9 @@ development the console says which of them differs, with what each side has.
 | `options.plain`, as `&["Text"]` | A `Text` that is `plainText` | The page draws the surface again |
 | `options.messages` | `messages` | The same file of words on both sides, for [a page in another language](look.md#in-another-language). With other words the page draws again a surface that shows one of the two sentences which a server writes |
 | `options.label_of` | `labelOf` | The page writes its own label over the server's. A person may hear one name and then the other |
-| `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads `This cannot be used right now.`, and your log hears `REPLY_FAILED`. With no catalog in common, or with another version of one of yours, they read `This page is out of date.` |
+| `catalogs` | `catalogs` | A surface of a catalog that the page was not built with is not taken over, and the agent refuses the page's requests. The person reads `This cannot be used right now.`, and your log hears [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error). With no catalog in common, or with another version of one of yours, they read `This page is out of date.` |
 | `label` | Nothing. The place brings it | |
-| `locale` | Nothing. The page reads the language of the document, which `serve` sets | A handler that has set another language itself gets its page without the screen, and your log hears `NOT_DRAWN` |
+| `locale` | Nothing. The page reads the language of the document, which `serve` sets | A handler that has set another language itself gets its page without the screen, and your log hears [`NOT_DRAWN`](troubleshooting.md#only-in-your-log) |
 
 The dinner is at a time, so the server says a time zone. The page above says the same one, and could leave it out:
 
@@ -253,9 +254,9 @@ Do not put a cache that stores HTML in front of the page: what it kept would be 
 
 | What went wrong | The page | Your log, through `failed` |
 |---|---|---|
-| `screen` gave an error, or a surface with a mistake in it | Comes with its place empty of surfaces, and its script asks for the screen. The person is told if that fails too | `SCREEN_FAILED`, or `NOT_DRAWN` with what is wrong |
-| The store of the threads does not answer | The same | `STORE_FAILED` |
-| The state of the thread is of another release and cannot be read | The same. Nothing is saved over it | `STATE_UNREADABLE` |
+| `screen` gave an error, or a surface with a mistake in it | Comes with its place empty of surfaces, and its script asks for the screen. The person is told if that fails too | [`SCREEN_FAILED`](troubleshooting.md#only-in-your-log), or [`NOT_DRAWN`](troubleshooting.md#only-in-your-log) with what is wrong |
+| The store of the threads does not answer | The same | [`STORE_FAILED`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read) |
+| The state of the thread is of another release and cannot be read | The same. Nothing is saved over it | [`STATE_UNREADABLE`](troubleshooting.md#a-page-of-another-release-and-a-thread-that-cannot-be-read) |
 | A surface is larger than a document may hold | The same | `NOT_DRAWN` |
 | Too many pages are drawn at once, and this one had no turn within a second. Where another tab saved the thread in between, the page is drawn again and may wait a second for that too | The same | `NOT_DRAWN` with `no turn to draw` |
 

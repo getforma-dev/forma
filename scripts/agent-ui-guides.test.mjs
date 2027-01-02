@@ -495,7 +495,7 @@ test('troubleshooting.md has one row for every code that the packages and the cr
   /** The rows by their code: what stands in backticks in the first cell of a row, and the cells after it. */
   const rows = new Map();
   for (const line of text.split('\n')) {
-    const [, code, rest] = /^\| `([^`]+)` \| (.*) \|$/.exec(line) ?? [];
+    const [, code, rest] = /^\| \[?`([^`]+)`(?:\]\([^)]+\))? \| (.*) \|$/.exec(line) ?? [];
     if (!code) continue;
     assert(!rows.has(code), `${code} has two rows`);
     rows.set(code, rest.split(' | '));
@@ -537,7 +537,7 @@ test('troubleshooting.md has one row for every code that the packages and the cr
   const explained = new Map();
   const tables = read('packages/a2ui/src/inspector/explain.ts').split(/^const /m).slice(1).map(table => [/^\w+/.exec(table)[0], table]);
   for (const [name, table] of tables) {
-    if (!['REPORTS', 'FAILURES', 'SERVER', 'READER', 'WARNINGS'].includes(name)) continue;
+    if (!['REPORTS', 'FAILURES', 'SERVER', 'PRESSES', 'READER', 'WARNINGS'].includes(name)) continue;
     for (const [, quoted, plain, words] of table.matchAll(/^ {2}(?:'([\w-]+)'|(\w+)): '((?:[^'\\]|\\.)*)',$/gm)) explained.set(quoted ?? plain, words.replaceAll("\\'", "'"));
   }
   assert(explained.size >= 80, `${explained.size} sentences of the inspector were read`);
@@ -560,8 +560,54 @@ test('troubleshooting.md has one row for every code that the packages and the cr
   assert.deepEqual([...rows.keys()].filter(code => !codes.has(code)), [], 'a row has a code that no source says any more');
   assert.deepEqual([...codes].filter(code => !rows.has(code)), [], 'a code has no row');
   assert(rows.size >= 100, `${rows.size} rows`);
+  // A code that stops a build has its explanation elsewhere, and its row leads there.
+  const first = text.split('## When you build\n')[1].split('\n## ')[0].split('\n').filter(line => /^\| \[?`/.test(line));
+  assert(first.length >= 10, `${first.length} rows`);
+  for (const line of first) {
+    const [, code, file, heading] = /^\| \[`([^`]+)`\]\(([^)#]+)#([^)]+)\) \| /.exec(line) ?? assert.fail(`no link: ${line}`);
+    assert.equal(file, code.startsWith('BUILD-') ? '../../packages/compiler/docs/subset.md' : '../DIAGNOSTICS.md', code);
+    assert(heading.startsWith(`${code.toLowerCase()}-`), `${code} leads to #${heading}`);
+  }
   // And each row says what to do, or what it means, in a sentence.
   for (const [code, cells] of rows) for (const cell of cells.slice(cells.length === 3 ? 1 : 0)) assert(cell.trim().length > 3, `${code} has an empty cell`);
+});
+
+/** The codes that a guide names under a heading without one link there to the section of troubleshooting.md that explains them. */
+function unexplained(text) {
+  const where = new Map();
+  let section;
+  const headings = new Map(headingsOf(guide('troubleshooting.md')).map(({ line, slug }) => [line, slug]));
+  for (const [at, line] of guide('troubleshooting.md').split('\n').entries()) {
+    section = headings.get(at + 1) ?? section;
+    // A code is in capitals. The kinds of a failure and the warnings are plain words, and a guide may use those.
+    const [, code] = /^\| \[?`([A-Z][A-Z0-9]*(?:[_-][A-Z0-9]+)+)`/.exec(line) ?? [];
+    if (code) where.set(code, section);
+  }
+  assert(where.size >= 80, `${where.size} codes`);
+  const lines = text.split('\n');
+  for (const { line, code } of blocksOf(text)) lines.fill('', line - 1, line + code.split('\n').length);
+  const starts = [0, ...headingsOf(text).map(({ line }) => line - 1), lines.length];
+  return starts.slice(1).flatMap((end, at) => {
+    const part = lines.slice(starts[at], end).join('\n');
+    const named = new Set([...part.matchAll(/`([^`\n]+)`/g)].map(([, code]) => code).filter(code => where.has(code)));
+    return [...named].filter(code => !part.includes(`[\`${code}\`](troubleshooting.md#${where.get(code)})`)).map(code => `${lines[starts[at]]}: ${code}`);
+  });
+}
+
+/** Guides that still name codes without a link (FORMA-662). Each goes from here with its last one. */
+const WITHOUT_LINKS = ['conversation.md', 'questions.md', 'security.md'];
+
+test('a guide that names a code leads, under the same heading, to where troubleshooting.md explains it', () => {
+  for (const [name, text] of guides()) {
+    if (name === 'troubleshooting.md') continue;
+    if (WITHOUT_LINKS.includes(name)) assert.notDeepEqual(unexplained(text), [], `${name} has its links: take it from the list`);
+    else assert.deepEqual(unexplained(text), [], name);
+  }
+  // Red: no link, a link to another section, and one that stands under another heading. A block needs none.
+  const link = '[`THREAD_BUSY`](troubleshooting.md#not-now)';
+  assert.deepEqual(unexplained(`# A\n\n${link}, and \`THREAD_BUSY\` again\n\n\`\`\`text\n\`NO_OWNER\`\n\`\`\`\n`), []);
+  assert.deepEqual(unexplained(`# A\n\n${link}\n\n## B\n\n\`THREAD_BUSY\`\n`), ['## B: THREAD_BUSY']);
+  assert.deepEqual(unexplained('# A\n\n[`NO_OWNER`](troubleshooting.md#not-now)\n'), ['# A: NO_OWNER']);
 });
 
 test('what the quickstart says of how long a person waits is what the recordings hold', () => {

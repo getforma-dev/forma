@@ -1056,6 +1056,48 @@ Use a registered `browserOnly()` component for an explicitly browser-rendered
 subtree, or `ssr: false` on an entry for a whole browser-only route. An unsupported
 SSR expression cannot opt out of the gate merely by setting `strict: false`.
 
+### The codes that a build stops or warns with
+
+Every code that the sources of this package name, and no other. Each leads to the one place where it is explained, with
+an input that causes it and the message that the build prints. The codes below `BUILD-800` are the compiler's: the
+build reports them where it finds the same fault itself, or says what the author of a catalog's view can do about one.
+The [catalogue](../compiler/docs/subset.md#diagnostic-catalogue) has the compiler's other codes, which a build prints too.
+
+| Code | What it is |
+|---|---|
+| [`BUILD-304`](../compiler/docs/subset.md#build-304--signal-read-once-in-a-reactive-position) | Signal read once in a reactive position |
+| [`BUILD-602`](../compiler/docs/subset.md#build-602--page-component-the-compiler-cannot-resolve) | Page component the compiler cannot resolve |
+| [`BUILD-606`](../compiler/docs/subset.md#build-606--module-emission-failed) | Module emission failed |
+| [`BUILD-610`](../compiler/docs/subset.md#build-610--invalid-declared-page-props) | Invalid declared page props |
+| [`BUILD-611`](../compiler/docs/subset.md#build-611--unsupported-islands-only-entry-or-static-route) | Unsupported islands-only entry or static route |
+| [`BUILD-612`](../compiler/docs/subset.md#build-612--list-key-that-is-not-a-property-path-of-its-row) | List key that is not a property path of its row |
+| [`BUILD-615`](../compiler/docs/subset.md#build-615--condition-that-is-not-boolean-typed) | Condition that is not boolean-typed |
+| [`BUILD-616`](../compiler/docs/subset.md#build-616--list-source-that-is-not-a-function) | List source that is not a function |
+| [`BUILD-801`](../compiler/docs/subset.md#build-801--ssr-build-without-getformacompiler) | SSR build without @getforma/compiler |
+| [`BUILD-805`](../compiler/docs/subset.md#build-805--preview-frame-runtime-missing-from-getformacore) | Preview frame runtime missing from @getforma/core |
+| [`BUILD-806`](../compiler/docs/subset.md#build-806--preview-frame-runtime-that-cannot-be-inlined) | Preview frame runtime that cannot be inlined |
+| [`BUILD-807`](../compiler/docs/subset.md#build-807--bundles-that-import-more-than-one-getformacore) | Bundles that import more than one @getforma/core |
+| [`BUILD-808`](../compiler/docs/subset.md#build-808--server-functions-were-removed) | Server functions were removed |
+| [`BUILD-809`](../compiler/docs/subset.md#build-809--package-or-renderer-compatibility-cannot-be-satisfied) | Package or renderer compatibility cannot be satisfied |
+| [`BUILD-810`](../compiler/docs/subset.md#build-810--raw-entry-not-on-the-allowlist-forma-raw-lint) | Raw entry not on the allowlist (forma-raw-lint) |
+| [`BUILD-811`](../compiler/docs/subset.md#build-811--allowlist-entry-past-its-end-date-forma-raw-lint) | Allowlist entry past its end date (forma-raw-lint) |
+| [`BUILD-812`](../compiler/docs/subset.md#build-812--allowlist-file-the-lint-cannot-use-forma-raw-lint) | Allowlist file the lint cannot use (forma-raw-lint) |
+| [`BUILD-813`](../compiler/docs/subset.md#build-813--allowlist-entry-that-lists-fewer-uses-than-it-says-forma-raw-lint-note) | Allowlist entry that lists fewer uses than it says (forma-raw-lint; note) |
+| [`BUILD-814`](../compiler/docs/subset.md#build-814--source-file-the-lint-cannot-read-forma-raw-lint) | Source file the lint cannot read (forma-raw-lint) |
+| [`BUILD-815`](../compiler/docs/subset.md#build-815--application-identity-is-missing-or-invalid) | Application identity is missing or invalid |
+| [`BUILD-816`](../compiler/docs/subset.md#build-816--the-build-contains-multiple-physical-copies-of-core) | The build contains multiple physical copies of core |
+| [`BUILD-817`](../compiler/docs/subset.md#build-817--manifest-references-an-asset-the-build-did-not-emit) | Manifest references an asset the build did not emit |
+| [`BUILD-818`](../compiler/docs/subset.md#build-818--worker-metadata-cannot-authenticate-an-asset) | Worker metadata cannot authenticate an asset |
+| [`BUILD-819`](../compiler/docs/subset.md#build-819--a-route-is-over-its-size-policy) | A route is over its size policy |
+| [`BUILD-820`](../compiler/docs/subset.md#build-820--the-previous-release-for-retention-is-not-usable) | The previous release for retention is not usable |
+| [`BUILD-821`](../compiler/docs/subset.md#build-821--a-retained-asset-cannot-be-vouched-for) | A retained asset cannot be vouched for |
+| [`BUILD-822`](../compiler/docs/subset.md#build-822--forma_security_release-is-not-a-value-the-build-understands) | FORMA_SECURITY_RELEASE is not a value the build understands |
+| [`BUILD-823`](../compiler/docs/subset.md#build-823--preview-frame-runtime-that-cannot-be-minified) | Preview frame runtime that cannot be minified |
+| [`BUILD-824`](../compiler/docs/subset.md#build-824--outputdir-is-a-symbolic-link) | outputDir is a symbolic link |
+| [`BUILD-826`](../compiler/docs/subset.md#build-826--invalid-application-size-budget) | Invalid application size budget |
+| [`BUILD-827`](../compiler/docs/subset.md#build-827--navigation-group-is-not-a-closed-native-product) | Navigation group is not a closed native product |
+| [`BUILD-828`](../compiler/docs/subset.md#build-828--cascade-layer-of-an-imported-sheet-that-loses-to-the-applications-warning) | Cascade layer of an imported sheet that loses to the application's (warning) |
+
 ### Development service worker
 
 Watch builds emit a network-only worker for stable `/_assets/` URLs. It bypasses
@@ -1132,8 +1174,8 @@ directories, or leave committed bundles out with `--exclude` (for example
 (`BUILD-810`), an entry past its end date (`BUILD-811`) or a source file it
 cannot parse (`BUILD-814`); 2, a usage error or an allowlist it cannot use
 (`BUILD-812`). An entry that lists fewer uses than its count, or none
-(`BUILD-813`), is a note. The codes
-are in the build diagnostics catalogue, [`docs/DIAGNOSTICS.md`](https://github.com/getforma-dev/forma/blob/main/packages/compiler/docs/subset.md).
+(`BUILD-813`), is a note. [The codes](#the-codes-that-a-build-stops-or-warns-with)
+have their explanations.
 
 ```text
 BUILD-810 error body_prefix in src/server/mod.rs:772:9 (in index_handler): body_prefix: body_prefix set to a value not traced to RawHtml::trusted (a string still works in 0.2.x); not on the allowlist
