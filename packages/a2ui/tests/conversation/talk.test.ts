@@ -126,8 +126,40 @@ describe('what was said', () => {
     expect(events).toBeGreaterThan(200);
     expect(drawn.mock.calls.length).toBeLessThan(10);
     // Two lines are made, each with its class and its text. No text changes after that, which would be read out again.
-    const line = ['+1 -0', 'attributes', '+1 -0', 'characterData'];
+    const line = ['+1 -0', 'attributes', '+1 -0'];
     expect(changes()).toEqual([...line, ...line]);
+  });
+
+  it('is no news while the page opens: the list is a live region only after it was filled, and for every line after that', async () => {
+    vi.useFakeTimers();
+    try {
+      const { talk, said, form, field, lines } = page({ parts: PARTS.replace(' role="log"', ''), more: true }, thread({ id: 'u', role: 'user', content: 'Count' }, { id: 'a', role: 'assistant', content: 'One.' }), [], message('m', 'Two.'));
+      /** Each line that came, with what the list was by then. */
+      const came: [text: string, role: string | null][] = [];
+      const watch = new MutationObserver(records => { for (const { addedNodes } of records) for (const node of addedNodes) if (node instanceof HTMLLIElement) came.push([node.textContent!, said!.getAttribute('role')]); });
+      watch.observe(said!, { childList: true });
+      showTalk(talk, { said, form });
+      await vi.advanceTimersByTimeAsync(20);
+      await talk.opened;
+      expect([lines(), came]).toEqual([['li.user Count', 'li.assistant One.'], [['Count', null], ['One.', null]]]);
+      // A browser may tell of a change a moment after it, so the list stays silent for that long.
+      await vi.advanceTimersByTimeAsync(100);
+      expect(said!.hasAttribute('role')).toBe(false);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(said!.getAttribute('role')).toBe('log');
+      field.value = 'And?';
+      send(form);
+      await vi.advanceTimersByTimeAsync(20);
+      expect(came.slice(2)).toEqual([['And?', 'log'], ['Two.', 'log']]);
+
+      // A role that the page gave it stays.
+      const own = page({ parts: '<div id="said" role="feed"></div>' });
+      showTalk(own.talk, { said: own.said });
+      await vi.advanceTimersByTimeAsync(300);
+      expect(own.said!.getAttribute('role')).toBe('feed');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('changes nothing after it was ended, also when a drawing was still to come', async () => {

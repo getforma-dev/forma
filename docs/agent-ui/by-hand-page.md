@@ -215,7 +215,7 @@ await run(); // the first paint
 | Changes only | While `bridge.trusted()`, the request says so, and a Forma server sends what changed. After a run that failed, was cut or was stopped the next one is a full paint, and so it is now and then after many changes. A surface of more than 50,000 JSON values is painted in full every time. A full paint costs what a person had typed, unless the surface returns its data |
 | `settled` | Call it with the result of every run, before the next `input()`. Without it the bridge trusts nothing |
 | A press that waits | Nothing waits but reports of what went wrong. They go out with the next request and start none |
-| What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them again after `settled`, as [the served page](../../e2e/agent-ui/served-page/src/assistant.ts) does |
+| What a person types meanwhile | What they typed after their last press on the surface is theirs. It is in the data when they leave the field, and goes with the next press, whatever the agent sent meanwhile. What went with the last press has been sent, so there the agent's value counts: an agent empties a field that way. Once they have left the field, its words are data like any other, and the answer to an earlier press may still take them. So may it after a press that you did not send because a run was open. To keep those too, enter them into their fields again after `settled`, with an `input` event for each. [`conversation`](conversation.md#a-page-that-opens-while-the-agent-works) does that by itself |
 | An old page | `failure.code` is `A2UI_CATALOG_MISMATCH` when the server has none of the page's catalogs, as after a release. Ask the person to load the page again |
 | One client | One bridge, with its processor, serves one client. What a person typed goes back to the agent that made the surface, and to no other |
 | `inlineCatalogs` | An option of the bridge, and off. Turn it on only for an agent that you know takes catalogs from a page |
@@ -258,7 +258,7 @@ each request. Call it once, in place of `renderSurfaces`, before the first run:
 
 ```ts
 // drawn.ts
-import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest } from '@getforma/ag-ui';
+import { activities, createAgUiClient, interrupts, selectInterrupts, selectState, snapshots, state, text, type RunRequest, type RunResult } from '@getforma/ag-ui';
 import { MessageProcessor } from '@getforma/a2ui';
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { createSurfaceBridge, type BridgeRequest } from '@getforma/a2ui/ag-ui';
@@ -303,24 +303,26 @@ processor.onAction(action => { if (!isBehind) void run({ action }); }); // say s
 
 // Nothing but a request brings what the document lacks. Ask for the thread as the server has it, with its state.
 async function recover() {
-  if (!isBehind && !isMissing()) return;
   const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
-  let result = await run({ replay: true });
-  for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+  let hasThread = false;
+  isBehind ||= isMissing();
+  for (let wait = 200, changes = 0; isBehind; wait = Math.min(2 * wait, 5_000)) {
+    let result: RunResult | undefined = hasThread ? undefined : await run({ replay: true });
+    hasThread ||= result?.status === 'finished';
+    // A thread that has had no run brings no surface, and one whose last run was cut may bring half of it. Then a paint
+    // of the state there is does. While a question is open nothing is painted, and the answer to it brings the rest.
+    if (hasThread && selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) result = await run({ paint: true });
+    const code = result?.failure?.code ?? '';
+    // Somebody wrote to the thread between the two, so begin again with it. The fifth time the page gives up.
+    if (code === 'THREAD_CHANGED' && (changes += 1) < 5) hasThread = false;
+    else if (!LATER.includes(code)) {
+      isBehind = result?.status !== 'finished';
+      // Without the thread there is only the old state, and a paint would send that. So the page stays as it is.
+      if (isBehind) main.before('This may not be everything, and it cannot be changed right now. Load the page again.');
+      return;
+    }
     await new Promise(resolve => setTimeout(resolve, wait));
-    // No run has started, so the page still shows what the server painted.
-    for (const { paint } of surfaces.served) if (paint) bridge.served(paint);
-    result = await run({ replay: true });
   }
-  if (result?.status !== 'finished') {
-    // Without the thread there is only the old state, and a paint would send that. So the page stays as it is.
-    main.before('This may not be everything, and it cannot be changed right now. Load the page again.');
-    return;
-  }
-  // A thread that has had no run brings no surface, and one whose last run was cut may bring half of it. Then a paint
-  // of the state there is does. While a question is open nothing is painted, and the answer to it brings the rest.
-  if (selectInterrupts(client.store).length === 0 && (isMissing() || !bridge.trusted())) await run({ paint: true });
-  isBehind = false;
 }
 void recover(); // not awaited: an open run may take minutes
 ```
@@ -597,22 +599,27 @@ import type { BridgeRequest, SurfaceBridge } from '@getforma/a2ui/ag-ui';
 // Another tab may have a run open, and a request that is refused for it counts as one of the 60 a minute.
 const LATER = ['THREAD_BUSY', 'TOO_MANY_RUNS', 'TOO_MANY_REQUESTS'];
 
-/** The thread as the server has it, for a page that was loaded again. */
+/** The thread as the server has it, and its screen, for a page that was loaded again. Gives the result that it ended with. */
 export async function openThread(run: (asks: BridgeRequest) => Promise<RunResult | undefined>, bridge: SurfaceBridge) {
-  let result = await run({ replay: true });
-  for (let wait = 200; LATER.includes(result?.failure?.code ?? ''); wait = Math.min(2 * wait, 5_000)) {
+  let asks: BridgeRequest = { replay: true };
+  for (let wait = 200, changes = 0; ; wait = Math.min(2 * wait, 5_000)) {
+    let result = await run(asks);
+    // A new thread, or its last run was cut. Without an answer the page has no state, and a paint would be of an empty one.
+    if (result?.status === 'finished' && asks.replay && !bridge.trusted()) result = await run(asks = { paint: true });
+    const code = result?.failure?.code ?? '';
+    // Somebody wrote to the thread between the two, so begin again with it. The fifth time the page gives up.
+    if (code === 'THREAD_CHANGED' && (changes += 1) < 5) asks = { replay: true };
+    else if (!LATER.includes(code)) return result;
     await new Promise(resolve => setTimeout(resolve, wait));
-    result = await run({ replay: true });
   }
-  // A new thread, or its last run was cut. Without an answer the page has no state, and a paint would be of an empty one.
-  if (result?.status === 'finished' && !bridge.trusted()) await run({ paint: true });
 }
 ```
 
 - `failure.code` is `THREAD_BUSY` while a run is open: for a moment when the page was loaded again during one, and
   as long as the agent takes when another tab has it. A run of another tab can take a minute with a slow model, so
   show that the page waits. When it ends with another failure, say so, and offer to load the page again.
-- `store.outcome()?.type` is `cancelled` if the last run was cut. The person may want to ask again.
+- `store.outcome()?.type` is `cancelled` after the request for the thread if the last run was cut. What the agent had
+  said so far stands there, perhaps in the middle of a sentence, so tell the person that the rest is missing.
 - After a lost connection, do this before you let the person repeat something that changes data. The run may have
   been finished, and only its answer got lost.
 - A page that has part of a conversation gets the rest without asking, at the head of its next run. Without

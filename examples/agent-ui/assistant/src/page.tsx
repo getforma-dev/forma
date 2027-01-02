@@ -9,7 +9,7 @@ function Home() {
       <div data-forma-place="screens"></div>
       <section class="talk" aria-label="Conversation">
         <p>Cancel or pause one, ask what a year costs, or have the prices checked.</p>
-        <ol id="said" role="log" aria-label="What was said"></ol>
+        <ol id="said" aria-label="What was said"></ol>
         <div id="question" role="group" aria-label="The assistant asks"></div>
         <p id="notice" role="status"></p>
         <p id="working" role="status"></p>

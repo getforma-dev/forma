@@ -333,7 +333,7 @@ test('a slider of which the page never heard that the hand let go is judged afte
   expect((await shown(page)).bags).toEqual(['0', 'Three bags at least.']);
 });
 
-test('a field that the answer makes another kind of field has what the agent gave it, and what fits is still the person’s', async ({ page, problems }) => {
+test('a field that the answer makes another kind of field has what the agent gave it, and what fits is still the person’s', async ({ page }) => {
   const agent = await opened(page);
   await press(page);
   const reply = await agent.next('press');
@@ -346,13 +346,85 @@ test('a field that the answer makes another kind of field has what the agent gav
   const agents = { ...paints, way: ['train'], terms: true };
   const { day, ...rest } = await shown(page);
   expect([rest, await data(page)]).toEqual([{ name: ['7', null], way: ['train', null], terms: ['true', null], bags: ['2', 'Three bags at least.'] }, agents]);
-  // The view gives a field the time before it makes it a field for times, so it stands empty, also where nobody was in it.
-  // Chromium says so of the agent's time. Of the person's day it would say so only if that had been put there.
-  expect(day).toEqual([expect.stringMatching(/^(?:09:30.*)?$/), null]);
-  problems.splice(0, problems.length, ...problems.filter(line => !line.includes('"09:30:00" does not conform')));
+  // The field is one for times before it is given the time. Chromium would say of a value that came too early that it
+  // does not conform, which is a problem of this test.
+  expect(day).toEqual([expect.stringMatching(/^09:30/), null]);
   await press(page);
   await agent.next('press');
   expect(agent.asked.at(-1)!.data).toEqual(agents);
+});
+
+test('a field shows what the data has after each change of its kind, also where nobody was in it', async ({ page, problems }) => {
+  const date = { enableDate: true, enableTime: false };
+  const time = { enableDate: false, enableTime: true };
+  const both = { enableDate: true, enableTime: true };
+  const field = (more: Body): Body => ({ id: 'it', component: 'DateTimeInput', label: 'When', value: at('/it'), ...more });
+  const words = (variant: string): Body => ({ id: 'it', component: 'TextField', label: 'What', variant, value: at('/it') });
+  const pick = (variant: string): Body => ({ id: 'it', component: 'ChoicePicker', label: 'With', variant, options: ['dog', 'cat'].map(value => ({ label: value, value })), value: at('/it') });
+  const agent = await opened(page, { it: '2027-02-03' }, [field(date)]);
+  for (const [name, next, it, stands] of [
+    ['a date, a time', field(time), '09:30:00', /^09:30/], ['a time, a date', field(date), '2027-03-04', /^2027-03-04$/],
+    ['a date, both', field(both), '2027-03-04T09:30:00', /^2027-03-04T09:30/], ['both, a time', field(time), '10:45:00', /^10:45/],
+    ['a time, both', field(both), '2027-05-06T07:08:00', /^2027-05-06T07:08/], ['both, a date', field(date), '2027-06-07', /^2027-06-07$/],
+    ['another component', words('shortText'), 'Seven', /^Seven$/], ['a text, a number', words('number'), '7', /^7$/], ['a number, a password', words('obscured'), 'secret', /^secret$/],
+    ['a password, a long text', words('longText'), 'Many words', /^Many words$/], ['a long text, a text', words('shortText'), 'Few', /^Few$/],
+  ] as const) await test.step(name, async () => {
+    await press(page);
+    await settle(page, await agent.next('press'), { paints: { it }, fields: [next] });
+    const control = page.locator('[data-a2ui-id=it] :is(input, textarea)');
+    await expect.poll(() => control.inputValue()).toMatch(stands);
+    expect(await data(page)).toEqual({ it });
+  });
+  // Chromium says of the value that stood there that the new kind does not take it. Of none that came.
+  const stood = ['2027-02-03', '09:30:00', '2027-03-04', '2027-03-04T09:30:00', '10:45:00', '2027-05-06T07:08:00'];
+  const values = problems.splice(0).map(line => /^console: The specified value "(.*?)" does not conform/.exec(line)?.[1] ?? line);
+  expect(values.filter((value, at) => !stood.includes(value) || values.indexOf(value) !== at)).toEqual([]);
+  for (const [variant, it] of [['multipleSelection', ['dog', 'cat']], ['mutuallyExclusive', ['cat']], ['multipleSelection', ['dog']]] as const) await test.step(variant, async () => {
+    await press(page);
+    await settle(page, await agent.next('press'), { paints: { it }, fields: [pick(variant)] });
+    await expect.poll(() => page.locator('[data-a2ui-id=it] input:checked').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).dataset.key))).toEqual(it);
+  });
+});
+
+test('a line that is read out is left alone where it stands before an answer and after it, whatever the answer paints, and another field’s rule that reads the entry too', async ({ page }) => {
+  // A second field is wrong by what stands in the first one.
+  const needs = { id: 'note', component: 'TextField', label: 'Note', value: at('/note'), ...rule(call('required', { value: at('/name') }), 'Nobody to write to.') };
+  const agent = await opened(page, { ...EMPTY, note: 'Hi' }, [...FIELDS, needs]);
+  await page.getByLabel('Note').click();
+  await elsewhere(page);
+  await press(page);
+  const reply = await agent.next('press');
+  await fill(page, true);
+  const wrong = { ...WRONG, note: ['Hi', 'Nobody to write to.'] };
+  await expect.poll(() => shown(page)).toEqual(wrong);
+  await expect.poll(() => heard(page)).toContain('Three bags at least.');
+  /** Every change of such a line, also one that empties it, and every change of what the page itself says to a reader. */
+  await page.evaluate(() => {
+    const lines = (globalThis as unknown as { lines: string[] }).lines = [];
+    new MutationObserver(records => { for (const { target } of records) {
+      const line = (target.nodeType === 1 ? target as Element : target.parentElement)?.closest('.a2ui-notes [aria-live]');
+      if (line) (lines as string[]).push(`${line.closest('[data-a2ui-id]')!.getAttribute('data-a2ui-id')}: ${line.textContent}`);
+    } }).observe(document.querySelector('main')!, { subtree: true, childList: true, characterData: true });
+  });
+  const written = (): Promise<string[]> => page.evaluate(() => (globalThis as unknown as { lines: string[] }).lines);
+  await settle(page, reply, { paints: { ...THEIRS, terms: true, note: 'Hi' } });
+  expect([await shown(page), await written(), await heard(page)]).toEqual([wrong, [], []]);
+  // What a person puts right is said at once, and what the agent empties is not theirs any more.
+  await first(page, 'name').fill('Bo');
+  await elsewhere(page);
+  await expect.poll(written).toEqual(['name: ', 'note: ']);
+  await press(page);
+  await settle(page, await agent.next('press'), { paints: { ...THEIRS, note: 'Hi' } });
+  // That the box is not ticked, the agent says too, so its mark stays.
+  await expect.poll(async () => (await written()).slice(2).sort()).toEqual(['bags: ', 'way: ']);
+  // Nothing is held back after the drawing, also when nothing came after it.
+  await press(page);
+  await settle(page, await agent.next('press'), { paints: { ...THEIRS, name: '', note: 'Hi' }, breaks: '{oops' });
+  await first(page, 'name').click();
+  await page.keyboard.type('x');
+  await page.keyboard.press('Backspace');
+  await elsewhere(page);
+  await expect.poll(written).toContain('name: Say who comes.');
 });
 
 test('an answer in words alone leaves every field as it is: no mark is read out again, and a date of which a part is missing keeps the others', async ({ page }) => {

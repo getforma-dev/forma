@@ -2,7 +2,7 @@
 // gets its screen without anybody doing anything, or the person reads what is true, with the button that loads the page
 // again. The same with a real server and two tabs: e2e/agent-ui/served.test.mjs.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { hang, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
+import { cut, hang, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { createBasicCatalog } from '../../src/basic.js';
 import { conversation, tellPerson, type Outcome } from '../../src/conversation.js';
 import { create, snapshot, surface, type Fields } from '../bridge/support.js';
@@ -208,6 +208,67 @@ it('a page that did not get all of it says so with the button, whatever code cam
     ] as const) expect(reads({ kind, code }), `${kind} ${code}`).toEqual([says, hasButton]);
     expect(reads({ kind, status: 401 })).toEqual(['You are signed out. Sign in to go on.', false]);
   }
-  // After a sentence or a press it is what it was: the agent is answering somebody else.
-  expect(reads({ kind: 'failed', code: 'THREAD_CHANGED', status: 409 })).toEqual(['The assistant is still answering. Try again in a moment.', false]);
+  // After a sentence or a press nothing was done, and no run is open: another tab was faster.
+  expect(reads({ kind: 'failed', code: 'THREAD_CHANGED', status: 409 })).toEqual(['The assistant did not get that. Try again.', true]);
+});
+
+it('the button that only a missing network held back comes when the network is back, and no other sentence gets one', async () => {
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const back = (): void => { online.mockReturnValue(true); dispatchEvent(new Event('online')); };
+  try {
+    const { talk, notice } = page(() => { throw new TypeError('Failed to fetch'); });
+    await vi.advanceTimersByTimeAsync(10);
+    expect([(await talk.opened).kind, notice.textContent]).toEqual(['behind', BEHIND]);
+    back();
+    expect([notice.textContent, notice.querySelector('button')?.textContent]).toEqual([`${BEHIND}Load the page again`, 'Load the page again']);
+
+    const tell = tellPerson(notice);
+    // Where the button is not for the sentence, where the sentence has gone, and where another one has come since.
+    for (const [outcomes, says] of [
+      [[{ kind: 'busy' }], 'The assistant is still answering. Try again in a moment.'],
+      [[{ kind: 'failed' }], ''],
+      [[{ kind: 'behind' }, { kind: 'done' }], ''],
+      [[{ kind: 'behind' }, { kind: 'asked' }], 'The assistant has a question. Answer it first.'],
+    ] as [Outcome[], string][]) {
+      online.mockReturnValue(false);
+      for (const outcome of outcomes) tell(outcome);
+      back();
+      expect([notice.textContent, notice.querySelector('button')], JSON.stringify(outcomes)).toEqual([says, null]);
+    }
+    // It says so again without a network, and with it nothing is written a second time.
+    online.mockReturnValue(false);
+    tell({ kind: 'behind' });
+    back();
+    const button = notice.querySelector('button');
+    dispatchEvent(new Event('online'));
+    expect([notice.querySelector('button') === button, button !== null]).toEqual([true, true]);
+  } finally {
+    online.mockRestore();
+  }
+});
+
+it('an answer that breaks off because the page is asked to leave is told when the page has stayed, and not before', async () => {
+  let breaks = (): void => {};
+  const { talk, notice, kinds } = page(EMPTY, LIST, async function* () { await new Promise<void>(resolve => { breaks = resolve; }); yield cut; }, [cut]);
+  await vi.advanceTimersByTimeAsync(10);
+  const before = kinds().length;
+  const LOST = 'The connection was lost. Look at the page before you try again.';
+  void talk.say('Milk');
+  // As in Firefox and WebKit, which end the answer then. What the person pressed may be a link to a file that is saved.
+  await vi.advanceTimersByTimeAsync(10);
+  dispatchEvent(new Event('beforeunload'));
+  breaks();
+  await vi.advanceTimersByTimeAsync(4_900);
+  expect([kinds().slice(before), notice.textContent]).toEqual([['sent'], '']);
+  await vi.advanceTimersByTimeAsync(200);
+  expect([kinds().slice(before), notice.firstChild?.nodeValue]).toEqual([['sent', 'cut'], LOST]);
+  // And from then on at once.
+  void talk.say('Milk');
+  await vi.advanceTimersByTimeAsync(10);
+  expect(kinds().slice(before)).toEqual(['sent', 'cut', 'sent', 'cut']);
+  // Without a request nobody listens, so a browser may keep the page.
+  const added = vi.spyOn(globalThis, 'addEventListener');
+  dispatchEvent(new Event('beforeunload'));
+  expect(added).not.toHaveBeenCalled();
+  added.mockRestore();
 });

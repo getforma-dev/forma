@@ -126,6 +126,8 @@ it('lines of your own in place of `showTalk` show who says what, as text and onc
     await vi.waitFor(() => expect(talk.client.store.status()).not.toBe('running'));
     await vi.waitFor(() => expect(field.value).toBe(left));
   }
+  // The list is no live region before the page has opened, or the whole talk is read out at each load.
+  await vi.waitFor(() => expect(said.getAttribute('role')).toBe('log'));
   // A message without words has no line.
   expect([...said.children].slice(0, 2).map(({ textContent, childElementCount }) => [textContent, childElementCount])).toEqual([['You: Milk', 0], ['Assistant: On the <b>list</b>.', 0]]);
 });

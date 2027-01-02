@@ -723,6 +723,48 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
   }
 });
 
+test('whoever loads the page again in the middle of an answer in words reads once that the rest is missing, and nothing after an answer that was whole', async () => {
+  // Its agent says the second half of its sentence with the next step.
+  const stepped = await startServer(SERVED, { stepped: true });
+  const NOT_DONE = 'The assistant did not finish its last answer. Ask again.';
+  try {
+    const person = await visitor({ at: stepped });
+    const tab = await person.open();
+    const words = () => tab.page.waitForResponse(response => new URL(response.url()).pathname === '/agent');
+    const again = async () => { await tab.page.reload(); await tab.page.waitForSelector('main[data-served]'); };
+    // Whole: the page is loaded again, and nobody says anything.
+    await tab.settled(async () => { await tab.enter('how many'); stepped.step(); });
+    await again();
+    assert.equal(await tab.notice(), '');
+
+    const begun = words();
+    await tab.enter('how many');
+    await begun;
+    await again();
+    await tab.told('^The assistant did not finish its last answer');
+    assert.equal(await tab.notice(), NOT_DONE);
+    // Once: neither this page, loaded once more, nor another tab says it again.
+    await again();
+    assert.equal(await tab.notice(), '');
+    const second = await person.open();
+    assert.equal(await second.notice(), '');
+
+    // With the next answer on a tab that was there already, whichever comes first.
+    const more = words();
+    await tab.enter('how many');
+    await more;
+    await tab.page.goto(`${stepped.origin}/basket.svg`);
+    await second.page.waitForFunction(() => document.querySelector('form button').disabled === false);
+    for (let tries = 0; await second.notice() !== NOT_DONE; tries += 1) {
+      assert(tries < 50, await second.notice());
+      await second.settled(async () => { await second.enter('Milk'); stepped.step(); stepped.step(); });
+    }
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
 /** What a page asked the agent for, in order, and the status of each answer. Give `of` a request on its way. */
 function asking() {
   const [asked, statuses] = [[], []];

@@ -5,3 +5,8 @@
  * load the processor, and no entry exports it.
  */
 export const JUDGED = Symbol('judged');
+/**
+ * Names the switch of the processor that is for `conversation` alone: while it is on, no sentence that is read out under
+ * a field changes (`renderer/compiled.ts`).
+ */
+export const HELD = Symbol();

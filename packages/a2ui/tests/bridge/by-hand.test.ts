@@ -284,6 +284,40 @@ describe('the page that arrives drawn while a run is open', () => {
   });
 });
 
+/** The two loops of the guide: the page that asks for its thread, and the one that a server drew. */
+const LOOPS: [name: string, code: string, body?: string][] = [
+  ['reload.ts', RELOADED],
+  ['drawn.ts', DRAWN, '<main data-thread="t" data-behind></main>'],
+];
+describe.each(LOOPS)('the loop of %s', (name, code, body) => {
+  const forma = (requests: readonly Fields[]): string[] => requests.map(({ forwardedProps }) => ((forwardedProps as Fields).forma as Fields).replay !== undefined ? 'thread' : 'screen');
+  const BUSY = (): Response => refuse(409, 'THREAD_BUSY');
+  const CHANGED = (): Response => refuse(409, 'THREAD_CHANGED');
+  /** A thread that has words and no surface yet, so the page needs its screen. */
+  const THREAD = [{ type: 'STATE_SNAPSHOT', snapshot: { n: 1 } }, { type: 'MESSAGES_SNAPSHOT', messages: [{ id: 'u', role: 'user', content: 'Hi' }] }] as never;
+  const opened = async (...answers: Answer[]) => {
+    vi.useFakeTimers();
+    const agent = scriptAgent(...answers);
+    vi.stubGlobal('fetch', agent.fetch);
+    const opening = open(code, body);
+    await vi.advanceTimersByTimeAsync(60_000);
+    return { ...await opening, asked: forma(agent.requests as never) };
+  };
+
+  it('asks for the screen again while the run of another tab is open', async () => {
+    const { asked, processor } = await opened(THREAD, BUSY, BUSY, [painted(1)]);
+    expect([asked, processor.surface('s')?.dataModel.get('/')]).toEqual([['thread', 'screen', 'screen', 'screen'], { n: 1 }]);
+  });
+
+  it('begins again with the thread when somebody wrote to it in between, and gives up the fifth time', async () => {
+    const { asked, processor } = await opened(THREAD, CHANGED, THREAD, [painted(2)]);
+    expect([asked, processor.surface('s')?.dataModel.get('/')]).toEqual([['thread', 'screen', 'thread', 'screen'], { n: 2 }]);
+    const always = await opened(...Array.from({ length: 7 }, () => [THREAD, CHANGED]).flat());
+    expect(always.asked).toEqual(Array.from({ length: 5 }, () => ['thread', 'screen']).flat());
+    if (name === 'drawn.ts') expect(document.body.textContent).toContain('Load the page again.');
+  });
+});
+
 it('the page that is loaded again paints nothing when the thread did not come', async () => {
   const agent = scriptAgent(refuse(502, 'BAD_GATEWAY'), [painted(1)]);
   vi.stubGlobal('fetch', agent.fetch);

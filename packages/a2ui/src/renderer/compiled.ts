@@ -4,6 +4,7 @@ import { createComputed, createSignal, untrack } from '@getforma/core';
 import type { Schema, SchemaNode } from '../../../shared/check.js';
 import type { Catalog, ComponentEntry } from '../engine/catalog.js';
 import { isObject, own } from '../engine/json.js';
+import type { Environment } from '../engine/surface.js';
 import { dress, keepControls, keepPressable } from './element.js';
 import { listen } from './gestures.js';
 import type { Messages } from './messages.js';
@@ -126,7 +127,17 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
     if (place !== undefined) giveValue(name, held, kindOf(place, name), value => (isObject(value) ? own(value, name) : undefined));
   }
   for (const name of Object.keys(state)) give(name, ({ bindings }) => (bindings.get(name) as WritableBinding<unknown>).value);
-  for (const { list, name, work } of rules) if (list === '') give(name, self => createComputed(() => work(self)));
+  for (const { list, name, work } of rules) if (list === '') give(name, self => {
+    // The two sentences under a field that are read out stay while an answer is drawn and what the person entered is put
+    // back over it: the answer takes the mark away, the entry brings it again, and the line is then left alone.
+    const get = createComputed<unknown>(before => {
+      const now = work(self);
+      return /^(?:problem|advice)$/.test(name) && (self.context.page as Environment).held() ? before ?? now : now;
+    });
+    // A browser refuses a value that is none for the `type` of the field, such as a time in one for dates. What reads the
+    // `type` hears of each new value too, and stands before it in the view, so it is written first.
+    return name === 'type' ? () => (self.props.value, get()) : get;
+  });
   give('domId', ({ context }) => () => context.domId());
   if (Object.hasOwn(settings, '@checks')) {
     give('@checks', ({ context }) => context.checks());

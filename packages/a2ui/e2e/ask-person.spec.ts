@@ -378,7 +378,8 @@ test.describe('an answer that did not come to its end', () => {
     await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.');
     await expect(above(page)).toHaveText(UNSURE);
     await network(true);
-    await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.');
+    // What was said is as true as before, and now there is a page to load.
+    await expect(notice(page)).toHaveText('The connection was lost. Look at the page before you try again.Load the page again');
     await expect(above(page)).toHaveText(UNSURE);
     expect(problems.splice(0).filter(problem => !ofTheBrowser.test(problem))).toEqual([]);
   });

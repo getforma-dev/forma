@@ -20,6 +20,8 @@ export interface Environment {
   now(): Date;
   /** Asked before `openUrl` opens an address that passed the engine's own check. Only `true` opens it, so the answer cannot wait: a promise refuses. */
   onOpenUrl?(url: string): boolean;
+  /** Tracked: HELD of `engine/judged.ts`. */
+  held(): boolean;
 }
 
 /** One component id of a surface. Every reader is tracked, and there is one object for one id, also before it arrives. */
