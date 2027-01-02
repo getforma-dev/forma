@@ -361,13 +361,14 @@ impl SurfacePage {
         let mut names = used.iter().chain(others);
         if let Some(id) = names.next() {
             let mut surface = json!({"version": VERSION, "surfaceId": id});
+            // As a page counts them: none is less than a sixteenth of the room, so there are 16 at the most.
             let mut room = MAX_OTHERS_BYTES;
-            let fitting = names.filter(|id| {
-                let rest = room.checked_sub(id.len());
-                room = rest.unwrap_or(room);
-                rest.is_some()
-            });
-            let others: Vec<&String> = fitting.take(MAX_OTHERS).collect();
+            let others: Vec<&String> = names
+                .map_while(|id| {
+                    room = room.checked_sub(id.len().max(MAX_OTHERS_BYTES / MAX_OTHERS))?;
+                    Some(id)
+                })
+                .collect();
             if !others.is_empty() {
                 surface["others"] = json!(others);
             }

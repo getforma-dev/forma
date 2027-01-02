@@ -1057,14 +1057,7 @@ impl<C: Conversation> Turn<'_, C> {
             }
             Ok(()) => {
                 // The page names this run from now on, and has not got all that the thread has.
-                self.run.keep(
-                    BEHIND,
-                    if self.is_behind {
-                        json!(true)
-                    } else {
-                        Value::Null
-                    },
-                );
+                self.run.keep(BEHIND, json!(self.is_behind.then_some(true)));
                 // A press on a surface that was never finished. It has gone, so nobody can do that once more, which is
                 // what the person would hear. That it was not finished says it.
                 let on = self.page.refused_on();

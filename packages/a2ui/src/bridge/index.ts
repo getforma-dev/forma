@@ -205,12 +205,11 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     /** What the root of these does not reach is no mistake. */
     const judged = new Set(holdsLeftBehind(contents.get(activity)) ? created : []);
     const isOwn = (surfaceId: string): boolean => isSame && owners.get(surfaceId) === activity;
-    const mayStay = (surfaceId: string): boolean => isOwn(surfaceId) || sure.has(surfaceId);
-    if ([...created].some(mayStay)) {
+    if ([...created].some(surfaceId => processor.surface(surfaceId))) {
       const next = tried(processor, messages);
       for (const surfaceId of created) {
         const [live, fresh] = [processor.surface(surfaceId), next?.surface(surfaceId)];
-        const changes = live && fresh && mayStay(surfaceId) && changesTo(live, fresh, isOwn(surfaceId));
+        const changes = live && fresh && (isOwn(surfaceId) || sure.has(surfaceId)) && changesTo(live, fresh, isOwn(surfaceId));
         if (!next || !changes) continue;
         kept.set(surfaceId, changes);
         // The changes bring every component at once, so the live surface cannot tell which of them a message left behind.
