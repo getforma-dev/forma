@@ -210,6 +210,11 @@ together. For Rust SSR, [compiler 3.2.1](packages/compiler/README.md#install)
 fixes a false `BUILD-611` error after Babel upgrades, and the rest of the 3.2.0
 set stays compatible. The full index is in the [documentation](docs/README.md).
 
+If your app uses the router, as one from the `native-router` starter does, a page
+can go blank when its reader comes back to the tab: "Recovery stopped. Refresh
+this page". [Router 3.2.1](packages/router/README.md#install) repairs it. Run
+`npm install --save-exact @getforma/router@3.2.1` in `admin/` and build again.
+
 ## Work with a coding agent
 
 [`@getforma/cli` 3.2.7](https://www.npmjs.com/package/@getforma/cli/v/3.2.7)

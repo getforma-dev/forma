@@ -10,7 +10,7 @@ import { MAX_NESTING } from '../engine/limits.js';
 import { JUDGED } from '../engine/judged.js';
 import type { MessageProcessor } from '../engine/processor.js';
 import { CONTENT } from '../renderer/dialog.js';
-import { select } from '../renderer/focus.js';
+import { select, tellEntered } from '../renderer/focus.js';
 import { drawRoot, type Position, type View } from '../renderer/kernel.js';
 import { drawSurfaces, type Mounted, type Place, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation, MountOptions } from '../renderer/types.js';
@@ -150,7 +150,7 @@ function takeOut(content: Element): () => void {
     for (const { field, again } of edits) if (again) {
       again();
       // As a person's own entry is heard, so that the component writes the data.
-      for (const type of ['input', 'change']) field.dispatchEvent(new Event(type, { bubbles: true }));
+      tellEntered(field);
     }
   };
 }

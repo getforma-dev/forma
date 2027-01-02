@@ -13,6 +13,7 @@ const steps = (...events: Fields[]): ScriptStep[] => events as unknown as Script
 const LIST = steps(snapshot([surface('Milk', 'shopping')], 'a2ui-surface-shopping'));
 /** A screen with two fields that a person types into, and that says again that they are empty. */
 const DRAFT = steps(snapshot([create('shopping', { components: [{ id: 'root', component: 'Column', children: ['what', 'how'] }, ...['what', 'how'].map(id => ({ id, component: 'TextField', label: id, value: { '@path': `/${id}` } }))], dataModel: { what: '', how: '' } })], 'a2ui-surface-shopping'));
+const WAITING = 'One moment. This page is not ready yet.';
 const BEHIND = 'This may not be everything. Load the page again to see all of it.';
 const PRESS = { name: 'add', surfaceId: 'shopping', sourceComponentId: 'add', timestamp: '2026-12-25T10:00:00Z', context: {} };
 
@@ -61,7 +62,7 @@ describe('either of the two requests', () => {
 
       const second = page(EMPTY, no, no, no, no, no, no, no, LIST);
       await vi.advanceTimersByTimeAsync(200);
-      expect([second.notice.textContent, second.notice.querySelector('button')], code).toEqual(['The assistant is still working.', null]);
+      expect([second.notice.textContent, second.notice.querySelector('button')], code).toEqual([WAITING, null]);
       await vi.advanceTimersByTimeAsync(60_000);
       expect([await second.talk.opened, second.shown(), second.notice.textContent], code).toMatchObject([{ kind: 'done' }, expect.stringContaining('Milk'), '']);
       expect(second.asked, code).toEqual([['replay', 0], ['paint', 0], ...[200, 400, 800, 1_600, 3_200, 5_000, 5_000].map(after => ['paint', after])]);
@@ -160,7 +161,7 @@ it('a surface that an earlier run left half is reported once for each run that e
 
 it('a press and a sentence while the page waits are not sent, now or later, and what a person typed stays theirs', async () => {
   for (const no of [busy, changed]) {
-    const { talk, asked, agent } = page(DRAFT, no, ...(no === busy ? [] : [DRAFT]), DRAFT);
+    const { talk, asked, agent, notice, told } = page(DRAFT, no, ...(no === busy ? [] : [DRAFT]), DRAFT);
     await vi.advanceTimersByTimeAsync(50);
     const fields = (): HTMLInputElement[] => [...document.querySelectorAll<HTMLInputElement>('[data-a2ui-surface] input')];
     const words = document.querySelector<HTMLInputElement>('#words')!;
@@ -170,7 +171,10 @@ it('a press and a sentence while the page waits are not sent, now or later, and 
       fields()[index]!.dispatchEvent(new Event('input', { bubbles: true }));
     }
     words.value = 'and bread';
-    expect([(await talk.say('Eggs')).kind, (await talk.send({ action: PRESS })).kind]).toEqual(['busy', 'busy']);
+    // What the page is told by itself has a result, and what a person asked for has none: only that is brought into view.
+    const shown = vi.spyOn(notice, 'scrollIntoView');
+    expect([await talk.say('Eggs'), await talk.send({ action: PRESS })]).toEqual([{ kind: 'waiting' }, { kind: 'waiting' }]);
+    expect([notice.textContent, shown.mock.calls.length, told.map(({ kind, result }) => [kind, result?.status])]).toEqual([WAITING, 2, [['waiting', 'rejected'], ['waiting', undefined], ['waiting', undefined]]]);
     await vi.advanceTimersByTimeAsync(5_000);
     expect((await talk.opened).kind).toBe('done');
     expect(asked.map(([what]) => what)).toEqual(no === busy ? ['replay', 'paint', 'paint'] : ['replay', 'paint', 'replay', 'paint']);

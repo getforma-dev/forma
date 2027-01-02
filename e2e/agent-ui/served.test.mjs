@@ -385,7 +385,7 @@ test('what a person types never goes into the address, and the form works while 
   await stuck.page.waitForSelector('form button:enabled');
   await stuck.enter('more words');
   await stuck.page.waitForFunction(() => document.querySelector('#notice').textContent !== '');
-  assert.match(await stuck.notice(), /^The assistant is still answering\./);
+  assert.match(await stuck.notice(), /^One moment\. The list is not ready yet\./);
   assert.equal(await stuck.field(), 'more words');
   assert.deepEqual([slow, stuck].map(({ page }) => page.url()), Array(2).fill(`${server.origin}/list`));
   assert.deepEqual([slow, stuck].map(({ responses }) => responses.length), [1, 1], 'the form loaded no page');
@@ -594,7 +594,7 @@ test('a page that is loaded in the middle of a run waits for it, and nothing tha
     // A second tab, while the first one's run is open.
     await begin(first, 'Bread', ['Milk', 'Eggs', 'Bread']);
     const second = await person.open({ isWhole: false });
-    await second.told('^The assistant is still working on the list\\.');
+    await second.told('^One moment\\. The list is not ready yet\\.');
     assert.deepEqual(await second.rows(), ['Milk', 'Eggs', 'Bread'], 'what the first tab shows was saved before it was sent');
     // It still waits for its thread, so a press is not sent.
     const asked = [];
@@ -653,7 +653,7 @@ function asking() {
     },
   };
 }
-const STILL_WORKING = '^The assistant is still working on the list\\.';
+const STILL_WORKING = '^One moment\\. The list is not ready yet\\.';
 
 test('a page whose request for the screen meets the run of another tab waits for that run too, and gets its screen without anybody doing anything', async () => {
   const stepped = await startServer(SERVED, { stepped: true });

@@ -23,10 +23,23 @@ explains the supported combinations and current native-group build constraints.
 
 ## Install
 
-For a browser application:
+If your app of Forma 3.2.0 has the router, install [router 3.2.1](https://www.npmjs.com/package/@getforma/router/v/3.2.1)
+in `admin/` and build the app again. Apps made from the `native-router` and the
+`dashboard` starter have the router.
 
 ```sh
-npm install --save-exact @getforma/core@3.2.0 @getforma/router@3.2.0
+npm install --save-exact @getforma/router@3.2.1
+```
+
+It repairs pages that went blank when their reader came back to the tab, links
+to an address outside the routes that worked once in a tab, and Back after a
+reload showing one page under the address of another. Leave the other packages
+and the Rust crates as they are.
+
+To add the router to a browser application:
+
+```sh
+npm install --save-exact @getforma/core@3.2.0 @getforma/router@3.2.1
 ```
 
 For a complete native application with matching compiler, build and Rust crate

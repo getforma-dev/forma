@@ -49,6 +49,14 @@ it('a production page has no word of what a build for development says about the
   for (const words of ['lists every name with its English sentence', 'A person reads these in English']) expect([words, source.includes(words), all.includes(words)]).toEqual([words, true, false]);
 });
 
+it('a production page has a number for whatever keeps it from holding a conversation, and a build for development has the reasons', async () => {
+  const { all } = await read('conversation, tellPerson, askPerson, askYesOrNo, pageTools');
+  const source = readFileSync(resolve(SOURCE, 'conversation/index.ts'), 'utf8');
+  for (const words of ['`place` is no element', 'the place names no thread', 'is not the thread of the place', 'the place arrives drawn', '`tell` is no function']) expect([words, source.includes(words), all.includes(words)]).toEqual([words, true, false]);
+  // The line that the guide says to look for.
+  expect(all).toContain('conversation: ${');
+});
+
 it('a page that names askPerson loads the forms later, and first only the words that every word of the package stands with', async () => {
   const { first, all } = await read('conversation, tellPerson, askPerson');
   expect([...FORMS, WORD].filter(mark => first.includes(mark))).toEqual([WORD]);

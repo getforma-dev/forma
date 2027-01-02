@@ -277,6 +277,7 @@ A pull request runs everything in Chromium. Beside that the job `agent-ui-engine
 | `packages/a2ui/e2e/conversation-pattern.spec.ts` | yes | A page that arrives drawn and holds its conversation with one call |  |
 | `packages/a2ui/e2e/date-time-input.spec.ts` | yes | DateTimeInput, in the browser's own control |  |
 | `packages/a2ui/e2e/drawn-again.spec.ts` | yes | Why a page did not keep what a server drew, as a build for development says it, and the time zone that a page takes from the server |  |
+| `packages/a2ui/e2e/entered.spec.ts` | yes | What a person enters while the agent answers, or while the page waits for its screen |  |
 | `packages/a2ui/e2e/fallbacks.spec.ts` | no | What stands in for a component, and the words of the package |  |
 | `packages/a2ui/e2e/field-rules.spec.ts` | yes | When a rule that failed is held against the person, in the five fields of the Basic Catalog | 1 |
 | `packages/a2ui/e2e/first-paint.spec.ts` | no | The first paint |  |

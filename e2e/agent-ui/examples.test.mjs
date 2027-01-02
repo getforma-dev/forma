@@ -100,7 +100,7 @@ async function visitor(server, { scripts = true, name = `person-${visitors += 1}
 
 const QUESTION = 'Cancel Gym? It ends today and cannot be brought back.Yes, cancel itNo, keep it';
 const YEAR = ['What a year costs', 'Gym: 348.00', 'Films: 167.88', 'Music: 131.88', 'News: 96.00', 'Cloud storage: 35.88', 'All of them: 779.64', 'Done'];
-const STILL = 'The assistant is still working on what was asked before.';
+const STILL = 'One moment. This page is not ready yet.';
 
 test('the assistant: with scripts off the first response shows the subscriptions, and a person cancels one by its button after a yes', { timeout: 900_000 }, async () => {
   const server = await serve(binaries.assistant);

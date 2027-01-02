@@ -157,7 +157,7 @@ it('the script for the rest of `conversation` opens a thread that no server wrot
   const panel = document.querySelector('section')!;
   const { talk, close } = exports.openPacking(panel, 'packing.1f', 'token-1');
   // Until it has opened nothing goes out, and the person's words are still theirs.
-  expect((await talk.say('Map')).kind).toBe('busy');
+  expect((await talk.say('Map')).kind).toBe('waiting');
   expect(await talk.opened).toMatchObject({ kind: 'done' });
   expect([talk.threadId, panel.querySelector('.screen')!.textContent]).toEqual(['packing.1f', expect.stringContaining('Socks')]);
   await talk.say('Clear it');

@@ -520,7 +520,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `sent` | A request goes out. Only `tell` hears this, and what it said of the last request is over | Nothing | No |
 | `done` | The agent has it, and answered | Nothing | No |
 | `done`, with the code `NOT_FINISHED` | The same. And a second surface that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
-| `busy` | Not done: another request of this page, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
+| `busy` | Not done: the page has opened, and another request of it, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
 | `busy`, with the code `TOO_MANY_REQUESTS` | Not done: the person made more requests in a minute than the server takes. It says when it takes the next one | Not right now. Try again in 30 seconds. | No |
 | `asked` | Not done: the agent waits for an answer to its question, which another tab may have brought up | The assistant has a question. Answer it first. | No |
 | `refused` | The agent got it and did not do it. `outcome.code` says why | That was not done. | No |
@@ -533,7 +533,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
 | `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
 | `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent on to another address, and what came back is no run and has a status below 404, as the page of a sign-in has, and its 401 or 403 | You are signed out. Sign in to go on. | No |
-| `waiting` | The page opens and cannot have its thread or its screen yet, most often because a run of another page is open. [It asks again](#a-page-that-opens-while-the-agent-works) | The assistant is still working. | No |
+| `waiting` | The page opens and cannot have its thread or its screen yet, most often because a run of another page is open. [It asks again](#a-page-that-opens-while-the-agent-works). The same for a press or a sentence before the page has opened: not done, and not sent later. Such an outcome has no `result` | One moment. This page is not ready yet. | No |
 | `behind` | The thread or the screen did not come when the page opened. A few codes have their own sentence here too: signed out, and those of a page, a thread or a request that the server will not take the next time either | This may not be everything. Load the page again to see all of it. | Yes |
 | `missing` | Something of the page is not there, such as its place. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again | This cannot be used right now. | Yes |
 
@@ -577,8 +577,16 @@ export function tell(outcome: Outcome): void {
 }
 ```
 
-What a person typed is never lost to any of these: a field keeps its words through a refused press, a request that
-failed, and an answer that came meanwhile.
+What a person entered is never lost to any of these: a field keeps its words, its tick, its choice or its number through
+a refused press, a request that failed, and an answer that came meanwhile. Only the first answer
+after a request that failed draws its surface anew, and what was entered while that answer was on its way goes with the
+old one. And where the answer asks for something else in the same field, as for a number in place of a text, or for a
+number out of a range that has not the person's, what the agent gave stands.
+
+To come back, each field that the person used since the last request hears `input` and `change` once more after an
+answer, as if they did it again. So whatever listens to these in the place runs again too: a listener that saves has to
+be one that may save the same twice. After a request that the server refused with an HTTP status, as when the page waits
+and asks again, a field hears nothing.
 
 ## When the conversation is disturbed
 
@@ -595,8 +603,9 @@ is then sent all of it. No page is told of another, so until it asks, the older 
 A page that opens without all of its thread asks for the thread, and then for the screen as it is now. Another tab may
 be at work at either moment, and the page then asks again by itself: after 200 milliseconds, then after twice as long
 each time, and at most every five seconds, for as long as that run is open. Where the server names a longer time, in
-`Retry-After`, the page waits that long, up to 30 seconds. Meanwhile the outcome is `waiting`, what a person types
-stays in its field, and a press or a sentence gives `busy` and is not sent.
+`Retry-After`, the page waits that long, up to 30 seconds. Meanwhile the outcome is `waiting`, also of a press or a
+sentence, which is not sent. What a person types, ticks, chooses or moves stays in its field, also when the screen that
+comes at last has other values there, and a field that was marked as wrong is so afterwards.
 
 When somebody wrote to the thread between the two requests, the page begins again with the thread. The fifth time it
 gives up, and the outcome is `behind`, with the button. Every other refusal is `behind` at once.
@@ -674,7 +683,7 @@ export function openPacking(panel: Element, threadId: string, token: string) {
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's: `open(&owner, "name").await` of your `Conversations` names the thread and gives its id, and the agent's route takes no other |
 | `fetch` | A `fetch` of your own, as for the header above. Every request of the conversation goes through it |
 | `limits` | The caps of the page's client, each in place of its default, as `createAgUiClient` of `@getforma/ag-ui` takes them. `responseTimeoutMs` is how long one request may take: five minutes, and then [the outcome is `cut`](#a-lost-connection) |
-| `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `busy`. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
+| `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `waiting`, and is not sent. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
 | `talk.dispose()` | Lets go of everything that `conversation` made: an open run, a wait, the surfaces, the listeners. Nothing is sent after it. What stands in elements of yours is not among these: `showTalk`, `askPerson` and `askYesOrNo` each return the function that lets go of theirs |
 | `talk.send(asks, more)` | One request through the same door as `talk.say`, with the same outcomes. `talk.send({ paint: true })` asks for the screen as it is, without a run of the agent. `asks` is what [the bridge](by-hand-page.md#the-bridge-and-its-requests) takes, and `more` are members of the request itself |
 | `talk.threadId`, `talk.label`, `talk.messages` | The id that every request names, empty when the page has none. The label of the surfaces, yours or the one that the server wrote into the place, with which `askPerson` names its forms and `askYesOrNo` an element that has no name. And the words that the conversation was given as `messages`, which `askPerson` draws its forms with |

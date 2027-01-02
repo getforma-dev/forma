@@ -10,7 +10,7 @@ const talk = conversation({
   catalogs: [basicCatalog],
   place: main.querySelector('[data-forma-place]'),
   hydrate: hydrateWhenReady,
-  tell: tellPerson(main.querySelector('#notice')!, { waiting: 'The assistant is still working on what was asked before.' }),
+  tell: tellPerson(main.querySelector('#notice')!),
 });
 // What the agent asks, as a form: a yes before it cancels, and two fields before it pauses. The question is its own, and
 // the buttons are the page's: `approve` stands below a question without fields, and `send` below one with fields.
