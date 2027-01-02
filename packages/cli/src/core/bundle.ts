@@ -48,6 +48,14 @@
 // statement of its mount(), which the compiler takes out: what stands there
 // alone is no fault of an app that builds.
 //
+// The files of the installed packages are read beside esbuild for a thing that it
+// does not say: a style sheet in a branch of their own by NODE_ENV, which asks for
+// the second step too. Only where they are few (PACKAGE_FILES_READ): a file costs
+// 20 µs or more, and a page with the icons of lucide and lodash-es has 2,900. A
+// branch that loads a style sheet through another file of the package, and one
+// that leads nowhere, are not looked for: the one is rare, and for the other the
+// second step would be made for most packages.
+//
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
 // leaves any other import of a computed name as it is. So no place in the file
@@ -96,6 +104,12 @@ export const BUNDLE_DEADLINE_MS = 10_000;
 export const MAX_PASSES = 8;
 /** The most of one file of an installed package that esbuild is let to read. */
 export const PACKAGE_FILE_CAP = 64 * 1024 * 1024;
+
+/** The most scripts of installed packages that are read for what esbuild does not say of them: with more, none is. */
+export const PACKAGE_FILES_READ = 1_000;
+
+/** A script, by the name of a file. */
+const SCRIPT = /\.[cm]?[jt]sx?$/;
 
 /** The folder that the bundle's outputs are named in. */
 const NEVER = 'forma-check-never-written';
@@ -354,6 +368,8 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   const own = new Set<string>();
   const outside = new Set<string>();
   const unread = new Map<string, OddFile>();
+  /** The scripts of installed packages. */
+  const packaged = new Set<string>();
   /** What the next pass leaves out. */
   const standIns = new Set<string>();
   const empty = new Set<string>();
@@ -400,6 +416,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       unread.set(file, { file, why });
       return standIn(file);
     }
+    if (installed && SCRIPT.test(file)) packaged.add(file);
     if (inside && !installed) own.add(file);
     else if (!inside && !installed && hasLoader(file)) {
       outside.add(file);
@@ -533,6 +550,11 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     const read = own.has(file) && readRegular(file, SOURCE_FILE_CAP);
     return /\.css$/i.test(file) || (read && read.ok && read.text.includes('NODE_ENV'));
   };
+  /** Whether a script of a package has a branch by NODE_ENV and names a style sheet. */
+  const brings = (file: string): boolean => {
+    const read = readRegularBytes(file, PACKAGE_FILE_CAP);
+    return read.ok && read.bytes.includes('NODE_ENV') && read.bytes.includes('.css');
+  };
 
   const first = await step(false);
   const passes = pass;
@@ -544,7 +566,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   }
   const inputs = inputsOf(first.result, npmDir);
   if (inputs === null) return { kind: 'none', why: 'stand-in' };
-  if (![...loaded].some(differs)) return found(inputs);
+  if (![...loaded].some(differs) && !(packaged.size <= PACKAGE_FILES_READ && [...packaged].some(brings))) return found(inputs);
 
   // A name that the first step did not resolve may stand in another place of the file, for production alone.
   external.clear();

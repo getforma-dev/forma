@@ -36,6 +36,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - A style sheet that only the `mount()` of a server-rendered page loads is no
   `CHECK-104` any more. The compiler takes that call out, so the build writes no
   such style sheet and replaces none.
+- `CHECK-104` finds a style sheet that an installed package brings in code for
+  production alone, where the packages of the app's pages have up to 1,000 script
+  files.
 
 ## [3.2.7]
 
