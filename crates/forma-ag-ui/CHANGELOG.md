@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **A thread keeps what the agent said in a run that never came to its end**, by the ids of the messages, until one does (FORMA-673). `TrustedInput::unfinished` gives them, so that an agent can say once that the rest is missing.
 - **Every response counts as an open run of its owner until its last event is handed to the connection** (FORMA-536), also when its run has ended. Only one that cost no budget did. So `Limits::runs_per_owner` bounds what waits in memory for pages that do not read, and a page that reads meets no other limit than before.
 - `TrustedInput::question` is `None` where a request ends with no words of the person (FORMA-536). It was the last message of the history, if nobody had said anything after it, so a request that brought nothing asked an old sentence again.
 - The documentation of `Owner::owner_key` says what a key may be: the id of an account, and no secret, because the ids of threads in `forma-a2ui` are made of a digest of it (FORMA-536).

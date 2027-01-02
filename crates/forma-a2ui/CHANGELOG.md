@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- **A page that is loaded again in the middle of an answer in words hears that the rest is missing** (FORMA-673). `forma.conversation.not_finished` has `messages` beside `surfaces`: the ids of what an earlier run had said when it broke off. It comes once, with the run that a page opens with or with the next answer, and now also where no surface was half written.
 - **Every surface of a screen is sent what changed** (FORMA-647). `Turn::show` sends a page that has the last run the difference of each surface, and nothing of one that did not change, whichever one the person used. Before, every surface but that one went whole with each `show`. `PageSurfaces::shown` gives the surface as the page has it for each one that the page names, where the state is the server's. `PageRequest::shown` is still for the one that comes with its state.
 - **A page whose run could not bring it what it lacks is painted in full with its next request** (FORMA-647). A tab that had missed a run, and whose own one showed nothing because a surface was too large, was taken to have everything.
 - **A surface that another tab had taken away in a run without words leaves a page with its next run** (FORMA-647). It stayed when a third page, or the other tab itself, had a run in between. `PageSurfaces::remove_again` gives the removals of all that the thread has taken away, 32 at the most, for a page that does not have the last run.

@@ -624,6 +624,7 @@ impl<O: Owner> RunRequest<O> {
             repeated_answers: Vec::new(),
             activities: thread.activities().cloned().collect(),
             kept: thread.all_kept().clone(),
+            unfinished: thread.unfinished().to_vec(),
             last_state,
             page_is_current,
             state_is_servers,

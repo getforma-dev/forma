@@ -128,6 +128,10 @@ pub struct Thread {
     /// The last run stopped before its end, or one did and none has painted since. The
     /// activities may not fit the state then.
     cut: bool,
+    /// What the agent said in runs that stopped before their end, by the ids of the messages, until a run ends in
+    /// order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    unfinished: Vec<String>,
     kept: BTreeMap<String, Value>,
 }
 
@@ -633,6 +637,10 @@ impl Thread {
         std::mem::replace(&mut self.cut, cut)
     }
 
+    pub(crate) fn unfinished(&self) -> &[String] {
+        &self.unfinished
+    }
+
     pub(crate) fn all_kept(&self) -> &BTreeMap<String, Value> {
         &self.kept
     }
@@ -701,8 +709,15 @@ impl Thread {
     ///
     /// A call from before waits on, unless a snapshot answered it or took it out.
     ///
-    /// `painted` says whether the run sent an activity whole.
-    pub(crate) fn finish(&mut self, in_order: bool, painted: bool, called: Vec<(String, String)>) {
+    /// `painted` says whether the run sent an activity whole, and `before` has the ids that the thread held
+    /// before it.
+    pub(crate) fn finish(
+        &mut self,
+        in_order: bool,
+        painted: bool,
+        called: Vec<(String, String)>,
+        before: &BTreeSet<String>,
+    ) {
         if !in_order {
             let is_cut = |call: &&ToolCall| {
                 serde_json::from_str::<serde::de::IgnoredAny>(&call.function.arguments).is_err()
@@ -744,6 +759,18 @@ impl Thread {
         self.cut = !in_order || (self.cut && !painted && !self.activities.is_empty());
         self.drop_what_no_page_reads();
         self.trim(&[], true);
+        let old = std::mem::take(&mut self.unfinished);
+        if !in_order {
+            let is_half = |id: &&str| !before.contains(*id) || old.iter().any(|it| it == id);
+            let said = self
+                .entries
+                .iter()
+                .filter_map(|entry| match &entry.message {
+                    Message::Assistant(it) if it.content.is_some() => Some(it.id.as_str()),
+                    _ => None,
+                });
+            self.unfinished = said.filter(is_half).map(str::to_owned).collect();
+        }
     }
 
     /// A state or an activity that a page refuses cannot be shown again. The page then has

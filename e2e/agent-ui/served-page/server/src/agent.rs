@@ -28,6 +28,9 @@ pub(crate) const MAX_NAME: usize = 200;
 /// The words that the agent asks about before it does what they say.
 pub(crate) const CLEAR: &str = "clear the list";
 
+/// The words that the agent answers in words, in two parts with a step between them.
+const COUNT: &str = "how many";
+
 /// The surface for a state. `draft` is what stands in the field.
 pub(crate) fn screen(
     catalogs: &[Arc<Catalog>],
@@ -96,6 +99,16 @@ pub(crate) async fn reply(
     turn: &mut Turn<'_, Shop>,
     steps: Option<&Arc<Semaphore>>,
 ) -> Result<(), Failed> {
+    if turn.said() == Some(COUNT) {
+        let id = format!("{}/count", turn.input.run_id());
+        let count = turn.state.items.len();
+        turn.run.text_start(id.clone()).await?;
+        let first = format!("There are {count} things on ");
+        turn.run.text_content(id.clone(), first).await?;
+        step(steps).await;
+        turn.run.text_content(id.clone(), "the list.").await?;
+        return Ok(turn.run.text_end(id).await?);
+    }
     // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
     // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
     let mut answers = turn.input.answers().iter();

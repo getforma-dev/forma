@@ -278,6 +278,14 @@ impl Conversation for Shop {
             Some("clear the list") => {}
             Some("tidy the list") => more_than_a_yes::ask(turn),
             Some("hello") => return turn.say("Hello.").await,
+            // The page goes in the middle of a sentence, and with it the run.
+            Some("a long story") => {
+                let id = format!("{}/story", turn.input.run_id());
+                turn.run.text_start(id.clone()).await?;
+                turn.run.text_content(id, "Once upon a ti").await?;
+                self.shown.open();
+                std::future::pending::<()>().await;
+            }
             // A tool that the page runs: the agent calls it, and the next request brings what it gave.
             Some("a seat") if turn.input.results().is_empty() => {
                 let call = format!("{}/book", turn.input.run_id());
@@ -3528,6 +3536,84 @@ async fn a_page_that_was_loaded_again_in_the_middle_of_a_drawing_hears_that_it_w
     }
 }
 
+/// The messages that a run named as never finished, and how often it said so.
+fn half_said(events: &[Event]) -> Vec<Value> {
+    let told = events.iter().filter_map(|event| match event {
+        Event::Custom(event) if event.name == NOT_FINISHED => Some(event.value.clone()),
+        _ => None,
+    });
+    told.collect()
+}
+
+#[tokio::test]
+async fn a_page_that_was_loaded_again_in_the_middle_of_words_hears_once_that_the_rest_is_missing() {
+    let server = shop();
+    let app = server.talk.app();
+    let begin = async |tab: &mut SurfacePage| {
+        let request = tab.saying("a long story");
+        let id = format!("{}/story", request.run_id);
+        tokio::select! {
+            ended = tab.run(request) => panic!("the story is never finished: {ended:?}"),
+            () = app.shown.pass() => {}
+        }
+        // As a page of before reads it: it takes away what `surfaces` names, and there is nothing.
+        json!({ "version": 1, "surfaces": [], "messages": [id] })
+    };
+    let when_free = async |tab: &mut SurfacePage| loop {
+        match tab.reload().await {
+            Ok(events) => return events,
+            Err(busy) => assert_eq!(busy.code, "THREAD_BUSY"),
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    };
+
+    // By the page that is loaded again: its document says that there is more, the thread has the half sentence, and the
+    // request for the screen tells of it.
+    let mut tab = server.tab("ann", "week").await;
+    let told = begin(&mut tab).await;
+    let mut loaded = server.tab("ann", "week").await;
+    let thread = when_free(&mut loaded).await;
+    assert!(json!(thread).to_string().contains("Once upon a ti"));
+    assert!(
+        half_said(&thread).is_empty(),
+        "a replay runs nothing and saves nothing"
+    );
+    assert_eq!(half_said(&paint(&mut loaded).await), [told]);
+    // It is said once, on this page and on every other.
+    for page in [&mut loaded, &mut server.tab("ann", "week").await] {
+        assert!(half_said(&paint(page).await).is_empty());
+        assert!(half_said(&add(page, "Milk").await).is_empty());
+    }
+
+    // By another tab, with the next answer: what was asked for is done all the same.
+    let told = begin(&mut loaded).await;
+    let mut other = server.tab("ann", "week").await;
+    let events = say_when_free(&mut other, "Eggs").await;
+    assert_eq!(half_said(&events), [told]);
+    assert!(refused(&events).is_empty() && rows(&other).contains(&"Eggs".to_owned()));
+    assert!(half_said(&paint(&mut other).await).is_empty());
+
+    // By a run that goes the same way, it was not told yet, and both wait for the next one.
+    let first = begin(&mut other).await;
+    let mut third = server.tab("ann", "week").await;
+    when_free(&mut third).await;
+    let second = begin(&mut third).await;
+    let mut last = server.tab("ann", "week").await;
+    when_free(&mut last).await;
+    let ids = [&first["messages"][0], &second["messages"][0]];
+    let events = paint(&mut last).await;
+    assert_eq!(
+        half_said(&events),
+        [json!({ "version": 1, "surfaces": [], "messages": ids })]
+    );
+
+    // Nothing is said after an answer that was whole.
+    say(&mut last, "hello").await;
+    let mut whole = server.tab("ann", "week").await;
+    when_free(&mut whole).await;
+    assert!(half_said(&paint(&mut whole).await).is_empty());
+}
+
 #[tokio::test]
 async fn a_press_on_a_surface_that_was_never_finished_is_told_as_that_and_not_as_a_page_that_is_out_of_date(
 ) {
@@ -3560,7 +3646,7 @@ async fn a_press_on_a_surface_that_was_never_finished_is_told_as_that_and_not_as
         action[member] = json!(value);
     }
     let events = loaded.run(press).await.expect("a run");
-    // The surface has gone with the button, so "do that once more" would be the wrong word.
+    // The surface has gone with the button, so that the page was out of date would be the wrong word.
     assert_eq!(taken_away(&events), ["plan"]);
     assert!(told_not_finished(&events) && refused(&events).is_empty());
     // The log has the press all the same.
