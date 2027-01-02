@@ -10,6 +10,13 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 [Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.8/packages/cli)
 
 - The package is about 29 KB smaller: its program files have no spaces to spare.
+- Where `build.ts` computes `cssEntries`, `forma check` does not know which style
+  sheets it makes. For one that a page imports, `CHECK-104` is now a note that
+  says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
+  name. `forma verify` has the same in an info line. Both said nothing, also
+  where the app's own style sheet was gone. Where the entries are computed,
+  `CHECK-103` says that the style sheets which those pages import are not checked,
+  by `forma verify build` neither.
 
 ## [3.2.7]
 

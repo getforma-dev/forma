@@ -35,6 +35,15 @@ export interface NavigationGroup {
   owners: string[];
 }
 
+/** One entry of cssEntries: a style sheet that the build makes. */
+export interface CssEntry {
+  outfile: string;
+  /** The files that it is made of, as written. */
+  input: string[];
+  /** Tailwind makes another sheet, of the first file alone. */
+  tailwind: boolean;
+}
+
 export interface BuildConfig {
   /** Absolute path of the build.ts that was read. */
   file: string;
@@ -48,13 +57,10 @@ export interface BuildConfig {
   navigationClients?: Array<{ client: string; line: number; column: number }>;
   /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
-  /**
-   * The style sheets that the build makes, where build.ts writes all of it out
-   * (CHECK-104): of each its outfile, empty with codeSplitting, where no file of
-   * a page has such a name; then its inputs, with an empty one where Tailwind
-   * makes another sheet of them.
-   */
-  cssEntries?: string[][];
+  /** The style sheets that the build makes; absent where build.ts does not write them out (CHECK-104). */
+  cssEntries?: CssEntry[];
+  /** `codeSplitting`, by which no file of a page has the name of one of cssEntries; absent where it was not read. */
+  codeSplitting?: boolean;
   /** Keys (or `build call`) that could not be read statically. */
   unread: string[];
   /** With a list or object unread because a call is given it and may change it (BB-105): the line of the first such call. */
@@ -592,8 +598,9 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
-  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e) => (isObject(e) && !OPEN.has(e) ? [value.codeSplitting ? '' : e.outfile, e.input, e.tailwind ? '' : []].flat() : [null]));
-  if (known(value, 'cssEntries') && known(value, 'codeSplitting') && made.flat().every((v) => typeof v === 'string')) config.cssEntries = made as string[][];
+  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e) => (isObject(e) && !OPEN.has(e) ? { outfile: e.outfile, input: [e.input].flat(), tailwind: !!e.tailwind } : null));
+  if (known(value, 'cssEntries') && made.every((e) => e && [e.outfile, ...e.input].every((v) => typeof v === 'string'))) config.cssEntries = made as CssEntry[];
+  if (known(value, 'codeSplitting') && value.codeSplitting !== UNKNOWN) config.codeSplitting = !!value.codeSplitting;
 
   const routes = value.routes;
   if (isObject(routes)) {
@@ -736,10 +743,10 @@ export function pagesUnread(config: BuildConfig): string[] {
   return [...new Set(config.unread.filter((k) => PAGE_KEYS.includes(k)))];
 }
 
-/** CHECK-103's message: why the pages of `unread` (pagesUnread) were not found. */
+/** CHECK-103's message: why the pages of `unread` (pagesUnread) were not found, and what the real build does not say of them either (BB-306). */
 export function pagesNotFound(unread: string[]): string {
-  const why = unread.includes(NO_ENTRY_POINTS)
-    ? `${NO_ENTRY_POINTS_REASON}, so no page was checked`
-    : `build.ts names its entries in a form it cannot read without running build.ts (${unread.join(', ')}), so the pages it could not read were not checked`;
-  return `check could not find the pages statically: ${why}; forma verify build runs the real build`;
+  const start = 'check could not find the pages statically:', run = 'forma verify build runs the real build';
+  return unread.includes(NO_ENTRY_POINTS)
+    ? `${start} ${NO_ENTRY_POINTS_REASON}, so no page was checked; ${run}`
+    : `${start} build.ts names its entries in a form it cannot read without running build.ts (${unread.join(', ')}), so these pages were not checked; ${run}, but does not check the style sheets that they import (CHECK-104)`;
 }

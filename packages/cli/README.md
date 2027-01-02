@@ -576,8 +576,9 @@ without running it and reports three layers, in this order:
   entries that are not a plain literal or not there. `CHECK-104`: a style
   sheet that a page imports, an error where it replaces one of `cssEntries`
   (in `forma verify` too) or where the page is in a navigation group, else a
-  note that no route links it. What is outside the app root is not read, and
-  an info line names it;
+  note: no route links it, or `cssEntries` is computed and may make one that it
+  replaces (an info line in `forma verify`). What is outside the app root is not
+  read, and an info line names it;
 - `types` (`src/core/types.ts`): the app's own TypeScript over its
   `tsconfig.json` with `noEmit`, each error as `TS<number>`; `--no-types`
   skips it. TypeScript 7 has no JavaScript API: with it the layer is `n/a`.

@@ -116,7 +116,7 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   [PAGES_NOT_FOUND]: {
     title: 'Pages not found without running build.ts',
     why: 'forma check reads build.ts without running it, to find the pages it checks. If parsing fails, the build configuration has a syntax error. When it parses but uses dynamic entries or its build() call has no entryPoints, the check could not find those pages statically.',
-    fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to check every page, or write entryPoints as a literal array of { entry, outfile } objects with string values.',
+    fix: 'Fix a syntax error at the reported location and rerun forma check. For a valid dynamic configuration, run forma verify build to build every page, or write entryPoints as a literal array of { entry, outfile } objects with string values: only then does forma see a style sheet that a page imports (CHECK-104).',
   },
   [IMPORTED_SHEET]: {
     title: 'A page imports a style sheet',
@@ -1610,37 +1610,59 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
   return layer;
 }
 
+/** A CHECK-104; `unsure` where it says what may be, by what was not read of build.ts (BB-306): verify gives such a note as a line. */
+export type ImportedSheet = RawDiagnostic & { unsure?: true };
+
 /**
  * CHECK-104: the imports by which the app's scripts lead to a style sheet, one
  * finding for each, by what @getforma/build 3.2.0 was seen to do in each mode.
  * It writes the sheets of a page to <page>.css, which no route links: an error
  * where that is an outfile of cssEntries, whose sheet is then lost, or where the
- * page is in a navigation group, at which the build stops; else a note. Not for
- * a sheet that cssEntries makes too, and not while one of them has a CHECK-001.
+ * page is in a navigation group, at which the build stops; else a note, which
+ * ends when cssEntries makes the sheet too. Where cssEntries or codeSplitting was
+ * not read, nobody knows whether one is lost: a note that says so, in the name of
+ * the command (`who`) that did not read it. Nothing while one of the sheets has a
+ * CHECK-001.
  */
-export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext): RawDiagnostic[] {
-  const found = new Map<string, RawDiagnostic>();
-  const made = config.cssEntries?.map((css) => css.map((file, i) => (i === 0 ? file : realOrNull(path.resolve(path.dirname(config.file), file)))));
-  if (!made || bundled.kind !== 'bundle' || !bundled.second) return [];
+export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext, who = 'check'): ImportedSheet[] {
+  const found = new Map<string, ImportedSheet>();
+  const levels = new Map<string, number>();
+  if (bundled.kind !== 'bundle' || !bundled.second) return [];
   const { inputs, sheets } = bundled.second;
   const own = new Set(bundled.own);
+  const { codeSplitting } = config;
+  // Tailwind takes the first file alone.
+  const made = config.cssEntries?.map(({ outfile, input, tailwind }) => ({ outfile, tailwind, input: (tailwind ? input.slice(0, 1) : input).map((file) => realOrNull(path.resolve(path.dirname(config.file), file))) }));
   for (const [i, { page, file: entry, server }] of entries.entries()) {
     const written: Array<string | null> = sheets[i];
+    if (server || bundled.errors.some((e) => written.includes(e.file))) continue;
+    const css = `${page}.css`;
     // The client of a navigation group is of no page.
     const stops = page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
-    const lost = made.find(([outfile]) => outfile === `${page}.css`);
-    // Where the page imports all that the lost one is made of, its rules are there.
-    if (server || (!stops && lost?.slice(1).every((file) => written.includes(file))) || bundled.errors.some((e) => written.includes(e.file))) continue;
-    const error = stops ? ' into a navigation group: the build stops (BUILD-827)' : lost && `, which replaces ${projectText(`${page}.css`)} of cssEntries`;
+    const same = codeSplitting ? undefined : made?.find(({ outfile }) => outfile === css);
+    // Where the page imports all that the one of its name is made of, those rules are there, beside those of its other sheets.
+    const whole = same && !same.tailwind && same.input.every((file) => written.includes(file));
+    if (!stops && whole) continue;
+    const lost = same && !whole;
+    const error = stops ? ' into a navigation group: the build stops (BUILD-827)' : lost && codeSplitting === false && `, which replaces ${projectText(css)} of cssEntries`;
+    const unread = !error && (made ? lost && 'codeSplitting' : !codeSplitting && 'cssEntries');
+    const level = error ? 3 : unread ? 2 : 1;
     const reach = reaches(inputs, [realOrNull(entry) ?? entry], own);
     for (const { file, imports } of inputs) {
       if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
       for (const { file: to, original } of imports) {
-        // The sheet itself, or that of a package whose script imports one: each import of that package. For a note, one that cssEntries does not make.
-        const sheet = written.find((name) => (error || !made.flat().includes(name)) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
+        // The sheet itself, or that of a package whose script imports one: each import of that package. Where nothing is lost, one that cssEntries does not make.
+        const sheet = written.find((name) => (level > 1 || !made?.some(({ input }) => input.includes(name))) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
         const key = `${file}\0${original}`;
-        if (!sheet || (!error && found.has(key))) continue;
-        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${error ?? ', which no route links'}` });
+        // One finding for an import: that of the first page of which there is most to say.
+        if (!sheet || level <= (levels.get(key) ?? 0)) continue;
+        levels.set(key, level);
+        const what =
+          error ||
+          (unread
+            ? `, which takes the place of ${projectText(css)} ${made ? 'of cssEntries if codeSplitting is off' : 'if cssEntries makes one by that name'}; ${who} cannot read ${unread} without running build.ts`
+            : ', which no route links');
+        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(unread ? { unsure: true } : {}) });
       }
     }
   }

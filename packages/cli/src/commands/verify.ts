@@ -40,7 +40,7 @@ import { z } from 'zod';
 import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode } from '../core/codes.js';
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE, esbuildColumn, sourceLine, withMessageFix } from '../core/compiler.js';
-import { callsInfo, givenInfo, readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { callsInfo, givenInfo, pagesUnread, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   blankRoutesForUnroutedPages,
@@ -572,16 +572,26 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
  * After a build that passed: whether the app's own style sheets are still there
  * (CHECK-104, BB-297). The build writes the one that a page imports over the one
  * of cssEntries without a word, so check's own bundle of the pages is asked; only
- * where a page and a sheet of cssEntries share a name, which takes esbuild's start
- * and some milliseconds. Where check would refuse (esbuild is a link to another
- * folder), nothing is said of a build that passed.
+ * where a page and a sheet of cssEntries share a name, or may (BB-306), which
+ * takes esbuild's start and some milliseconds. What verify cannot read of
+ * build.ts is one line, and no finding: a sheet may be lost, or none. Where check
+ * would refuse (esbuild is a link to another folder), nothing is said of a build
+ * that passed.
  */
 async function sheetsLevel(project: Project, config: BuildConfig | null, st: RunState): Promise<boolean> {
-  if (!config?.cssEntries?.some(([outfile]) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
+  const css = config?.cssEntries;
+  // Nothing can be lost where cssEntries makes nothing, or no page's file has such a name.
+  if (!config || css?.length === 0 || config.codeSplitting) return true;
+  const unread = pagesUnread(config);
+  if (unread.length > 0) st.info.push(`build.ts: ${unread.join(', ')} is not a literal verify can read without running build.ts; the style sheets that the pages import were not checked (CHECK-104)`);
+  if (css && !css.some(({ outfile }) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
   const toolchain = runToolchain();
-  const lost = await pagesBundle(project, config, project, toolchain)
-    .then((bundle) => importedSheets(config, bundle, project).filter((d) => d.strict), () => [])
+  const found = await pagesBundle(project, config, project, toolchain)
+    .then((bundle) => importedSheets(config, bundle, project, 'verify'), () => [])
     .finally(() => toolchain.close());
+  const [maybe, ...more] = found.filter((d) => d.unsure);
+  if (maybe) st.info.push(`${projectPath(maybe.file, project)}:${maybe.line}: ${maybe.message}${more.length > 0 ? `; ${more.length} more such import${more.length === 1 ? '' : 's'}` : ''}`);
+  const lost = found.filter((d) => d.strict);
   st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
   if (lost.length > 0) st.steps.dist = 'failed';
   return lost.length === 0;

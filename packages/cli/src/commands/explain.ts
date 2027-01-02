@@ -165,7 +165,7 @@ export function ownCodeEntry(code: string): (CatalogueEntry & { family: string }
     const how = code === 'CHECK-103'
       ? 'A syntax failure is an error (exit 2). For valid dynamic entries, forma check lists it as a note (exit 0, D45).'
       : code === 'CHECK-101' ? 'forma check lists it as an error (exit 2).'
-      : code === 'CHECK-104' ? 'Those two are errors (exit 2), else it is a note (exit 0).' : 'forma check lists it as a note (exit 0, D45).';
+      : code === 'CHECK-104' ? 'Those two are errors (exit 2), else, and where forma cannot read cssEntries, it is a note (exit 0).' : 'forma check lists it as a note (exit 0, D45).';
     return { family: 'CHECK', title: lint.title, why: `${lint.why} ${how}`, fix: lint.fix };
   }
   // CHECK-001 (BB-054): the compiler layer's own code, in the catalogue check and verify print it from.
