@@ -14,7 +14,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
-import { CliRefusal } from './codes.js';
+import { brokenInstall, CliRefusal } from './codes.js';
 import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked } from './install-links.js';
 import { INSTALL_RECORDS, plugAndPlay } from './install-recovery.js';
 import { lookUp } from './npm-lock.js';
@@ -126,14 +126,14 @@ function isFile(p: string): boolean {
   }
 }
 
-/** The directory of this CLI's own package.json, found from this module's file. */
+/** The directory of this CLI's own package.json, found from this module's file; refused where it is gone, as under an open session of forma mcp (BB-331). */
 export function ownPackageDir(): string {
   let dir = path.dirname(fileURLToPath(import.meta.url));
   for (;;) {
     const pkg = readJson(path.join(dir, 'package.json'));
     if (pkg?.name === '@getforma/cli') return dir;
     const parent = path.dirname(dir);
-    if (parent === dir) throw new Error('cannot find the @getforma/cli package.json above this module');
+    if (parent === dir) throw brokenInstall();
     dir = parent;
   }
 }
