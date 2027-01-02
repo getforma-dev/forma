@@ -215,7 +215,8 @@ impl TestPage {
     }
 
     /// The request that answers everything the agent asked in the same way. The forms of `@getforma/a2ui` say yes to
-    /// a question without a schema with `Resolved` and no payload, and no with `Cancelled`.
+    /// a question without a schema with `Resolved` and no payload, and no with `Cancelled`. Another client may say no with
+    /// `Resolved` and `{"approved": false}`.
     ///
     /// # Panics
     ///

@@ -65,6 +65,10 @@ With `NOW=1800000000` the clock stands still at that many seconds after 1970, wh
 A pause cannot be ended early in this example. It can only be moved to another day, and the earliest is the first one
 that the form names.
 
+Before any of that `agreed` asks whether it is a yes at all. To the question about a cancellation `is_yes()` of the crate
+says it. To the one with fields it is the entry itself, unless `approved: false` stands in it, as another client may send
+its no.
+
 On the page one line draws both kinds, with words of the page on the buttons. The form is in a file of its own, which
 comes with the first question. An agent that only ever asks for a yes or a no needs no form, and has `askYesOrNo`.
 

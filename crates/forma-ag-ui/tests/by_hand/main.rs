@@ -202,15 +202,8 @@ fn question(id: String, report: &str) -> Interrupt {
 
 /// The report to delete, from the question this server kept. Only the yes comes from the page.
 fn approved(answer: &Answer) -> Option<&str> {
-    let is_yes = answer.entry.status == ResumeEntryStatus::Resolved
-        && match &answer.entry.payload {
-            // To a question without a schema that is a yes. To one with a schema it is not
-            // enough: the page could not show the whole question.
-            None => answer.interrupt.response_schema.is_none(),
-            Some(payload) => payload["approved"] == json!(true),
-        };
     let report = answer.interrupt.metadata.as_ref()?.get("report")?;
-    report.as_str().filter(|_| is_yes)
+    report.as_str().filter(|_| answer.is_yes())
 }
 
 /// Stands in for a random id, such as a UUID.

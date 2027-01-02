@@ -156,8 +156,11 @@ delete is what the server kept with the question, and only the yes is the page's
 `input.answers()` has each question as you kept it, with the entry that answers it, and has it once. When a page sends
 the same answers again, because it did not hear of the run that took them, they are in `input.repeated_answers()`.
 That run may have done the work, a part of it, or nothing. So record what you did under the id of the question, and do
-only what is missing. An answer of another client than ours may say its yes as `{"approved": true}`, and `approved` of
-[the module](../../crates/forma-ag-ui/tests/by_hand/main.rs) takes both.
+only what is missing.
+
+Whether it is a yes, `answer.is_yes()` says, and the record below goes by the same. The status does not say it: another
+client than ours may send `resolved` with `{"approved": true}` for its yes, and with `{"approved": false}` for its no.
+`approved` of [the module](../../crates/forma-ag-ui/tests/by_hand/main.rs) gives the report for a yes alone.
 
 ## The record, and where it goes
 

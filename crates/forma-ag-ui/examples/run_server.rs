@@ -25,7 +25,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::Router;
 use forma_ag_ui::types::{
-    AddOperation, Interrupt, JsonPatchOperation, ReplaceOperation, ResumeEntryStatus, RunAgentInput,
+    AddOperation, Interrupt, JsonPatchOperation, ReplaceOperation, RunAgentInput,
 };
 use forma_ag_ui::{
     rfc3339, Answer, Canceller, ChannelError, ChannelSink, PendingInterrupts, Resumed, Run,
@@ -284,13 +284,10 @@ async fn interrupt(
 /// kept, and only an approval from the request.
 async fn resumed(mut run: Run<ChannelSink>, answers: Vec<Answer>) -> Written {
     run.text_start("message-2").await?;
-    for Answer { interrupt, entry } in answers {
-        let report = interrupt.metadata.and_then(|it| it.get("report").cloned());
-        let is_approved = entry.status == ResumeEntryStatus::Resolved
-            && entry
-                .payload
-                .is_some_and(|it| it["approved"] == json!(true));
-        let done = if is_approved { "Deleted" } else { "Kept" };
+    for answer in answers {
+        let done = if answer.is_yes() { "Deleted" } else { "Kept" };
+        let kept = answer.interrupt.metadata;
+        let report = kept.and_then(|it| it.get("report").cloned());
         let line = format!("{done} {}. ", report.unwrap_or_default());
         run.text_content("message-2", line).await?;
     }

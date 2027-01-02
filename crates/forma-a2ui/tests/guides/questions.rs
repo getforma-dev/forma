@@ -17,7 +17,7 @@ mod smallest {
     use crate::kit::You;
 
     use forma_a2ui::conversation::{Conversation, Failed, Failure, Screen, Showing, Turn};
-    use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+    use forma_ag_ui::types::Interrupt;
     use serde_json::json;
 
     use super::{desk, Desk};
@@ -38,7 +38,7 @@ mod smallest {
             // gone is cancelled already, so nothing is done twice.
             if let Some(answer) = turn.answers().into_iter().next().cloned() {
                 let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
-                if let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) {
+                if let Some(room) = kept.filter(|_| answer.is_yes()) {
                     turn.state.bookings.retain(|booking| booking.room != room);
                 }
                 return turn.show().await;
@@ -179,7 +179,7 @@ impl Clerk {
 /// Cancels the booking that a question was about, if its answer is a yes.
 async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Failed> {
     let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
-    let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) else {
+    let Some(room) = kept.filter(|_| answer.is_yes()) else {
         return Ok(()); // a no, or a question whose time was over
     };
     let bookings = &mut turn.state.bookings;
@@ -194,11 +194,12 @@ async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Faile
 /// Books what the form brought, and gives the booking. No schema holds what a page sent, so each value is read and
 /// bounded here, as anything else that a page sends.
 async fn book(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<Option<Booking>, Failed> {
-    if answer.entry.status != ResumeEntryStatus::Resolved {
+    let entered = answer.entry.payload.as_ref();
+    let is_no = entered.is_some_and(|entered| entered["approved"] == false);
+    if is_no || answer.entry.status != ResumeEntryStatus::Resolved {
         return Ok(None); // a no, or a question whose time was over
     }
     // A yes without its fields is a yes to the message alone, from a page that could not show them.
-    let entered = answer.entry.payload.as_ref();
     let day = entered.and_then(|entered| entered["day"].as_str()).filter(|day| is_a_day(day));
     let people = entered.and_then(|entered| entered["people"].as_u64());
     let people = people.filter(|people| (1..=MOST_PEOPLE).contains(people));
@@ -435,10 +436,22 @@ fn pictures() -> Vec<&'static str> {
 
 #[tokio::test]
 async fn the_agent_asks_before_it_cancels_and_what_is_cancelled_is_what_the_server_kept() {
-    let server = Served::start(smallest::Clerk);
+    asks_before_it_cancels(&Served::start(smallest::Clerk)).await;
+    asks_before_it_cancels(&Served::start(clerk())).await;
+}
+
+async fn asks_before_it_cancels<C: Conversation<Owner = You, State = Desk>>(server: &Served<C>) {
     let mut tab = server.tab(false).await;
     assert_eq!(server.booked().await, ["Room 1", "Room 2"]);
-    for (answer, left) in [(Status::Cancelled, 2), (Status::Resolved, 1)] {
+    // The no of our page, the no of another client, something that says neither, and the yes.
+    let no = json!({ "approved": false });
+    let neither = json!({ "note": "later" });
+    for (answer, payload, left) in [
+        (Status::Cancelled, None, 2),
+        (Status::Resolved, Some(&no), 2),
+        (Status::Resolved, Some(&neither), 2),
+        (Status::Resolved, None, 1),
+    ] {
         let events = tab.run(tab.raising("desk", "cancel", "action", "/bookings/1")).await.unwrap();
         assert_eq!(kinds(&events).last().map(String::as_str), Some("RUN_FINISHED"), "the run ends with the question");
         let [question] = tab.questions() else { panic!("one question: {:?}", tab.questions()) };
@@ -449,8 +462,8 @@ async fn the_agent_asks_before_it_cancels_and_what_is_cancelled_is_what_the_serv
         assert_eq!(tab.questions().len(), 1);
         assert_eq!(server.booked().await.len(), 2, "nothing is done before the answer");
         // The answer names the question and carries a yes or a no. Nothing in it says which room.
-        tab.run(tab.answering(&answer, None)).await.unwrap();
-        assert_eq!(server.booked().await.len(), left);
+        tab.run(tab.answering(&answer, payload)).await.unwrap();
+        assert_eq!(server.booked().await.len(), left, "{answer:?} {payload:?}");
         assert!(tab.questions().is_empty());
     }
     assert_eq!(
@@ -488,10 +501,19 @@ async fn a_question_with_fields_brings_what_was_entered_and_the_server_checks_it
         assert_eq!(server.booked().await.len(), 2);
         tab.run(tab.pressing("desk", "book")).await.unwrap();
     }
-    // A no books nothing, and says nothing.
-    let events = tab.run(tab.answering(&Status::Cancelled, None)).await.unwrap();
-    assert!(refused(&events).is_empty());
-    assert_eq!(server.booked().await.len(), 2);
+    // A no books nothing, and says nothing: that of our form, and those of another client, also with every field in it.
+    let no = json!({ "approved": false });
+    let filled_in = json!({ "approved": false, "day": "2027-02-03", "people": 4 });
+    for (status, payload) in
+        [(Status::Resolved, Some(&no)), (Status::Resolved, Some(&filled_in)), (Status::Cancelled, None)]
+    {
+        let events = tab.run(tab.answering(&status, payload)).await.unwrap();
+        assert!(refused(&events).is_empty(), "{payload:?}");
+        assert_eq!(server.booked().await.len(), 2, "{payload:?}");
+        if status == Status::Resolved {
+            tab.run(tab.pressing("desk", "book")).await.unwrap();
+        }
+    }
 
     // What was entered is booked, in the first room that is free. This page has no tool, so the agent says so.
     tab.run(tab.pressing("desk", "book")).await.unwrap();

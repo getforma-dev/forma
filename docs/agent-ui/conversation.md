@@ -393,7 +393,7 @@ answer. Both stand above all the rest of `reply`:
 // the run which took its answer sends it again, and `answered` says whether that run did its work.
 if let Some(answer) = turn.answers().into_iter().next().cloned() {
     let is_new = turn.state.answered != answer.interrupt.id;
-    if is_new && answer.entry.status == ResumeEntryStatus::Resolved {
+    if is_new && answer.is_yes() {
         turn.state.things.clear();
     }
     turn.state.answered = answer.interrupt.id;
@@ -411,7 +411,11 @@ if turn.pressed("empty").is_some() {
 }
 ```
 
-`Interrupt` and `ResumeEntryStatus` are in `forma_ag_ui::types`. An answer can come twice. The run that took it may
+`Interrupt` is in `forma_ag_ui::types`. **Ask `is_yes()`, and not whether the question was answered.** A page that
+sends its no as `cancelled` is not the only one: another client may send `resolved` with `{ "approved": false }`, and
+[the guide on questions](questions.md#the-smallest-that-works-a-yes-or-a-no) has what counts.
+
+An answer can come twice. The run that took it may
 have failed, or its response was lost, and the person sends it again after a look at the page. So `turn.answers()` has
 the answers that the thread waited for, and those of such an earlier run. That run may have done its work, or a part,
 or nothing, and only your state knows which. And where the person has closed the page,

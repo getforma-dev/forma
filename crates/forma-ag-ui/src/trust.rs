@@ -829,8 +829,8 @@ impl TrustedInput {
     /// [`is_question_new`](Self::is_question_new) tells the two apart.
     ///
     /// Each comes with the interrupt as this server kept it. Take what to do from
-    /// there, and only the decision from the entry. An answer is listed once. The
-    /// payload is not checked against the response schema.
+    /// there, and only the decision from the entry: [`Answer::is_yes`]. An answer is
+    /// listed once. The payload is not checked against the response schema.
     #[must_use]
     pub fn answers(&self) -> &[Answer] {
         &self.answers

@@ -22,7 +22,7 @@ async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
     // gone is cancelled already, so nothing is done twice.
     if let Some(answer) = turn.answers().into_iter().next().cloned() {
         let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
-        if let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) {
+        if let Some(room) = kept.filter(|_| answer.is_yes()) {
             turn.state.bookings.retain(|booking| booking.room != room);
         }
         return turn.show().await;
@@ -45,7 +45,7 @@ async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
 }
 ```
 
-`Interrupt` and `ResumeEntryStatus` are of `forma_ag_ui::types`. On the page it is the one line that
+`Interrupt` is of `forma_ag_ui::types`. On the page it is the one line that
 [A conversation](conversation.md#a-question-before-something-is-done) has, with the words of this desk:
 `askYesOrNo(talk, main.querySelector('#question')!, { yes: 'Yes, cancel it', no: 'No, keep it' })`.
 
@@ -56,7 +56,8 @@ Rust on this page.
 
 | | |
 |---|---|
-| What the answer carries | The id of the question, and a yes (`Resolved`) or a no (`Cancelled`). Which room is meant is in `answer.interrupt`, the question as this server kept it. So no page can change what a yes is for |
+| What is a yes | What `answer.is_yes()` says, and nothing else. This page sends its yes as `resolved` without a payload and its no as `cancelled`. By the standard `resolved` says only that the question was answered, and another client may send its no so, with `{ "approved": false }`. So with a payload only `approved: true` is a yes. Without one it is a yes to a question that has no schema. [The record](#the-record-who-approved-what) goes by the same |
+| What the answer carries | The id of the question, and a yes or a no. Which room is meant is in `answer.interrupt`, the question as this server kept it. So no page can change what a yes is for |
 | While the question is open | The thread takes nothing else. After a press or a sentence the person reads `The assistant has a question. Answer it first.` |
 | A double click | No question takes a press for half a second after it came, so the second click never answers it |
 | A page that is loaded again | Has the question again, with its buttons |
@@ -91,7 +92,7 @@ fn which_room(&self, turn: &Turn<'_, Self>) -> Interrupt {
 }
 ```
 
-`rfc3339` is of `forma_ag_ui`, and `time_to_answer` is ten minutes of your configuration. Press **Book a room**. The
+`rfc3339` is of `forma_ag_ui`, `ResumeEntryStatus` below is of `forma_ag_ui::types`, and `time_to_answer` is ten minutes of your configuration. Press **Book a room**. The
 person sees a form in a frame with your label, the one of `Setup`: the question, the fields **Day**,
 **A note for the invitation (optional)** and **People**, and the buttons **Send** and **Decline**. The fields stand in
 the order of `properties`, which `serde_json` sorts by the alphabet. Its feature `preserve_order` keeps the order in
@@ -129,8 +130,12 @@ The form holds an entry to the schema before it sends. With 40 in **People** the
 The server checks again all the same, because a request need not come from a form:
 
 ```rust
-// A yes without its fields is a yes to the message alone, from a page that could not show them.
 let entered = answer.entry.payload.as_ref();
+let is_no = entered.is_some_and(|entered| entered["approved"] == false);
+if is_no || answer.entry.status != ResumeEntryStatus::Resolved {
+    return Ok(None); // a no, or a question whose time was over
+}
+// A yes without its fields is a yes to the message alone, from a page that could not show them.
 let day = entered.and_then(|entered| entered["day"].as_str()).filter(|day| is_a_day(day));
 let people = entered.and_then(|entered| entered["people"].as_u64());
 let people = people.filter(|people| (1..=MOST_PEOPLE).contains(people));
@@ -139,6 +144,11 @@ let (Some(day), Some(people)) = (day, people) else {
     return Ok(None);
 };
 ```
+
+**With fields, what was entered is the yes.** So `book` does not ask `is_yes()`, which is `false` for a payload that
+says nothing of `approved`. It looks for a no first, as `cancelled` or as `approved: false`, and then for the fields, and
+books nothing without them. A question that has a field `approved` among others goes by both: `is_yes()`, and then the
+rest of the payload.
 
 No payload is held to the schema on the server: what a page sent is read and bounded as anything else that a page
 sends. Give `BOOKING_NOT_VALID` its sentence in `tellPerson`, as for every code of your own.
@@ -388,7 +398,7 @@ does not see what you do with the answer, so say it where you do it:
 /// Cancels the booking that a question was about, if its answer is a yes.
 async fn cancel(turn: &mut Turn<'_, Clerk>, answer: &Answer) -> Result<(), Failed> {
     let kept = answer.interrupt.metadata.as_ref().and_then(|kept| kept.get("room")?.as_str());
-    let (ResumeEntryStatus::Resolved, Some(room)) = (&answer.entry.status, kept) else {
+    let Some(room) = kept.filter(|_| answer.is_yes()) else {
         return Ok(()); // a no, or a question whose time was over
     };
     let bookings = &mut turn.state.bookings;

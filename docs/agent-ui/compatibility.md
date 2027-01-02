@@ -26,7 +26,7 @@ What you have to do yourself on such a page:
 | A press | Goes into the next request as `forwardedProps.a2uiAction.userAction`, as the renderer gives it |
 | What a person typed | A2UI leaves open where the returned data travels. Your server reads it at `forwardedProps.forma.a2ui`, as `{ version: 1, a2uiRendererDataModel }`. Without it a press is taken and what stands in the fields is not: the quickstart then counts with the old sum |
 | Which catalogs the page has | In the same object as `a2uiRendererCapabilities`, or in the entry of `context` that CopilotKit's client sends. See [the second catalog](#what-is-ours-in-a-renderer-that-does-not-know-it) |
-| A question | Arrives as an interrupt of AG-UI, and the page draws it. A no is `status: "cancelled"`. A client may also say it as `resolved` with `{ "approved": false }`, so let your agent read the payload before it does what cannot be undone: `is_yes` of [the assistant](../../examples/agent-ui/assistant/server/src/agent.rs) does |
+| A question | Arrives as an interrupt of AG-UI, and the page draws it. A no is `status: "cancelled"`. A client may also say it as `resolved` with `{ "approved": false }`, so ask [`answer.is_yes()`](questions.md#the-smallest-that-works-a-yes-or-a-no) before you do what cannot be undone, and not whether the question was answered |
 | Every run | Paints each surface in full, because changes alone go only to a page that asks for them. What was typed and not sent is lost then |
 
 The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/agent.ts), which you can start from.

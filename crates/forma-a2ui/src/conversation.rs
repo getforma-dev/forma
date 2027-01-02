@@ -573,7 +573,8 @@ impl<C: Conversation> Turn<'_, C> {
 
     /// The answers to what the agent asked, in the order in which it asked: those that the thread waited for, and
     /// those of an earlier run that the page sends again, because it did not hear of that run. Each comes with the
-    /// question as this server kept it. Take what to do from there, and only the decision from the entry.
+    /// question as this server kept it. Take what to do from there, and only the decision from the entry: an answer is
+    /// not yet a yes, and [`is_yes`](Answer::is_yes) says whether it is one.
     ///
     /// **An answer is taken when its run begins**, also when that run fails before it showed anything: the thread
     /// asks the question no more, and the server cannot know what the run had done by then. So an answer that is to

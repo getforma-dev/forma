@@ -20,8 +20,7 @@ use axum::http::{header::COOKIE, request::Parts, StatusCode};
 use axum::routing::post;
 use axum::Router;
 use forma_ag_ui::types::{
-    Interrupt, Message, ResumeEntryStatus, Tool, ToolMessage, ToolMessageContent,
-    UserMessageContent,
+    Interrupt, Message, Tool, ToolMessage, ToolMessageContent, UserMessageContent,
 };
 use forma_ag_ui::{
     reads_as, result_reads_as, rfc3339, Answer, DefaultTrustPolicy, MemoryThreadStore, Origin,
@@ -285,16 +284,10 @@ fn report_of(answer: &Answer) -> &str {
 }
 
 /// Carries an answer out, and says so. What to delete comes from the interrupt
-/// that this server kept, and only the approval from the request. A question
-/// without a schema is answered by the status alone.
+/// that this server kept, and only the approval from the request.
 fn settle(answer: &Answer, delete: impl Fn(&str) -> bool) -> String {
-    let (report, entry) = (report_of(answer), &answer.entry);
-    let is_approved = entry.status == ResumeEntryStatus::Resolved
-        && match &entry.payload {
-            None => answer.interrupt.response_schema.is_none(),
-            Some(payload) => payload["approved"] == json!(true),
-        };
-    if !is_approved {
+    let report = report_of(answer);
+    if !answer.is_yes() {
         format!("The {report} report stays.")
     } else if delete(&answer.interrupt.id) {
         format!("The {report} report is deleted.")

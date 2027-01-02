@@ -5,6 +5,7 @@ use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::types::{Interrupt, ResumeEntry, ResumeEntryStatus};
 use crate::Rejection;
@@ -29,10 +30,54 @@ pub struct Answer {
     /// The interrupt as this server kept it. Take what to do from here, and
     /// from nothing the request says.
     pub interrupt: Interrupt,
-    /// What came back. The payload is not checked against the response schema.
-    /// One that is resolved without a payload is a yes to the message alone: the
-    /// page could not ask for what the schema describes.
+    /// What came back. Its status says that the question was answered, and not that
+    /// the person agreed: ask [`is_yes`](Self::is_yes). The payload is not checked
+    /// against the response schema.
     pub entry: ResumeEntry,
+}
+
+impl Answer {
+    /// Whether the person agreed. Ask this before you do what cannot be undone.
+    ///
+    /// `resolved` alone does not say it. A page of ours sends a yes as `resolved` and a no
+    /// as `cancelled`, and another client may send its no as `resolved` too, with
+    /// `{"approved": false}`. So a yes is:
+    ///
+    /// - `resolved` with a payload whose `approved` is `true`, whatever else is in it.
+    /// - `resolved` without a payload, to a question without a schema. To one with a
+    ///   schema it is a yes to the message alone: the page could not show the rest.
+    ///
+    /// Everything else is none. The [audit log](crate::Audit) goes by this too.
+    ///
+    /// A question that asks for more, such as a date, is answered by its fields, so this is
+    /// `false` for it. Read the payload there, and take `{"approved": false}` for a no.
+    ///
+    /// ```
+    /// use forma_ag_ui::types::{Interrupt, ResumeEntry, ResumeEntryStatus};
+    /// use forma_ag_ui::Answer;
+    /// use serde_json::json;
+    ///
+    /// let answer = |payload| Answer {
+    ///     interrupt: Interrupt::default(),
+    ///     entry: ResumeEntry {
+    ///         interrupt_id: "delete".to_owned(),
+    ///         status: ResumeEntryStatus::Resolved,
+    ///         payload,
+    ///         metadata: None,
+    ///     },
+    /// };
+    /// assert!(answer(None).is_yes());
+    /// assert!(answer(Some(json!({ "approved": true }))).is_yes());
+    /// assert!(!answer(Some(json!({ "approved": false }))).is_yes());
+    /// ```
+    #[must_use]
+    pub fn is_yes(&self) -> bool {
+        self.entry.status == ResumeEntryStatus::Resolved
+            && match &self.entry.payload {
+                None => self.interrupt.response_schema.is_none(),
+                Some(payload) => payload.get("approved") == Some(&Value::Bool(true)),
+            }
+    }
 }
 
 /// What [`PendingInterrupts::answer`] took from a request.
