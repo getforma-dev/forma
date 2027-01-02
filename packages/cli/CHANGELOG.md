@@ -67,6 +67,12 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   file with decorators is `BUILD-808`. A file that holds the words, in a comment
   too, and syntax that the build's reader does not know, such as `accessor`, is
   `CHECK-001`, with what to take out: the build stops there.
+- An app that yarn installed with Plug'n'Play, the default of yarn 4, gets the step
+  that switches yarn to `node_modules` beside a starter's `package-lock.json` too.
+  forma said that nothing was installed and gave `npm ci`, which rewrites
+  `yarn.lock` so that yarn no longer runs in the app. In an app that has gone back to
+  npm or pnpm, an `info` line says to delete the `.pnp.cjs` that yarn left: the
+  build fails while it is there.
 
 ## [3.2.7]
 

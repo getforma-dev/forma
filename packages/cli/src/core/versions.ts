@@ -16,6 +16,7 @@ import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked } from './install-links.js';
+import { INSTALL_RECORDS, plugAndPlay } from './install-recovery.js';
 import { lookUp } from './npm-lock.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, installHow, leftOut, linkNote, notReadInfo, npmFolderName, npmLock, ownInstall, readContained, readJsonFile, reinstallLine, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
@@ -338,14 +339,12 @@ export function installedAbove(npmDir: string, name: string): boolean {
   return false;
 }
 
-/** What each leaves in node_modules when an install has ended; of yarn, yarn 1 and the later ones. */
-const INSTALL_RECORDS = { npm: ['.package-lock.json'], pnpm: ['.modules.yaml'], yarn: ['.yarn-integrity', '.yarn-state.yml'] } as const;
-
 /**
  * Who installed the app's packages: pnpm or yarn by its lockfile in the npm
  * folder, pnpm also by its store behind @getforma/core, since a workspace has
  * the lockfile above; else npm. Where npm's lockfile is there too, one of them
- * is a stray: the record in node_modules decides, and without one it is npm.
+ * is a stray: the record in node_modules decides, and without one it is yarn
+ * where its Plug'n'Play has the packages (BB-312), else npm.
  */
 export function packageManager(npmDir: string): 'npm' | 'pnpm' | 'yarn' {
   let core = '';
@@ -355,6 +354,7 @@ export function packageManager(npmDir: string): 'npm' | 'pnpm' | 'yarn' {
     // Not installed, or a link that leads nowhere.
   }
   if (core.split(path.sep).includes('.pnpm')) return 'pnpm';
+  if (plugAndPlay(npmDir)) return 'yarn';
   const left = (by: keyof typeof INSTALL_RECORDS) => INSTALL_RECORDS[by].some((name) => existsSync(path.join(npmDir, 'node_modules', name)));
   const npm = ['package-lock.json', 'npm-shrinkwrap.json'].some((name) => isFile(path.join(npmDir, name)));
   if (npm && left('npm')) return 'npm';
@@ -381,8 +381,9 @@ function everInstalled(npmDir: string): boolean {
 export function plugAndPlayStep(project: Project, alone = true): string | null {
   const has = (dir: string, ...names: string[]) => names.some((name) => isFile(path.join(dir, name)));
   const { npmDir } = project;
-  // A finished install in node_modules, or a lockfile of npm's or pnpm's: .pnp.cjs is a stray. In an admin/ that is another checkout's nothing is to be installed (BB-292).
-  if (adminLinked(npmDir) || has(path.join(npmDir, 'node_modules'), ...Object.values(INSTALL_RECORDS).flat()) || has(npmDir, 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml')) return null;
+  // A finished install in node_modules, or a lockfile of npm's or pnpm's and none of yarn's beside it: .pnp.cjs is a stray. In an admin/ that is another checkout's nothing is to be installed (BB-292).
+  const stray = has(path.join(npmDir, 'node_modules'), ...Object.values(INSTALL_RECORDS).flat()) || has(npmDir, 'package-lock.json', 'npm-shrinkwrap.json', 'pnpm-lock.yaml');
+  if (adminLinked(npmDir) || (stray && !plugAndPlay(npmDir))) return null;
   const folder = npmFolderName(project);
   if (has(npmDir, '.pnp.cjs')) return `Set nodeLinker: node-modules in ${project.mode === 'stack' ? folder : ''}.yarnrc.yml, then run ${alone ? ownInstall(npmDir, 'yarn install') : 'yarn install'} in ${folder}`;
   for (let dir = npmDir, below = ''; dir !== below; below = dir, dir = path.dirname(dir)) {
@@ -400,7 +401,7 @@ export function plugAndPlayStep(project: Project, alone = true): string | null {
 export function isYarn1(npmDir: string): boolean {
   const pinned = readJson(path.join(npmDir, 'package.json'))?.packageManager;
   if (typeof pinned === 'string' && /^yarn@(?![01]\.)/.test(pinned)) return false;
-  if (['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some((name) => existsSync(path.join(npmDir, name)))) return false;
+  if (plugAndPlay(npmDir) || ['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some((name) => existsSync(path.join(npmDir, name)))) return false;
   const lock = readContained(npmDir, path.join(npmDir, 'yarn.lock'), CARGO_LOCK_CAP);
   return lock.ok && lock.text.includes('# yarn lockfile v1');
 }
@@ -628,8 +629,11 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
   if (stackAround(project) !== null) info.push(INSIDE_STACK_INFO);
   const server = serverNear(project);
   if (server !== null) info.push(server.line);
+  // Past the refusals below it is beside packages in node_modules, so a stray (BB-312).
+  if (isFile(path.join(project.npmDir, '.pnp.cjs'))) info.push(`${project.mode === 'stack' ? 'admin/' : ''}.pnp.cjs is left from yarn's Plug'n'Play: esbuild looks for packages by it, not in node_modules, and the build fails. Delete it`);
   const missing = partial ? [] : REQUIRED.filter((name) => versions[name] === undefined);
-  const step = missing.length > 0 ? plugAndPlayStep(project) : null;
+  const unfinished = partial || missing.length > 0 ? null : unfinishedInstall(project.npmDir);
+  const step = missing.length > 0 || unfinished !== null ? plugAndPlayStep(project) : null;
   if (step !== null) {
     throw new CliRefusal(
       'CLI-003',
@@ -691,7 +695,6 @@ export function readVersions(project: Project, cliVersion: string = ownVersion()
       untrusted_fields: ['dir'],
     });
   }
-  const unfinished = partial ? null : unfinishedInstall(project.npmDir);
   if (unfinished !== null) {
     const install = reinstallLine(project.npmDir, { project, cwd });
     throw new CliRefusal(

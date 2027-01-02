@@ -62,9 +62,23 @@ function npmInstallOwner(target: string, linked: boolean): string | null {
   return owner ?? (recorded ? null : target);
 }
 
+/** What each leaves in node_modules when an install has ended; of yarn, yarn 1 and the later ones. */
+export const INSTALL_RECORDS = { npm: ['.package-lock.json'], pnpm: ['.modules.yaml'], yarn: ['.yarn-integrity', '.yarn-state.yml'] } as const;
+
+/**
+ * BB-312: whether `dir` is an app that yarn installed with Plug'n'Play: its
+ * .pnp.cjs stands beside its yarn.lock, and no install in node_modules has
+ * ended since. Another lockfile says nothing there: every starter has npm's.
+ */
+export function plugAndPlay(dir: string): boolean {
+  const has = (name: string) => fileExists(path.join(dir, name));
+  return has('.pnp.cjs') && has('yarn.lock') && !Object.values(INSTALL_RECORDS).flat().some(name => has(`node_modules/${name}`));
+}
+
 // As packageManager in versions.ts: beside npm's lockfile one of pnpm or yarn is
 // a stray, unless the record in node_modules is theirs.
 function otherInstaller(dir: string): 'pnpm' | 'yarn' | null {
+  if (plugAndPlay(dir)) return 'yarn';
   const has = (...names: string[]) => names.some(name => fileExists(path.join(dir, name)));
   const npm = has('package-lock.json', 'npm-shrinkwrap.json');
   if (npm && has('node_modules/.package-lock.json')) return null;
@@ -75,7 +89,7 @@ function otherInstaller(dir: string): 'pnpm' | 'yarn' | null {
 // As isYarn1 in versions.ts: a later yarn refuses the flags of yarn 1, and its
 // app can still have a lockfile of yarn 1.
 function isYarn1(dir: string): boolean {
-  if (['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some(name => fileExists(path.join(dir, name)))) return false;
+  if (plugAndPlay(dir) || ['.yarnrc.yml', 'node_modules/.yarn-state.yml'].some(name => fileExists(path.join(dir, name)))) return false;
   let pinned: unknown;
   try {
     pinned = JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).packageManager;
@@ -177,6 +191,8 @@ function recoveryIn(target: string, folder: string, other: 'pnpm' | 'yarn' | nul
   else if (links.length) next.push(unlinkCommand(links));
   const message = `${BROKEN}; ${links.length ? linksNote(links, false, 'the next lines give this app') : `reinstall the dependencies of the ${other === null ? 'npm ' : ''}project that owns it`}`;
   if (other !== null) {
+    // Else the install takes node_modules away, and the CLI with it.
+    if (plugAndPlay(target)) next.push("Set nodeLinker: node-modules in that project's .yarnrc.yml");
     // Without these pnpm and yarn 1 do not look for a file that is missing in a package.
     const flags = other === 'pnpm' ? ' --force --prod=false' : isYarn1(target) ? ' --check-files --production=false' : '';
     next.push(`${other} ${other === 'pnpm' ? '--dir' : '--cwd'} ${prefix} install${flags}`);
