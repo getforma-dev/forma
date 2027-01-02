@@ -9,6 +9,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.8) ·
 [Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.8/packages/cli)
 
+- `CHECK-105`, a note of `forma check`: an app that has router 3.2.0, or a release
+  candidate of it, is told what its visitors see, and gets the one command that
+  updates the router and leaves every other package as it is. `forma verify` and
+  `forma info` say it in one line. The exit status and "done" do not depend on it.
 - The package is about 29 KB smaller: its program files have no spaces to spare.
 
 ## [3.2.7]

@@ -18,6 +18,7 @@ import { distLink, manifestFile } from '../core/build-report.js';
 import { callsInfo, pagesUnread, readBuildConfig, repeatedOutfile, unreadInfo, type BuildConfig } from '../core/entries.js';
 import { containedPath, ContainmentRefusal, findProject, notReadInfo, npmLine, readJsonFile, readRegular, type Project, type ProjectMode } from '../core/project.js';
 import { ANSWER_CAP, cap, capInfo, displayPath, MESSAGE_CAP, projectPath, projectText, quote, renderMessage, stripKeepSpaces, stripUnsafe, toJson, UNTRUSTED_BANNER, type PathContext } from '../core/render.js';
+import { oldRouter } from '../core/router-release.js';
 import { pageStruct, readInPart, routeRegistered, routeShape, scanRust, type RustField, type RustScan } from '../core/rust-scan.js';
 import { babelMisread, readVersions, VERSION_UNTRUSTED_FIELDS, type Versions } from '../core/versions.js';
 import { parseJson } from '../core/json.js';
@@ -423,10 +424,11 @@ export const infoCommand: CommandSpec<typeof input, InfoData> = {
       data.message = report.message;
     }
     const config = readBuildConfig(project);
-    if (!config && report.info?.length) data.info = report.info.map((line) => cap(line, MESSAGE_CAP));
+    const router = oldRouter(project, report, ctx.cwd);
+    const info: string[] = [...(report.info ?? []), ...(router ? [router.line] : [])];
+    if (!config && info.length) data.info = info.map((line) => cap(line, MESSAGE_CAP));
     if (config) {
       const pathCtx: PathContext = { root: project.root };
-      const info: string[] = [...(report.info ?? [])];
       if (config.notRead) info.push(config.notRead);
       info.push(...callsInfo(config, project.root), ...unreadInfo(config, 'info'));
       for (const r of config.repeated ?? []) info.push(`${projectPath(config.file, pathCtx)}:${r.line}:${r.column}: ${repeatedOutfile(r.outfile)}`);

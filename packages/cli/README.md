@@ -582,6 +582,11 @@ without running it and reports three layers, in this order:
   `tsconfig.json` with `noEmit`, each error as `TS<number>`; `--no-types`
   skips it. TypeScript 7 has no JavaScript API: with it the layer is `n/a`.
 
+`CHECK-105`, a note among the lint layer's findings, asks nothing of `build.ts`
+(`src/core/router-release.ts`): the app has `@getforma/router` 3.2.0, or a
+release candidate of it, whose faults its visitors see. It has the one command
+that brings 3.2.1. `forma verify` and `forma info` have one info line on it.
+
 Everything prints through the one renderer (`src/core/render.ts`), which strips
 and escapes all quoted project text. A layer the app has nothing for (no
 compiler, no `build.ts`, no `typescript`), or a types layer that fails, is

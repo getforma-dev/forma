@@ -113,6 +113,7 @@ import {
   type VerifyLayer,
   type VerifyStep,
 } from '../core/render.js';
+import { oldRouter } from '../core/router-release.js';
 import { embedDirs, embedReport, readInPart, routeRegistered, scanRust, type RustScan } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
@@ -1278,7 +1279,8 @@ export const verifyCommand: CommandSpec<typeof input, VerifyData> = {
     const config = readBuildConfig(project);
     const manifestPath = manifestFile(project, config);
     const server = level === 'full' ? serverNear(project) : null;
-    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
+    const router = oldRouter(project, report, ctx.cwd);
+    const st: RunState = { diagnostics: [], info: [...(report.info ?? []), ...(router ? [router.line] : []), ...(config?.notRead ? [config.notRead] : []), ...(config ? callsInfo(config, project.root) : [])], steps: {}, next: [] };
     // An outputDir verify cannot read without running build.ts: it looks in the folder the server embeds, else dist, and says so (BB-033).
     if (config?.outputUnknown) {
       const why =

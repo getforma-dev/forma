@@ -8,7 +8,8 @@
 //   mutable getter read once, BUILD-304's rule, D44) on every file of the app
 //   that this bundle took; CHECK-102 (a mounted SSR page missing from
 //   ssrEntryPoints) and CHECK-103 (entries that are not a plain literal, so the
-//   pages were not found statically, D62b), src/core/lint.ts;
+//   pages were not found statically, D62b), src/core/lint.ts; CHECK-105 (the
+//   installed router is 3.2.0, FORMA-680), src/core/router-release.ts;
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
 //   long-lived process (src/core/types.ts); --no-types skips it;
 // - log, with --log <file|->: a captured server log's BIND, LOAD, RENDER,
@@ -18,7 +19,7 @@
 //   the log runs.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, a dynamic-config CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, a dynamic-config CHECK-103, CHECK-105, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
 // makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
@@ -85,6 +86,7 @@ import {
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { oldRouter } from '../core/router-release.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, runToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { outsideRoot, TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
@@ -459,6 +461,9 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
+      // CHECK-105, also where there is no build.ts: what it says is of the installed router.
+      const router = oldRouter(project, report, ctx.cwd);
+      if (router !== null) lint.diagnostics.push(router.note);
       // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
       for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, pictureFix(d.message, d.quotes), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
       const bundle = bundleFor(report.versions.core);

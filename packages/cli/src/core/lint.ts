@@ -75,6 +75,7 @@ import { BUNDLE_FAILURE, missingEntry, NODE_ONLY, PICTURE_FIX, SERVER_ROOT, SHEE
 import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
+import { OLD_ROUTER, OLD_ROUTER_ENTRY } from './router-release.js';
 import { ODD_REASON, oddSourceFrom } from './source-guard.js';
 import { versionInText } from './versions.js';
 import {
@@ -123,6 +124,8 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
     why: '@getforma/build 3.2 links only the style sheets of cssEntries. Those that a page imports go into <page>.css: no route links it, and it replaces the one that cssEntries makes with that name. In a navigation group the build stops.',
     fix: `${SHEET_FIX} Write a CSS module's classes as plain ones. Where a package's script imports the sheet, give the app's own another outfile.`,
   },
+  // Found by router-release.ts: it asks nothing of build.ts.
+  [OLD_ROUTER]: OLD_ROUTER_ENTRY,
 });
 
 const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
