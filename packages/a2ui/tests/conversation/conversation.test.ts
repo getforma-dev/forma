@@ -1327,6 +1327,34 @@ describe('what the page is told and lets the application decide', () => {
     }
   });
 
+  it('a person whose next request was not done reads what it was told of an earlier answer with the first one that is, and once', async () => {
+    const LOST = 'The connection was lost. Look at the page before you try again.Load the page again';
+    const SAID_NO = { type: 'CUSTOM', name: 'forma.conversation.refused', value: { version: 1, code: 'LIST_FULL' } };
+    const PLAN = { type: 'CUSTOM', name: 'forma.conversation.not_finished', value: { version: 1, surfaces: ['plan'] } };
+    // The agent refuses the request that names it, and the next one is refused, not taken, fails or breaks off.
+    const cases: [string, Fields, Answer[], [string, string][]][] = [
+      ['a refusal', half('m1'), [], []],
+      ['a refusal, for a surface', PLAN, [], []],
+      ['two refusals', half('m1'), [steps(SAID_NO)], [['refused', 'That was not done.']]],
+      ['a run of another tab', half('m1'), [refuse(409, 'THREAD_BUSY')], [['busy', 'The assistant is still answering. Try again in a moment.']]],
+      ['a server that fails', half('m1'), [refuse(500, 'STORE_FAILED')], [['failed', 'The assistant did not get that. Try again.Load the page again']]],
+      ['an answer that breaks off', half('m1'), [[cut] as unknown as Answer], [['cut', LOST]]],
+    ];
+    for (const [name, event, between, reads] of cases) {
+      const { place, notice } = page(marked(), steps(event, SAID_NO), ...between, message('m2', 'Noted.'), message('m3', 'And that.'));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      const says = async () => { const { kind, code } = await talk.say('Milk'); return [kind, code, notice.textContent]; };
+      expect(await says(), name).toEqual(['refused', 'LIST_FULL', 'That was not done.']);
+      for (const [kind, sentence] of reads) {
+        const [was, , read] = await says();
+        expect([was, read], name).toEqual([kind, sentence]);
+      }
+      expect(await says(), name).toEqual(['done', 'NOT_FINISHED', NOT_DONE]);
+      expect(await says(), name).toEqual(['done', undefined, '']);
+      talk.dispose();
+    }
+  });
+
   it('a page that opens and does not get its thread or its screen leaves that news to the next answer', async () => {
     for (const first of [[[cut]], [THREAD, [cut]], [THREAD, refuse(500, 'STORE_FAILED')]] as unknown as Answer[][]) {
       const { place, notice } = page(marked(MORE), ...first, [...THREAD, ...message('m2', 'Noted.'), ...steps(half('m1'))], message('m3', 'And that.'));

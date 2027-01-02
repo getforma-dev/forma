@@ -318,8 +318,19 @@ it('a page that opened without a network says again that it may lack something w
     turn(true);
     expect(notice.textContent).toBe('');
 
-    // Whatever else the person is being told then stays, and so does the silence while a request is on its way.
+    // Nor did a page get all of it that has a surface of the server which is not live.
     const tell = tellPerson(notice);
+    turn(false);
+    for (const outcome of [{ kind: 'missing' }, { kind: 'sent' }, { kind: 'failed' }] as Outcome[]) tell(outcome);
+    expect(notice.textContent).toBe(OFFLINE);
+    turn(true);
+    expect(notice.textContent).toBe('This cannot be used right now.Load the page again');
+    turn(false);
+    for (const outcome of [{ kind: 'done' }, { kind: 'failed' }] as Outcome[]) tell(outcome);
+    turn(true);
+    expect(notice.textContent).toBe('');
+
+    // Whatever else the person is being told then stays, and so does the silence while a request is on its way.
     for (const [outcome, says] of [[{ kind: 'asked' }, 'The assistant has a question. Answer it first.'], [{ kind: 'cut' }, 'The connection was lost. Look at the page before you try again.Load the page again'], [{ kind: 'sent' }, '']] as [Outcome, string][]) {
       turn(false);
       tell({ kind: 'behind' });

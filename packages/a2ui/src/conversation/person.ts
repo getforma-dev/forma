@@ -79,7 +79,7 @@ const WITH_BUTTON: readonly Word[] = ['cut', 'stopped', 'failed', 'broken', 'beh
  * Gives the `tell` of `conversation`: one sentence in `element` for what became of the last thing, and nothing after
  * `done`, unless that has a code: `NOT_FINISHED`. The sentence goes when the next request goes out. Two go before that,
  * when they are not true any more and still stand there: that there is no network, when the browser says that it is
- * back, and how long to wait, when that time is over. A page that did not get its thread or its screen, and no whole
+ * back, and how long to wait, when that time is over. A page that was told `behind` or `missing`, and got no whole
  * answer since, then says that again. A button that would load the page again comes when the network is back. Give it an
  * element with `role="status"`, so that a screen reader says the sentence, and says it once: the same sentence a second
  * time changes nothing in the element. What became of a press or of words is scrolled into view.
@@ -96,10 +96,11 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
   let over: ReturnType<typeof setTimeout> | undefined;
   /** What the sentence that stands there waits for, when it was told without a network. One listener, for the last one. */
   let back: (() => void) | undefined;
-  /** What a page that did not get its thread or its screen was told, until an answer came to its end: it may lack something all the while. */
+  /** What a page was told that did not get its thread, its screen or a part of it, until an answer came to its end: it may lack something all the while. */
   let behind: Outcome | undefined;
   const tell = (outcome: Outcome): void => {
     const { kind, code = '', status = 0, result, afterTool } = outcome;
+    const lacks = kind === 'behind' || kind === 'missing';
     if (kind === 'done') behind = undefined;
     const theirs = own(all.codes ?? {}, code);
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
@@ -112,7 +113,7 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // results, and the agent had the person's words before it.
     // And a page that did not open, or is not whole, is helped by loading it again, whatever code came with that: but
     // not where the person has to do something else, and not where the same would come again.
-    const instead = afterTool ? 'stopped' : kind === 'behind' || kind === 'missing' ? kind : found;
+    const instead = afterTool ? 'stopped' : lacks ? kind : found;
     const word = found && !AFTER_TOOL.includes(found) && (afterTool || found !== 'tooMuch') ? instead : found;
     // An outcome of `busy` without a result was never sent, and has no such time.
     const seconds = theirs === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
@@ -138,7 +139,7 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     // A page that opens and waits stays where it is: nobody has asked for anything yet. Whoever did has no `result`. And
     // so does one that says again that it is behind.
     if (outcome !== behind && (word !== 'waiting' || !result)) show(element);
-    if (kind === 'behind') behind = outcome;
+    if (lacks) behind = outcome;
   };
   return tell;
 }
