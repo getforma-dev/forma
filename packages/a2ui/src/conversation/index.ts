@@ -12,7 +12,7 @@ import type { Served } from '../adopt/surfaces.js';
 import { createSurfaceBridge, type BridgeRequest, type SurfaceBridge } from '../bridge/index.js';
 import type { Catalog } from '../engine/catalog.js';
 import { MessageProcessor } from '../engine/processor.js';
-import { enterAgain, type Entered } from '../renderer/gestures.js';
+import { keepEntry } from '../renderer/gestures.js';
 import { untold, type Messages } from '../renderer/messages.js';
 import { renderSurfaces, type SurfaceView } from '../renderer/mount.js';
 import type { ComponentImplementation } from '../renderer/types.js';
@@ -165,16 +165,17 @@ export function conversation(options: ConversationOptions): Conversation {
   const mark = place?.querySelector(MARK);
   const threadId = mark?.getAttribute('data-forma-thread') ?? options.threadId ?? '';
   const isOther = (options.threadId ?? threadId) !== threadId;
-  /** Whether the page cannot hold a conversation at all. */
-  const dead = !place || threadId === '' || isOther || (!options.hydrate && !!place.querySelector(FRAME));
+  /** What keeps the page from holding a conversation at all, by its number in docs/agent-ui/troubleshooting.md, or 0. */
+  const dead = !place ? 1 : threadId === '' ? 2 : isOther ? 3 : !options.hydrate && place.querySelector(FRAME) ? 4 : 0;
   // A build does not check types, so a page can come without it. It then talks, and the developer hears why nobody is told.
   const hears = typeof options.tell === 'function';
-  // For the developer. docs/agent-ui/conversation.md says more about each.
-  if (dead || !hears) globalThis.reportError?.(new Error(`conversation: ${process.env.NODE_ENV === 'production' ? 'a build for development says why'
-    : !place ? '`place` is no element'
-      : threadId === '' ? 'the place names no thread: Conversations::serve writes it, or pass `threadId`'
-        : isOther ? '`threadId` is not the thread of the place'
-          : dead ? 'the place arrives drawn: pass `hydrate: hydrateWhenReady`' : '`tell` is no function'}`));
+  for (const cause of [dead, hears ? 0 : 5]) if (cause) globalThis.reportError?.(new Error(`conversation: ${process.env.NODE_ENV === 'production' ? cause : [
+    '`place` is no element',
+    'the place names no thread: Conversations::serve writes it, or pass `threadId`',
+    '`threadId` is not the thread of the place',
+    'the place arrives drawn: pass `hydrate: hydrateWhenReady`',
+    '`tell` is no function',
+  ][cause - 1]}`));
   // A translation that is not whole shows two languages on one page, and nobody sees it who reads only one of them.
   if (process.env.NODE_ENV !== 'production' && options.messages) {
     const english = untold(options.messages, options.catalogs.flatMap(iconsOf));
@@ -213,22 +214,24 @@ export function conversation(options: ConversationOptions): Conversation {
   };
 
   /**
-   * What a person entered into the surfaces since the last request that could carry it: the value of each field, or
-   * whether it is checked, with the one that they used last at the end. What was entered before this ran is entered
-   * again by the takeover, and is heard here too.
+   * What a person entered into the surfaces since the last request that could carry it, as what enters it again, with
+   * the field that they used last at the end. What was entered before this ran is entered again by the takeover, and is
+   * heard here too. A group of radio buttons has one entry, by its name: who chose another one took the first back, also
+   * when the agent takes the other away.
    */
-  const entered: Entered = new Map();
+  const entered = new Map<unknown, () => void>();
   const hear = ({ target }: Event): void => {
-    if (!(target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement)) return;
-    if (!processor.surface(target.closest(FRAME)?.getAttribute('data-a2ui-surface') ?? '')) return;
-    const key = /checkbox|radio/.test(target.type) ? 'checked' : 'value';
-    entered.delete(target);
-    entered.set(target, { key, value: (target as HTMLInputElement)[key] });
+    const field = target as HTMLInputElement;
+    if (!field.matches?.('input, textarea') || !processor.surface(field.closest(FRAME)?.getAttribute('data-a2ui-surface') ?? '')) return;
+    const id = (field.type === 'radio' && field.name) || field;
+    entered.delete(id);
+    entered.set(id, keepEntry(field));
   };
   document.addEventListener('input', hear);
 
   // A page that cannot hold a conversation draws nothing: what the server wrote stays to be read.
-  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...options, ...(label !== undefined && { label }) });
+  // Without a label, what draws takes the word of the page's language.
+  const drawn = dead ? surfaces : (options.hydrate ?? renderSurfaces)(processor, host, { ...options, label: label as string });
   /** The takeover, while it waits for a file. Until it is done the page is the server's, and the door is shut. */
   const taking = drawn instanceof Promise ? drawn.then(take) : take(drawn);
 
@@ -256,7 +259,6 @@ export function conversation(options: ConversationOptions): Conversation {
     const carried = asks.replay || asks.paint ? [] : [...entered];
     const runId = crypto.randomUUID();
     let refused: string | undefined;
-    let isRun = false;
     isAsked = false;
     const { onRequest, onEvent } = bridge.hooks(store);
     const said = await bridge.input(asks);
@@ -268,7 +270,7 @@ export function conversation(options: ConversationOptions): Conversation {
     const result = await client.run(request, {
       onRequest,
       onEvent(event) {
-        isRun ||= event.type === 'RUN_STARTED';
+        hasStarted ||= event.type === 'RUN_STARTED';
         if (event.type === 'CUSTOM') {
           if (event.name === REFUSED) refused ??= String((event.value as { code?: unknown } | null)?.code ?? '');
           if (event.name === NOT_FINISHED) halves = halves.concat((event.value as { surfaces?: unknown } | null)?.surfaces ?? []);
@@ -278,7 +280,6 @@ export function conversation(options: ConversationOptions): Conversation {
     });
     const { status, failure: { code, status: http = 0 } = {} } = result;
     bridge.settled(result);
-    hasStarted ||= isRun;
     // The bridge trusts nothing after a request that failed. Before any run the page shows what the server painted.
     if (!hasStarted) tellBridge();
     if (status !== 'finished') lastRun = undefined;
@@ -286,16 +287,17 @@ export function conversation(options: ConversationOptions): Conversation {
     // Cut: the answer broke off, or the page ended it, so the run is neither finished, nor failed, nor refused. And an
     // answer to a question whose request was refused by no server. It allows what may not be undone, so nobody is told
     // to send it again on a guess: only a status from 400 to 499 says that nothing was taken.
-    const isCut = status !== 'failed' && (status !== 'rejected' || (more.resume && !(http >= 400 && http < 500)));
+    const isCut = status !== 'failed' && (status !== 'rejected' || (more.resume && !/^4/.test(String(http))));
     const kind = status === 'finished' ? (isAsked && !asks.paint ? 'asked' : refused === undefined ? 'done' : 'refused') : isCut ? 'cut' : LATER.includes(code ?? '') ? 'busy' : 'failed';
     // What went with it is the agent's now, but where the person has entered something else since. What the agent did not
     // take is still the person's, also when the server drew the screen again without it. Not after an answer that broke
     // off: the agent may have taken it.
-    if (kind === 'done' || kind === 'cut') for (const [field, entry] of carried) if (entered.get(field) === entry) entered.delete(field);
+    if (kind === 'done' || kind === 'cut') for (const [id, enter] of carried) if (entered.get(id) === enter) entered.delete(id);
     // The agent answers what was asked before, and may empty a field with it. While a person types in a field, the
     // renderer keeps what they typed since. This is for every other: what they entered goes into the data again, in
-    // their order, as if they did it now.
-    enterAgain(entered);
+    // their order, as if they did it now. A request that no server took changed nothing on the page.
+    // A copy, because each is heard here again.
+    if (status !== 'rejected') for (const enter of [...entered.values()]) enter();
     const why = refused ?? code;
     return { kind, ...(why !== undefined && { code: why }), ...(http && { status: http }), result };
   };

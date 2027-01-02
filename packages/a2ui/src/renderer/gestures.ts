@@ -1,15 +1,11 @@
 // What a person does to a compiled component: which part of it was touched, and what its handler may do about it.
 import { runWithOwner, untrack } from '@getforma/core';
-import { atOnce } from '../engine/data-model.js';
 import type { Self } from './compiled.js';
 import { ID } from './element.js';
-import { tellEntered } from './focus.js';
+import { isActive, PICKED, tellEntered } from './focus.js';
 import type { Gesture, Handlers } from './parts.js';
 
 type Handler = (gesture: Gesture<object, Record<string, unknown>, string>) => void;
-
-/** What a person picks rather than types. It has no half-written text to spare, and follows the data at once. */
-const PICKED = /^(?:range|checkbox|radio|color|file|select)/;
 
 /** Listens to the events that the handlers name: on the element of an instance, and on a dialog of its own that is open. */
 export function listen(on: Handlers<never, never, never>, { context, props, bindings }: Self): (element: Element) => void {
@@ -22,6 +18,7 @@ export function listen(on: Handlers<never, never, never>, { context, props, bind
     const binding = bindings.get(name);
     if (binding === undefined) return;
     const target = event.target as HTMLInputElement;
+    // What is picked has no half-written text to spare, and follows the data at once.
     const typed = event.type === 'input' && hasFocus(target) && !PICKED.test(target.type);
     if (typed && !typing.has(name)) {
       typing.set(name, target);
@@ -84,22 +81,26 @@ const given = (field: HTMLInputElement): string => field.getAttribute('value') ?
  * Whether a person is in a field. While Firefox reports what was typed into a part of a date or a time, it names the
  * page as what has the focus, and the field only as what the focus is within.
  */
-export const hasFocus = (field: Element): boolean => (field.getRootNode() as Document | ShadowRoot).activeElement === field || field.matches(':focus-within');
+export const hasFocus = (field: Element): boolean => isActive(field) || field.matches(':focus-within');
 
-/** What a person entered into fields, with the one that they used last at the end: the value of each, or whether it is checked. */
-export type Entered = Map<HTMLInputElement | HTMLTextAreaElement, { readonly key: 'value' | 'checked'; readonly value: unknown }>;
-
-/** Enters all of it again, in that order, as if the person did it now. In one, or what stays as it is would be read out again. */
-export const enterAgain = (entered: Entered): void => atOnce(() => {
-  // A copy, because whoever keeps it hears each of them again.
-  for (const [field, { key, value }] of [...entered]) if (field.isConnected) {
-    const its = field as unknown as Record<string, unknown>;
+/** Keeps what a person has entered into a field, and gives the function that enters it again, as if the person did it now. */
+export function keepEntry(field: HTMLInputElement | HTMLTextAreaElement): () => void {
+  const { type, inputMode } = field;
+  const key = /checkbox|radio/.test(type) ? 'checked' : 'value';
+  const its = field as unknown as Record<string, unknown>;
+  const value = its[key];
+  return () => {
+    // A field that asks for something else by now is the agent's. A text and a number are typed into the same `type`.
+    if (!field.isConnected || field.type !== type || field.inputMode !== inputMode) return;
+    const given = its[key];
     // A date of which a part is missing has no value, and would lose the other parts.
-    if (its[key] !== value) its[key] = value;
+    if (given !== value) its[key] = value;
+    // A slider of another range may not take it. What the agent gave stands then.
+    if (its[key] !== value) its[key] = given;
     // A tick is whole. What is typed is whole once they have left the field, and a number once they let go of the slider, which has no focus in Safari.
-    tellEntered(field, key === 'checked' || (!field.matches(':active') && (field.type === 'range' || !hasFocus(field))));
-  }
-});
+    else tellEntered(field, key === 'checked' || (!field.matches('[data-held]') && (type === 'range' || !hasFocus(field))));
+  };
+}
 
 /**
  * Calls `then` once when the focus has gone from a field. Not when the window loses it, or when a list moves the field and

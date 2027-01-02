@@ -580,7 +580,13 @@ export function tell(outcome: Outcome): void {
 What a person entered is never lost to any of these: a field keeps its words, its tick, its choice or its number through
 a refused press, a request that failed, and an answer that came meanwhile. Only the first answer
 after a request that failed draws its surface anew, and what was entered while that answer was on its way goes with the
-old one.
+old one. And where the answer asks for something else in the same field, as for a number in place of a text, or for a
+number out of a range that has not the person's, what the agent gave stands.
+
+To come back, each field that the person used since the last request hears `input` and `change` once more after an
+answer, as if they did it again. So whatever listens to these in the place runs again too: a listener that saves has to
+be one that may save the same twice. After a request that no server took, as when the page waits and asks again, a field
+hears nothing.
 
 ## When the conversation is disturbed
 

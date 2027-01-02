@@ -164,6 +164,20 @@ These three are on an outcome and come from no refusal.
 | `NOT_FINISHED` | The outcome is `done`, and a surface that an earlier answer began to write was taken away, because that answer never came to its end | Nothing: the person reads that the assistant did not finish its last answer, and asks again |
 | `TOOL_ROUNDS` | An agent called the tools of the page eight times in a row for one sentence, and the page stopped it. The outcome is `failed`, with no `outcome.result` | Have the agent end its run without a call once it has what it needs. The person is told to look at the page first: the agent may have acted |
 
+### A page that cannot hold a conversation
+
+`reportError`, and with it the console, has one line that begins with `conversation:`. A build for development says
+the cause in words, and a page in production has its number alone, as `conversation: 2`. At 1 to 4 the person reads that
+this cannot be used right now, and nothing is sent. Two causes give two lines.
+
+| Number | What it means | What to do |
+|---|---|---|
+| 1 | `place` is no element | Call `conversation` when the element is on the page, and look at the selector |
+| 2 | The place names no thread, and `threadId` is not given | `Conversations::serve` writes the thread into the place. Without it, pass `threadId` |
+| 3 | `threadId` is not the thread that the server wrote into the place | Leave `threadId` out: the place has it |
+| 4 | The place arrives drawn, and nothing takes over what the server drew | Pass `hydrate: hydrateWhenReady` of `@getforma/a2ui/adopt` |
+| 5 | `tell` is no function | Pass one, such as `tellPerson(element)`. Until then the page works, and nobody is told what became of a request |
+
 ## A run that the page could not read
 
 `result.failure.kind` of a run, and of an outcome that has a `result`. Only `http` and `network` say that the agent

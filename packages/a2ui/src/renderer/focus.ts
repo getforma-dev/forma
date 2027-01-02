@@ -37,7 +37,8 @@ interface Scrolled { readonly mark: Mark; top: number; left: number }
 /** What a full paint takes along from the drawing before it. */
 export interface Kept { readonly at: At | undefined; readonly scrolled: ReadonlyMap<Element, Scrolled> }
 
-const hasFocus = (element: Element): boolean => (element.getRootNode() as Document | ShadowRoot).activeElement === element;
+/** Whether an element has the focus itself. */
+export const isActive = (element: Element): boolean => (element.getRootNode() as Document | ShadowRoot).activeElement === element;
 
 /** Gives the focus to something that takes none by itself, for as long as it is there. With a `tabindex` that stayed, each later click in it would do the same. */
 export function rest(element: HTMLElement, options?: FocusOptions): void {
@@ -45,7 +46,7 @@ export function rest(element: HTMLElement, options?: FocusOptions): void {
     element.tabIndex = -1;
     // A list that moves it takes the focus away for a moment, and the kernel gives it back at once.
     const look = (): void => queueMicrotask(() => {
-      if (hasFocus(element)) return;
+      if (isActive(element)) return;
       element.removeAttribute('tabindex');
       element.removeEventListener('blur', look);
     });
@@ -72,7 +73,8 @@ export function select(field: HTMLElement, { selectionStart, selectionEnd, selec
 /** One that is open: see dialog.ts. */
 const DIALOG = '.a2ui-surface-layer > dialog';
 
-const PICKED = /^(?:button|checkbox|color|file|image|radio|range|reset|submit)$/;
+/** What a person presses or picks rather than types, by its `type`. */
+export const PICKED = /^(?:button|checkbox|color|file|image|radio|range|reset|select|submit)/;
 /** A field stays a field when it gets more lines, or hides what is typed. */
 const kindOf = (element: Element): string => {
   const { type = '' } = element as Partial<HTMLInputElement>;

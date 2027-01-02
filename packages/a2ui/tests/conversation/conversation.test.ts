@@ -314,16 +314,18 @@ describe('what must not happen to a person', () => {
       talk.dispose();
     }
     expect(errors).toHaveLength(4);
-    // A page in production says where to look, in one sentence for all of them, and is as unusable.
+    // A page in production gives the number that docs/agent-ui/troubleshooting.md has for each, and is as unusable. What is
+    // wrong beside that is said too.
     errors.length = 0;
     vi.stubEnv('NODE_ENV', 'production');
-    for (const more of [{ place: null }, { place: page(marked()).place, tell: undefined }]) {
-      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], tell: () => undefined, ...more } as unknown as Parameters<typeof conversation>[0]);
-      expect((await talk.opened).kind).toBe(more.place ? 'done' : 'missing');
+    for (const [markup, more] of [['<main></main>', {}], ['<main><div data-forma-place="list"></div></main>', {}], [marked(), { threadId: 'orders.2a' }], [drawn, {}], [marked(), { tell: undefined }], ['<main></main>', { tell: undefined }]] as const) {
+      const { place } = page(markup);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined, ...more } as unknown as Parameters<typeof conversation>[0]);
+      expect((await talk.opened).kind).toBe(markup === marked() && !('threadId' in more) ? 'done' : 'missing');
       talk.dispose();
     }
     vi.unstubAllEnvs();
-    expect(errors).toEqual(Array(2).fill('Error: conversation: a build for development says why'));
+    expect(errors).toEqual([1, 2, 3, 4, 5, 1, 5].map(cause => `Error: conversation: ${cause}`));
   });
 
   it('a `tell` that is missing, throws, or names the conversation stops nothing, and is not called before the conversation is there', async () => {
