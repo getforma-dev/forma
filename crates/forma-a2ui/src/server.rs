@@ -14,9 +14,18 @@
 //! use serde_json::json;
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! # #[derive(rust_embed::Embed)]
-//! # #[folder = "tests/fixtures/served-page/"]
+//! # // By hand, because `cargo test --release` expands the derive for a debug build against a library of a release one.
 //! # struct Assets;
+//! # impl rust_embed::Embed for Assets {
+//! #     fn get(path: &str) -> Option<rust_embed::EmbeddedFile> {
+//! #         let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/served-page");
+//! #         let data = std::fs::read(folder.join(path)).ok()?.into();
+//! #         Some(rust_embed::EmbeddedFile { data, metadata: rust_embed::Metadata::__rust_embed_new([0; 32], None, None) })
+//! #     }
+//! #     fn iter() -> impl Iterator<Item = std::borrow::Cow<'static, str>> {
+//! #         std::iter::empty()
+//! #     }
+//! # }
 //! # let document = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json"))?;
 //! # let catalog = Arc::new(Catalog::from_json(&serde_json::from_str(&document)?)?);
 //! #[derive(PageProps)]

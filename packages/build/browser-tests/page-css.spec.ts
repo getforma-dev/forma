@@ -67,7 +67,7 @@ mount(() => Orders(), '#app');
       if (!address || typeof address === 'string') throw new Error('the test server has no port');
       const problems: string[] = [];
       page.on('pageerror', error => problems.push(error.message));
-      page.on('console', message => { if (message.type() === 'error') problems.push(message.text()); });
+      page.on('console', message => { if (message.type() === 'error' && !message.location().url.endsWith('/favicon.ico')) problems.push(message.text()); });
       const fetched: string[] = [];
       page.on('response', response => { if (response.ok()) fetched.push(new URL(response.url()).pathname); });
       await page.goto(`http://127.0.0.1:${address.port}/orders`);
