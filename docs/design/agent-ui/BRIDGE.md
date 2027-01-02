@@ -290,18 +290,26 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 | A tab that missed a run, and whose own next run comes to its end and shows nothing, because a surface was too large and the agent went on | Differs, and the page names that run, which is the last one. The thread keeps that the page was brought nothing (`forma.conversation.behind`), so its next request is painted in full | |
 | A page that was loaded again | It has the log of the thread from the replay. It names no run before one of its own has ended, so that one paints in full | |
 | A surface that was removed, and is made again under its name, in one run or in two | The same. A creation is always a full paint (2.4) | |
-| The data of a surface that returns none, and that a person changed | The same log. What the person changed is on the page alone, as it is for the surface that they used. A change that does not touch it leaves it there | |
+| The data of a surface that returns none, and that a person changed | The same log. What the person changed is on the page alone. A change that does not touch it leaves it there | |
 
 What goes out for a surface that the screen has, in a run of a conversation:
 
 | The page | The surface | What is sent | The log of the page and of the thread |
 |---|---|---|---|
 | Names it | Did not change, and nobody typed into it since | Nothing | Stays as it is, in both |
+| Names it first, as the one that the person used | Did not change, and a person typed into it | Nothing | The page's stays as it is. The thread's gets the messages that write what was typed |
 | Names it | Changed, or a person typed into it and it is not the one that they used | A delta with the messages of the difference (2.4) | Gets the same messages at its end, in both |
 | Names it | Changed, and a change does not do or has no room (2.4) | A snapshot | Begins anew, in both |
 | Does not name it, or lacks the last run | Any | A snapshot, also where nothing changed | Begins anew, in both |
 
-**What a person typed beside the surface that they used goes back to the page once** (F, FORMA-647). The page has it, and the screen was made with it, but the log of the thread does not have it. A page that gets the surface from there would show what stood in the field before. So the change of a surface of `others` is one that makes the new surface of both, of what the page has and of the log. Where they differ and no such change is found, a snapshot goes out. In the surface that the person used it is as it was before: what they typed and what the screen leaves as it is goes out with nothing.
+**What a person typed beside the surface that they used goes back to the page once** (F, FORMA-647). The page has it, and the screen was made with it, but the log of the thread does not have it. A page that gets the surface from there would show what stood in the field before. So the change of a surface of `others` is one that makes the new surface of both, of what the page has and of the log. Where they differ and no such change is found, a snapshot goes out.
+
+**What a person typed into the surface that they used goes into the thread, and to nobody** (F, FORMA-689). It is the surface that `surfaceId` names, in a request with a press or with words. Before the agent's code runs, the thread's log gets the messages that turn its surface into the one that the page returned. What the screen changes comes after that, in both logs, so a field that the screen writes has what the screen wrote. The page is sent nothing for it: it has it, and a message would take back what the person enters while the agent answers.
+
+- From then on the two logs are not the same, and both draw the same surface. So a page that is sent its thread again finds another log, and takes the data of the thread (2.3). Each surface of the screen is then painted with what this page returned.
+- That is only so for a surface that the screen makes, so nothing is noted of any other, such as one that a model wrote. What was typed there is on the page alone, as before.
+- A surface that does not return its data has nothing to note.
+- The messages count as changes of the surface (2.4). Where there is no room for them, or no such change is found, the surface is painted in full.
 
 ### 4.2 `paint`
 

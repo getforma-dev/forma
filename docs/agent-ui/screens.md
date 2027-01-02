@@ -411,16 +411,19 @@ this goes over the line:
 That is 96 bytes. The row on the page keeps its elements, and one text in it changes.
 
 Each surface of the screen is sent what changed of it, whichever one the person used. Nothing is sent of a surface that
-did not change. Ada typed her details, pressed **Save**, and then took two places:
+did not change. Ada typed her details, pressed **Save** and took a place. Then she typed another address, and took two
+more:
 
 | Press | For the list | For the form |
 |---|---|---|
-| **Save** on the form | Nothing. The whole list is 9,937 bytes | Nothing: what Ada typed is on her page |
-| **Take a place** in one row | 96 bytes | What she had typed, 274 bytes. The whole form is 1,793 bytes |
-| **Take a place** once more | 96 bytes | Nothing |
+| **Save** on the form | Nothing. The whole list is 9,937 bytes | Nothing: what Ada typed is on her page. The whole form is 1,793 bytes |
+| **Take a place** in one row | 96 bytes | Nothing |
+| The same after she typed another address | One message | The address that she typed, 100 bytes |
+| **Take a place** once more | One message | Nothing |
 
-What a person typed into one surface goes to the thread with the next press on another, so that a page which is loaded
-later shows it. So a long list may stand beside the form where people press.
+What a person typed goes to the thread with the next press, so that a page which is loaded later shows it. Beside the
+surface of the press it is sent back once, and in that surface it is not. So a long list may stand beside the form where
+people press.
 
 The page says with each request which surfaces it has: the one that was used, and up to 16 others, with names of 1,024
 bytes together. One that it does not name is sent whole. The page keeps its elements also for a surface that comes again

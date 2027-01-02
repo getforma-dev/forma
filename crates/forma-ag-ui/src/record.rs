@@ -21,10 +21,10 @@ use crate::store::{
     keeps, keeps_under_a_name, unanswered, Entry, Origin, StoreError, Thread, ThreadStore,
 };
 use crate::types::{
-    AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
-    RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, TokenUsage, ToolCall,
-    ToolCallResultEvent, ToolCallResultEventContent, ToolMessage, ToolMessageContent, UserMessage,
-    UserMessageContent,
+    ActivityDeltaEvent, AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt,
+    Message, RunErrorEvent, RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole,
+    TokenUsage, ToolCall, ToolCallResultEvent, ToolCallResultEventContent, ToolMessage,
+    ToolMessageContent, UserMessage, UserMessageContent,
 };
 
 /// How long a run that was stopped waits for the store before it lets go of the thread.
@@ -322,6 +322,15 @@ impl Run<ThreadSink> {
         self.flush().await?;
         let sink = self.sink_mut().ok_or(SequenceError::RunOver)?;
         sink.save(state).await.map_err(RunError::Sink)
+    }
+
+    /// Writes a change of an activity into the thread and sends nothing, because it says what the page of this request
+    /// has already. An activity that the thread does not have stays unknown. For `forma-a2ui`.
+    #[doc(hidden)]
+    pub fn note_activity(&mut self, change: &ActivityDeltaEvent) {
+        if let Some(open) = self.sink_mut().and_then(|sink| sink.open.as_mut()) {
+            open.record.thread.change_activity(change);
+        }
     }
 }
 

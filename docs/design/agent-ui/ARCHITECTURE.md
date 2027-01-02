@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D87, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D90, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -2725,7 +2725,7 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **The names count only where the state is the server's**, for a page that names the thread's last run. On a thread that has had no run yet they are read anywhere, and there is no surface for them | There the page says exactly which run it has. Where the page holds the state, an equal state is the only sign, and two tabs can have an equal state and other logs. Such a page is painted as before | To read them there too, for an agent that builds the old surface by hand |
 | **An error of the engine that names its surface puts only that one in doubt** | One message that the page refuses would else cost the full paint of all the others. An error that names none, a cut, a failure and a patch that does not apply still put all of them in doubt | |
 | **A thread keeps that the page of its last run was brought nothing** (`forma.conversation.behind`) | A tab that missed a run presses, the screen is too large, and the agent goes on. The run comes to its end, so the page names it, and it has the surfaces of before the run that it missed. One surface was wrong then before this, and all of them would be now | To end such a run with an error: the person would be told that the assistant could not answer, and not that the list is too large |
-| **What was typed into a surface beside the one that was used is sent back once** | The thread has to have the picture of the page. When every other surface went whole, it got what was typed with that. Without it a person changes a name in the form, takes a place in the list and loads the page again, and reads the old name | To write it into the log of the thread without an event: then page and thread would hold different messages. To do it for the surface that was used too: what a person ticks there while the agent answers would be taken back |
+| **What was typed into a surface beside the one that was used is sent back once** | The thread has to have the picture of the page. When every other surface went whole, it got what was typed with that. Without it a person changes a name in the form, takes a place in the list and loads the page again, and reads the old name | To write it into the log of the thread without an event: then page and thread would hold different messages. To do it for the surface that was used too: what a person ticks there while the agent answers would be taken back. D90 does that one without an event |
 | **A page that lacks the last run is told of each removal that the thread still has**, the last 32 | A tab that missed a removal, in a run that said no words, kept the surface for as long as nobody spoke, once another page had said that it has everything | To tell only a page that names such a surface: an older page names one, and one in doubt none |
 | **A surface belongs to the activity that painted it**, also for a paint that only says its activity again (FORMA-678) | The bridge kept what stood there, and so the data of another activity under the components of this one | |
 
@@ -2751,6 +2751,39 @@ Only a page that still has the answer sends it again. A person who says yes and 
 - **A compressed size moves by more than a small change saves.** Taking the 72 bytes of the sentence out made the page with both packages 15 bytes larger, what `./approvals` adds 39 smaller and what `./conversation` adds 27 smaller, and nothing in those two entries had changed. So an allowance with less room than that passes or fails by what stands beside the entry. Only a change of some hundred bytes can be read off these figures.
 - **Speed.** No statement that runs was changed: the rows of a table have other places, and a sentence is a constant.
 - Cost if wrong: a test or a tool that checks any component of the Basic Catalog by one row has to name `A2UI_BASIC_SCHEMA`, and a page that named it would carry the two rows again. `scripts/agent-ui-codegen-a2ui.test.mjs` > "the rows that only choose among the Basic Catalog stand apart, and a page that checks each component by its own row does not carry them" holds that the page's files do not.
+
+### 9.22 What one side takes from the other (FORMA-689, FORMA-690, FORMA-691)
+
+**D88. Whether an answer is a yes is one function, `Answer::is_yes`, and the record goes by it.** The standard has `resolved` say that a question was answered. Our pages send it for a yes alone, and another client may send its no so, with `{"approved": false}`. Two guides and two examples acted on any `resolved`, and an application copies them.
+
+| Question | Decided |
+|---|---|
+| What is a yes? | `resolved` with a payload whose `approved` is `true`, or without a payload to a question without a schema |
+| And without a payload to a question with a schema? | No yes. The page could not show what was asked for, and the person agreed to the message alone. The audit log called it `unjudged` before this, and an agent by hand did not act on it |
+| A question with fields, and no `approved` among them? | `false`, because the crate does not know what the fields mean. What was entered is the yes: the agent reads it, and takes `approved: false` and `cancelled` for a no first |
+| Why no second function for the no? | Nobody needs more than the line that looks for `approved: false`, and two functions that are not each other's opposite are easily taken for that |
+
+- Cost if wrong: an application whose approval has a schema that the forms cannot draw never gets a yes from our page, which offers "Approve" there. It leaves the schema out, or reads the status itself.
+
+**D89. Over AG-UI a page that names no catalog is taken to have the server's default one, and no other.** [BRIDGE.md](BRIDGE.md) 3.3 said so, and the server drew with all of its catalogs. The official renderers refused what they did not have, and the person saw nothing.
+
+| Question | Decided |
+|---|---|
+| Which is the default? | The first that the server was given: `Setup::catalogs`, or `ServedCatalogs::new` |
+| Why in `PageRequest::read`, and not in `ServedCatalogs::agree`? | Upstream's suite has a case for the second: without capabilities every catalog of the agent is active (`test_absent_capabilities_activate_every_catalog`). That is the negotiation of an SDK, before a transport says anything. What a request of AG-UI without a word means is for the binding to say, and this is the binding |
+| What does a screen do that needs another one? | What it does on any page that lacks it: nothing of it is sent, the run fails with `REPLY_FAILED`, and the log names the catalog. `showing.catalogs` says which are there, so a screen can draw without it |
+
+- Cost if wrong: a page by hand that has both catalogs and never said so is not sent the second one any more. Our own page names its catalogs in every request.
+
+**D90. What a person typed into the surface that they used is noted in the thread, and no event says so.** D86 left it out, because an event would take back what the person enters while the agent answers. So with a name typed, changed and sent, a page that was loaded again showed the name from before the change.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **The thread's log gets the messages before the agent runs** (`PageSurfaces::note_typed`) | The server's picture of the page is then the page, and everything after it is as it was | To add only what the screen leaves, after it was drawn: fewer messages in the thread, and two kinds of updates in `show` |
+| **The log of the page lacks them** | No page knows of it, and none has to | To keep what was typed beside the log: whoever sends the thread to a new page would have to put the two together, in the right order |
+| **Only of a surface that the screen makes** | A page that missed a run and is sent its thread keeps what was typed since where the log is the same. Where it is not, the screen is painted with what the page returned. Nobody paints a surface that a model wrote | For those too: a form of a model would come back filled in, and a second tab would lose what was typed since its last request |
+
+- Cost if wrong: a tab that missed a run, and whose own next run fails before it shows the screen, has in its fields what it sent last, and not what was typed since.
 
 ## 10. Seams for tickets that own no module above
 

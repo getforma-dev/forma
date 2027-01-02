@@ -12,6 +12,8 @@ use forma_ag_ui::sse::frame;
 use forma_ag_ui::types::{
     ActivityDeltaEvent, ActivitySnapshotEvent, AddOperation, Event, JsonPatchOperation,
 };
+#[cfg(feature = "conversation")]
+use forma_ag_ui::ThreadSink;
 use forma_ag_ui::{
     count_values, DefaultTrustPolicy, PersonAction, Rejection, Run, RunError, Sink, Thread,
     TrustedInput,
@@ -352,6 +354,12 @@ impl PageRequest {
         (id == surface_id).then_some(state)
     }
 
+    /// Whether the surface that the request names first, the one that the person used, is one of these.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn names_first(&self, ids: &[String]) -> bool {
+        self.shows.as_ref().is_some_and(|(id, _)| ids.contains(id))
+    }
+
     /// Whether the page has this surface as the thread has it, and so takes a change of it.
     fn has(&self, surface_id: &str) -> bool {
         self.shown(surface_id).is_some() || self.others.contains(surface_id)
@@ -688,6 +696,43 @@ impl PageSurfaces {
             self.typed.insert(surface_id.to_owned());
         }
         Surface::recalled(surface_id, held, &request.catalogs, returned)
+    }
+
+    /// Writes into the thread what a person typed into the surface that they used. The page has it and is sent nothing:
+    /// a change would take back what they enter while the agent answers. So the thread has a few messages more than
+    /// the page from here on, and both draw the same.
+    ///
+    /// Where there is no room for that, the page is not taken to have the surface, and is sent all of it.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn note_typed(&mut self, request: &mut PageRequest, run: &mut Run<ThreadSink>) {
+        let first = request.shows.as_ref().map(|(id, _)| id.clone());
+        let Some((id, data)) = first.zip(request.data.as_ref()) else {
+            return;
+        };
+        self.recall(&request.catalogs);
+        let held = self.page.as_ref().and_then(|page| page.surface(&id));
+        let returned = data.surfaces.get(&id).map(|data| json!(data));
+        let differs = |(held, returned): &(&SurfaceState, Value)| held.data() != *returned;
+        let Some((held, returned)) = held.zip(returned).filter(differs) else {
+            return;
+        };
+        let with = |data| Surface::recalled(&id, held, &request.catalogs, data);
+        let both = with(None).zip(with(Some(returned)));
+        let noted = both.and_then(|(kept, typed)| {
+            let (_, changes) = compare(&kept, &typed).ok()?;
+            let messages: Vec<Value> = changes?.iter().map(|message| json!(message)).collect();
+            let added = self.added.get(&id).copied().unwrap_or_default() + count(&messages);
+            let has_room = added <= MAX_CHANGED_VALUES && self.page_takes(&typed, &messages);
+            self.added.insert(id.clone(), added);
+            change(&id, &messages).filter(|_| has_room)
+        });
+        match noted {
+            Some(Event::ActivityDelta(event)) => {
+                self.keep(run);
+                run.note_activity(&event);
+            }
+            _ => request.shows = None,
+        }
     }
 
     /// The changes with what a person typed into a surface beside the one that they used, where the screen shows it. The

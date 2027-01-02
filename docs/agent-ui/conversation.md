@@ -411,16 +411,15 @@ if turn.pressed("empty").is_some() {
 }
 ```
 
-`Interrupt` is in `forma_ag_ui::types`. **Ask `is_yes()`, and not whether the question was answered.** A page that
-sends its no as `cancelled` is not the only one: another client may send `resolved` with `{ "approved": false }`, and
-[the guide on questions](questions.md#the-smallest-that-works-a-yes-or-a-no) has what counts.
+`Interrupt` is in `forma_ag_ui::types`. **Ask `is_yes()`, and not the status of the answer.** `Resolved` says that the
+question was answered. This page sends it for a yes alone, and another client may send its no so, with
+`{ "approved": false }`. [The guide on questions](questions.md#the-smallest-that-works-a-yes-or-a-no) has what counts.
 
-An answer can come twice. The run that took it may
-have failed, or its response was lost, and the person sends it again after a look at the page. So `turn.answers()` has
-the answers that the thread waited for, and those of such an earlier run. That run may have done its work, or a part,
-or nothing, and only your state knows which. And where the person has closed the page,
-[nobody sends it again](questions.md#the-smallest-that-works-a-yes-or-a-no). So `Packing`, above the agent, keeps the
-question that was answered last:
+An answer can come twice. The run that took it may have failed, or its response was lost, and the person sends it again
+after a look at the page. So `turn.answers()` has the answers that the thread waited for, and those of such an earlier
+run. That run may have done its work, or a part, or nothing, and only your state knows which. And where the person has
+closed the page, [nobody sends it again](questions.md#the-smallest-that-works-a-yes-or-a-no). So `Packing`, above the
+agent, keeps the question that was answered last:
 
 ```rust
 /// What a thread remembers.

@@ -64,8 +64,9 @@ The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/
 | The same, on a page that names no catalog at all | The same. Such a page is taken to have the default catalog of your server and no other: the first one in `catalogs` of your `Setup`. With the examples that is the Basic Catalog |
 
 To serve both kinds of page, look at the catalogs that `screen` is given, `showing.catalogs`. They are those that this
-page has too, and for a page that names none the first one alone. Where `forma_a2ui::dataset::CATALOG_ID` is not among them, draw the same with the Basic Catalog. We tried
-that once by hand, with such a branch in the board, and the renderer for Lit and CopilotKit's drew it. No test holds it.
+page has too, and for a page that names none the first one alone. Where `forma_a2ui::dataset::CATALOG_ID` is not among
+them, draw the same with the Basic Catalog. We tried that once by hand, with such a branch in the board, and the
+renderer for Lit and CopilotKit's drew it. No test holds it.
 
 ## Try it again
 

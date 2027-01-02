@@ -92,7 +92,7 @@ fn which_room(&self, turn: &Turn<'_, Self>) -> Interrupt {
 }
 ```
 
-`rfc3339` is of `forma_ag_ui`, `ResumeEntryStatus` below is of `forma_ag_ui::types`, and `time_to_answer` is ten minutes of your configuration. Press **Book a room**. The
+`rfc3339` is of `forma_ag_ui`, and `time_to_answer` is ten minutes of your configuration. Press **Book a room**. The
 person sees a form in a frame with your label, the one of `Setup`: the question, the fields **Day**,
 **A note for the invitation (optional)** and **People**, and the buttons **Send** and **Decline**. The fields stand in
 the order of `properties`, which `serde_json` sorts by the alphabet. Its feature `preserve_order` keeps the order in
@@ -145,10 +145,10 @@ let (Some(day), Some(people)) = (day, people) else {
 };
 ```
 
-**With fields, what was entered is the yes.** So `book` does not ask `is_yes()`, which is `false` for a payload that
-says nothing of `approved`. It looks for a no first, as `cancelled` or as `approved: false`, and then for the fields, and
-books nothing without them. A question that has a field `approved` among others goes by both: `is_yes()`, and then the
-rest of the payload.
+`ResumeEntryStatus` is of `forma_ag_ui::types`. **With fields, what was entered is the yes.** So `book` does not ask
+`is_yes()`, which is `false` for a payload that says nothing of `approved`. It looks for a no first, as `cancelled` or
+as `approved: false`, and then for the fields, and books nothing without them. A question that has a field `approved`
+among others goes by both: `is_yes()`, and then the rest of the payload.
 
 No payload is held to the schema on the server: what a page sent is read and bounded as anything else that a page
 sends. Give `BOOKING_NOT_VALID` its sentence in `tellPerson`, as for every code of your own.

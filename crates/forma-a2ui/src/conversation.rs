@@ -1570,7 +1570,7 @@ impl<C: Conversation> Conversations<C> {
             });
         })?;
         // What this person's thread has kept: also what `serve` recorded when it wrote the document.
-        let surfaces = PageSurfaces::of(input);
+        let mut surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
         let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
         let is_behind = !input.page_shows(&Value::Null) || input.kept(BEHIND).is_some();
@@ -1603,9 +1603,14 @@ impl<C: Conversation> Conversations<C> {
             request
         };
         let app = Arc::clone(&self.app);
-        let respond = request.respond_as(move |owner, input, run| async move {
+        let respond = request.respond_as(move |owner, input, mut run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
             let screen = screen_of(input.kept(SCREEN));
+            // Of a surface that the screen makes. A tab that missed a run keeps what was typed into any other, such as
+            // one that a model wrote, only while the thread says the same of it as before (BRIDGE.md, 2.3).
+            if page.names_first(&screen) {
+                surfaces.note_typed(&mut page, &mut run);
+            }
             let thread = name_of(input.kept(NAME), input.thread_id());
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();

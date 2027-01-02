@@ -4367,6 +4367,137 @@ async fn every_surface_of_a_screen_is_sent_what_changed_and_one_that_did_not_cha
     assert!(server.talk.app().log.lock().unwrap().is_empty());
 }
 
+/// FORMA-689: what was typed into the surface that was used is in the thread's own record of it, so a page that is loaded
+/// again shows it. The page that has it is sent nothing for it.
+#[tokio::test]
+async fn what_a_person_typed_into_the_surface_that_they_used_is_there_when_the_page_is_loaded_again(
+) {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "desk").await;
+    paint(&mut tab).await;
+    let typed = |tab: &SurfacePage| {
+        let of = |id: &str| tab.surface(id).data();
+        ["left", "right"].map(|id| (of(id)["note"].clone(), of(id)["what"].clone()))
+    };
+    tab.write("left", "/note", "Ada");
+    press(&mut tab, "right", "x").await;
+    tab.write("left", "/note", "Bob");
+    let events = press(&mut tab, "left", "x").await;
+    // One message for the field that the screen empties, which goes before what was typed there. None for the other.
+    assert_eq!(brought(&events), told(&[("left", "1")]));
+    assert!(!json!(events).to_string().contains("Bob"));
+    let shown = [(json!("Bob"), json!("")), (json!(""), json!(""))];
+    assert_eq!(typed(&tab), shown);
+    let mut loaded = server.tab("ann", "desk").await;
+    loaded.reload().await.unwrap();
+    assert_eq!(typed(&loaded), shown);
+
+    // With words in place of a press the page names the one that was painted last. Nothing of it changes, so nothing
+    // is sent at all.
+    tab.write("right", "/note", "Cleo");
+    assert_eq!(brought(&say(&mut tab, "hello").await), []);
+    loaded.reload().await.unwrap();
+    assert_eq!(typed(&loaded).map(|(note, _)| note), ["Bob", "Cleo"]);
+    // The page that stayed open is still sent changes, and the other one comes to the same picture.
+    let events = press(&mut tab, "left", "left").await;
+    assert_eq!(brought(&events), told(&[("left", "2")]));
+    press(&mut loaded, "right", "right").await;
+    assert_eq!(typed(&loaded).map(|(note, _)| note), ["Bob", "Cleo"]);
+    assert_eq!(picture(&loaded), screen_of(&server).await);
+}
+
+/// A screen whose field is of no interest to the agent: the surface does not return its data.
+struct Quiet;
+
+impl Conversation for Quiet {
+    type Owner = Visitor;
+    type State = usize;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let go = json!({ "event": { "name": "go" } });
+        let mut surface = Surface::new("quiet", showing.catalogs)?;
+        surface
+            .component(
+                "root",
+                "Column",
+                json!({ "children": ["note", "go", "title"] }),
+            )?
+            .component(
+                "note",
+                "TextField",
+                json!({ "label": "Note", "value": { "@path": "/note" } }),
+            )?
+            .component("go", "Button", json!({ "child": "title", "action": go }))?
+            .component(
+                "title",
+                "Text",
+                json!({ "text": format!("{}", showing.state) }),
+            )?
+            .data("/note", json!(""))?;
+        Ok(surface.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        turn.state += 1;
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        panic!("{failure}");
+    }
+}
+
+/// What is typed there stays on the page, and the thread has none of it, also when a request says what it is.
+#[tokio::test]
+async fn a_surface_that_does_not_return_its_data_leaves_what_is_typed_there_out_of_the_thread() {
+    let server = Server::start(Quiet, Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "quiet").await;
+    paint(&mut tab).await;
+    tab.write("quiet", "/note", "a secret");
+    let mut pressed = tab.pressing("quiet", "go");
+    pressed.forwarded_props.as_mut().unwrap()["forma"]["a2ui"] = json!({
+        "version": 1,
+        "a2uiRendererCapabilities": { "1.0": { "supportedCatalogIds": [server.catalog.id()] } },
+        "a2uiRendererDataModel": { "version": "1.0", "surfaces": { "quiet": { "note": "a secret" } } },
+    });
+    let events = tab.run(pressed).await.unwrap();
+    assert_eq!(brought(&events), told(&[("quiet", "1")]));
+    assert_eq!(tab.surface("quiet").data()["note"], "a secret");
+    let thread = json!(server.stored("ann", "quiet").await);
+    assert!(!thread.to_string().contains("a secret"), "{thread}");
+}
+
+/// What is noted for the thread takes room there as every change does. So a page that types and uses one surface for
+/// ever is sent all of it now and then, and the thread stays small and right.
+#[tokio::test]
+async fn a_thread_does_not_grow_with_what_is_typed_into_one_surface_again_and_again() {
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "desk").await;
+    paint(&mut tab).await;
+    let mut paints = 0;
+    for n in 0..600 {
+        tab.write("right", "/note", format!("note {n}"));
+        let events = say(&mut tab, "hello").await;
+        paints += brought(&events).len();
+        assert_eq!(tab.surface("right").data()["note"], format!("note {n}"));
+    }
+    // 256 messages is the most between two full paints, and nothing is sent in between.
+    assert_eq!(paints, 2);
+    let thread = server.stored("ann", "desk").await.unwrap();
+    let messages = |activity: &forma_ag_ui::types::ActivityMessage| {
+        activity.content["a2ui_operations"]
+            .as_array()
+            .unwrap()
+            .len()
+    };
+    assert!(thread
+        .activities()
+        .all(|activity| messages(activity) <= 257));
+    let mut loaded = server.tab("ann", "desk").await;
+    loaded.reload().await.unwrap();
+    assert_eq!(loaded.surface("right").data()["note"], "note 599");
+}
+
 /// A name counts for the last run of the thread and no other, and a run that failed leaves none.
 #[tokio::test]
 async fn a_page_that_lacks_a_run_is_painted_in_full_whatever_it_names() {
@@ -4622,11 +4753,8 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
                 screen,
                 "program {program}, the thread: {done:#?}"
             );
-            // What was typed beside the surface of the press is the thread's too.
-            for id in ["left", "right"]
-                .into_iter()
-                .filter(|id| does > 1 && *id != on)
-            {
+            // What was typed is the thread's too, beside the surface of the press and in it.
+            for id in ["left", "right"].into_iter().filter(|_| does > 1) {
                 let note = |tab: &SurfacePage| tab.surface(id).data()["note"].clone();
                 assert_eq!(
                     note(&loaded),

@@ -507,9 +507,9 @@ agent that you pass on: it also lets through what a newer peer adds. To undo a r
 `check_message` judges one message by itself, without the page.
 
 `ServedCatalogs` has the catalogs that the server draws with, and `agree` chooses those for a page from what the page
-says that it can draw. Without a word of the page it gives all of them, and `PageRequest::read` of
-[a handler](#a-surface-in-the-runs-of-forma-ag-ui) gives the first one alone, because nobody knows whether such a page has another.
-A page that was built with an older version of a catalog names that version.
+says that it can draw. Without a word of the page it gives all of them. `PageRequest::read` of
+[a handler](#a-surface-in-the-runs-of-forma-ag-ui) gives the first one alone then, because nobody knows whether such a
+page has another. A page that was built with an older version of a catalog names that version.
 `ServedCatalogs::new(vec![new]).older(old, until)` serves it to such a page until that `SystemTime`, and to no other
 page. A conversation has no such call yet: there
 [a page of an older version is loaded again](components.md#an-older-page-and-a-newer-server).
