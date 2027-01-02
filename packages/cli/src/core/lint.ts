@@ -144,6 +144,8 @@ const GROUP_WIDGET_FIX = "A package's script brings this sheet, so an entry in c
 
 /** The fix line of an import of a sheet that cssEntries makes already (BB-322). */
 const TAKE_OUT = 'Take this import out. cssEntries of build.ts makes the style sheet already, and a page has it by its name in the css list of its routes.';
+/** What a fix line that sends a sheet to cssEntries says besides, for a page in a navigation group (BB-321): tried with the native-router starter, its server and a browser. */
+const SAME_LISTS = "In a navigation group every route, the layout's too, needs the same css list, or the build stops (BUILD-827).";
 /** The fix line of sheets that a pattern brings (BB-320): tried with the dashboard starter, its server and a browser. */
 const PATTERN_FIX = `A pattern brings every style sheet that it matches, all at once. In its place, put them into one entry of cssEntries of build.ts, { input: ['src/themes/dark.css', 'src/themes/light.css'], outfile: 'themes.css' }, with its name in the css list of the page's routes. To choose between them, begin the rules of each with an attribute of its own, such as [data-theme="dark"], and set that on <html>.`;
 
@@ -1210,14 +1212,16 @@ export function esbuildWords(text: string, file: string, project: Project, ctx: 
  * The fix line of its own of a file that the build has no loader for, where the
  * app itself names it: a picture that a page imports (BB-305), which the Rust
  * server gives, or the app's own (BB-311); a style sheet in another language
- * (BB-310). Any other, and one that a package names, has the code's.
+ * (BB-310); and what a style sheet of a page in a navigation group names
+ * (BB-321). Any other, and one that a package names, has the code's.
  */
-export function loaderFix(text: string, file: string, project: Project): { fix?: string } {
+export function loaderFix(text: string, file: string, project: Project, page: string, config: BuildConfig): { fix?: string } {
   const ext = noLoaderFor(text)?.ext.toLowerCase() ?? '';
   if (ext === '' || inNodeModules(file)) return {};
   const language = SHEET_LANGUAGES.get(ext);
-  if (language !== undefined) return { fix: compiledSheetFix(language) };
-  return /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file) ? { fix: project.mode === 'stack' ? PICTURE_FIX : OWN_SERVER_PICTURE_FIX } : {};
+  const picture = /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file);
+  const fix = picture ? (project.mode === 'stack' ? PICTURE_FIX : OWN_SERVER_PICTURE_FIX) : language !== undefined || isSheet(file) ? fixFor(page, config, language && compiledSheetFix(language)) : undefined;
+  return fix ? { fix } : {};
 }
 
 /** What esbuild says of linking two files that both parse: a name that is not exported, or that two files export, an assignment to an import or a constant. */
@@ -1601,7 +1605,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       }
       // What is not resolved here is a pattern of files.
       const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
-      give({ ...placed(e), ...loaderFix(e.text, e.file, project) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      give({ ...placed(e), ...loaderFix(e.text, e.file, project, pageOf(e.file), config) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
     for (const file of taken.serverWords ?? []) {
       const read = readRegular(file, LINT_FILE_CAP);
@@ -1621,8 +1625,11 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       const reason = isInsideRel(path.relative(project.root, first.file))
         ? `${inWords(first)} (${where}${others})`
         : server ? first.text : 'it is in a package outside the app root, so the reason is not shown; forma verify build shows it';
-      const fix = made ? TAKE_OUT : server ? OTHER_PACKAGE : first.text.startsWith(GUARD) ? OTHER_VERSION : null;
-      refuse({ layer: 'lint', code, strict: true, page: pageOf(from.file), file: from.file, ...at, message: `${projectText(from.original)} cannot be bundled: ${reason}`, ...(fix ? { fix } : {}) }, first, server ? 'server' : 'other');
+      const page = pageOf(from.file);
+      // A package's sheet that a page imports by its name, with a file that the build has no loader for.
+      const sheet = isSheet(from.original) && noLoaderFor(first.text) !== null;
+      const fix = made ? fixFor(page, config, TAKE_OUT) : server ? OTHER_PACKAGE : first.text.startsWith(GUARD) ? OTHER_VERSION : sheet ? fixFor(page, config) : undefined;
+      refuse({ layer: 'lint', code, strict: true, page, file: from.file, ...at, message: `${projectText(from.original)} cannot be bundled: ${reason}`, ...(fix ? { fix } : {}) }, first, server ? 'server' : 'other');
     }
 
     // What was left out because it is outside the app root, whatever kind of file it is (m2): named as the walk names it.
@@ -1820,7 +1827,10 @@ function broughtBy(page: string, written: readonly string[], config: BuildConfig
 }
 
 /** Whether a page is in a navigation group: one of its pages, or its client, which is of no page. */
-const inGroup = (page: string, config: BuildConfig): boolean => page === '' || config.navigationGroups.some(({ owners }) => owners.includes(page));
+const inGroup = (page: string, { navigationGroups }: BuildConfig): boolean => (page === '' ? navigationGroups.length > 0 : navigationGroups.some(({ owners }) => owners.includes(page)));
+
+/** The fix line of a sheet that an import of a page's own brings: `fix`, or else the code's own; with what a navigation group needs besides. */
+const fixFor = (page: string, config: BuildConfig, fix?: string): string | undefined => (inGroup(page, config) ? `${fix ?? SHEET_FIX} ${SAME_LISTS}` : fix);
 
 /** The sheets of cssEntries that have the rules of a sheet. */
 const madeOf = (sheet: string, made: readonly MadeSheet[] | undefined): MadeSheet[] => made?.filter(({ input, taken }) => input.includes(sheet) || taken.includes(sheet)) ?? [];
@@ -1846,7 +1856,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     const { level, about } = broughtBy(page, written, config, made, who);
     const reach = reaches(inputs, [realPath(entry)], own);
     /** One finding for an import (`key`): that of the first page of which there is most to say. */
-    const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column'>, subject: string, sheet: string, fix?: string): void => {
+    const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column'>, subject: string, sheet: string, fix?: string | false): void => {
       if (level <= (levels.get(key) ?? 0)) return;
       levels.set(key, level);
       found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: level === 3, page, ...at, message: `${subject} brings the style sheet ${projectPath(sheet, ctx)}${about(sheet)}`, ...(fix ? { fix } : {}), ...(level === 2 ? { unsure: true } : {}) });
@@ -1859,8 +1869,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
         const sheet = written.find((name) => (name === to || (!own.has(to) && reach.get(name)?.from?.original === original)) && about(name) !== null);
         if (!sheet) continue;
         pointed = true;
-        const byScript = sheet !== to;
-        const fix = byScript ? (inGroup(page, config) ? GROUP_WIDGET_FIX : undefined) : pattern ? PATTERN_FIX : madeOf(sheet, made).length > 0 ? TAKE_OUT : undefined;
+        const fix = sheet !== to ? inGroup(page, config) && GROUP_WIDGET_FIX : fixFor(page, config, pattern ? PATTERN_FIX : madeOf(sheet, made).length > 0 ? TAKE_OUT : undefined);
         say(`${file}\0${original}`, { file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }) }, `${pattern ? 'the pattern ' : ''}${named(original)}`, sheet, fix);
       }
     }

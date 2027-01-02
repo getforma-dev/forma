@@ -56,6 +56,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where a package's own script imports its style sheet, and the page is in a
   navigation group, `CHECK-104` says to put the widget on a page outside the
   group. An entry in `cssEntries`, which it named, does not help there.
+- For a page in a navigation group, the advice on style sheets says that every route
+  of the group needs the same `css` list. With the name in the lists of that page
+  alone, the build stopped (`BUILD-827`).
 - The advice on style sheets says what an `@apply` needs in an entry with
   `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
 - For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to

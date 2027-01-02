@@ -470,7 +470,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       const router = oldRouter(project, report, ctx.cwd);
       if (router !== null) lint.diagnostics.push(router.note);
       // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
-      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, loaderFix(d.message, d.quotes, project), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
+      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, config && loaderFix(d.message, d.quotes, project, d.page, config), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.
