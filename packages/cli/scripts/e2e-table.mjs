@@ -1131,11 +1131,13 @@ main.push(
           dir: 'e2e-app',
           template: 'minimal',
           client: 'claude',
-          'files.length': 4,
+          'files.length': 6,
           'files.0': 'e2e-app/AGENTS.md',
           'files.1': 'e2e-app/CLAUDE.md',
           'files.2': 'e2e-app/.mcp.json',
           'files.3': 'e2e-app/admin/.mcp.json',
+          'files.4': 'e2e-app/admin/package.json',
+          'files.5': 'e2e-app/admin/package-lock.json',
           'next.0': 'cd e2e-app',
           'next.length': 5,
           'next.2': 'MCP tools arrive in the next session started in e2e-app/ (approve forma-stack when asked)',
@@ -1144,13 +1146,17 @@ main.push(
       },
       files: {
         present: ['e2e-app/AGENTS.md', 'e2e-app/CLAUDE.md', 'e2e-app/admin/package.json', 'e2e-app/src/main.rs'],
-        contains: { 'e2e-app/AGENTS.md': [BLOCK_BEGIN], 'e2e-app/CLAUDE.md': ['@AGENTS.md'], ...Object.fromEntries(Object.entries(MCP_JSON).map(([f, has]) => [`e2e-app/${f}`, has])) },
+        contains: { 'e2e-app/AGENTS.md': [BLOCK_BEGIN], 'e2e-app/CLAUDE.md': ['@AGENTS.md'], 'e2e-app/admin/package.json': ['"@getforma/compiler": "^3.2.1"'], 'e2e-app/admin/package-lock.json': ['/compiler-3.2.1.tgz"'], ...Object.fromEntries(Object.entries(MCP_JSON).map(([f, has]) => [`e2e-app/${f}`, has])) },
       },
       forbid: [NO_ABS_PATH],
     },
   },
   // FORMA-680: an app with the router gets the repaired one, in the two files that npm ci compares.
-  ...['native-router', 'dashboard'].map((template) => ({
+  // FORMA-684: that of native-router is npm's own lockfile, as minimal's above.
+  ...[
+    ['native-router', "forma new replaced the starter's admin/package.json and admin/package-lock.json", ['"@getforma/compiler": "^3.2.1"']],
+    ['dashboard', 'admin/package.json and admin/package-lock.json have @getforma/router 3.2.1', []],
+  ].map(([template, step, compiler]) => ({
     id: `cli-host/new/${template}`,
     app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['e2e-router', '--template', template], cleanup: ['e2e-router'],
     expect: {
@@ -1158,12 +1164,12 @@ main.push(
       json: {
         ...NEW_JSON,
         equal: { ok: true, template, client: null, 'files.length': 2, 'files.0': 'e2e-router/admin/package.json', 'files.1': 'e2e-router/admin/package-lock.json', 'steps.length': 2, 'next.length': 3 },
-        contains: { 'steps.0': ['admin/package.json and admin/package-lock.json have @getforma/router 3.2.1'] },
+        contains: { 'steps.0': [step] },
       },
       files: {
         contains: {
-          'e2e-router/admin/package.json': ['"@getforma/core": "^3.2.0"', '"@getforma/router": "^3.2.1"'],
-          'e2e-router/admin/package-lock.json': ['"@getforma/router": "^3.2.1"', 'https://registry.npmjs.org/@getforma/router/-/router-3.2.1.tgz'],
+          'e2e-router/admin/package.json': ['"@getforma/core": "^3.2.0"', '"@getforma/router": "^3.2.1"', ...compiler],
+          'e2e-router/admin/package-lock.json': ['"@getforma/router": "^3.2.1"', ...compiler, 'https://registry.npmjs.org/@getforma/router/-/router-3.2.1.tgz'],
         },
       },
       forbid: [NO_ABS_PATH],
