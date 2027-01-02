@@ -668,13 +668,13 @@ test('a late function is computed when the page has taken over', async ({ page }
   // Under an application's own catalog id every function is the application's, and waits.
   await arrive(page, await write(page, [[figures(BASIC, 's')], [figures(OWN, 'own')]]));
   const texts = (): Promise<unknown> => page.evaluate(() => [...document.querySelectorAll('section')].map(frame => [...frame.querySelectorAll('.a2ui-text, .a2ui-notes > p')].map(({ textContent }) => textContent!.replaceAll('\u200b', ''))));
-  // What a field says of its rules is worked out in the page (DEFINITION.md section 8), so a server writes none of it.
-  expect(await texts()).toEqual([['Ada', 'Hello, Ada', '', '', '', '', ''], ['Ada', '', '', '', '', '', '']]);
+  // What the empty field asks for is there where the server has `required` (DEFINITION.md section 8).
+  expect(await texts()).toEqual([['Ada', 'Hello, Ada', '', '', '', '', 'Needed'], ['Ada', '', '', '', '', '', '']]);
   const over = await takeOver(page);
   expect(over).toMatchObject({ served: [{ surfaceId: 's' }, { surfaceId: 'own' }], kept: over.nodes, errors: [] });
   // One write for each binding that waited, and no other: the two figures, and under the other id the greeting too.
-  // The sentence of the field is the one more in each.
-  expect(over.first).toEqual(dom({ texts: 2 + 1 + 3 + 1 }));
+  // There the sentence of the field waits as well, and under the first it is the one that stands there.
+  expect(over.first).toEqual(dom({ texts: 2 + 3 + 1 }));
   const full = ['Ada', 'Hello, Ada', '1,234.5', 'Total 1,234.5', '', '', 'Needed'];
   expect(await texts()).toEqual([full, full]);
   expect(await page.evaluate(() => taken.codes())).toEqual([]);

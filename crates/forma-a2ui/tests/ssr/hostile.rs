@@ -435,7 +435,7 @@ fn a_hostile_string_is_written_as_text() {
             tried.seen
         );
     }
-    // The sentence under a field is the page's to write.
+    // The sentence of a rule that is more than `required` is the page's to write under a field.
     assert!(!tried.seen.contains("CheckBox/@checks/0/message"));
 }
 
