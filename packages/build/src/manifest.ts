@@ -20,6 +20,8 @@ export function generateManifest(
   documents: Iterable<string> = [],
   /** The compiled views of the catalogs, whose files are in outputDir. */
   views?: ServerViews,
+  /** The files that sheets name (sheet-files.ts), by their names in outputDir. */
+  sheetFiles: ReadonlyMap<string, unknown> = new Map(),
 ): { manifest: AssetManifest; warnings: string[]; classes: Record<string, RouteClass> } {
   const distDir = config.outputDir;
   const BUDGET_THRESHOLD = config.budgetThreshold ?? 200_000;
@@ -33,9 +35,10 @@ export function generateManifest(
     .update(Object.values(assets).sort().join(','))
     .digest('hex');
 
-  // Collect font files (stable names, not hashed)
+  // Collect font files (stable names, not hashed). Every page preloads them, so not those that a sheet names: a browser
+  // loads such a font when a text needs it, and a family can have forty.
   const fonts = readdirSync(distDir)
-    .filter((f) => f.endsWith('.woff2'))
+    .filter((f) => f.endsWith('.woff2') && !sheetFiles.has(f) && !retained.has(f))
     .sort();
 
   // Build route manifest
@@ -146,7 +149,7 @@ export function generateManifest(
 
   // Metadata is based on the build graph/hash operation, never a filename guess.
   const immutable = new Set(Object.entries(assets).filter(([logical, file]) => logical !== file).map(([, file]) => file));
-  if (!config.watch) for (const file of [...graphFiles, ...(views?.files.keys() ?? [])]) immutable.add(file);
+  if (!config.watch) for (const file of [...graphFiles, ...(views?.files.keys() ?? []), ...sheetFiles.keys()]) immutable.add(file);
   const metadata: Record<string, AssetMetadata> = {};
   for (const file of [...readdirSync(distDir), ...documents].sort()) {
     if (file === 'manifest.json' || file === 'size-report.json' || file === 'sw.js' || /\.(?:br|gz)$/.test(file)) continue;

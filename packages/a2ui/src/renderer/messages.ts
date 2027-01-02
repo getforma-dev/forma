@@ -1,5 +1,5 @@
-// Everything that the package itself says to a person. What an agent or an application says is not here. Two tables, so
-// that a page which draws no question of an agent does not carry the words for it.
+// Everything that the package itself says to a person. What an agent or an application says is not here. Three tables, so
+// that a page which draws no question of an agent, or does not call `showTalk`, does not carry the words for it.
 // Verified by: packages/a2ui/tests/renderer/messages.test.ts > "no other file of the renderer or the Basic Catalog has a word for a person"
 import { own } from '../engine/json.js';
 
@@ -73,12 +73,15 @@ const QUESTIONS = {
   most: 'Please enter {limit} or less.',
 };
 
+/** What `showTalk` says while the agent works: the name `working`. A constant by itself, so that it stands only in a page that calls that. */
+export const WORKING = 'The assistant is working on it.';
+
 /** What the renderer and the components say. */
 export type Key = keyof typeof ENGLISH;
 export type MessageKey = Key | keyof typeof QUESTIONS;
 
 /** The words of an application, in place of the package's own. What it leaves out stays as it is, in English. */
-export interface Messages extends Partial<Readonly<Record<MessageKey, string>>> {
+export interface Messages extends Partial<Readonly<Record<MessageKey | 'working', string>>> {
   /** The language of these words, such as "de", if it is not that of the page around them. A screen reader needs it. */
   readonly lang?: string;
   /** What an icon says in a button that has no words, by the name of the icon: `{ shoppingCart: 'Warenkorb' }`. */
@@ -108,7 +111,7 @@ function filled(key: MessageKey, english: string, messages: Messages = {}, value
  */
 export function untold(messages: Messages, icons: readonly string[]): string[] {
   const silent = icons.filter(name => !Object.hasOwn(messages.icons ?? {}, name));
-  const names = Object.keys({ ...ENGLISH, ...QUESTIONS }).filter(name => !Object.hasOwn(messages, name));
+  const names = Object.keys({ ...ENGLISH, ...QUESTIONS, working: WORKING }).filter(name => !Object.hasOwn(messages, name));
   return [...(silent.length < icons.length ? silent.map(name => `icons.${name}`) : icons.length > 0 ? ['icons'] : []), ...names];
 }
 

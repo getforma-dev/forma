@@ -2279,3 +2279,44 @@ async fn a_rule_of_a_button_that_reads_a_record_says_whether_it_holds_by_the_pre
     let press = std::panic::AssertUnwindSafe(|| tab.pressing("answer", "with_b"));
     assert!(std::panic::catch_unwind(press).is_err());
 }
+
+/// FORMA-664: a run keeps at most 4,194,304 bytes and 400,000 values under one name (`Run::keep`). What a
+/// conversation keeps there of the largest answers is far from it: the offers of 1,000 buttons with two entries each
+/// are under a tenth, and those of 3,000, which is more than a third of what one answer can hold, under a sixth.
+#[tokio::test]
+async fn what_a_conversation_keeps_of_a_large_answer_is_far_from_what_a_thread_keeps_under_one_name(
+) {
+    const BYTES: usize = 4_194_304;
+    const VALUES: usize = 400_000;
+    let context = json!({ "x": { "@path": "name" }, "lit": "yes" });
+    for (lists, length, buttons, share) in [(40, 1_000, 1_000, 10), (1, 10, 3_000, 6)] {
+        let answer = nested_lists(lists, length, buttons, &context);
+        let store: Arc<dyn ThreadStore> = Arc::new(MemoryThreadStore::new());
+        let server = Server::start_on(Desk::new([answer.as_str()]), Arc::clone(&store));
+        let mut tab = server.tab(&[]).await;
+        let events = tab.run(tab.saying("draw")).await.unwrap();
+        assert_eq!(
+            kinds(&events).last().map(String::as_str),
+            Some("RUN_FINISHED")
+        );
+        let id = forma_a2ui::conversation::ThreadId::of(&You, "desk");
+        let stored = store.load("you", id.as_str()).await.unwrap().unwrap();
+        let names = [
+            "forma.a2ui",
+            "forma.conversation.screen",
+            "forma.conversation.name",
+            "forma.conversation.placed",
+        ];
+        for name in names {
+            let kept = stored.thread.kept(name).expect(name);
+            let (bytes, values) = (kept.to_string().len(), forma_ag_ui::count_values(kept));
+            assert!(
+                bytes * share < BYTES && values * share < VALUES,
+                "{name} keeps {bytes} bytes and {values} values of an answer with {buttons} buttons"
+            );
+            // The offers are what is large, and the other three are a few bytes.
+            let is_large = bytes > 100_000;
+            assert_eq!(is_large, name == "forma.a2ui", "{name}: {bytes} bytes");
+        }
+    }
+}

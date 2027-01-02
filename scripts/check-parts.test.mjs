@@ -1,4 +1,4 @@
-// CI runs the one command in three jobs side by side. These hold that the parts
+// CI runs the one command in four jobs side by side. These hold that the parts
 // are the whole list, and that the list is what the one command runs (FORMA-613).
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -19,8 +19,12 @@ test('the parts together are the whole list, each in its order', () => {
   const parts = PARTS.map(part => partPlan(plan, part));
   assert.deepEqual(ids.filter(id => parts.some(part => part.includes(id))), ids);
   for (const part of parts) assert.deepEqual(part, ids.filter(id => part.includes(id)));
-  // Only what every part needs is done more than once: the installation and the builds.
-  for (const [a, b] of [[0, 1], [0, 2], [1, 2]]) assert.deepEqual(parts[a].filter(id => parts[b].includes(id)), ['s00', 's11']);
+  // Only what several parts need is done more than once: the installation and the builds. `create-app` is built for
+  // the framework and for the test of the starter, which runs it.
+  const shared = Object.fromEntries(ids.map(id => [id, PARTS.filter((_, n) => parts[n].includes(id))]).filter(([, names]) => names.length > 1));
+  assert.deepEqual(shared, { s00: PARTS, 's11-packages': PARTS, 's11-create-app': ['framework', 'agent-ui-apps'] });
+  // What is long in a browser and what builds applications are two jobs: together they took 13 minutes 45.
+  assert.deepEqual(parts.slice(2), [['s00', 's11-packages', 's32-agent-ui-pages'], ['s00', 's11-packages', 's11-create-app', 's33']]);
 });
 
 test('a stage in no part, in an unknown one or in no list is refused', () => {
@@ -76,29 +80,32 @@ test('the one command runs the whole list, and with the name of a part that part
 }));
 
 test('a stage that fails ends its part, and an unknown part runs nothing', () => runCheck(check => {
-  const failed = check(['agent-ui'], { FAIL_AT: 's11' });
+  const failed = check(['agent-ui'], { FAIL_AT: 's11-packages' });
   assert.equal(failed.status, 7);
-  assert.equal(failed.ran.at(-1), 's11');
+  assert.equal(failed.ran.at(-1), 's11-packages');
   assert.doesNotMatch(failed.stdout, /passed in/);
   for (const args of [['agent'], ['framework', 'agent-ui']]) {
     const refused = check(args);
     assert.notEqual(refused.status, 0);
     assert.deepEqual(refused.ran, []);
-    assert.match(refused.stderr, /framework(\|| or )agent-ui(\|| or )agent-ui-pages/);
+    assert.match(refused.stderr, /framework(\|| or )agent-ui(\|| or )agent-ui-pages(\|| or )agent-ui-apps/);
   }
 }));
 
 test('a stage in two pieces runs what its pieces run', () => {
   // The commands themselves, from the real catalogue with functions in place of the programs.
   const commands = id => {
-    const result = spawnSync('bash', ['-euc', `step() { :; }\ncargo() { echo "cargo $*"; }\nnpm() { echo "npm $*"; }\nnode() { echo "node $*"; }\nsource scripts/check-stages.sh\nforma_check_stage ${id}`], { cwd: ROOT, encoding: 'utf8' });
+    const result = spawnSync('bash', ['-euc', `step() { :; }\ncargo() { echo "cargo $*"; }\nnpm() { echo "npm $*"; }\nnode() { echo "node $*"; }\nsource scripts/check-stages.sh\nsource() { :; }\nforma_check_build_package() { echo "build $1"; }\nforma_check_stage ${id}`], { cwd: ROOT, encoding: 'utf8' });
     assert.equal(result.status, 0, result.stderr);
     return result.stdout.trim().split('\n');
   };
   const split = Object.fromEntries(plan.stages.filter(row => row.split).map(row => [row.id, row.split.map(piece => piece.id)]));
-  assert.deepEqual(Object.keys(split), ['s08', 's12', 's32']);
+  assert.deepEqual(Object.keys(split), ['s08', 's11', 's12', 's32']);
   assert.deepEqual(commands('s08'), split.s08.flatMap(commands));
   assert.deepEqual(split.s08.flatMap(commands), ['cargo test --locked -p forma-server --all-features', 'cargo test --locked -p forma-ag-ui -p forma-a2ui --all-features']);
+  assert.deepEqual(commands('s11'), split.s11.flatMap(commands));
+  assert.deepEqual(commands('s11-create-app'), ['build packages/create-app']);
+  assert.deepEqual(commands('s11').map(line => line.replace('build ', '')).sort(), [...JSON.parse(read('package.json')).workspaces].sort());
   // What needs a browser is in the one piece, and the rest in the other.
   const [still, pages] = split.s32.map(commands);
   assert.deepEqual(commands('s32'), [...still, ...pages]);
@@ -117,7 +124,7 @@ test('CI has one job for each part, and the release asks for all of them', () =>
   const { jobs } = parse(read('.github/workflows/ci.yml'));
   const { check } = jobs;
   const legs = check.strategy.matrix.include;
-  assert.deepEqual(legs.map(({ job, part }) => ({ job, part })), [{ job: 'check', part: 'framework' }, { job: 'check-agent-ui', part: 'agent-ui' }, { job: 'check-agent-ui-pages', part: 'agent-ui-pages' }]);
+  assert.deepEqual(legs.map(({ job, part }) => ({ job, part })), [{ job: 'check', part: 'framework' }, { job: 'check-agent-ui', part: 'agent-ui' }, { job: 'check-agent-ui-pages', part: 'agent-ui-pages' }, { job: 'check-agent-ui-apps', part: 'agent-ui-apps' }]);
   assert.deepEqual(Object.keys(check.strategy.matrix), ['include']);
   assert.equal(check.name, '${{ matrix.job }}');
   // The split brings the time down, not a higher limit; without one a job may run for six hours.
@@ -132,6 +139,9 @@ test('CI has one job for each part, and the release asks for all of them', () =>
   const browser = check.steps.filter(step => /playwright|chromium/i.test(JSON.stringify({ ...step, with: step.with?.key })) && !step.uses?.startsWith('actions/upload'));
   assert.equal(browser.length, 5);
   assert.deepEqual(check.steps.filter(step => step.if === "matrix.part != 'agent-ui'"), browser);
+  // The legs of a matrix have one job id, so only this key gives each a Rust cache of its own; a shared key would overrule it.
+  const caches = check.steps.filter(step => step.uses?.startsWith('Swatinem/rust-cache@'));
+  assert.deepEqual(caches.map(step => [step.with?.key, step.with?.['shared-key']]), [['${{ matrix.job }}', undefined]]);
   // Two uploads of one run cannot share a name, so each names its part or belongs to one.
   for (const step of check.steps.filter(step => step.uses?.startsWith('actions/upload-artifact@')))
     assert(step.with.name.endsWith('-${{ matrix.part }}') || step.if === "always() && matrix.part == 'framework'", step.with.name);
@@ -143,5 +153,6 @@ test('CI has one job for each part, and the release asks for all of them', () =>
   assert.match(refusal(['check-agent-ui']), /CI job check did not run/);
   assert.match(refusal(['check']), /CI job check-agent-ui did not run/);
   assert.match(refusal(['check', 'check-agent-ui']), /CI job check-agent-ui-pages did not run/);
-  assert.match(refusal(['check', 'check-agent-ui', 'check-agent-ui-pages']), /CI job release-workflow did not run/);
+  assert.match(refusal(['check', 'check-agent-ui', 'check-agent-ui-pages']), /CI job check-agent-ui-apps did not run/);
+  assert.match(refusal(['check', 'check-agent-ui', 'check-agent-ui-pages', 'check-agent-ui-apps']), /CI job release-workflow did not run/);
 });

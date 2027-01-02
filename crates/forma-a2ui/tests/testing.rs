@@ -4,6 +4,7 @@
 #[path = "../examples/surface_server.rs"]
 mod server;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -152,6 +153,90 @@ fn drawn_with(messages: Value, catalogs: Vec<Arc<Catalog>>) -> SurfacePage {
     };
     let router = Router::new().route("/", post(answer));
     SurfacePage::new(TestPage::new(router, "/"), catalogs)
+}
+
+/// A page whose agent answers its first request with the first of these lists of events, its second with the second,
+/// and so on, each as one run.
+fn stepping(steps: Vec<Vec<Value>>) -> SurfacePage {
+    let next = Arc::new(AtomicUsize::new(0));
+    let answer = move |body: String| {
+        let brings = steps.get(next.fetch_add(1, Ordering::SeqCst)).cloned();
+        async move {
+            let input: RunAgentInput = serde_json::from_str(&body).expect("a request");
+            let ids = json!({"threadId": input.thread_id, "runId": input.run_id});
+            let mut events = vec![json!({"type": "RUN_STARTED", "protocolVersion": "1.0"})];
+            events.extend(brings.expect("a step for each request"));
+            events.push(json!({"type": "RUN_FINISHED"}));
+            for at in [0, events.len() - 1] {
+                for (name, value) in ids.as_object().expect("ids") {
+                    events[at][name] = value.clone();
+                }
+            }
+            let body: String = events.iter().map(|it| format!("data: {it}\n\n")).collect();
+            ([("content-type", "text/event-stream")], body).into_response()
+        }
+    };
+    let router = Router::new().route("/", post(answer));
+    SurfacePage::new(TestPage::new(router, "/"), vec![basic()])
+}
+
+/// FORMA-666. The test page applies a thread that is said again as the page's bridge does: a surface whose activity
+/// says what it said is left alone, with what a person typed, one whose activity says something else is made anew, and
+/// one whose activity is gone goes. `packages/a2ui/e2e/second-tab.spec.ts` holds the bridge to the same steps, in a
+/// browser, with a keyboard.
+#[tokio::test]
+async fn a_page_that_is_sent_its_thread_again_keeps_what_a_person_typed_where_the_thread_says_the_same(
+) {
+    let file = include_str!("../../../packages/a2ui/tests/fixtures/second-tab.json");
+    let file: Value = serde_json::from_str(file).expect("JSON");
+    let steps = file["steps"].as_array().expect("steps");
+    assert_eq!(steps.len(), 10);
+    let events = |step: &Value| step["events"].as_array().expect("events").clone();
+    let mut page = stepping(steps.iter().map(events).collect());
+    let text = |value: &Value| value.as_str().expect("a text").to_owned();
+    // Where a field is: its surface, and the place of its value in the data.
+    let place = |label: &str| {
+        let field = &file["fields"][label];
+        (text(&field["surface"]), text(&field["path"]))
+    };
+    let mut kept_what_was_typed = 0;
+    for step in steps {
+        let what = step["what"].as_str().expect("a sentence");
+        page.run(page.request()).await.expect(what);
+
+        let titles = step["has"]["titles"].as_object().expect("titles");
+        let mut on_the_page: Vec<&str> = page.surface_ids().collect();
+        on_the_page.sort_unstable();
+        let mut expected: Vec<&str> = titles.keys().map(String::as_str).collect();
+        expected.sort_unstable();
+        assert_eq!(on_the_page, expected, "{what}");
+        for (id, title) in titles {
+            let shown = page.surface(id).component("title").expect("a title");
+            assert_eq!(&shown["text"], title, "{what}: the title of {id}");
+        }
+        let fields = step["has"]["fields"].as_object().expect("fields");
+        for (label, value) in fields {
+            let (surface, path) = place(label);
+            let data = page.surface(&surface).data();
+            assert_eq!(data.pointer(&path), Some(value), "{what}: {label}");
+            kept_what_was_typed += usize::from(value != "");
+        }
+        // A field that the step does not name is on no surface of the page.
+        for label in file["fields"].as_object().expect("the fields").keys() {
+            let is_there = on_the_page.contains(&place(label).0.as_str());
+            assert_eq!(is_there, fields.contains_key(label), "{what}: {label}");
+        }
+
+        for typed in step["types"].as_array().expect("what is typed") {
+            let (surface, path) = place(typed["field"].as_str().expect("a field"));
+            let before = page.surface(&surface).data();
+            let before = before.pointer(&path).and_then(Value::as_str).unwrap_or("");
+            let after = format!("{before}{}", text(&typed["text"]));
+            page.write(&surface, &path, after);
+        }
+    }
+    // The steps are about what stays, so most of them find something that a person typed.
+    assert_eq!(kept_what_was_typed, 11);
 }
 
 fn screen(components: Value, data: Value) -> Value {

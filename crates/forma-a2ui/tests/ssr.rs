@@ -697,14 +697,15 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
         |condition: Value, message: &str| json!({ "condition": condition, "message": message });
     let html = stage.draw(
         &[
-            ("root", "Column", json!({ "children": ["wrong", "right", "advice", "button", "typed"] })),
+            ("root", "Column", json!({ "children": ["wrong", "right", "advice", "button", "later", "typed"] })),
             ("wrong", "CheckBox", json!({ "label": "Agree", "value": false, "@checks": [rule(not(false), "Passes."), rule(not(true), "Tick the <box>."), rule(not(true), "A second one.")] })),
             ("right", "CheckBox", json!({ "label": "Agree", "value": true, "@checks": [rule(not(false), "Never shown.")] })),
-            // What a function finds with the severity of a warning is advice, and marks nothing.
             ("advice", "CheckBox", json!({ "label": "Mail", "value": true, "@checks": [{ "condition": { "@path": "/found" } }] })),
-            ("button", "Button", json!({ "child": "go", "action": { "event": { "name": "send" } }, "@checks": [rule(not(true), "Accept the terms first.")] })),
+            ("button", "Button", json!({ "child": "go", "action": { "event": { "name": "send" } }, "@checks": [rule(not(false), "Passes."), rule(not(true), "Accept the <terms>."), rule(not(true), "A second one.")] })),
+            // What a function finds with the severity of a warning is advice, and holds nothing back.
+            ("later", "Button", json!({ "child": "go", "action": { "event": { "name": "send" } }, "@checks": [{ "condition": { "@path": "/found" } }] })),
             text("go", "Send"),
-            // A field that a person types in is judged when they leave it, so its sentence comes with the page.
+            // How a field is judged hangs on what the person did in it, so its sentence comes with the page.
             ("typed", "TextField", json!({ "label": "Name", "value": "", "@checks": [rule(not(true), "Say your name.")] })),
         ],
         json!({ "found": { "valid": false, "severity": "warning", "message": "Looks like a typo." } }),
@@ -720,21 +721,22 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
             .iter()
             .map(|each| each.get("aria-invalid"))
             .collect::<Vec<_>>(),
-        [Some("true"), None, None]
+        [None, None, None]
     );
     // The sentence of the first rule that failed, as text.
     assert!(
-        tree.contains("Tick the &lt;box&gt;.")
+        tree.contains("Accept the &lt;terms&gt;.")
             && !tree.contains("A second one.")
             && !tree.contains("Passes.")
     );
     assert!(!tree.contains("Never shown."));
-    assert!(tree.contains(r#"<p class="a2ui-hint" aria-live="polite"><!--f:t2-->Looks like a typo.<!--/f:t2--></p>"#), "{tree}");
+    assert_eq!(tree.matches("Looks like a typo.").count(), 1, "{tree}");
     // A button that a rule holds back says so, and can still be reached.
     let button = element(&tags, "button");
     assert_eq!(button.get("aria-disabled"), Some("true"));
-    assert!(tree.contains("Accept the terms first."));
-    assert!(!tree.contains("Say your name."));
+    // No field is marked before a person was in it, whatever its kind.
+    assert!(!tree.contains("aria-invalid"));
+    assert!(!tree.contains("Tick the") && !tree.contains("Say your name."));
 }
 
 #[test]
@@ -742,7 +744,8 @@ fn the_sentences_that_a_server_writes_by_itself_are_in_the_words_of_the_applicat
     let no_address = json!({ "@call": "email", "args": { "value": "nobody" } });
     // A template that comes from the data and calls what no catalog has: the rule cannot be worked out.
     let unknown = json!({ "@call": "formatString", "args": { "value": { "@path": "/typed" } } });
-    let checked = |rule: Value| json!({ "label": "ת", "value": true, "@checks": [rule] });
+    // On buttons: how a field says it hangs on what the person did in it, and that is the page's to write.
+    let checked = |rule: Value| json!({ "child": "go", "action": { "event": { "name": "go" } }, "@checks": [rule] });
     let components = [
         (
             "root",
@@ -751,19 +754,16 @@ fn the_sentences_that_a_server_writes_by_itself_are_in_the_words_of_the_applicat
         ),
         (
             "mail",
-            "CheckBox",
+            "Button",
             checked(json!({ "condition": no_address })),
         ),
-        (
-            "broken",
-            "CheckBox",
-            checked(json!({ "condition": unknown })),
-        ),
+        ("broken", "Button", checked(json!({ "condition": unknown }))),
         (
             "own",
-            "CheckBox",
+            "Button",
             checked(json!({ "condition": unknown, "message": "של הסוכן." })),
         ),
+        text("go", "ת"),
     ];
     let data = json!({ "typed": "${secret_of_ada(value: 1)}" });
 

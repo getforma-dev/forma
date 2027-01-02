@@ -24,9 +24,9 @@ export const fallbackContext = (platform = process.platform, env = process.env, 
   ...Object.fromEntries(preloadKeys.map(key => [key, Boolean(env[key])])),
 });
 
-// CI runs the list in three jobs side by side, one for each part. A stage names
-// its part or parts; one that does work of two names a piece for each.
-export const PARTS = ['framework', 'agent-ui', 'agent-ui-pages'];
+// CI runs the list in four jobs side by side, one for each part. A stage names
+// its part or parts; one whose work is not all for the same parts names its pieces.
+export const PARTS = ['framework', 'agent-ui', 'agent-ui-pages', 'agent-ui-apps'];
 export const pieces = plan => plan.stages.flatMap(row => row.split ?? [row]);
 export function partPlan(plan, part) {
   assert(PARTS.includes(part), `unknown part ${part}: ${PARTS.join(' or ')}`);

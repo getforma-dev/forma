@@ -5,10 +5,14 @@
 import document from '../../../../spec/vendor/a2ui/upstream/catalogs/basic/v1/catalog.json' with { type: 'json' };
 import { fromDocument, inPage, keyIn, when } from '../define.ts';
 
+/** When a rule that failed is held against the person: `typed-values.ts`. */
+const judged = { wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage('') };
+
 export default fromDocument(document, {
   ChoicePicker: {
-    keys: { options: 'value' }, state: { filter: '' },
+    keys: { options: 'value' }, state: { filter: '', stage: 0 },
     derive: {
+      ...judged,
       // The data may name several options where one can be chosen. `spare` is each after the first: nothing is, until the page runs.
       group: inPage(''), picked: inPage(''), 'options.named': keyIn('value'), 'options.spare': inPage(false),
       'options.chosen': when('options.named', { true: when('options.spare', { true: false, false: true }), false: false }),
@@ -18,23 +22,24 @@ export default fromDocument(document, {
     },
   },
   DateTimeInput: {
-    state: { stage: '', form: '' },
+    state: { stage: 0, form: '' },
     derive: {
       type: when('enableDate', {
         true: when('enableTime', { true: 'datetime-local', false: 'date' }),
         false: when('enableTime', { true: 'time', false: 'date' }),
       }),
       shown: inPage(''), earliest: inPage(''), latest: inPage(''),
-      wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
+      ...judged,
     },
   },
+  CheckBox: { state: { stage: 0 }, derive: judged },
   // HTML takes no heading and no list in a `button`.
   Button: { phrasing: true },
   Icon: { derive: { path: inPage('') } },
   // An image without the attribute is read out by its address.
   Image: { derive: { alt: inPage('') } },
   Modal: { state: { open: false, title: '' } },
-  Slider: { derive: { step: inPage('any'), empty: inPage(false), said: inPage('') } },
+  Slider: { state: { stage: 0 }, derive: { ...judged, step: inPage('any'), empty: inPage(false), said: inPage('') } },
   Tabs: {
     keys: { tabs: '@index' }, state: { open: '0' },
     derive: {
@@ -45,12 +50,12 @@ export default fromDocument(document, {
     },
   },
   TextField: {
-    state: { stage: '' },
+    state: { stage: 0 },
     derive: {
       multiline: when('variant', { shortText: false, longText: true, number: false, obscured: false }),
       secret: when('variant', { shortText: false, longText: false, number: false, obscured: true }),
       keyboard: when('variant', { shortText: 'text', longText: 'text', number: 'decimal', obscured: 'text' }),
-      wrong: inPage(false), problem: inPage(''), advice: inPage(''), quiet: inPage(''),
+      ...judged,
     },
   },
 });

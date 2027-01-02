@@ -27,8 +27,9 @@ row has a code that is gone.
 | `BUILD-610` | A view works something out itself, as in `hidden={() => !props.give}`. A server draws the view too, and runs no script of yours | Say what is worked out as a rule or a function of `derive`, and what is there or not as a `createShow`: [Components](components.md#a-value-that-is-worked-out). A list in a view has [one form](components.md#a-list-in-a-view). Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
 | `BUILD-612` | The key of a `createList` is no field of its row, such as a position in the list, or two fields put together | Give every row a field that tells it apart, and name that one, as in `gift => gift.id`: [Components](components.md#a-list-in-a-view) |
 | `BUILD-613` | A row of a `createList` is not one element: it is a text, two elements, or nothing | Put what the row draws into one element, such as a `li`: [Components](components.md#a-list-in-a-view) |
-| `BUILD-615` | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The comparisons that the message names do not help in a view of a catalog: each stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
+| `BUILD-615` | A `createShow` of a view tests what is no yes or no, such as a text that may be missing | Test an action or a yes or no. For anything else, work the yes or no out under `derive`, and test that: [Components](components.md#a-value-that-is-worked-out). The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`. Or declare the component with `browserOnly: true`, and let its file export an `impl` and no view: then the page alone draws it |
 | `BUILD-819` | A route loads more script than a page may. With an agent that is most often the whole of the agent UI code in one file | Build with `codeSplitting: true`, and name the script of the page as an entry of its own with `ssr: false`. What few visits need is then a file that a page asks for when it needs it |
+| `BUILD-828` | A warning. The sheet that a page imports, such as `basic.css`, is in a layer, and every layer of your own sheet wins over it, the reset too: fields and buttons have no edge | Write the lines that the warning gives. They say the order of the layers: [How it looks](look.md#beside-tailwind) |
 | `FORMA_E_CATALOG_PUBLISHED` | A catalog that was released has changed under its id: the document is another one than `published/v1.json` beside `catalog.ts` holds | Give the changed catalog the id with the next version and keep the file, or take the change back: [Versions of a catalog](components.md#versions-of-a-catalog) |
 
 The build's own documentation has its other codes: [`@getforma/build`](../../packages/build/README.md).
@@ -64,10 +65,11 @@ person loses the focus and what they typed before the script ran.
 The server answers such a request with an HTTP status and a code, and no run starts. On the page the outcome has
 both. It is `busy` for `THREAD_BUSY`, `TOO_MANY_RUNS` and `TOO_MANY_REQUESTS`, and `failed` for every other code.
 
-A page that opens without all of its thread asks for the thread, and then for the screen as it is now. When the request
-for the thread is refused with one of those three codes, the page waits and asks again. After any other code, and after
-every code to the request for the screen, it does not ask again: the outcome is `behind`, or `missing` when a surface
-that the server drew is not live.
+A page that opens without all of its thread asks for the thread, and then for the screen as it is now. When either is
+refused with one of those three codes, the page waits and asks again. After `THREAD_CHANGED` it waits too, and begins
+again with the thread, up to five times. After any other code it does not ask again: the outcome is `behind`, or
+`missing` when a surface that the server drew is not live.
+[A page that opens while the agent works](conversation.md#a-page-that-opens-while-the-agent-works) has the times.
 
 These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-in or proxy reads as its status alone.
 
@@ -84,8 +86,8 @@ These are the codes of `forma-ag-ui` and `forma-a2ui`. A code of your own sign-i
 
 | Code | Status | What it means | What to do |
 |---|---|---|---|
-| `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that asks for its thread as it opens waits and asks again. The browser writes a red 409 into its console each time, every few seconds, and that is normal. By hand, ask again and wait longer each time, up to five seconds |
-| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that was opening has `behind`, and does not ask again by itself: it has to be loaded again |
+| `THREAD_BUSY` | 409 | Another run is open on this thread. Try again in a moment. | Nothing: `conversation` gives `busy`, and a page that opens waits and asks again. The browser writes a red 409 into its console each time, every few seconds, and that is normal. By hand, ask again and wait longer each time, up to five seconds |
+| `THREAD_CHANGED` | 409 | Another run changed the thread in the meantime. Try again. | The outcome is `failed`, and nothing of the request was done. The person reads `The assistant is still answering. Try again in a moment.`, and sends it again. A page that opens begins again by itself, and has `behind` after the fifth time: then it has to be loaded again |
 | `TOO_MANY_REQUESTS` | 429 | The person made more requests than the server takes in a minute. | The answer says when the next one is taken, in `Retry-After`, and `tellPerson` reads it out. The endpoint sets how many a person may make |
 | `TOO_MANY_RUNS` | 429 | The person has as many runs open as the server allows. | Wait for one of them to end |
 | `BUDGET_SPENT` | 429 | The person has used what the server allows for now. | The budget of the endpoint is yours to set: [What it may cost](security.md#what-it-may-cost) |
@@ -149,6 +151,7 @@ whatever `reply` returns as an error ends the run with `REPLY_FAILED`, and the r
 | `TOO_LARGE` | The state, or a surface with all of its data, is larger than a page reads. The server kept what it had before. | Show fewer rows, and keep what is large in your database and not in the state. It comes as `failed` when `reply` passed the error of `turn.show()` on, and as `refused` when it went on after it. The person reads `That is more than fits here. Nothing was changed.` |
 | `THREAD_NOT_SAVED` | The run ended, and the server did not keep it. | Look at your `ThreadStore`. The person may have seen an answer that the thread does not have |
 | `RUN_TOO_LARGE` | The run would have sent more than a page reads of one response, so the server ended it. The page and the thread have what came until then. | Send less in one run: fewer rows, or a surface in place of many messages |
+| `KEPT_TOO_LARGE` | The run kept more under one name than a thread keeps, so nothing of the run was saved. | Keep less with `Run::keep`: a name holds 400,000 values and 4,194,304 bytes of JSON. With a conversation the log has the name, under `REPLY_FAILED`. The page gets the thread as it is with its next request |
 | `RUN_ABANDONED` | The code of the agent ended without closing the run. | A bug in the agent, or a panic. By hand, end every run with `finish` or `fail` |
 
 ## What the page says of a request
@@ -160,6 +163,20 @@ These three are on an outcome and come from no refusal.
 | `PRESS_REFUSED` | The person pressed a button that the thread does not offer any more, as on a tab that is older than its thread. The outcome is `refused` | Nothing: the page has been sent the screen as it is, and the person reads that the page was out of date. In `reply`, act only on what `turn.said()` and `turn.pressed(..)` give |
 | `NOT_FINISHED` | The outcome is `done`, and a surface that an earlier answer began to write was taken away, because that answer never came to its end | Nothing: the person reads that the assistant did not finish its last answer, and asks again |
 | `TOOL_ROUNDS` | An agent called the tools of the page eight times in a row for one sentence, and the page stopped it. The outcome is `failed`, with no `outcome.result` | Have the agent end its run without a call once it has what it needs. The person is told to look at the page first: the agent may have acted |
+
+### A page that cannot hold a conversation
+
+`reportError`, and with it the console, has one line that begins with `conversation:`. A build for development says
+the cause in words, and a page in production has its number alone, as `conversation: 2`. At 1 to 4 the person reads that
+this cannot be used right now, and nothing is sent. Two causes give two lines.
+
+| Number | What it means | What to do |
+|---|---|---|
+| 1 | `place` is no element | Call `conversation` when the element is on the page, and look at the selector |
+| 2 | The place names no thread, and `threadId` is not given | `Conversations::serve` writes the thread into the place. Without it, pass `threadId` |
+| 3 | `threadId` is not the thread that the server wrote into the place | Leave `threadId` out: the place has it |
+| 4 | The place arrives drawn, and nothing takes over what the server drew | Pass `hydrate: hydrateWhenReady` of `@getforma/a2ui/adopt` |
+| 5 | `tell` is no function | Pass one, such as `tellPerson(element)`. Until then the page works, and nobody is told what became of a request |
 
 ## A run that the page could not read
 

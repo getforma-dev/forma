@@ -544,7 +544,14 @@ impl<S: Sink> Run<S> {
     /// the run ends, however it ends, and it goes when the thread goes. So nothing of
     /// a deleted conversation is left somewhere else.
     ///
-    /// Keep little: it is read and saved with every run, and nothing here bounds it.
+    /// Keep little: it is read and saved with every run. Under one name a thread keeps at most
+    /// 400,000 values, counted as a state counts them (each value is one, and a text one more
+    /// for every 16 characters), and 4,194,304 bytes of JSON, nested no deeper than 64 levels.
+    /// A run that keeps more ends there: its sink takes nothing after it
+    /// (`ThreadSinkError::KeptTooLarge`), the page hears `RUN_ERROR` with the code
+    /// `KEPT_TOO_LARGE`, and nothing of the run is saved. The thread is as the run found it,
+    /// with what the page brought and marked as cut, or as `Run::save_state` saved it last.
+    ///
     /// Behind `RunRequest` the sink has a thread. Any other sink keeps nothing.
     pub fn keep(&mut self, name: &str, value: Value) {
         if let Some(sink) = &mut self.sink {

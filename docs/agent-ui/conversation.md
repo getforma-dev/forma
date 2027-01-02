@@ -102,8 +102,8 @@ the files of the build, your public origin, the label of the frame, and the stor
 
 ### On the page
 
-The markup has three things for it: an empty element for the agent's screen, an element where the person is told
-what became of a request, and a form to say something.
+The markup has an empty element for the agent's screen, one where the person is told what became of a request, one
+each for what was said and for the words that the assistant works, and a form to say something.
 
 ```tsx
 // app.tsx
@@ -116,6 +116,7 @@ function Home() {
       <ol id="said" role="log" aria-label="What was said"></ol>
       <div id="question" role="group" aria-label="The assistant asks"></div>
       <p id="notice" role="status"></p>
+      <p id="working" role="status"></p>
       <form>
         <label for="words">Say it in words</label>
         <input id="words" autocomplete="off" />
@@ -128,13 +129,13 @@ function Home() {
 mount(() => Home(), '#app');
 ```
 
-`#said` and `#question` are for two sections further down. The script of the page:
+`#question` is for [a section further down](#a-question-before-something-is-done). The script of the page:
 
 ```ts
 // assistant.ts
 import { hydrateWhenReady } from '@getforma/a2ui/adopt';
 import { basicCatalog } from '@getforma/a2ui/basic';
-import { conversation, tellPerson } from '@getforma/a2ui/conversation';
+import { conversation, showTalk, tellPerson } from '@getforma/a2ui/conversation';
 
 const main = document.querySelector('main')!;
 const talk = conversation({
@@ -145,16 +146,12 @@ const talk = conversation({
   tell: tellPerson(main.querySelector('#notice')!),   // one sentence for what became of each request
 });
 
-// What a person says. The words stay in the field until the agent has them.
-const form = main.querySelector('form')!;
-const field = form.querySelector('input')!;
-form.addEventListener('submit', async event => {
-  event.preventDefault();
-  const words = field.value.trim();
-  if (words && (await talk.say(words)).kind === 'done' && field.value.trim() === words) field.value = '';
+// What was said, that the assistant works, and the field to talk.
+showTalk(talk, {
+  said: main.querySelector('#said'),
+  working: main.querySelector('#working'),
+  form: main.querySelector('form'),
 });
-// The button is sent disabled, so that no browser sends the form by itself before this script listens.
-form.querySelector('button')!.disabled = false;
 ```
 
 `url`, `catalogs`, `place` and `tell` are required. A page cannot leave out where the person is told, so no page is
@@ -178,26 +175,71 @@ turn.show().await?;
 turn.say(format!("{thing} is on the list.")).await
 ```
 
-On the page the words of both sides are in the store of the conversation. They come back with the thread when the
-page is loaded again. Each is written as text, and a line that has not changed is not written again, so a screen
-reader says each once:
+On the page `showTalk` shows the words of both sides and sends those of the person. Each of its three elements may be
+left out:
+
+| | What it does |
+|---|---|
+| `said` | Gets one child for each message that has a text, in order: an `li` in a list, and a `p` elsewhere. Its class is who said it, `user` or `assistant`, for your stylesheet. The element holds these and nothing else, so send it empty. What was said comes back with the thread when the page is loaded again |
+| `working` | Has the sentence `The assistant is working on it.` from a press or a sentence until its request is done. When the agent calls [a tool of the page](questions.md#a-tool-of-the-page), the sentence goes while that runs and comes again with its results, so a screen reader says it once for each round. Not while the page opens: nobody has asked for anything then |
+| `form` | Its first field for text, an `input` or a `textarea`, and its submit button. The words stay in the field until the agent has them. What a person typed on meanwhile stays too, and a field without words sends nothing |
+
+What an agent says is written as text, and never read as HTML. A line that has not changed is not written again, so
+with `role="log"` and `role="status"` a screen reader says each thing once. Send the button disabled, as above: then no
+browser sends the form by itself before the script listens.
+
+The sentence is the name `working` of [the words of the page's language](look.md#in-another-language), or the third
+argument: `showTalk(talk, parts, { working: 'One moment.' })`. `showTalk` gives the way to stop: what was said stays,
+the sentence goes, and the button is disabled again. A build for development warns of an element that is not there.
+
+In a `textarea` Enter begins a new line. Where it is to send, and Shift with Enter begins the line, say so:
 
 ```ts
-// assistant.ts
-import { selectMessages } from '@getforma/ag-ui';
-
-const said = main.querySelector('#said')!;
-talk.client.store.subscribe(() => {
-  const messages = selectMessages(talk.client.store);
-  messages.forEach(({ role, content }, at) => {
-    const line = said.children[at] ?? said.appendChild(document.createElement('li'));
-    const words = typeof content === 'string' ? content : '';
-    if (line.textContent !== words) line.textContent = words;
-    line.className = role;
-  });
-  while (said.children.length > messages.length) said.lastElementChild?.remove();
+// enter.ts
+const field = document.querySelector('textarea')!;
+field.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+  event.preventDefault();
+  field.form?.querySelector('button')?.click();
 });
 ```
+
+### Lines of your own
+
+For more than a class, such as a name before each line, write your own in place of `showTalk`. Everything it uses is
+public: the words are in the store of the conversation, and `talk.say` sends. Keep four things. Write every word as
+text. Leave out a message that has none, as one in which the agent only calls a tool. Write nothing that has not
+changed, or a screen reader says it again. And empty the field only after `done`:
+
+```ts
+// lines.ts
+import { selectMessages } from '@getforma/ag-ui';
+import type { Conversation } from '@getforma/a2ui/conversation';
+
+export function showLines(talk: Conversation, said: Element, form: HTMLFormElement): void {
+  talk.client.store.subscribe(() => {
+    const messages = selectMessages(talk.client.store).filter(({ content }) => typeof content === 'string' && content);
+    messages.forEach(({ role, content }, at) => {
+      const line = said.children[at] ?? said.appendChild(document.createElement('li'));
+      const words = `${role === 'user' ? 'You' : 'Assistant'}: ${content as string}`;
+      if (line.textContent !== words) line.textContent = words;
+    });
+    while (said.children.length > messages.length) said.lastElementChild?.remove();
+  });
+  const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const words = field.value.trim();
+    if (words && (await talk.say(words)).kind === 'done' && field.value.trim() === words) field.value = '';
+  });
+  form.querySelector('button')!.disabled = false;
+}
+```
+
+The page calls it with its elements: `showLines(talk, main.querySelector('#said')!, main.querySelector('form')!)`.
+
+That the agent works is `talk.client.store.status() === 'running'`. While the page opens that is so too, for what it
+asks by itself, until `talk.opened` has settled.
 
 ## What a person presses
 
@@ -326,7 +368,7 @@ changed, and any other page gets all of it, as one that was just loaded does, on
 | `turn.show().await?` | Saves the state with the thread, and then sends its screen |
 | `turn.said()`, `turn.pressed("add")` | What the person said, or pressed |
 | `turn.refused()` | Why a press was not taken, such as one on a button that is gone. `said` and `pressed` give nothing then. Do nothing of it: the person is told, and is sent the screen as it is |
-| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one. A rule of that field then belongs [on the button alone](screens.md#rules-that-a-field-is-held-to) |
+| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`. A field that you empty so is [not marked as wrong](screens.md#rules-that-a-field-is-held-to), and another value that fails its rule is |
 | `turn.say(..).await?` | Words of the agent |
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
@@ -372,7 +414,9 @@ if turn.pressed("empty").is_some() {
 `Interrupt` and `ResumeEntryStatus` are in `forma_ag_ui::types`. An answer can come twice. The run that took it may
 have failed, or its response was lost, and the person sends it again after a look at the page. So `turn.answers()` has
 the answers that the thread waited for, and those of such an earlier run. That run may have done its work, or a part,
-or nothing, and only your state knows which. So `Packing`, above the agent, keeps the question that was answered last:
+or nothing, and only your state knows which. And where the person has closed the page,
+[nobody sends it again](questions.md#the-smallest-that-works-a-yes-or-a-no). So `Packing`, above the agent, keeps the
+question that was answered last:
 
 ```rust
 /// What a thread remembers.
@@ -476,7 +520,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `sent` | A request goes out. Only `tell` hears this, and what it said of the last request is over | Nothing | No |
 | `done` | The agent has it, and answered | Nothing | No |
 | `done`, with the code `NOT_FINISHED` | The same. And a second surface that an earlier answer began to write was taken away, because that answer never came to its end | The assistant did not finish its last answer. Ask again. | No |
-| `busy` | Not done: another request of this page, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
+| `busy` | Not done: the page has opened, and another request of it, or of another tab, is under way | The assistant is still answering. Try again in a moment. | No |
 | `busy`, with the code `TOO_MANY_REQUESTS` | Not done: the person made more requests in a minute than the server takes. It says when it takes the next one | Not right now. Try again in 30 seconds. | No |
 | `asked` | Not done: the agent waits for an answer to its question, which another tab may have brought up | The assistant has a question. Answer it first. | No |
 | `refused` | The agent got it and did not do it. `outcome.code` says why | That was not done. | No |
@@ -489,8 +533,8 @@ one sentence for each, and after some of them a button that loads the page again
 | `failed`, with the code `BODY_TOO_LARGE` | The request holds more than the server takes | That is more than fits here. Nothing was changed. | No |
 | `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
 | `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent on to another address, and what came back is no run and has a status below 404, as the page of a sign-in has, and its 401 or 403 | You are signed out. Sign in to go on. | No |
-| `waiting` | The page has opened while a run of another page is open, and asks again | The assistant is still working. | No |
-| `behind` | The thread did not come when the page opened | This may not be everything. Load the page again to see all of it. | Yes |
+| `waiting` | The page opens and cannot have its thread or its screen yet, most often because a run of another page is open. [It asks again](#a-page-that-opens-while-the-agent-works). The same for a press or a sentence before the page has opened: not done, and not sent later. Such an outcome has no `result` | One moment. This page is not ready yet. | No |
+| `behind` | The thread or the screen did not come when the page opened. A few codes have their own sentence here too: signed out, and those of a page, a thread or a request that the server will not take the next time either | This may not be everything. Load the page again to see all of it. | Yes |
 | `missing` | Something of the page is not there, such as its place. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again | This cannot be used right now. | Yes |
 
 A code comes before a status, and a few more codes of the server have a sentence of their own. Only the status 401
@@ -533,8 +577,16 @@ export function tell(outcome: Outcome): void {
 }
 ```
 
-What a person typed is never lost to any of these: a field keeps its words through a refused press, a request that
-failed, and an answer that came meanwhile.
+What a person entered is never lost to any of these: a field keeps its words, its tick, its choice or its number through
+a refused press, a request that failed, and an answer that came meanwhile. Only the first answer
+after a request that failed draws its surface anew, and what was entered while that answer was on its way goes with the
+old one. And where the answer asks for something else in the same field, as for a number in place of a text, or for a
+number out of a range that has not the person's, what the agent gave stands.
+
+To come back, each field that the person used since the last request hears `input` and `change` once more after an
+answer, as if they did it again. So whatever listens to these in the place runs again too: a listener that saves has to
+be one that may save the same twice. After a request that the server refused with an HTTP status, as when the page waits
+and asks again, a field hears nothing.
 
 ## When the conversation is disturbed
 
@@ -545,6 +597,18 @@ To the server a reload, Back and a second tab are the same thing: a new document
 Both tabs are on one thread. Each press acts on the state as the thread has it, and not as the tab shows it. So a tab
 that was left open cannot save its older list over a newer one: its press adds to the list of the thread, and the tab
 is then sent all of it. No page is told of another, so until it asks, the older tab shows what it had.
+
+### A page that opens while the agent works
+
+A page that opens without all of its thread asks for the thread, and then for the screen as it is now. Another tab may
+be at work at either moment, and the page then asks again by itself: after 200 milliseconds, then after twice as long
+each time, and at most every five seconds, for as long as that run is open. Where the server names a longer time, in
+`Retry-After`, the page waits that long, up to 30 seconds. Meanwhile the outcome is `waiting`, also of a press or a
+sentence, which is not sent. What a person types, ticks, chooses or moves stays in its field, also when the screen that
+comes at last has other values there, and a field that was marked as wrong is so afterwards.
+
+When somebody wrote to the thread between the two requests, the page begins again with the thread. The fifth time it
+gives up, and the outcome is `behind`, with the button. Every other refusal is `behind` at once.
 
 ### A page that is old
 
@@ -619,8 +683,8 @@ export function openPacking(panel: Element, threadId: string, token: string) {
 | `threadId`, `label` | Only for a page into whose place no server wrote them. The id is the server's: `open(&owner, "name").await` of your `Conversations` names the thread and gives its id, and the agent's route takes no other |
 | `fetch` | A `fetch` of your own, as for the header above. Every request of the conversation goes through it |
 | `limits` | The caps of the page's client, each in place of its default, as `createAgUiClient` of `@getforma/ag-ui` takes them. `responseTimeoutMs` is how long one request may take: five minutes, and then [the outcome is `cut`](#a-lost-connection) |
-| `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `busy`. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
-| `talk.dispose()` | Lets go of everything that `conversation` made: an open run, a wait, the surfaces, the listeners. Nothing is sent after it. A question is not among these: `askPerson` and `askYesOrNo` each return the function that takes theirs away |
+| `talk.opened` | Settles when the page has what its document did not bring, or has said that it cannot get it. It gives the outcome and never rejects. Until then whatever is said or pressed gives `waiting`, and is not sent. On a page that arrives drawn `talk.surfaces` has none before it has settled, because the takeover may have to wait for the file that reads a pattern |
+| `talk.dispose()` | Lets go of everything that `conversation` made: an open run, a wait, the surfaces, the listeners. Nothing is sent after it. What stands in elements of yours is not among these: `showTalk`, `askPerson` and `askYesOrNo` each return the function that lets go of theirs |
 | `talk.send(asks, more)` | One request through the same door as `talk.say`, with the same outcomes. `talk.send({ paint: true })` asks for the screen as it is, without a run of the agent. `asks` is what [the bridge](by-hand-page.md#the-bridge-and-its-requests) takes, and `more` are members of the request itself |
 | `talk.threadId`, `talk.label`, `talk.messages` | The id that every request names, empty when the page has none. The label of the surfaces, yours or the one that the server wrote into the place, with which `askPerson` names its forms and `askYesOrNo` an element that has no name. And the words that the conversation was given as `messages`, which `askPerson` draws its forms with |
 

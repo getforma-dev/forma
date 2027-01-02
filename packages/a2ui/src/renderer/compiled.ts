@@ -137,6 +137,9 @@ export function compiled(schema: Schema, parts: ComponentParts<never>): Componen
     give('invalid', self => createComputed(() => checks(self).some(({ severity }) => (severity ? severity === 'error' : acts))));
     give('error', self => createComputed(() => said(self, true)));
     give('hint', self => createComputed(() => said(self, false)));
+    // Another number for each `value`, for a view that the package brings. In fours, so that a state can say by one number
+    // what a person did, and with which value.
+    give('@value', self => createComputed<number>((before = 0) => before + (void self.props.value, 4)));
   }
 
   /** A number that a person changes may be on a slider, and a list of what they choose on radio buttons. */

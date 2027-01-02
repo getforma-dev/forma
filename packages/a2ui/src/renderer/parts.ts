@@ -29,7 +29,7 @@ export interface Gesture<P, Written, Raised extends string> {
   openDialog(dialog: HTMLDialogElement | null): void;
 }
 /** What a view's file exports as `on`. */
-export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'focusout' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
+export type Handlers<P, Written, Raised extends string> = { readonly [E in 'click' | 'change' | 'input' | 'focusin' | 'focusout' | 'mousedown' | 'pointerup' | 'keydown' | 'close']?: (gesture: Gesture<P, Written, Raised>) => void };
 
 /**
  * Whether a text is in a list, or for a list of rows in the field that tells them apart. Every row asks the same list, so

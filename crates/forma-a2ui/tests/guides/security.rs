@@ -563,8 +563,8 @@ async fn a_thread_is_its_owners_and_a_request_without_a_sign_in_or_from_another_
 
 #[tokio::test]
 async fn a_budget_that_is_spent_starts_no_run_and_the_words_of_an_error_stay_on_the_server() {
-    // The page opens with one run, and two more are left.
-    let server = Served::start(3);
+    // A page that opens takes none of the two.
+    let server = Served::start(2);
     let mut tab = server.tab("sam").await;
     let events = tab.run(tab.saying("which table")).await.unwrap();
     // The page gets a code and a fixed sentence. Your log has the words.

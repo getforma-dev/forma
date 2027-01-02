@@ -37,7 +37,9 @@ it('the page of the first screen compiles against the two packages, and not with
   // A page cannot leave out where the person is told, or where the surfaces stand.
   expect(errorsOf(CODE.replace(/^ {2}tell: .*\n/m, '')).join()).toMatch(/Property 'tell' is missing/);
   expect(errorsOf(CODE.replace(/^ {2}place: .*\n/m, '')).join()).toMatch(/Property 'place' is missing/);
-  expect(errorsOf(CODE.replace(".kind === 'done'", " === true")).join()).toMatch(/no overlap/);
+  // And what became of a sentence is no yes or no.
+  expect(errorsOf(`${CODE}\nexport const isDone = (await talk.say('Milk')).kind === 'done';`)).toEqual([]);
+  expect(errorsOf(`${CODE}\nexport const isDone = (await talk.say('Milk')) === true;`).join()).toMatch(/no overlap/);
 }, 60_000);
 
 it('the README is the page of the package: short, with a row for every entry and for every member of a conversation, each with a guide that is there', () => {

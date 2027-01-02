@@ -61,7 +61,7 @@ Rust on this page.
 | A double click | No question takes a press for half a second after it came, so the second click never answers it |
 | A page that is loaded again | Has the question again, with its buttons |
 | An id | Is used once on a thread. The id of the run is in it for that reason |
-| The same answer a second time | A page that did not hear of the run which took its answer sends it again, as a person does after a run that failed. `turn.answers()` has it like the first one. That run may have done its work, or a part, or nothing, so `reply` looks at the state, which `show` saved, and does what is missing. `turn.input.answers()` and `turn.input.repeated_answers()` have the two kinds apart |
+| The same answer a second time | A page that did not hear of the run which took its answer sends it again, as a person does after a run that failed. Only a page that is still open does that. Where the person closed or reloaded it, nobody sends the answer again and no question is open, so an agent that finds its work not done asks anew, with a new id. `turn.answers()` has the second one like the first. That run may have done its work, or a part, or nothing, so `reply` looks at the state, which `show` saved, and does what is missing. `turn.input.answers()` and `turn.input.repeated_answers()` have the two kinds apart |
 
 ## A question with fields
 

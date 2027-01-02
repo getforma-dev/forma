@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import ts from 'typescript';
 import { expect, it } from 'vitest';
-import { bundle } from '../../../../scripts/agent-ui-size.mjs';
+import { bundle, measure } from '../../../../scripts/agent-ui-size.mjs';
 
 // The source, not the build, so that this measures what is being changed.
 const SOURCE = resolve(import.meta.dirname, '../../src');
@@ -28,10 +28,33 @@ it('a page that names no askPerson loads nothing of the forms, and not their wor
   expect([...FORMS, WORD].filter(mark => first.includes(mark))).toEqual([]);
 });
 
+it('a page that does not name showTalk has nothing of it, and one that does stays under its line', async () => {
+  const read = async (names: string): Promise<[string, number]> => {
+    const { loaded } = await bundle(`export { ${names} } from ${ENTRY};`);
+    return [new TextDecoder().decode(loaded), measure(loaded).gzip];
+  };
+  /** Its sentence, and how it tells a list. */
+  const marks = ['The assistant is working on it.', 'ol,ul'];
+  const [[without, size], [named, more]] = [await read('conversation, tellPerson'), await read('conversation, tellPerson, showTalk')];
+  const [every] = await read('conversation, tellPerson, askPerson, askYesOrNo, pageTools');
+  for (const mark of marks) expect([mark, without.includes(mark), every.includes(mark), named.includes(mark)]).toEqual([mark, false, false, true]);
+  // What a build for development says of a missing element is not in it.
+  expect(named).not.toContain('The page goes without it');
+  expect(more - size).toBeLessThan(450);
+});
+
 it('a production page has no word of what a build for development says about the words of an application', async () => {
   const { all } = await read('conversation, tellPerson, askPerson, askYesOrNo, pageTools');
   const source = readFileSync(resolve(SOURCE, 'conversation/index.ts'), 'utf8');
   for (const words of ['lists every name with its English sentence', 'A person reads these in English']) expect([words, source.includes(words), all.includes(words)]).toEqual([words, true, false]);
+});
+
+it('a production page has a number for whatever keeps it from holding a conversation, and a build for development has the reasons', async () => {
+  const { all } = await read('conversation, tellPerson, askPerson, askYesOrNo, pageTools');
+  const source = readFileSync(resolve(SOURCE, 'conversation/index.ts'), 'utf8');
+  for (const words of ['`place` is no element', 'the place names no thread', 'is not the thread of the place', 'the place arrives drawn', '`tell` is no function']) expect([words, source.includes(words), all.includes(words)]).toEqual([words, true, false]);
+  // The line that the guide says to look for.
+  expect(all).toContain('conversation: ${');
 });
 
 it('a page that names askPerson loads the forms later, and first only the words that every word of the package stands with', async () => {

@@ -62,7 +62,11 @@ forma_check_stage() {
       cargo doc --locked --workspace --no-deps
       ;;
     s11)
-      step "npm run build (compiler, build, core, router, ag-ui, a2ui, a2ui-data, create-app)"
+      forma_check_stage s11-packages
+      forma_check_stage s11-create-app
+      ;;
+    s11-packages)
+      step "npm run build (compiler, build, core, router, ag-ui, a2ui, a2ui-data)"
       # Keep npm run build's dependency order. Only this shell and its explicitly
       # sourced subshells know which fresh builds succeeded; no exported skip flag.
       source scripts/check-builds.sh
@@ -73,6 +77,10 @@ forma_check_stage() {
       forma_check_build_package packages/ag-ui dist/index.js dist/index.d.ts
       forma_check_build_package packages/a2ui dist/index.js dist/index.d.ts
       forma_check_build_package packages/a2ui-data dist/index.js dist/index.d.ts dist/views.json
+      ;;
+    s11-create-app)
+      step "npm run build (create-app)"
+      # After s11-packages, whose helper and list of fresh builds it goes on with.
       forma_check_build_package packages/create-app dist/index.js
       ;;
     s12)

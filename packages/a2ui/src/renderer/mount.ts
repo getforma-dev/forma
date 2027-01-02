@@ -76,43 +76,48 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
       isTheirs = isPressing = false;
       used = null;
     });
-    for (const type of ['click', 'change', 'input', 'keydown', 'pointerdown', 'focusout']) element.addEventListener(type, ({ target }) => {
+    for (const type of ['click', 'change', 'input', 'keydown', 'pointerdown', 'pointerup', 'pointercancel', 'focusout']) element.addEventListener(type, ({ target }) => {
       // The focus also leaves what an agent takes away, moves or draws in another way, and that is nothing a person does.
       if (type === 'focusout' && !isTheirs && !isPressing) return;
       isTheirs ||= type !== 'focusout';
       used = (target as Element).closest(`[${ID}]`);
       later();
-    }, { capture: true });
+      // For as long as a hand is on a slider. Not `:active`, which a finger that moves does not give. The page may never
+      // hear that it lets go, as where the press opens a menu. Then a key, or that they leave the slider, says so.
+      if (type !== 'input' && (target as Element).matches('[type=range]')) (target as Element).toggleAttribute('data-held', type === 'pointerdown');
+    }, true);
     const press = (): void => {
       isPressing = true;
       later();
     };
     // A finger takes the focus away with the second one, long after the first.
     const presses = ['pointerdown', 'mousedown'];
-    for (const type of presses) document.addEventListener(type, press, { capture: true });
+    for (const type of presses) document.addEventListener(type, press, true);
     const changed = new MutationObserver(changes => {
       focus.seen(changes);
       regions.seen(changes, used);
       if (!isTheirs && hasNew(view, changes)) voice.news(element);
     });
-    const dispose = (): void => {
-      // What a person sees goes first, in one piece.
+    const takeOff = (): void => {
       takeRadiosOut(element);
       element.remove();
+    };
+    const dispose = (): void => {
+      // What a person sees goes first, in one piece.
+      takeOff();
       end();
     };
     const forget = surface.onDisposed(dispose);
     // Also for an owner that ends without calling dispose. onCleanup does nothing directly under a root (FORMA-560).
     createEffect(() => () => {
       gone = true;
-      takeRadiosOut(element);
-      element.remove();
+      takeOff();
       voice.leave(element);
       view.bounds.end();
       forget();
       changed.disconnect();
       regions.stop();
-      for (const type of presses) document.removeEventListener(type, press, { capture: true });
+      for (const type of presses) document.removeEventListener(type, press, true);
     });
     const { node, instances } = served?.take(view) ?? drawRoot(view);
     content.append(node);

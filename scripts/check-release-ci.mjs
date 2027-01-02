@@ -15,7 +15,7 @@ export function selectRun(response, sha, repository) {
   return run;
 }
 // The parts of the one command, each in its job.
-const PART_JOBS = ['check', 'check-agent-ui', 'check-agent-ui-pages'];
+const PART_JOBS = ['check', 'check-agent-ui', 'check-agent-ui-pages', 'check-agent-ui-apps'];
 export function checkJobs(response) {
   assert(Array.isArray(response?.jobs) && response.jobs.length, 'unreadable CI jobs');
   for (const required of [...PART_JOBS, 'release-workflow', 'candidate-pack', 'candidate-scaffold (ubuntu-latest)', 'candidate-scaffold (windows-latest)']) {

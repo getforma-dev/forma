@@ -13,7 +13,8 @@
 //! | `POST /agent` | The agent, which is scripted: what a person adds with the button or says in words goes on the list. It asks before it does what `clear the list` says |
 //!
 //! With `STEP=1` the agent waits for a line on the standard input before it draws, and for another one before its run
-//! ends. So you can load the page in the middle of a run.
+//! ends. So you can load the page in the middle of a run. With `CHANGES=1` each line makes the next save find a thread
+//! that somebody else has changed ([`restless`]).
 //!
 //! This file is the application: its state, its conversation, the handler of its page, and how it starts.
 //! [`agent`] has the surface and what the agent does, and [`visitor`] stands in for a sign-in.
@@ -29,7 +30,7 @@ use axum::Router;
 use forma_a2ui::conversation::{
     Conversation, Conversations, Failed, Failure, Options, Screen, Setup, Showing, Turn,
 };
-use forma_ag_ui::{MemoryThreadStore, RunEndpoint};
+use forma_ag_ui::{MemoryThreadStore, RunEndpoint, ThreadStore};
 use forma_ir::PageProps;
 use forma_server::{assets, load_ir_modules, sw, PageHandle, PageResponse, RenderCtx};
 use rust_embed::Embed;
@@ -39,6 +40,7 @@ use tokio::sync::Semaphore;
 use visitor::Visitor;
 
 mod agent;
+mod restless;
 #[cfg(test)]
 mod tests;
 mod visitor;
@@ -118,7 +120,7 @@ fn first<E: ToString>(errors: Vec<E>) -> io::Error {
 
 /// All that a request needs, made before the server listens. `origin` is your public origin, from your
 /// configuration. Never from a request: its `Host` is the caller's word.
-fn start(origin: &str) -> io::Result<App> {
+fn start(origin: &str, store: impl ThreadStore + 'static) -> io::Result<App> {
     // The page, as for any forma-server application.
     let manifest = assets::load_manifest::<Assets>().map_err(io::Error::other)?;
     let pages = load_ir_modules::<Assets>(&manifest).map_err(first)?;
@@ -139,7 +141,7 @@ fn start(origin: &str) -> io::Result<App> {
         locale: "en",
         // Here anybody may load the page, and each new visitor is a thread in memory. Sign people in, or keep
         // the threads where they expire.
-        endpoint: RunEndpoint::new(MemoryThreadStore::new()),
+        endpoint: RunEndpoint::new(store),
         options: Options::default(),
     };
     let talk = Conversations::new(Shop::default(), setup).map_err(io::Error::other)?;
@@ -164,7 +166,11 @@ async fn main() -> io::Result<()> {
     let origin = format!("http://{}", listener.local_addr()?);
     // As a browser writes it: without the port that `http` has by itself.
     let origin = origin.strip_suffix(":80").unwrap_or(&origin).to_owned();
-    let app = start(&origin)?;
+    let app = if std::env::var_os("CHANGES").is_some() {
+        start(&origin, restless::Restless::at_each_line())?
+    } else {
+        start(&origin, MemoryThreadStore::new())?
+    };
     if std::env::var_os("STEP").is_some() {
         agent::step_at_each_line(&app.talk.app().steps);
     }

@@ -1,0 +1,902 @@
+{
+  "about": "One page that stays open while its thread is said to it again, as a second tab is at the head of its next run and as a page is by a replay. Each step is one run: `events` is what the run brings between RUN_STARTED and RUN_FINISHED, `has` is what the page has after it, and `types` is what the person then types, letter by letter, after what stands in the field. Held by the test page of forma-a2ui (crates/forma-a2ui/tests/testing.rs) and by the page's bridge in a browser (packages/a2ui/e2e/second-tab.spec.ts). `titles` has one entry for each surface on the page. `in` is the field that the person is still in, which only a browser can say. A field that is gone has no entry.",
+  "fields": {
+    "Note": {
+      "surface": "form",
+      "path": "/note"
+    },
+    "Filter": {
+      "surface": "list",
+      "path": "/filter"
+    }
+  },
+  "steps": [
+    {
+      "what": "the page gets its thread",
+      "events": [
+        {
+          "type": "MESSAGES_SNAPSHOT",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "content": "Hello"
+            },
+            {
+              "id": "a2ui-surface-form",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "form",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "note"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Your note"
+                        },
+                        {
+                          "id": "note",
+                          "component": "TextField",
+                          "label": "Note",
+                          "value": {
+                            "@path": "/note"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "note": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "a2ui-surface-list",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "list",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "filter"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Two rows"
+                        },
+                        {
+                          "id": "filter",
+                          "component": "TextField",
+                          "label": "Filter",
+                          "value": {
+                            "@path": "/filter"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "filter": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Two rows"
+        },
+        "fields": {
+          "Note": "",
+          "Filter": ""
+        }
+      },
+      "types": [
+        {
+          "field": "Filter",
+          "text": "mi",
+          "leaves": true
+        },
+        {
+          "field": "Note",
+          "text": "half a sen"
+        }
+      ]
+    },
+    {
+      "what": "another tab had a run, and this page is sent the thread at the head of its next one: every surface says what it said",
+      "events": [
+        {
+          "type": "MESSAGES_SNAPSHOT",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "content": "Hello"
+            },
+            {
+              "id": "m1",
+              "role": "assistant",
+              "content": "Hi"
+            },
+            {
+              "id": "a2ui-surface-form",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "form",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "note"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Your note"
+                        },
+                        {
+                          "id": "note",
+                          "component": "TextField",
+                          "label": "Note",
+                          "value": {
+                            "@path": "/note"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "note": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "a2ui-surface-list",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "list",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "filter"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Two rows"
+                        },
+                        {
+                          "id": "filter",
+                          "component": "TextField",
+                          "label": "Filter",
+                          "value": {
+                            "@path": "/filter"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "filter": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Two rows"
+        },
+        "fields": {
+          "Note": "half a sen",
+          "Filter": "mi"
+        },
+        "in": "Note"
+      },
+      "types": [
+        {
+          "field": "Note",
+          "text": "tence"
+        }
+      ]
+    },
+    {
+      "what": "the thread comes again, and the list says something else: the list is made anew, and the form is left alone",
+      "events": [
+        {
+          "type": "MESSAGES_SNAPSHOT",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "content": "Hello"
+            },
+            {
+              "id": "m1",
+              "role": "assistant",
+              "content": "Hi"
+            },
+            {
+              "id": "a2ui-surface-form",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "form",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "note"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Your note"
+                        },
+                        {
+                          "id": "note",
+                          "component": "TextField",
+                          "label": "Note",
+                          "value": {
+                            "@path": "/note"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "note": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "id": "a2ui-surface-list",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "list",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "filter"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Three rows"
+                        },
+                        {
+                          "id": "filter",
+                          "component": "TextField",
+                          "label": "Filter",
+                          "value": {
+                            "@path": "/filter"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "filter": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "half a sentence",
+          "Filter": ""
+        },
+        "in": "Note"
+      },
+      "types": [
+        {
+          "field": "Filter",
+          "text": "te",
+          "leaves": true
+        }
+      ]
+    },
+    {
+      "what": "a snapshot of the messages that names no activity says nothing about them",
+      "events": [
+        {
+          "type": "MESSAGES_SNAPSHOT",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "content": "Hello"
+            },
+            {
+              "id": "m1",
+              "role": "assistant",
+              "content": "Hi"
+            }
+          ]
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "half a sentence",
+          "Filter": "te"
+        }
+      },
+      "types": []
+    },
+    {
+      "what": "a full paint that only says the form again, with the mark for it",
+      "events": [
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "a2ui-surface-form",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": [
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "form",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "note"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Your note"
+                    },
+                    {
+                      "id": "note",
+                      "component": "TextField",
+                      "label": "Note",
+                      "value": {
+                        "@path": "/note"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "note": ""
+                  }
+                }
+              }
+            ]
+          },
+          "metadata": {
+            "forma": {
+              "restated": {
+                "version": 1
+              }
+            }
+          }
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "half a sentence",
+          "Filter": "te"
+        }
+      },
+      "types": []
+    },
+    {
+      "what": "a full paint of the list without that mark, with the same messages: what the agent painted counts",
+      "events": [
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "a2ui-surface-list",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": [
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "list",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "filter"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Three rows"
+                    },
+                    {
+                      "id": "filter",
+                      "component": "TextField",
+                      "label": "Filter",
+                      "value": {
+                        "@path": "/filter"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "filter": ""
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "half a sentence",
+          "Filter": ""
+        }
+      },
+      "types": [
+        {
+          "field": "Filter",
+          "text": "last",
+          "leaves": true
+        }
+      ]
+    },
+    {
+      "what": "the thread has the form no more: it goes, and the list stays as it is",
+      "events": [
+        {
+          "type": "MESSAGES_SNAPSHOT",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "content": "Hello"
+            },
+            {
+              "id": "m1",
+              "role": "assistant",
+              "content": "Hi"
+            },
+            {
+              "id": "a2ui-surface-list",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "list",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "filter"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Three rows"
+                        },
+                        {
+                          "id": "filter",
+                          "component": "TextField",
+                          "label": "Filter",
+                          "value": {
+                            "@path": "/filter"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "filter": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "has": {
+        "titles": {
+          "list": "Three rows"
+        },
+        "fields": {
+          "Filter": "last"
+        }
+      },
+      "types": []
+    },
+    {
+      "what": "the thread has one activity that makes both surfaces, as an agent written by hand may have: both are new",
+      "events": [
+        {
+          "type": "MESSAGES_SNAPSHOT",
+          "messages": [
+            {
+              "id": "u1",
+              "role": "user",
+              "content": "Hello"
+            },
+            {
+              "id": "screen",
+              "role": "activity",
+              "activityType": "a2ui-surface",
+              "content": {
+                "a2ui_operations": [
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "form",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "note"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Your note"
+                        },
+                        {
+                          "id": "note",
+                          "component": "TextField",
+                          "label": "Note",
+                          "value": {
+                            "@path": "/note"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "note": ""
+                      }
+                    }
+                  },
+                  {
+                    "version": "1.0",
+                    "createSurface": {
+                      "surfaceId": "list",
+                      "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                      "sendDataModel": true,
+                      "components": [
+                        {
+                          "id": "root",
+                          "component": "Column",
+                          "children": [
+                            "title",
+                            "filter"
+                          ]
+                        },
+                        {
+                          "id": "title",
+                          "component": "Text",
+                          "text": "Three rows"
+                        },
+                        {
+                          "id": "filter",
+                          "component": "TextField",
+                          "label": "Filter",
+                          "value": {
+                            "@path": "/filter"
+                          }
+                        }
+                      ],
+                      "dataModel": {
+                        "filter": ""
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "",
+          "Filter": ""
+        }
+      },
+      "types": [
+        {
+          "field": "Filter",
+          "text": "old"
+        },
+        {
+          "field": "Note",
+          "text": "mine"
+        }
+      ]
+    },
+    {
+      "what": "another activity draws the list and takes it away again: the form is left alone",
+      "events": [
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "other",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": [
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "list",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "filter"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Three rows"
+                    },
+                    {
+                      "id": "filter",
+                      "component": "TextField",
+                      "label": "Filter",
+                      "value": {
+                        "@path": "/filter"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "filter": ""
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "other",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": []
+          }
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note"
+        },
+        "fields": {
+          "Note": "mine"
+        },
+        "in": "Note"
+      },
+      "types": []
+    },
+    {
+      "what": "a full paint that only says both again, with the mark for it: the form that is there stays as it is, and the list that is gone is made anew",
+      "events": [
+        {
+          "type": "ACTIVITY_SNAPSHOT",
+          "messageId": "screen",
+          "activityType": "a2ui-surface",
+          "replace": true,
+          "content": {
+            "a2ui_operations": [
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "form",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "note"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Your note"
+                    },
+                    {
+                      "id": "note",
+                      "component": "TextField",
+                      "label": "Note",
+                      "value": {
+                        "@path": "/note"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "note": ""
+                  }
+                }
+              },
+              {
+                "version": "1.0",
+                "createSurface": {
+                  "surfaceId": "list",
+                  "catalogId": "https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json",
+                  "sendDataModel": true,
+                  "components": [
+                    {
+                      "id": "root",
+                      "component": "Column",
+                      "children": [
+                        "title",
+                        "filter"
+                      ]
+                    },
+                    {
+                      "id": "title",
+                      "component": "Text",
+                      "text": "Three rows"
+                    },
+                    {
+                      "id": "filter",
+                      "component": "TextField",
+                      "label": "Filter",
+                      "value": {
+                        "@path": "/filter"
+                      }
+                    }
+                  ],
+                  "dataModel": {
+                    "filter": ""
+                  }
+                }
+              }
+            ]
+          },
+          "metadata": {
+            "forma": {
+              "restated": {
+                "version": 1
+              }
+            }
+          }
+        }
+      ],
+      "has": {
+        "titles": {
+          "form": "Your note",
+          "list": "Three rows"
+        },
+        "fields": {
+          "Note": "mine",
+          "Filter": ""
+        },
+        "in": "Note"
+      },
+      "types": []
+    }
+  ]
+}

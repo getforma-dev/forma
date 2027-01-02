@@ -2,7 +2,7 @@
 // tests are things that an application does with it, in the lines between the two marks, against an agent that the
 // test writes down. The others are what must not happen to a person.
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createToolRegistry, selectAnswerable, selectMessages } from '../../../ag-ui/src/index.js';
+import { createToolRegistry, selectAnswerable, selectMessages, type RunResult } from '../../../ag-ui/src/index.js';
 import { mirror } from '../../../ag-ui/src/forma.js';
 import { cut, hang, message, refuse, scriptAgent, type Answer, type ScriptStep } from '../../../ag-ui/src/testing.js';
 import { hydrateSurfaces } from '../../src/adopt.js';
@@ -314,6 +314,18 @@ describe('what must not happen to a person', () => {
       talk.dispose();
     }
     expect(errors).toHaveLength(4);
+    // A page in production gives the number that docs/agent-ui/troubleshooting.md has for each, and is as unusable. What is
+    // wrong beside that is said too.
+    errors.length = 0;
+    vi.stubEnv('NODE_ENV', 'production');
+    for (const [markup, more] of [['<main></main>', {}], ['<main><div data-forma-place="list"></div></main>', {}], [marked(), { threadId: 'orders.2a' }], [drawn, {}], [marked(), { tell: undefined }], ['<main></main>', { tell: undefined }]] as const) {
+      const { place } = page(markup);
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined, ...more } as unknown as Parameters<typeof conversation>[0]);
+      expect((await talk.opened).kind).toBe(markup === marked() && !('threadId' in more) ? 'done' : 'missing');
+      talk.dispose();
+    }
+    vi.unstubAllEnvs();
+    expect(errors).toEqual([1, 2, 3, 4, 5, 1, 5].map(cause => `Error: conversation: ${cause}`));
   });
 
   it('a `tell` that is missing, throws, or names the conversation stops nothing, and is not called before the conversation is there', async () => {
@@ -365,12 +377,12 @@ describe('what must not happen to a person', () => {
       const { hydrate, comes } = waits();
       const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, hydrate, tell: outcome => told.push(outcome) });
       expect([talk.surfaces.view('order'), talk.surfaces.served]).toEqual([undefined, undefined]);
-      expect((await talk.say('Eggs')).kind).toBe('busy');
+      expect((await talk.say('Eggs')).kind).toBe('waiting');
       expect(agent.requests).toEqual([]);
       comes();
       expect((await talk.opened).kind).toBe('done');
       // Told, so that the sentence for that press goes: whichever way the page opened, the last thing it heard is `done`.
-      expect(kinds()).toEqual(['busy', 'done']);
+      expect(kinds()).toEqual(['waiting', 'done']);
       expect(talk.surfaces.view('order')?.element.isConnected).toBe(true);
       expect(talk.surfaces.served).toHaveLength(1);
       expect(asked()).toEqual(before);
@@ -378,15 +390,15 @@ describe('what must not happen to a person', () => {
       expect((await talk.say('Eggs')).kind).toBe('done');
       // The bridge knows what the server painted, so the same screen from the first run leaves the nodes.
       expect(place!.querySelector('input')).toBe(input);
-      expect(kinds()).toEqual(['busy', 'done', 'sent', 'done']);
+      expect(kinds()).toEqual(['waiting', 'done', 'sent', 'done']);
       talk.dispose();
     }
-    // What a person reads of it: that the assistant is still answering, until the page is ready, and not a moment longer.
+    // What a person reads of it: that the page is not ready, until it is, and not a moment longer.
     const reads = page(drawn().replace('</main>', '<p id="notice" role="status"></p></main>'));
     const file = waits();
     const ready = conversation({ url: '/agent', catalogs: [basicCatalog], place: reads.place, hydrate: file.hydrate, tell: tellPerson(reads.notice) });
     await ready.say('hello');
-    expect(reads.notice.textContent).toBe('The assistant is still answering. Try again in a moment.');
+    expect(reads.notice.textContent).toBe('One moment. This page is not ready yet.');
     file.comes();
     await ready.opened;
     expect(reads.notice.textContent).toBe('');
@@ -736,10 +748,10 @@ describe('what must not happen to a person', () => {
     const { agent, kinds, place, told } = page(marked(MORE), steps(hang as unknown as Fields));
     const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: outcome => told.push(outcome) });
     await vi.waitFor(() => expect(agent.requests).toHaveLength(1));
-    expect((await talk.say('Eggs')).kind).toBe('busy');
-    expect((await talk.send({ action: PRESS })).kind).toBe('busy');
+    expect((await talk.say('Eggs')).kind).toBe('waiting');
+    expect((await talk.send({ action: PRESS })).kind).toBe('waiting');
     expect(agent.requests).toHaveLength(1);
-    expect(kinds()).toEqual(['busy', 'busy']);
+    expect(kinds()).toEqual(['waiting', 'waiting']);
     talk.dispose();
 
     const again = page(marked(MORE), said, EMPTY);
@@ -987,12 +999,14 @@ describe('what the person is told', () => {
     const status = document.querySelector('p')!;
     const shown = vi.spyOn(status, 'scrollIntoView');
     const tell = tellPerson(status);
-    tell({ kind: 'waiting' });
+    // What the page tells while it opens has the result of its request. What a person asked for meanwhile was not sent, and has none.
+    tell({ kind: 'waiting', result: { status: 'rejected' } as RunResult });
     tell({ kind: 'done' });
     expect(shown).not.toHaveBeenCalled();
+    tell({ kind: 'waiting' });
     tell({ kind: 'asked' });
     tell({ kind: 'asked' });
-    expect(shown.mock.calls).toEqual([[{ block: 'nearest' }], [{ block: 'nearest' }]]);
+    expect(shown.mock.calls).toEqual(Array(3).fill([{ block: 'nearest' }]));
   });
 });
 

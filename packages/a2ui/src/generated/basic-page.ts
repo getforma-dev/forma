@@ -18,7 +18,7 @@ import { Modal, on as modalOn } from '../basic/Modal.js';
 import { Divider } from '../basic/Divider.js';
 import { Button, on as buttonOn } from '../basic/Button.js';
 import { TextField, on as textFieldOn, derive as textFieldDerive } from '../basic/TextField.js';
-import { CheckBox, on as checkBoxOn } from '../basic/CheckBox.js';
+import { CheckBox, on as checkBoxOn, derive as checkBoxDerive } from '../basic/CheckBox.js';
 import { ChoicePicker, on as choicePickerOn, derive as choicePickerDerive } from '../basic/ChoicePicker.js';
 import { Slider, on as sliderOn, derive as sliderDerive } from '../basic/Slider.js';
 import { DateTimeInput, on as dateTimeInputOn, derive as dateTimeInputDerive } from '../basic/DateTimeInput.js';
@@ -110,7 +110,7 @@ export const parts: CatalogParts = {
       draw: TextField,
       on: textFieldOn,
       defaults: { variant: 'shortText' },
-      state: { stage: '' },
+      state: { stage: 0 },
       derive: {
         multiline: props => props.variant === 'longText' ? true : props.variant === 'number' ? false : props.variant === 'shortText' ? false : false,
         secret: props => props.variant === 'longText' ? false : props.variant === 'number' ? false : props.variant === 'shortText' ? false : true,
@@ -123,6 +123,9 @@ export const parts: CatalogParts = {
       at: CHECK_BOX_COMPONENT,
       draw: CheckBox,
       on: checkBoxOn,
+      state: { stage: 0 },
+      first: { wrong: false, problem: '', advice: '', quiet: '' },
+      later: checkBoxDerive,
     }),
     ChoicePicker: /* @__PURE__ */ componentParts<ChoicePickerProps>({
       at: CHOICE_PICKER_COMPONENT,
@@ -130,14 +133,14 @@ export const parts: CatalogParts = {
       on: choicePickerOn,
       keys: { options: 'value' },
       defaults: { variant: 'mutuallyExclusive', displayStyle: 'checkbox' },
-      state: { filter: '' },
+      state: { filter: '', stage: 0 },
       derive: {
         'options.named': (props, row: ChoicePickerProps['options'][number], has) => has(props.value, row.value),
         'options.chosen': (props, row: ChoicePickerProps['options'][number]) => row.named ? (row.spare ? false : true) : false,
         type: props => props.variant === 'multipleSelection' ? 'checkbox' : 'radio',
         role: props => props.variant === 'multipleSelection' ? 'group' : 'radiogroup',
       },
-      first: { group: '', picked: '', 'options.spare': false, 'options.hidden': false },
+      first: { wrong: false, problem: '', advice: '', quiet: '', group: '', picked: '', 'options.spare': false, 'options.hidden': false },
       later: choicePickerDerive,
     }),
     Slider: /* @__PURE__ */ componentParts<SliderProps>({
@@ -145,14 +148,15 @@ export const parts: CatalogParts = {
       draw: Slider,
       on: sliderOn,
       defaults: { min: 0 },
-      first: { step: 'any', empty: false, said: '' },
+      state: { stage: 0 },
+      first: { wrong: false, problem: '', advice: '', quiet: '', step: 'any', empty: false, said: '' },
       later: sliderDerive,
     }),
     DateTimeInput: /* @__PURE__ */ componentParts<DateTimeInputProps>({
       at: DATE_TIME_INPUT_COMPONENT,
       draw: DateTimeInput,
       on: dateTimeInputOn,
-      state: { stage: '', form: '' },
+      state: { stage: 0, form: '' },
       derive: {
         type: props => props.enableDate ? (props.enableTime ? 'datetime-local' : 'date') : (props.enableTime ? 'time' : 'date'),
       },

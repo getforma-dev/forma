@@ -34,9 +34,14 @@ there.
 
 ## The endpoint and its run
 
-`RunRequest` is an Axum extractor that checks a request before anything of yours runs. `respond` saves what the page
-brought, starts the run and gives its response. [The README of `forma-ag-ui`](../../crates/forma-ag-ui/README.md) has
-the smallest one. This one gives its work a database:
+`RunRequest` is an Axum extractor that checks a request before anything of yours runs. `respond` asks your `RunBudget`,
+saves what the page brought, starts the run and gives its response. What you do before `respond` is done before the
+ledger is asked, so put what costs something into the work. For a run that asks no model and does nothing for the
+person, such as the screen for a page that was just opened, call `without_budget()` on the request first. Decide that
+from `request.input()`, and not from what the page says it wants: only where it brings no new words, no press, no
+answer and no result of a tool.
+[The README of `forma-ag-ui`](../../crates/forma-ag-ui/README.md) has the smallest one. This one gives its work a
+database:
 
 ```rust
 async fn agent(State(app): State<App>, request: RunRequest<Session>) -> Result<RunStream, Rejection> {

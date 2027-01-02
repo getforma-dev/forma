@@ -716,10 +716,10 @@ test('the page of the guide on questions, with askPerson and a tool of its own, 
     writeFileSync(join(app, 'build.ts'), readFileSync(join(app, 'build.ts'), 'utf8').replace('{{APP_NAME}}', 'rooms'));
     const { status, stdout, stderr } = spawnSync(process.execPath, ['build.ts'], { cwd: app, encoding: 'utf8' });
     assert.equal(status, 0, stdout + stderr);
-    const [{ agentUi }] = JSON.parse(readFileSync(join(app, 'dist/size-report.json'), 'utf8')).routes.filter(route => route.agentUi.gzip > 0);
-    const [, ceiling] = /AGENT_UI_CEILING_GZIP = ([\d_]+);/.exec(read('packages/build/src/route-size.ts'));
-    // With room: below 60,000 the page would not have its parts.
-    assert(agentUi.gzip > 60_000 && agentUi.gzip < Number(ceiling.replaceAll('_', '')) - 500, `${agentUi.gzip} bytes of agent UI code`);
+    const [{ agentUi, budget }] = JSON.parse(readFileSync(join(app, 'dist/size-report.json'), 'utf8')).routes.filter(route => route.agentUi.gzip > 0);
+    // Below 60,000 the page would not have its parts. And no warning: its author could change nothing.
+    assert(agentUi.gzip > 60_000, `${agentUi.gzip} bytes of agent UI code`);
+    assert.equal(budget.metrics.agentUi.severity, 'ok', `${agentUi.gzip} bytes of agent UI code`);
   } finally {
     rmSync(app, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }

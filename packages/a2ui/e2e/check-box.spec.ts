@@ -50,8 +50,11 @@ test('what is no yes or no is read by the table of the standard, and written onl
   expect(await model(page)).toEqual({ agreed: true });
 });
 
-test('its rule is said with the box and beside it, and goes when the box is checked', async ({ page }) => {
+test('its rule is said with the box and beside it, as an error once the person took the tick away, and goes when the box is checked', async ({ page }) => {
   await draw(page, [{ ...FORM[1]!, id: 'root', '@checks': [{ condition: at('/agreed'), message: 'Please agree.' }] }], { agreed: false });
+  expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: 'Please agree.', states: { invalid: 'false', checked: 'false' } });
+  await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('');
+  await page.getByRole('checkbox').dblclick();
   expect(await spoken(page, 'checkbox', 'I agree')).toMatchObject({ description: 'Please agree.', states: { invalid: 'true', checked: 'false' } });
   await expect(page.locator('.a2ui-error[aria-live=polite]')).toHaveText('Please agree.');
   // It is still theirs to change: only an action waits for a rule.

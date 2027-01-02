@@ -35,7 +35,8 @@ beforeAll(async () => {
     await bundle({ entryPoints: Object.fromEntries(Object.entries(entries).map(([entry, file]) => [entry, path.join(from, file)])), outdir: path.join(packages, name, 'dist'), bundle: true, format: 'esm', platform: 'node', logLevel: 'warning', ...options });
   };
   await install('a2ui', '0.1.0', { build: 'src/build/index.ts', define: 'src/define.ts' }, { splitting: true });
-  await install('build', '3.2.0', { catalogs: 'src/catalogs.ts' }, { external: ['esbuild'] });
+  // The build reads a refused view with a parser. Without a workspace install the one of this package stands in for its own.
+  await install('build', '3.2.0', { catalogs: 'src/catalogs.ts' }, { external: ['esbuild'], nodePaths: [path.join(REPO_ROOT, 'packages/cli/node_modules')] });
   cpSync(path.join(REPO_ROOT, 'packages/cli/node_modules/esbuild'), path.join(packages, 'esbuild'), { recursive: true });
   cpSync(path.join(REPO_ROOT, 'packages/cli/node_modules/@esbuild'), path.join(packages, '@esbuild'), { recursive: true });
 }, 120_000);

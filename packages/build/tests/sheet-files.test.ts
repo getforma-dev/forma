@@ -1,0 +1,511 @@
+/**
+ * FORMA-655: the pictures and fonts that a style sheet names by a relative address come with the sheet, whether a page
+ * imports it or `cssEntries` names it. Every case runs the real build.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { application, from } from './helpers/application';
+import { buildInChild } from './helpers/child-build';
+import { build } from './helpers/named-build';
+import { tailwind } from './helpers/tailwind';
+import { watching } from './helpers/watch';
+import type { AssetManifest, BuildConfig } from '../src/types';
+
+type Application = ReturnType<typeof application>;
+const sha384 = (bytes: Uint8Array): string => `sha384-${createHash('sha384').update(bytes).digest('base64')}`;
+/** The name that a file has in the output. */
+const hashed = (name: string, content: string): string => name.replace(/\.(\w+)$/, `.${createHash('sha256').update(content).digest('hex').slice(0, 8)}.$1`);
+/** The files of an output that are neither the build's own nor scripts, sheets or compressed copies. */
+const brought = (app: Application): string[] => readdirSync(app.dist).filter(file => !/\.(?:js|css|json|br|gz)$/.test(file)).sort();
+
+/** A map, as packages bring one: a sheet, two pictures, a font, and a second sheet in a folder below. */
+function map(app: Application): void {
+  app.write('node_modules/map/package.json', '{"name":"map","version":"1.0.0"}');
+  app.write('node_modules/map/map.css', `@import "./below/controls.css";
+.layers { background-image: url(images/layers.png); }
+.pin { background-image: url("./images/pin.png"); }
+.far { background-image: url(https://example.com/far.png); }
+.vml { behavior: url(#default#VML); }
+.own { background-image: url(/static/own.png); }
+.host { background-image: url(//example.com/host.png); }
+.data { background-image: url(data:image/gif;base64,R0lGODlhAQABAAAAACw=); }
+`);
+  app.write('node_modules/map/below/controls.css', `@font-face { font-family: map; src: url('../fonts/map.eot?v=4.7.0'), url('../fonts/map.eot?#iefix&v=4.7.0') format('embedded-opentype'), url('../fonts/map.woff2?v=4.7.0') format('woff2'), url('../fonts/map.svg?v=4.7.0#map') format('svg'); }
+.again { background-image: url(../images/pin.png); }
+`);
+  for (const file of ['images/layers.png', 'images/pin.png', 'fonts/map.eot', 'fonts/map.woff2']) app.write(`node_modules/map/${file}`, file);
+  app.write('node_modules/map/fonts/map.svg', SVG);
+}
+const SVG = `<svg>${' '.repeat(2000)}</svg>`;
+const [layers, pin, eot, svg, woff2] = [hashed('layers.png', 'images/layers.png'), hashed('pin.png', 'images/pin.png'), hashed('map.eot', 'fonts/map.eot'), hashed('map.svg', SVG), hashed('map.woff2', 'fonts/map.woff2')];
+const MAP = [layers, pin, eot, svg, woff2].sort();
+
+const page = (app: Application, script: string, extra: Partial<BuildConfig> = {}): BuildConfig => ({
+  entryPoints: [{ entry: app.write('src/app.ts', script), outfile: 'app.js', ssr: false }], routes: { '/': { js: ['app'], css: [] } }, outputDir: app.dist, ...extra,
+});
+const entries = (app: Application, input: string | string[], extra: object = {}): BuildConfig =>
+  page(app, 'document.title = "map";\n', { cssEntries: [{ input, outfile: 'main.css', ...extra }], routes: { '/': { js: ['app'], css: ['main'] } } });
+
+afterEach(() => vi.unstubAllEnvs());
+
+describe('the files that a sheet names', () => {
+  it('come with the sheet of a package, in a page, in cssEntries and through Tailwind', async () => {
+    const ways: [string, (app: Application) => BuildConfig][] = [
+      ['a page', app => page(app, "import 'map/map.css';\n")],
+      ['a page of a split graph', app => page(app, "import 'map/map.css';\n", { codeSplitting: true })],
+      ['a part of a page that comes later', app => { app.write('src/later.ts', "import 'map/map.css';\nexport const later = 1;\n"); return page(app, "export const open = () => import('./later');\n", { codeSplitting: true }); }],
+      ['cssEntries', app => entries(app, app.at('node_modules/map/map.css'))],
+      ['a sheet of cssEntries that imports it', app => entries(app, app.write('src/main.css', '@import "map/map.css";\n.title { color: red; }\n'))],
+      ['cssEntries with Tailwind', app => { tailwind(app); return entries(app, app.write('src/main.css', '@import "tailwindcss";\n@import "map/map.css";\n'), { tailwind: true }); }],
+    ];
+    for (const [way, config] of ways) {
+      const app = application();
+      map(app);
+      const { manifest, sizes } = await from(app.root, () => build(config(app)));
+      const [sheet] = manifest.routes['/'].css, css = app.text(sheet!);
+      // Two sheets name the one pin, and it is there once.
+      expect(brought(app), way).toEqual(MAP);
+      for (const address of [layers, `${eot}?v=4.7.0`, `${eot}?#iefix&v=4.7.0`, `${svg}?v=4.7.0#map`, `${woff2}?v=4.7.0`]) expect(css, way).toMatch(new RegExp(`url\\(["']?/_assets/${address.replace(/[.?]/g, '\\$&')}["']?\\)`));
+      expect(css.split(`/_assets/${pin}`), way).toHaveLength(3);
+      for (const address of ['https://example.com/far.png', '#default#VML', '/static/own.png', '//example.com/host.png', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=']) expect(css, way).toMatch(new RegExp(`url\\(["']?${address}["']?\\)`));
+      for (const file of MAP) {
+        expect(manifest.assets[file], `${way} ${file}`).toEqual({ immutable: true, integrity: sha384(readFileSync(join(app.dist, file))) });
+        expect(app.text('sw.js')).toContain(JSON.stringify([`/_assets/${file}`, manifest.assets[file]!.integrity]));
+      }
+      // Compressed are those that are not already. A page preloads none of them, and they are in no figure of its size.
+      expect(readdirSync(app.dist).filter(file => /\.(?:png|eot|svg|woff2)\.(?:br|gz)$/.test(file)), way).toEqual([`${svg}.br`, `${svg}.gz`]);
+      const route = manifest.routes['/'];
+      expect(route.fonts, way).toEqual([]);
+      expect(route.total_size_br, way).toBe([...route.js, sheet!].reduce((total, file) => total + statSync(existsSync(join(app.dist, `${file}.br`)) ? join(app.dist, `${file}.br`) : join(app.dist, file)).size, 0));
+      expect(sizes[0]!.sheetFiles, way).toEqual({ count: 5, raw: MAP.reduce((total, file) => total + statSync(join(app.dist, file)).size, 0) });
+    }
+  }, 60_000);
+
+  it('are found from the file that says the address: several inputs, one name in two folders, one file by two paths, and rules that Tailwind makes one', async () => {
+    for (const way of ['page', 'inputs', 'tailwind']) {
+      const app = application();
+      for (const name of ['one', 'two']) {
+        app.write(`src/${name}/${name}.css`, `.${name} { background: url(./icon.png); }\n`);
+        app.write(`src/${name}/icon.png`, name);
+      }
+      app.write('src/three.css', '.three { background: url(./two/../one/icon.png); }\n');
+      const names = ['one/one', 'two/two', 'three'];
+      if (way === 'tailwind') tailwind(app);
+      const config = way === 'page' ? page(app, names.map(name => `import './${name}.css';\n`).join(''))
+        : way === 'inputs' ? entries(app, names.map(name => app.at(`src/${name}.css`)))
+          : entries(app, app.write('src/main.css', names.map(name => `@import "./${name}.css";\n`).join('')), { tailwind: true });
+      const { manifest } = await from(app.root, () => build(config));
+      const one = hashed('icon.png', 'one'), two = hashed('icon.png', 'two');
+      expect(brought(app), way).toEqual([one, two].sort());
+      const css = app.text(manifest.routes['/'].css[0]!).replaceAll(/["'\s;]/g, '');
+      for (const [name, file] of [['one', one], ['two', two], ['three', one]]) expect(css, way).toContain(`.${name}{background:url(/_assets/${file})}`);
+    }
+  });
+
+  it('are found behind spaces, brackets, quotes, escapes and capitals, in image-set() and in a value of its own, and not in a comment or a string', async () => {
+    for (const way of ['page', 'inputs', 'tailwind']) {
+      const app = application();
+      const files = ['a b.png', 'c(1).png', "d'e.png", 'F.PNG', 'g.webp', 'h.avif', 'i.svg', 'ü.gif', '50%.jpg'];
+      for (const file of files) app.write(`src/${file}`, file);
+      const sheet = app.write('src/main.css', `/* url(./no.png) */
+.a { background: url(a%20b.png); content: "url(./no.png)"; }
+.b { background: url(a\\ b.png); }
+.c { background: URL( "./c(1).png" ); }
+.d { background: url("d'e.png"); }
+.f { background: url(F.PNG); }
+.g { background: image-set("g.webp" 1x, url(h.avif) 2x); }
+.i { --icon: url(i.svg); }
+.u { background: url(ü.gif); }
+.v { background: url("50%.jpg"); }
+${'/*#'} sourceMappingURL=main.css.map */
+`);
+      if (way === 'tailwind') tailwind(app);
+      const { manifest } = await from(app.root, () => build(way === 'page' ? page(app, "import './main.css';\n") : entries(app, sheet, { tailwind: way === 'tailwind' })));
+      const names = ['a-b.png', 'c-1-.png', 'd-e.png', 'f.png', 'g.webp', 'h.avif', 'i.svg', '-.gif', '50-.jpg'].map((name, i) => hashed(name, files[i]!));
+      expect(brought(app), way).toEqual([...names].sort());
+      const css = app.text(manifest.routes['/'].css[0]!);
+      for (const name of names) expect(css, `${way} ${name}`).toContain(`/_assets/${name}`);
+      expect(css, way).toContain('"url(./no.png)"');
+    }
+  });
+
+  it('that are not there stop the build of a page with one message for all of them, and the output stays as it was', async () => {
+    const app = application();
+    app.write('src/page.css', '@import "./deep/deep.css";\n.a { color: red; }\n.b { background: url(./gone.png); }\n.c { background: url(./gone.png); }\n.d { background: url("../pictures/gone.png?v=1"); }\n');
+    app.write('src/deep/deep.css', '\n\n.e { background: url(gone.woff2); }\n');
+    const config = page(app, "import './page.css';\n", { cssEntries: [{ input: app.write('src/plain.css', '.f { background: url(./also-gone.png); }\n'), outfile: 'plain.css' }] });
+    app.write('dist/manifest.json', 'the build before');
+    await expect(from(app.root, () => build(config))).rejects.toThrow(`@getforma/build: a style sheet names a file that the build cannot take
+  - src/deep/deep.css:3  gone.woff2: there is no file src/deep/gone.woff2
+  - src/page.css:3, 4  ./gone.png: there is no file src/gone.png
+  - src/page.css:5  ../pictures/gone.png?v=1: there is no file pictures/gone.png
+  A relative address is a file beside the sheet that says it. Correct the address, or put the file there. An address that your server answers itself begins with a slash, as in url(/static/pin.png).`);
+    expect(readdirSync(app.dist)).toEqual(['manifest.json']);
+    expect(app.text('manifest.json')).toBe('the build before');
+  });
+
+  it('what built with 3.2 builds: what no file answers stays as it is written, and one warning says so', async () => {
+    const app = application();
+    app.write('src/pin.png', 'pin');
+    app.write('src/tokens.css', ':root { --x: 1; }\n.deep { background: url(../pictures/deep.png); }\n');
+    /** The sheet of the output, and the warnings about addresses, which the console has too. */
+    const made = async (inputs: Record<string, string>): Promise<{ css: string; said: string[] }> => {
+      const console_ = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const files = Object.entries(inputs).map(([file, text]) => app.write(file, text));
+      const { manifest, warnings } = await from(app.root, () => build(entries(app, files)));
+      const said = warnings.filter(warning => warning.startsWith('cssEntries'));
+      expect(console_.mock.calls.flat().filter(line => String(line).includes('cssEntries'))).toEqual(said.map(line => `Warning: ${line}`));
+      console_.mockRestore();
+      return { css: app.text(manifest.routes['/'].css[0]!), said };
+    };
+
+    // Nothing in it has a file: every byte as it was, comments too. The server of the application has the picture.
+    const served = '/* ours */\n@import "./gone.css";\n.b { background: url( ../images/pin.png ); }\n.c { background: url(../images/pin.png); }\n';
+    const first = await made({ 'src/a.css': served });
+    expect(first).toEqual({ css: served, said: [`cssEntries: the build has no file for these addresses, and leaves them as they are written
+  - src/a.css:2  ./gone.css: there is no file src/gone.css. A browser will ask for /_assets/gone.css
+  - src/a.css:3, 4  ../images/pin.png: there is no file images/pin.png. A browser will ask for /images/pin.png
+  Where your server answers what the browser asks for, write that in the sheet, with its slash in front, and the build says nothing of it. Where it does not, correct the address, or put the file there.`] });
+    // Written as the warning says, the build is silent.
+    const silent = served.replaceAll('../images/', '/images/').replace('./gone.css', '/_assets/gone.css');
+    expect(await made({ 'src/a.css': silent })).toEqual({ css: silent, said: [] });
+
+    // Beside addresses that a file answers, in the sheet and in one that it imports: those alone are others now.
+    const { css, said } = await made({
+      'src/a.css': '@import "./tokens.css";\n@import "gone/theme.css";\n.a { background: url(pin.png); }\n',
+      'src/b.css': '.b { background: url(../images/pin.png?v=1#x); }\n.c { background: image-set("gone.png" 1x); }\n',
+    });
+    for (const text of ['--x: 1', `.a{background:url(/_assets/${hashed('pin.png', 'pin')})}`, '"gone/theme.css"', 'url(../pictures/deep.png)', 'url(../images/pin.png?v=1#x)', 'url(gone.png) 1x']) expect(css).toContain(text);
+    expect(said).toHaveLength(1);
+    expect(said[0]!.split('\n').slice(1, -1)).toEqual([
+      '  - src/a.css:2  gone/theme.css: there is no file src/gone/theme.css, and no installed package has it. A browser will ask for /_assets/gone/theme.css',
+      '  - src/b.css:1  ../images/pin.png?v=1#x: there is no file images/pin.png. A browser will ask for /images/pin.png?v=1#x',
+      '  - src/b.css:2  gone.png: there is no file src/gone.png. A browser will ask for /_assets/gone.png',
+      '  - src/tokens.css:2  ../pictures/deep.png: there is no file pictures/deep.png. A browser will ask for /pictures/deep.png',
+    ]);
+
+    // An input with any ending is a sheet, and may import another of its kind.
+    app.write('src/more.pcss', '.more { color: blue; }\n');
+    const other = await made({ 'src/a.pcss': '@import "./more.pcss";\n.a { background: url(./pin.png); }\n.b { background: image-set("pin.png" 1x); }\n', 'src/plain': '.c { background: url(./pin.png); }\n' });
+    expect(other.said).toEqual([]);
+    expect(other.css).toMatch(/^\.more\{color:#?\w+\}/);
+    expect(other.css.split(`/_assets/${hashed('pin.png', 'pin')}`)).toHaveLength(4);
+    // No other file is one: what is imported is published.
+    app.write('src/secret.env', 'KEY=1');
+    const secret = await made({ 'src/a.css': '@import "./secret.env";\n.a { background: url(pin.png); }\n' });
+    expect(secret.said[0]).toContain('src/a.css:1  ./secret.env: src/secret.env is no style sheet (.css). A browser will ask for /_assets/secret.env');
+    expect(secret.css).not.toContain('KEY');
+    expect(secret.css).toContain(hashed('pin.png', 'pin'));
+  });
+
+  it('have the bundler say what it finds in a sheet of cssEntries only where its output is what gets written', async () => {
+    const app = application();
+    app.write('src/pin.png', 'pin');
+    const old = '.a { *zoom: 1; }\n.b { background: url(./pin.png); }\n.c { background: url(./gone.png); }\n';
+    // The bundler writes to the console past this process, so the build runs in one of its own.
+    const said = async (css: string): Promise<string> => {
+      const { manifest, stderr } = await buildInChild(entries(app, app.write('src/old.css', css)), app.root, app.root);
+      expect(manifest).toBeDefined();
+      return stderr;
+    };
+    const left = await said(old.replace('./pin.png', './lost.png'));
+    expect(left.trim().split('\n').filter(line => !line.startsWith('Warning: BUILD-809 no Cargo.lock'))).toEqual([
+      'Warning: cssEntries: the build has no file for these addresses, and leaves them as they are written',
+      expect.stringContaining('src/old.css:2  ./lost.png'), expect.stringContaining('src/old.css:3  ./gone.png'), expect.stringContaining('  Where your server answers'),
+    ]);
+    const bundled = await said(old);
+    expect(bundled.split('[css-syntax-error]')).toHaveLength(2);
+    expect(bundled).toMatch(/Expected identifier but found "\*"[^]*src\/old\.css:1/);
+  }, 60_000);
+
+  it('are pictures and fonts, and a package can name files of packages alone, also not through a link', async () => {
+    const app = application();
+    app.write('secret.png', 'of the project');
+    app.write('.env', 'KEY=1');
+    app.write('node_modules/other/icon.png', 'of a package');
+    const refused = async (sheet: string, address: string, reason: string): Promise<void> => {
+      app.write(sheet, `.a { background: url("${address}"); }\n`);
+      await expect(from(app.root, () => build(page(app, `import '../${sheet}';\n`))), address).rejects.toThrow(`${sheet}:1  ${address}: ${reason}`);
+      expect(existsSync(app.dist), address).toBe(false);
+      // In cssEntries it is left as it is, and brings nothing.
+      const { manifest, warnings } = await from(app.root, () => build(entries(app, app.at(sheet))));
+      expect(warnings.join('\n'), address).toContain(`${sheet}:1  ${address}: ${reason}. A browser will ask for /`);
+      expect(app.text(manifest.routes['/'].css[0]!), address).toBe(readFileSync(app.at(sheet), 'utf8'));
+      expect(brought(app), address).toEqual([]);
+      rmSync(app.dist, { recursive: true });
+    };
+    const kinds = 'is neither a picture nor a font (png, jpg, jpeg, gif, webp, avif, svg, ico, cur, apng, bmp, woff2, woff, ttf, otf, eot)';
+    await refused('src/own.css', '../.env', `.env ${kinds}`);
+    await refused('src/own.css', '%2e%2e/.env', `.env ${kinds}`);
+    await refused('src/own.css', '../package.json#a.png', `package.json ${kinds}`);
+    await refused('src/own.css', '../node_modules', 'node_modules is not a file');
+    await refused('src/own.css', 'a%00.png', 'src/a?.png cannot be read (ERR_INVALID_ARG_VALUE)');
+    const outside = 'is no file of an installed package, and the sheet of a package can name no other';
+    await refused('node_modules/map/map.css', '../../secret.png', `secret.png ${outside}`);
+    symlinkSync(app.root, app.at('node_modules/map/root'), 'junction');
+    await refused('node_modules/map/map.css', 'root/secret.png', `secret.png ${outside}`);
+    if (process.platform !== 'win32' && process.getuid?.() !== 0) {
+      chmodSync(app.write('src/closed.png', 'closed'), 0);
+      await refused('src/own.css', 'closed.png', 'src/closed.png cannot be read (EACCES)');
+    }
+
+    app.write('node_modules/map/map.css', '.a { background: url(../other/icon.png); }\n');
+    app.write('src/own.css', '.b { background: url(../secret.png); }\n');
+    await from(app.root, () => build(page(app, "import 'map/map.css';\nimport './own.css';\n")));
+    expect(brought(app)).toEqual([hashed('icon.png', 'of a package'), hashed('secret.png', 'of the project')].sort());
+  });
+
+  it('are no second copy of a font that fontDir copies, which an address has always reached by its name', async () => {
+    const app = application();
+    app.write('src/fonts/inter.woff2', 'inter');
+    app.write('src/fonts/mono.woff2', 'mono');
+    const fontDir = app.at('src/fonts');
+    const rules = '@font-face { font-family: a; src: url(inter.woff2); }\n@font-face { font-family: b; src: url("./mono.woff2"), url(/_assets/mono.woff2); }\n';
+    const sheet = app.write('src/styles/main.css', rules);
+    const { manifest } = await build({ ...entries(app, sheet), fontDir });
+    // Every byte as before: the font is beside the sheet in the output.
+    expect(app.text(manifest.routes['/'].css[0]!)).toBe(rules);
+    expect(brought(app)).toEqual(['inter.woff2', 'mono.woff2']);
+    // Found beside the sheet, it is the copy that the page preloads, and not a second file.
+    app.write('src/styles/main.css', '@font-face { font-family: a; src: url(../fonts/inter.woff2); }\n');
+    const second = await build({ ...entries(app, sheet), fontDir });
+    expect(app.text(second.manifest.routes['/'].css[0]!)).toBe('@font-face{font-family:a;src:url(/_assets/inter.woff2)}\n');
+    expect(brought(app)).toEqual(['inter.woff2', 'mono.woff2']);
+    expect(second.manifest.routes['/'].fonts).toEqual(['inter.woff2', 'mono.woff2']);
+    // A package's own file goes before a copy of the same name.
+    app.write('src/styles/inter.woff2', 'another inter');
+    app.write('src/styles/main.css', rules);
+    await build({ ...entries(app, sheet), fontDir });
+    expect(brought(app)).toEqual([hashed('inter.woff2', 'another inter'), 'inter.woff2', 'mono.woff2'].sort());
+  });
+
+  it('of the build before stay for its open tabs, and a changed picture changes the identity of the build', async () => {
+    const app = application();
+    app.write('src/map.css', '.pin { background: url(./pin.png); }\n@font-face { font-family: a; src: url(a.woff2); }\n');
+    app.write('src/pin.png', 'before');
+    app.write('src/a.woff2', 'font');
+    const config = page(app, "import './map.css';\n");
+    const first = await build({ ...config, outputDir: app.at('release-1') });
+    app.write('src/pin.png', 'after');
+    const second = await build({ ...config, previousDist: app.at('release-1') });
+    expect(second.manifest.build).not.toBe(first.manifest.build);
+    const old = hashed('pin.png', 'before'), now = hashed('pin.png', 'after'), font = hashed('a.woff2', 'font');
+    expect(brought(app)).toEqual([old, now, font].sort());
+    expect(second.manifest.assets[old]).toEqual({ ...first.manifest.assets[old], retained: true });
+    expect(second.manifest.assets[now]!.retained).toBeUndefined();
+    // The worker of this build answers a tab of the last one too, and no page preloads a font of either.
+    for (const file of [old, now]) expect(app.text('sw.js')).toContain(`"/_assets/${file}"`);
+    app.write('src/map.css', '.pin { background: url(./pin.png); }\n');
+    const third = await build({ ...config, outputDir: app.at('release-3'), previousDist: app.at('dist') });
+    expect(third.manifest.assets[font]!.retained).toBe(true);
+    expect(third.manifest.routes['/'].fonts).toEqual([]);
+  });
+
+  it('are in one line of the report, and a worker that has none is the one of before', async () => {
+    const app = application();
+    app.write('src/map.css', '.pin { background: url(./pin.png); }\n');
+    app.write('src/pin.png', 'x'.repeat(1234));
+    const lines: string[] = [];
+    vi.spyOn(console, 'log').mockImplementation((...args) => { lines.push(...args.join(' ').split('\n')); });
+    const line = '      pictures and fonts that its sheets name: 1, 1,234 B in all; not counted, a browser loads those that the page shows. sw.js keeps at most 64 of an application, each with a row of about 60 B gzip that counts in the JavaScript of every route that has any';
+    await build(page(app, "import './map.css';\n"));
+    expect(lines.filter(each => each.includes('pictures and fonts'))).toEqual([line]);
+    expect(JSON.parse(app.text('size-report.json')).routes[0].sheetFiles).toEqual({ count: 1, raw: 1234 });
+    expect(app.text('sw.js')).toContain('cache.match(url.pathname)');
+    lines.length = 0;
+    await build(page(app, 'document.title = "none";\n'));
+    expect(lines.filter(each => each.includes('pictures and fonts'))).toEqual([]);
+    expect(app.text('size-report.json')).not.toContain('sheetFiles');
+    expect(app.text('sw.js')).toContain('cache.match(request)');
+    expect(app.text('sw.js')).not.toMatch(/image|font/);
+  });
+
+  it('have a row each in the worker, which is JavaScript of every route: 64 at the most, the fonts first, and the number of the report is right', async () => {
+    const app = application();
+    const sheet = (count: number, fonts = ''): void => {
+      app.write('src/flags.css', Array.from({ length: count }, (_, i) => `.f${i} { background: url(./f/${i}.svg); }\n`).join('') + fonts);
+      for (let i = 0; i < count; i++) app.write(`src/f/${i}.svg`, `<svg id="${i}"/>`);
+    };
+    const made = (error = 76_800) => build(page(app, "import './flags.css';\n", { sizeBudgets: { version: 1, routes: { '/': { javascript: { error } } } } }));
+    // A limit of its own is what an application may set. This repository's own policy, which CI sets, does not listen to one.
+    vi.stubEnv('FORMA_SIZE_POLICY', 'application');
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    sheet(1);
+    const one = (await made()).sizes[0]!.worker.gzip;
+    sheet(51);
+    const many = (await made()).sizes[0]!.worker.gzip;
+    expect((many - one) / 50).toBeGreaterThan(55);
+    expect((many - one) / 50).toBeLessThan(65);
+
+    // A sheet with 200 flags, and behind them two fonts. All of it is written and named, and the worker keeps 64.
+    for (const font of ['a.woff2', 'b.ttf']) app.write(`src/${font}`, font);
+    sheet(200, '@font-face { font-family: a; src: url(a.woff2), url(b.ttf); }\n');
+    const { manifest, sizes } = await made();
+    const written = Object.keys(manifest.assets).filter(file => /\.(?:svg|woff2|ttf)$/.test(file));
+    expect(written).toHaveLength(202);
+    const kept = written.filter(file => app.text('sw.js').includes(`/_assets/${file}`));
+    expect(kept).toHaveLength(64);
+    // The fonts, and of the pictures those that the sheet names first.
+    const first = [hashed('a.woff2', 'a.woff2'), hashed('b.ttf', 'b.ttf'), ...Array.from({ length: 62 }, (_, i) => hashed(`${i}.svg`, `<svg id="${i}"/>`))];
+    expect(kept.sort()).toEqual(first.sort());
+    expect(sizes[0]!.worker.gzip - one).toBeLessThan(63 * 65);
+    await expect(made(5000)).rejects.toThrow(/BUILD-819 .*, the largest parts \(estimated\) sw\.js \(with a row for each of 64 pictures and fonts that style sheets name\) 5,\d{3} B, /);
+  }, 60_000);
+
+  it('have one name whatever the case of an address, and it is the name of the file that is there', async () => {
+    const app = application();
+    // One file where the system ignores case, and two with one content where it does not.
+    for (const file of ['src/img/Pin.png', 'src/img/pin.png']) app.write(file, 'pin');
+    for (const file of ['src/fonts/Inter.woff2', 'src/fonts/inter.woff2']) app.write(file, 'inter');
+    app.write('src/main.css', '.a { background: url(img/Pin.png); }\n.b { background: url(img/pin.png); }\n@font-face { font-family: a; src: url(fonts/inter.woff2); }\n');
+    const { manifest } = await build({ ...entries(app, app.at('src/main.css')), fontDir: app.at('src/fonts') });
+    const named = [...app.text(manifest.routes['/'].css[0]!).matchAll(/\/_assets\/([^)"']+)/g)].map(([, name]) => name!);
+    expect(named.slice(0, 2)).toEqual([hashed('pin.png', 'pin'), hashed('pin.png', 'pin')]);
+    expect(named).toHaveLength(3);
+    const there = readdirSync(app.dist);
+    for (const name of named) {
+      expect(there, name).toContain(name);
+      expect(Object.keys(manifest.assets)).toContain(name);
+    }
+    // A copy that is found by its name alone is found by that name exactly, on every system.
+    const sheet = app.write('src/styles/other.css', '@font-face { font-family: a; src: url(INTER.woff2); }\n');
+    const { warnings } = await build({ ...entries(app, sheet), fontDir: app.at('src/fonts') });
+    expect(warnings.join('\n')).toContain('INTER.woff2: there is no file');
+  });
+
+  it('leave every address that is not relative as it is, beside one that is', async () => {
+    const addresses = ['?x', '#x', '?x#y', '/static/a.png', '//example.com/a.png', 'https://example.com/a.png', 'data:image/gif;base64,R0lGODlhAQABAAAAACw=', 'about:invalid', 'blob:x'];
+    for (const way of ['page', 'inputs']) {
+      const app = application();
+      app.write('src/pin.png', 'pin');
+      const sheet = app.write('src/main.css', addresses.map((address, i) => `.a${i} { background: url("${address}"); }\n`).join('') + '.pin { background: url(pin.png); }\n');
+      const { manifest } = await build(way === 'page' ? page(app, "import './main.css';\n") : entries(app, sheet));
+      const css = app.text(manifest.routes['/'].css[0]!).replaceAll(/["']/g, '');
+      addresses.forEach((address, i) => expect(css, `${way} ${address}`).toContain(`.a${i}{background:url(${address})}`));
+      expect(brought(app), way).toEqual([hashed('pin.png', 'pin')]);
+    }
+  });
+
+  it('leave the class names of a module in cssEntries as they are, with image-set() too, and a page has its own', async () => {
+    const app = application();
+    app.write('src/a.png', 'a');
+    app.write('src/card.module.css', '.card { background: image-set("a.png" 1x); }\n.plain { background: url(a.png); }\n');
+    for (const input of [app.at('src/card.module.css'), app.write('src/main.css', '@import "./card.module.css";\n')]) {
+      const { manifest } = await build(entries(app, input));
+      expect(app.text(manifest.routes['/'].css[0]!)).toMatch(/^\.card\{background:image-set\(.+\)\}\.plain\{/);
+    }
+    const { manifest } = await build(page(app, "import styles from './card.module.css';\ndocument.title = styles.card;\n"));
+    const [, name] = /^\.([\w-]+)\{background:image-set/.exec(app.text(manifest.routes['/'].css[0]!)) ?? [];
+    expect(name).not.toBe('card');
+    expect(app.text(manifest.routes['/'].js[0]!)).toContain(`"${name}"`);
+  });
+
+  it('in watch mode: a changed picture, a missing one that comes, and the sheet of the last good build until then', async () => {
+    for (const codeSplitting of [false, true]) {
+      const app = application();
+      app.write('src/map.css', '.pin { background: url(./pin.png); }\n');
+      app.write('src/pin.png', 'before');
+      await watching(page(app, "import './map.css';\n", { codeSplitting }), async watcher => {
+        await watcher.ready();
+        const sheet = (): string => app.text((watcher.manifest() as AssetManifest).routes['/'].css[0]!);
+        const shows = (content: string): Promise<void> => vi.waitFor(() => {
+          const file = hashed('pin.png', content);
+          expect(sheet()).toContain(`/_assets/${file}`);
+          expect(app.text(file)).toBe(content);
+          expect((watcher.manifest() as AssetManifest).assets[file]!.immutable).toBe(false);
+        }, { timeout: 10_000 });
+        await shows('before');
+        await watcher.change(() => writeFileSync(app.at('src/pin.png'), 'after'));
+        await shows('after');
+        await watcher.change(() => rmSync(app.at('src/pin.png')));
+        await vi.waitFor(() => expect(watcher.output()).toContain('url(./pin.png): there is no file'), { timeout: 10_000 });
+        await shows('after');
+        await watcher.change(() => writeFileSync(app.at('src/pin.png'), 'again'));
+        await shows('again');
+      });
+    }
+  }, 60_000);
+
+  it('are in the sheet of a navigation group', async () => {
+    const app = application();
+    app.write('src/Header.ts', "import { h } from '@getforma/core';\nimport './header.css';\nexport function Header() { return h('header', null, 'persistent'); }\n");
+    app.write('src/header.css', '.a { background: url(./a.png); }\n');
+    app.write('src/a.png', 'a');
+    app.write('src/shell.ts', "import { h, mount } from '@getforma/core';\nimport { Header } from './Header';\nfunction Shell() { return h('main', null, Header(), h('div', { 'data-forma-outlet': 'child' })); }\nmount(() => Shell(), '#app');\n");
+    app.write('src/client.ts', 'export default function initialize() {}\n');
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { manifest } = await build({
+      ssr: true, outputDir: app.dist, entryPoints: [{ entry: app.at('src/shell.ts'), outfile: 'shell.js' }], routes: { '/': { js: ['shell'], css: [] } },
+      navigationGroups: [{ id: 'app', owners: ['shell'], client: app.at('src/client.ts') }],
+    });
+    expect(app.text(manifest.routes['/'].css[0]!)).toBe(`.a{background:url(/_assets/${hashed('a.png', 'a')})}\n`);
+    expect(brought(app)).toContain(hashed('a.png', 'a'));
+  });
+});
+
+describe('Tailwind and the files that a sheet names', () => {
+  it("leaves a relative address as the sheet says it, and its map names that sheet, so it runs again only where there is one", async () => {
+    const app = application();
+    tailwind(app, '.from-a-class { background: url(./class.png); }');
+    app.write('src/styles/theme.css', ':root { --hero: url(./hero.png); }\n');
+    app.write('src/styles/hero.png', 'hero');
+    app.write('src/class.png', 'class');
+    const runs = (): string[] => { const log = readFileSync(app.at('tailwind.log'), 'utf8').trim().split('\n'); rmSync(app.at('tailwind.log')); return log; };
+    const sheet = app.write('src/main.css', '@import "tailwindcss";\n@import "./styles/theme.css";\n');
+    const { manifest } = await from(app.root, () => build(entries(app, sheet, { tailwind: true })));
+    const css = app.text(manifest.routes['/'].css[0]!);
+    expect(css).toContain(`--hero: url("/_assets/${hashed('hero.png', 'hero')}")`);
+    // What Tailwind makes of a class in a page has no sheet that says it. It counts from the sheet that Tailwind was given.
+    expect(css).toContain(`.from-a-class{ background: url("/_assets/${hashed('class.png', 'class')}"); }`);
+    expect(css).not.toContain('sourceMappingURL');
+    expect(runs()).toEqual(['--minify', '--map', '--minify']);
+    await from(app.root, () => build(entries(app, app.write('src/none.css', '.a { background: url(/static/a.png); }\n'), { tailwind: true })));
+    expect(runs()).toEqual(['--minify']);
+  });
+
+  it('leaves the sheet as Tailwind made it where no file answers, and says where an address comes from that no sheet has', async () => {
+    const app = application();
+    // As it makes a rule of the class `bg-[url(./hero.png)]` that it finds in a README.
+    tailwind(app, '.from-a-text { background: url(./hero.png); }');
+    app.write('src/a.png', 'a');
+    const made = async (rules: string): Promise<{ css: string; said: string[] }> => {
+      const { manifest, warnings } = await from(app.root, () => build(entries(app, app.write('src/main.css', rules), { tailwind: true })));
+      return { css: app.text(manifest.routes['/'].css[0]!), said: warnings.filter(warning => warning.startsWith('cssEntries')) };
+    };
+    const lines = ({ said }: { said: string[] }): string[] => { expect(said).toHaveLength(1); return said[0]!.split('\n').slice(1, -1); };
+    const none = await made('@import "tailwindcss";\n.b { background: url(../images/b.png); }\n');
+    expect(none.css).toBe('.from-a-text{ background: url(./hero.png); }.b{ background: url(../images/b.png); }');
+    expect(lines(none)).toEqual([
+      '  - src/main.css  ./hero.png: there is no file src/hero.png, and no sheet has this address. Tailwind made it of a class, such as bg-[url(./hero.png)], in one of the files that it reads, a text too: search them for the address. A browser will ask for /_assets/hero.png',
+      '  - src/main.css:2  ../images/b.png: there is no file images/b.png. A browser will ask for /images/b.png',
+    ]);
+    // Beside one that has a file.
+    const some = await made('@import "tailwindcss";\n.a { background: url(./a.png); }\n');
+    expect(some.css).toBe(`.from-a-text{ background: url(./hero.png); }.a{ background: url("/_assets/${hashed('a.png', 'a')}"); }`);
+    expect(lines(some)).toHaveLength(1);
+    // An import that it leaves.
+    const left = await made('@import url(./other.css);\n');
+    expect(left.css).toBe('@import url(./other.css);');
+    expect(lines(left)).toEqual(['  - src/main.css:1  ./other.css: Tailwind leaves an @import with url() as it is. Write it as a string, @import "./other.css". A browser will ask for /_assets/other.css']);
+    // An older one writes no map, or refuses the option.
+    const cli = app.at('node_modules/@tailwindcss/cli/cli.mjs'), now = readFileSync(cli, 'utf8');
+    for (const older of [now.replaceAll("'--map'", "'--none'"), `if (process.argv.includes('--map')) process.exit(1);\n${now}`]) {
+      writeFileSync(cli, older);
+      const { css, said } = await made('.a { background: url(./a.png); }\n');
+      expect(css).toBe('.a{ background: url(./a.png); }');
+      expect(lines({ said })).toEqual(['  - src/main.css:1  ./a.png: the installed @tailwindcss/cli does not say which sheet has it. Install one that has the option --map. A browser will ask for /_assets/a.png']);
+    }
+  });
+
+  it('counts in the time of the phase `bundle`, as all the sheets of cssEntries do', async () => {
+    const app = application();
+    tailwind(app);
+    const cli = app.at('node_modules/@tailwindcss/cli/cli.mjs');
+    writeFileSync(cli, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1_500);\n${readFileSync(cli, 'utf8')}`);
+    const { sizeReport } = await from(app.root, () => build(entries(app, app.write('src/main.css', '.a { color: red; }\n'), { tailwind: true })));
+    expect(sizeReport!.times.phases.bundle).toBeGreaterThan(1_500);
+    expect(sizeReport!.times.totalMs).toBeGreaterThan(1_500);
+  });
+});

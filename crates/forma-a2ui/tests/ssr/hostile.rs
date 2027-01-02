@@ -422,7 +422,6 @@ fn a_hostile_string_is_written_as_text() {
         "ChoicePicker/options/0/value",
         "Tabs/tabs/0/title",
         "Button/@checks/0/message",
-        "CheckBox/@checks/0/message",
         "Text/@accessibility/label",
         "Card/@accessibility/description",
         "Trend/@accessibility/label",
@@ -436,6 +435,8 @@ fn a_hostile_string_is_written_as_text() {
             tried.seen
         );
     }
+    // The sentence under a field is the page's to write.
+    assert!(!tried.seen.contains("CheckBox/@checks/0/message"));
 }
 
 #[test]

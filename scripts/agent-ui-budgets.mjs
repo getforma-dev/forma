@@ -14,7 +14,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { CEILING_GZIP, RATCHETS, ROOT, bundle, measure, measureEntries } from './agent-ui-size.mjs';
+import { APART, CEILING_GZIP, RATCHETS, ROOT, bundle, measure, measureEntries } from './agent-ui-size.mjs';
 
 export const PAGE = 'docs/design/agent-ui/BUDGETS.md';
 export const NUMBERS = 'packages/a2ui/e2e/budgets.json';
@@ -111,6 +111,18 @@ export async function agUiLines(text = read(AG_UI)) {
   }));
 }
 
+/** The line of `showTalk`, read from its test and measured as that does. */
+const TALK = 'packages/a2ui/tests/conversation/size.test.ts';
+const TALK_TITLE = 'a page that does not name showTalk has nothing of it, and one that does stays under its line';
+export async function talkLine(text = read(TALK)) {
+  const [body] = text.split(`it('${TALK_TITLE}'`)[1]?.split('\nit(') ?? [];
+  const line = /toBeLessThan\(([\d_]+)\)/.exec(body ?? '')?.[1];
+  assert(line, `${TALK} > "${TALK_TITLE}" has a line`);
+  const size = async names => measure((await bundle(`export { ${names} } from ${JSON.stringify(resolve(ROOT, 'packages/a2ui/src/conversation.ts'))};`)).loaded).gzip;
+  const [without, named] = await Promise.all(['conversation, tellPerson', 'conversation, tellPerson, showTalk'].map(size));
+  return ['What `showTalk` adds to a page with `conversation` and `tellPerson`', `under ${bytes(Number(line.replaceAll('_', '')))}`, bytes(named - without), test(TALK, TALK_TITLE)];
+}
+
 /** The size report of the route of `e2e/agent-ui/served-page`, a list with an assistant, from its own build. */
 function routeToday() {
   const folder = resolve(ROOT, 'e2e/agent-ui/served-page'), out = `out/budgets-${process.pid}`;
@@ -144,7 +156,8 @@ export async function tables() {
   return {
     bytes: table(['What a page loads, gzip', 'Budget', 'Today', 'Held by'], [
       ['Both packages with every component', bytes(CEILING_GZIP), bytes(total.gzip), sizes],
-      ...Object.entries(added).map(([entry, { gzip, allowance }]) => [`What \`${entry}\` adds to that`, bytes(allowance), bytes(gzip), sizes]),
+      ...Object.entries(added).map(([entry, { gzip, allowance }]) => [`What \`${entry}\` adds to that${APART[entry] ? `, without ${APART[entry].map(name => `\`${name}\``).join(', ')}` : ''}`, bytes(allowance), bytes(gzip), sizes]),
+      await talkLine(),
       ...await agUiLines(),
       [`Each of the ${Object.keys(entries).length} entries by itself, raw, gzip and brotli`, `Its line in \`${RATCHETS}\``, 'The same line', sizes],
     ]),

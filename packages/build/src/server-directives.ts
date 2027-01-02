@@ -60,7 +60,7 @@ export async function assertNoServerFunctions(config: BuildConfig, options: esbu
   if (!entries.length) return undefined;
   try {
     // The graphs it read are returned: a sheet that only a server entry imports is found in them (page-css.ts).
-    return (await esbuild.build({ ...options, entryPoints: Object.fromEntries(entries.map((entry, i) => [`entry-${i}`, entry])), outdir: config.outputDir, write: false, metafile: true, minify: false, sourcemap: false, logLevel: 'error', plugins: [serverDirectiveGuard(legacyImports), {
+    return (await esbuild.build({ ...options, entryPoints: Object.fromEntries(entries.map((entry, i) => [`entry-${i}`, entry])), outdir: config.outputDir, write: false, metafile: true, minify: false, sourcemap: false, logLevel: 'error', plugins: [serverDirectiveGuard(legacyImports), ...(options.plugins ?? []), {
       name: 'forma-legacy-imports',
       setup(builder) {
         // onResolve sees the authored specifier before esbuild applies alias.

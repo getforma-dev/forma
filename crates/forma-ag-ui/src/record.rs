@@ -17,7 +17,9 @@ use crate::input::MAX_ID;
 use crate::limits::Lease;
 use crate::run::{abandoned, Run, RunError, Sink};
 use crate::sequence::SequenceError;
-use crate::store::{keeps, unanswered, Entry, Origin, StoreError, Thread, ThreadStore};
+use crate::store::{
+    keeps, keeps_under_a_name, unanswered, Entry, Origin, StoreError, Thread, ThreadStore,
+};
 use crate::types::{
     AssistantMessage, DeveloperMessage, Event, FunctionCall, Interrupt, Message, RunErrorEvent,
     RunFinishedEvent, RunFinishedOutcome, SystemMessage, TextMessageRole, TokenUsage, ToolCall,
@@ -53,7 +55,9 @@ const MAX_PAGE_CALL_ID: usize = MAX_ID - "-result".len();
 /// by a timeout of yours. The page then hears of the end when the thread is saved.
 ///
 /// One request is one run: after its end, the sink takes nothing more. Nor does it after a save in the middle
-/// of the run ([`Run::save_state`]) that failed: a page is not shown what is not kept.
+/// of the run ([`Run::save_state`]) that failed: a page is not shown what is not kept. And not after
+/// [`Run::keep`](crate::Run::keep) was given more than a thread keeps under one name: that run ends with the code
+/// `KEPT_TOO_LARGE`, and nothing of it is saved.
 #[derive(Debug)]
 pub struct ThreadSink {
     /// `None` once `end` gave it away.
@@ -66,6 +70,8 @@ pub struct ThreadSink {
     /// a write that is dropped does not leave open whether the store has it.
     saving: Option<(Saving, Vec<AuditEvent>)>,
     not_saved: bool,
+    /// The name under which the run kept more than a thread keeps.
+    over: Option<String>,
     /// While the page is given what the thread has, there is nothing to write down.
     pub(crate) is_restating: bool,
 }
@@ -105,6 +111,14 @@ pub enum ThreadSinkError {
         /// Whether it is the server's.
         is_servers: bool,
     },
+    /// [`Run::keep`](crate::Run::keep) was given more under this name than a thread keeps under one: more than
+    /// 400,000 values as a state counts them, more than 4,194,304 bytes of JSON, or a value nested deeper than 64
+    /// levels. The run takes nothing more and ends with the code `KEPT_TOO_LARGE`. Nothing of it is saved: the
+    /// thread is as the run found it, or as it saved it last. End the run, and keep less.
+    KeptTooLarge {
+        /// The name.
+        name: String,
+    },
     /// The run is over, or its thread could not be saved a moment ago.
     Over,
 }
@@ -124,6 +138,10 @@ impl fmt::Display for ThreadSinkError {
             Self::NotSaved(error) => write!(f, "the thread was not saved: {error}"),
             Self::WhoseState { is_servers: true } => f.write_str("the state of this thread is the server's and goes to no page: save it with `Run::save_state`"),
             Self::WhoseState { is_servers: false } => f.write_str("the state of this thread is the page's: send it as an event, or make it the server's with `RunEndpoint::state_from_thread`"),
+            Self::KeptTooLarge { name } => write!(
+                f,
+                "the run kept more under `{name}` than a thread keeps under one name, so nothing of the run is saved"
+            ),
             Self::Over => f.write_str("the run is over, and one request is one run"),
         }
     }
@@ -227,6 +245,12 @@ async fn saved(saving: &mut Saving) -> Result<u64, StoreError> {
 }
 
 impl ThreadSink {
+    /// An error once the run kept more than a thread keeps under one name.
+    fn within_the_cap(&self) -> Result<(), ThreadSinkError> {
+        let name = self.over.clone();
+        name.map_or(Ok(()), |name| Err(ThreadSinkError::KeptTooLarge { name }))
+    }
+
     pub(crate) fn new(page: ChannelSink, open: Open) -> Self {
         Self {
             page: Some(page),
@@ -234,6 +258,7 @@ impl ThreadSink {
             midway: None,
             saving: None,
             not_saved: false,
+            over: None,
             is_restating: true,
         }
     }
@@ -243,6 +268,7 @@ impl ThreadSink {
     ///
     /// When this is dropped while it waits, the save goes on, and the next one goes after it.
     async fn save(&mut self, state: Value) -> Result<(), ThreadSinkError> {
+        self.within_the_cap()?;
         let Some(open) = self.open.as_mut().filter(|_| !self.not_saved) else {
             return Err(ThreadSinkError::Over);
         };
@@ -306,6 +332,7 @@ impl Sink for ThreadSink {
         if self.not_saved {
             return Err(ThreadSinkError::Over);
         }
+        self.within_the_cap()?;
         if let (Some(open), Some(page)) = (&self.open, &self.page) {
             if let Some(error) = open.refuses(event) {
                 return Err(error);
@@ -340,7 +367,16 @@ impl Sink for ThreadSink {
     }
 
     fn keep(&mut self, name: &str, value: Value) {
+        if self.over.is_some() {
+            return;
+        }
         if let Some(open) = &mut self.open {
+            // What a later field adds to a value cannot grow a thread without end. The run ends, because what it
+            // sends after this would say something that the thread does not have.
+            if !keeps_under_a_name(&value) {
+                self.over = Some(name.to_owned());
+                return;
+            }
             let thread = &mut open.record.thread;
             open.is_unsaved |= thread.kept(name) != Some(&value).filter(|value| !value.is_null());
             thread.keep(name, value);
@@ -358,6 +394,14 @@ impl Sink for ThreadSink {
             return page.end(last);
         };
         let usage = usage_of(&last);
+        if self.over.is_some() {
+            // Nothing of the run is saved, so the store has the thread as the run found it, or as the run saved it
+            // last, and as one whose run was cut: the next request of a page brings it what the thread has.
+            let end = kept_too_large(usage);
+            write(open.audit.as_ref(), open.ending(&end, &page));
+            drop(open);
+            return page.end(vec![end]);
+        }
         let runtime = Handle::try_current();
         let (false, Ok(runtime)) = (self.not_saved, runtime) else {
             // Refused by the store, or nothing can wait for it. What was not sent before is not sent now: it is
@@ -443,6 +487,16 @@ fn not_saved(usage: Option<Vec<TokenUsage>>) -> Event {
     Event::RunError(RunErrorEvent {
         message: "The conversation could not be saved.".to_owned(),
         code: Some("THREAD_NOT_SAVED".to_owned()),
+        usage,
+        ..Default::default()
+    })
+}
+
+/// The end of a run that kept more under one name than a thread keeps. It keeps the usage.
+fn kept_too_large(usage: Option<Vec<TokenUsage>>) -> Event {
+    Event::RunError(RunErrorEvent {
+        message: "More was kept than a conversation holds, so the answer was not saved.".to_owned(),
+        code: Some("KEPT_TOO_LARGE".to_owned()),
         usage,
         ..Default::default()
     })

@@ -305,6 +305,12 @@
       "tested_by": [
         "packages/build/tests/navigation-code.test.ts"
       ]
+    },
+    "BUILD-828": {
+      "kind": "example",
+      "tested_by": [
+        "packages/build/tests/layer-order.test.ts"
+      ]
     }
   }
 }

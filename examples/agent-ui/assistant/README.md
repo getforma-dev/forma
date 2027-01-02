@@ -13,7 +13,7 @@ cargo run --manifest-path examples/agent-ui/assistant/server/Cargo.toml
 | Press **Cancel**, or say `cancel the gym` | The agent asks before what cannot be undone. The run ends with the question, and the next request brings the answer | `question` and `reply` in [`agent.rs`](server/src/agent.rs), and `askPerson` in [`assistant.ts`](src/assistant.ts) |
 | Press **Pause**, or say `pause the gym` | A question with fields: a day, and a reason that may stay open. The server writes a schema, the page makes a form of it, and a day that the server does not take is asked for once more | `until_when` and `reply` in `agent.rs` |
 | Say `what does a year cost` | A second screen that is written piece by piece while the first one stays | `year` and `parts` in `agent.rs` |
-| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `working` in [`beside.ts`](../beside.ts) |
+| Say `check the prices` | An agent that takes long, and what the page says meanwhile | `showTalk` in `assistant.ts` |
 
 Every question is made like this. Which subscription it is about is kept with it on the server, and the answer acts on
 that, and not on what a page sends:
@@ -93,7 +93,7 @@ thread has it, and the page asks the server for the rest.
 | The agent has asked for a yes | The question is there again, with its buttons | The same. The answer of one tab is the answer. The other one still shows the question: the same answer from it does nothing a second time, and another one is refused with "This question is not open any more." |
 | A form is half filled in | The form is there again, and **what was entered is lost**: until **Pause it** is pressed, it is on that page alone | The form is there, and empty. What stands in the first tab stays there |
 | A day was sent, and the agent asked once more | The form is there, with the sentence that says why, and with the day and the reason that were sent | The same, if the tab is loaded now. One that still shows the form from before is refused with "This question is not open any more.", and gets the new one with the next thing that is said there |
-| The second screen is being written | The run ends with the page that asked. What was written of the screen is taken away, the sentence stands without an answer, and the page says that the assistant did not finish: ask again | "The assistant is still working on what was asked before." What is typed meanwhile is not sent. Then all of the second screen |
+| The second screen is being written | The run ends with the page that asked. What was written of the screen is taken away, the sentence stands without an answer, and the page says that the assistant did not finish: ask again | "One moment. This page is not ready yet." What is typed meanwhile is not sent. Then all of the second screen |
 | The second screen is written | It comes back whole, after the first one: it is the thread's and not in the document | The same |
 | The agent takes long | The run ends with the page that asked, and the sentence stands without an answer | It waits, as above, and then has the answer |
 

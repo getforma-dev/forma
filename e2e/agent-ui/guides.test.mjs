@@ -619,14 +619,15 @@ test("the component of 'components.md', built up as the guide builds it: each st
   assert.match(readFileSync(join(optional, 'generated/types.ts'), 'utf8'), new RegExp(`\\n {2}${rule.split(':')[0]}: boolean;`));
   const refusal = await written(wrong).then(() => assert.fail('a text was taken as a condition'), ({ message }) => flat(message));
   assert.match(refusal, /BUILD-615/);
-  // And each comparison that the message of that code names stops the build too, as troubleshooting.md says of them.
-  // They are read from the message, so one that it names later is tried as well.
+  // The message gives the way of the guide with its lines, and no comparison: one in the view stops the build too, as
+  // troubleshooting.md says.
+  const yes = `has${setting.slice(0, 1).toUpperCase()}${setting.slice(1)}`;
+  assert(refusal.includes(`give Goal \`derive: { ${yes}: inPage(false) }\``), refusal);
+  assert(refusal.includes(`{ ${yes}: ({ ${setting} }) => !!${setting} }`), refusal);
+  assert.doesNotMatch(refusal, /compare explicitly/i);
   const row = guide('troubleshooting.md').split('\n').find(line => line.startsWith('| `BUILD-615` |'));
-  assert(row.includes('The comparisons that the message names do not help in a view of a catalog: each stops the build with `BUILD-610`.'));
-  const [, advice] = /Compare explicitly so the condition is a boolean: (.+?) Or mark the component browserOnly/.exec(refusal);
-  const compared = [...advice.matchAll(/`([^`]+)`/g)].map(([, form]) => (form === '!!x' ? `() => !!props.${setting}` : form.replace(/\w+\(\)(?= )/, `props.${setting}`)));
-  assert.deepEqual(compared, [`${wrong} > 0`, `${wrong} !== ''`, `${wrong} !== null`, `() => !!props.${setting}`]);
-  for (const condition of compared) await assert.rejects(written(condition), /BUILD-610/, condition);
+  assert(row.includes('The message has the lines to write. A comparison in the view does not help: it stops the build with `BUILD-610`.'));
+  for (const condition of [`${wrong} > 0`, `${wrong} !== ''`, `${wrong} !== null`, `() => !!props.${setting}`]) await assert.rejects(written(condition), /BUILD-610/, condition);
   // What else the message offers, the row offers too.
   assert(row.includes('Or declare the component with `browserOnly: true`'));
 });

@@ -4,12 +4,12 @@
  */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as compiler from '@getforma/compiler';
-import { build as bundle } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BASIC_CATALOG, catalogProblems, compileViews, runCatalogs } from '../src/catalogs';
+import { installA2ui } from './helpers/a2ui';
 import { build } from './helpers/named-build';
 import { watching } from './helpers/watch';
 import type { AssetManifest, BuildConfig } from '../src/types';
@@ -20,26 +20,12 @@ const temporary: string[] = [];
 const folder = (): string => { const made = realpathSync(mkdtempSync(join(tmpdir(), 'forma-catalog-views-'))); temporary.push(made); return made; };
 const remove = (paths: string[]): void => { for (const path of paths) rmSync(path, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }); };
 
-/** `@getforma/a2ui` as it is installed, made from source: its build-time entries, what a page calls, and the Basic Catalog's views. */
+/** `@getforma/a2ui` as it is installed (helpers/a2ui.ts). */
 let installed = '';
 beforeAll(async () => {
   installed = folder();
   temporary.length = 0;
-  const { name, version, type, exports } = JSON.parse(readFileSync(join(A2UI, 'package.json'), 'utf8')) as Record<string, unknown>;
-  mkdirSync(join(installed, 'dist/views'), { recursive: true });
-  writeFileSync(join(installed, 'package.json'), JSON.stringify({ name, version, type, exports }));
-  writeFileSync(join(installed, 'dist/index.js'), 'export const createCatalog = parts => parts; export const component = parts => parts; export const extendSchema = (id, rows) => rows;');
-  await bundle({ entryPoints: { build: join(A2UI, 'src/build/index.ts'), define: join(A2UI, 'src/define.ts') }, outdir: join(installed, 'dist'), bundle: true, splitting: true, format: 'esm', platform: 'node', logLevel: 'warning' });
-
-  // In the package, not in the system's folder: on Windows that can be on another drive.
-  const near = join(__dirname, '../node_modules');
-  mkdirSync(near, { recursive: true });
-  const files = readdirSync(join(A2UI, 'src/basic')).filter(file => file.endsWith('.tsx')).sort().map(file => join(A2UI, 'src/basic', file));
-  const { modules, diagnostics } = compileViews(compiler, files, near);
-  expect(diagnostics).toEqual([]);
-  for (const [view, bytes] of modules) writeFileSync(join(installed, `dist/views/${view}.ir`), bytes);
-  const server = JSON.parse(readFileSync(join(A2UI, 'src/generated/basic-server.json'), 'utf8')) as object;
-  writeFileSync(join(installed, 'dist/views.json'), JSON.stringify({ id: BASIC, server, views: Object.fromEntries([...modules.keys()].map(view => [view, `views/${view}.ir`])) }));
+  await installA2ui(installed);
 }, 60_000);
 afterAll(() => remove([installed, installedData]));
 
