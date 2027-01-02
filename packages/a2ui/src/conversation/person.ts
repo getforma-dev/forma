@@ -387,7 +387,8 @@ export interface TalkWords {
 /**
  * Shows what was said and that the agent works, and sends what a person writes, in elements of the page's own. What is
  * said is text and never HTML, and a message without a text has no line. The same words again change nothing, so a
- * screen reader says each once, and a message that grows while it comes changes its one text.
+ * screen reader says each once, and a message that grows while it comes changes its one text. What arrives together is
+ * shown together.
  *
  * The words of the person stay in the field until the agent has them, and after that too when they typed on meanwhile.
  * A field without words sends nothing. `tell` of the conversation hears what became of them.
@@ -420,7 +421,13 @@ export function showTalk({ client: { store }, say, opened, messages }: Pick<Conv
     while (said?.children[all.length]) said.children[all.length]?.remove();
   };
   draw();
-  const stop = store.subscribe(draw);
+  // Once for all that comes in one piece. A drawing looks at every line, so one for each event would take the messages times the events.
+  let isDue = false;
+  const stop = store.subscribe(() => {
+    if (isDue) return;
+    isDue = true;
+    queueMicrotask(() => { isDue = false; draw(); });
+  });
   void opened.then(() => { isOpen = true; draw(); });
   const send = async (event: Event): Promise<void> => {
     event.preventDefault();
