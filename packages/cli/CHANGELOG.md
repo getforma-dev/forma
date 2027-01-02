@@ -24,6 +24,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   group. An entry in `cssEntries`, which it named, does not help there.
 - The advice on style sheets says what an `@apply` needs in an entry with
   `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
+- For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
+  compile it to `.css` first. It named `cssEntries`, which copies a file as it is,
+  so that none of its rules worked.
 
 ## [3.2.7]
 

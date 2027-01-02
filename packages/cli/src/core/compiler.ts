@@ -111,6 +111,11 @@ export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node
 const TAKES = 'The build takes only .ts, .tsx, .js, .jsx, .json, .css and .txt.';
 /** What to write in place of a page's import of a picture: tried with the templates' servers and a browser (BB-305). */
 export const PICTURE_FIX = `${TAKES} The server gives a picture: in src/main.rs, add #[derive(Embed)] #[folder = "admin/src/pictures/"] struct Pictures; and .route("/pictures/{*filename}", get(assets::serve_asset::<Pictures>)). Write <img src="/pictures/<file>"> in the page; in a navigation group, which takes no <img>, a CSS background.`;
+/** The languages of style sheets that the build does not know, by the extension of a file. */
+export const SHEET_LANGUAGES: ReadonlyMap<string, string> = new Map([['.scss', 'Sass'], ['.sass', 'Sass'], ['.less', 'Less'], ['.styl', 'Stylus']]);
+/** What to do with a file in one of them (BB-310): an entry of cssEntries copies it as it is, and no rule of it works. */
+export const compiledSheetFix = (language: string): string =>
+  `The build knows no ${language}: compile the file to .css first, or take the .css that its package brings. In place of the import, put { input: 'src/styles/page.css', outfile: 'page.css' } in cssEntries of build.ts, and 'page' in the css list of its routes.`;
 export const CLI_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.freeze({
   [BUNDLE_FAILURE]: {
     title: 'An entry could not be compiled',
