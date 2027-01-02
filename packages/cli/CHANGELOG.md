@@ -15,8 +15,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
   name. `forma verify` has the same in an info line. Both said nothing, also
   where the app's own style sheet was gone. Where the entries are computed,
-  `CHECK-103` says that the style sheets which those pages import are not checked,
-  by `forma verify build` neither.
+  `CHECK-103` says that `forma verify build` does not check the style sheets of
+  those pages either.
 - The note of `CHECK-104` stays until a route of that page lists the style sheet.
   It ended as soon as `cssEntries` had it, and the page was still without it.
 - Where a package's own script imports its style sheet, and the page is in a
