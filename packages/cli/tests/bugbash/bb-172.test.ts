@@ -57,11 +57,11 @@ describe('BB-172: forma agents in an app without the CLI', () => {
 
   it("guard: --check's next list stays as it was", () => {
     const root = app(false, false);
-    expect(next(root, { check: true })).toEqual(['cd admin && npx --offline --no-install @getforma/cli agents']);
+    expect(next(root, { check: true })).toEqual([`npx -y @getforma/cli@${CLI} agents`]);
     next(root);
     expect(next(root, { check: true })).toEqual([]);
     // The MCP door is on (D56): the client's .mcp.json is not there yet.
-    expect(next(root, { check: true, client: 'claude' })).toEqual(['cd admin && npx --offline --no-install @getforma/cli agents --client claude', `npm --prefix admin ${INSTALL}`]);
+    expect(next(root, { check: true, client: 'claude' })).toEqual([`npx -y @getforma/cli@${CLI} agents --client claude`, `npm --prefix admin ${INSTALL}`]);
     next(root, { client: 'claude' });
     expect(next(root, { check: true, client: 'claude' })).toEqual([`npm --prefix admin ${INSTALL}`]);
   });

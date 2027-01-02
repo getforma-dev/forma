@@ -59,6 +59,8 @@ export interface Changes {
   givenTo: ReadonlyMap<Node, Node>;
   /** The object literals that are, or are spread into, the options of a build() call. */
   options: ReadonlySet<Node>;
+  /** The identifiers that stand for a name of a function, a block or a loop, which is nearer than one of the file's top (BB-326). */
+  nearer: ReadonlySet<Node>;
 }
 
 /** The scope a name is declared in; `fn` is the function it is in, and `self` the object literal that function's `this` is, when it is a method of one. */
@@ -159,6 +161,9 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     } else if (node.type === 'BlockStatement' || node.type.startsWith('For') || node.type === 'CatchClause' || node.type === 'SwitchStatement') {
       inner = { names: new Map(), parent: env, fn: env.fn, self: env.self };
       if (node.type === 'CatchClause') for (const id of namesIn(node.param)) declare(inner, id.name).add(OTHER);
+    } else if (node.type === 'StaticBlock' || node.type === 'TSModuleBlock') {
+      // A var stays in it, as in a function.
+      inner = { names: new Map(), parent: env, fn: node, self: null };
     } else if (node.type === 'VariableDeclaration') {
       let to = env;
       while (node.kind === 'var' && to.parent && to.parent.fn === env.fn) to = to.parent;
@@ -188,12 +193,14 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
       for (const child of Array.isArray(node[key]) ? node[key] : [node[key]]) if (child && typeof child.type === 'string') stack.push([child, inner]);
     }
   }
+  const nearer = new Set<Node>();
   for (const [id, from] of uses) {
     for (let env: Env | null = from; env; env = env.parent) {
       spend(1);
       const set = env.names.get(id.name);
       if (set) {
         nameOf.set(id, set);
+        if (env.parent) nearer.add(id);
         break;
       }
     }
@@ -472,5 +479,5 @@ function analyze(program: Node, isBuild: (call: Node) => boolean): Changes {
     if (ref.type !== 'ObjectExpression') options.delete(ref);
     else for (const prop of ref.properties) if (prop.type === 'SpreadElement') for (const spread of of(prop.argument)) options.add(spread);
   }
-  return { changed, givenTo, options };
+  return { changed, givenTo, options, nearer };
 }

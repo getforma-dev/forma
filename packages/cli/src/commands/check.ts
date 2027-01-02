@@ -8,7 +8,8 @@
 //   mutable getter read once, BUILD-304's rule, D44) on every file of the app
 //   that this bundle took; CHECK-102 (a mounted SSR page missing from
 //   ssrEntryPoints) and CHECK-103 (entries that are not a plain literal, so the
-//   pages were not found statically, D62b), src/core/lint.ts;
+//   pages were not found statically, D62b), src/core/lint.ts; CHECK-105 (the
+//   installed router is 3.2.0, FORMA-680), src/core/router-release.ts;
 // - types: the app's own TypeScript over its tsconfig.json, noEmit, warm in a
 //   long-lived process (src/core/types.ts); --no-types skips it;
 // - log, with --log <file|->: a captured server log's BIND, LOAD, RENDER,
@@ -18,7 +19,7 @@
 //   the log runs.
 //
 // Exit 2 only when an error-severity finding exists (D45); notes and warnings
-// (CHECK-102, a dynamic-config CHECK-103, a non-strict compiler note, a TS warning) are listed but exit 0
+// (CHECK-102, a dynamic-config CHECK-103, CHECK-105, a non-strict compiler note, a TS warning) are listed but exit 0
 // with ok:true (still done:false, next: verify full). 3 on a version mismatch (CLI-001), a Babel that
 // makes the compiler's findings false (CLI-001, BB-121) or a broken install (CLI-003).
 
@@ -48,10 +49,11 @@ import { CliRefusal } from '../core/codes.js';
 import { docPointer } from '../core/docs.js';
 import { manifestFile, readManifest } from '../core/build-report.js';
 import { logListened, parseServerLog } from '../core/bind-parse.js';
-import { callsInfo, entriesUnknown, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
+import { callsInfo, entriesUnknown, mayReplaceSheet, readBuildConfig, repeatedPages, ssrEntries, unreadInfo, type BuildConfig, type SsrEntry } from '../core/entries.js';
 import { type Bundle, loadBundle } from '../core/knowledge.js';
+import { realOrNull } from '../core/linked-packages.js';
 import { readLog, type LogText } from '../core/log-input.js';
-import { bundleEntries, esbuildWords, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, pictureFix, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
+import { bundleEntries, esbuildWords, importFix, keptImports, LINT_CATALOGUE, lintLayer, onceOnly, SERVER_FUNCTION, type PagesBundle } from '../core/lint.js';
 import {
   containedPath,
   containmentReason,
@@ -85,6 +87,7 @@ import {
   type PathContext,
   type RawDiagnostic,
 } from '../core/render.js';
+import { oldRouter } from '../core/router-release.js';
 import { ODD_REASON, oddSourceFrom } from '../core/source-guard.js';
 import { freshToolchain, runToolchain, workerToolchain, type Toolchain } from '../core/toolchain.js';
 import { outsideRoot, TS_CODE, typesCatalogue, typesLayer } from '../core/types.js';
@@ -323,6 +326,9 @@ export async function pagesBundle(
     npmDir: project.npmDir,
     root: project.root,
     entries: entries.map(({ file }) => file),
+    server: entries.flatMap(({ server }, entry) => (server ? [entry] : [])),
+    mounts: entries.flatMap(({ mount }, entry) => (mount ? [{ entry, ...mount }] : [])),
+    secondStep: config.navigationGroups.length > 0 || mayReplaceSheet(config),
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };
@@ -443,7 +449,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       typesAsked?.catch(() => {});
       const compiler = await compilerLayer(project, pathCtx, toolchain, ctx.cwd);
       // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
-      const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
+      const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check', ctx.cwd) : null;
       if (misread !== null) {
         // A session holds the Babel it loaded; the check after the next line must load the one installed then.
         toolchain.reload?.(project.npmDir);
@@ -458,9 +464,14 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
         ? { state: 'skipped' as const, info: ['types layer skipped (--no-types)'], diagnostics: [] }
         : await (typesAsked ?? typesLayer(project, (npmDir) => toolchain.typescript(npmDir)));
       // After the layers that may report the same mistake (an SSR page's CHECK-001, a TS syntax error).
+      // A mistake that stands at the import of a sheet of cssEntries does not stand at the sheet's own line too (BB-322).
+      compiler.diagnostics = compiler.diagnostics.filter((d) => d.code !== BUNDLE_FAILURE || !lint.moved?.has(realOrNull(d.file) ?? d.file));
       onceOnly(lint, compiler.diagnostics, types.diagnostics, pathCtx);
+      // CHECK-105, also where there is no build.ts: what it says is of the installed router.
+      const router = oldRouter(project, report, ctx.cwd);
+      if (router !== null) lint.diagnostics.push(router.note);
       // What esbuild itself refuses of a server-rendered page is said in the words that the lint layer has for a browser page: a path as the answer shows it.
-      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, pictureFix(d.message, d.quotes), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
+      for (const d of compiler.diagnostics) if (d.code === BUNDLE_FAILURE && d.quotes !== undefined) Object.assign(d, config && importFix(d.message, d.quotes, project, d.page, config), { message: esbuildWords(d.message, d.quotes, project, pathCtx) });
       const bundle = bundleFor(report.versions.core);
       const log = logText ? logLayer(project, config, logText, bundle && new Set(bundle.diagnostics.codes.map((r) => r.code))) : null;
       // Server codes (BIND, RENDER, ...) from a log are in the bundle's catalogue.

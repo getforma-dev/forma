@@ -25,11 +25,11 @@ const WIDGET = {
   'node_modules/widget/dist/base.css': '.b { color: red }\n',
   'node_modules/widget/dist/print.css': '.p { color: red }\n',
 };
-/** An app whose cssEntries make these sheets. */
+/** An app whose cssEntries make one sheet of these, which the route of its home page lists. */
 function app(home: string, made: string[] = [], files = {}): string {
   const root = lintApp(home, { files: { ...WIDGET, ...files } });
   const file = path.join(root, 'admin/build.ts');
-  write(file, readFileSync(file, 'utf8').replace("outputDir: 'dist',", `outputDir: 'dist',\n  cssEntries: [{ input: ${JSON.stringify(made)}, outfile: 'widget.css' }],`));
+  write(file, readFileSync(file, 'utf8').replace("outputDir: 'dist',", `outputDir: 'dist',\n  cssEntries: [{ input: ${JSON.stringify(made)}, outfile: 'widget.css' }],`).replace("js: ['home'], css: []", "js: ['home'], css: ['widget']"));
   return root;
 }
 const IMPORT = "import { widget } from 'widget';\nconsole.log(widget);\n";

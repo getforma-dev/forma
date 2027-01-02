@@ -2,7 +2,8 @@ import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CliRefusal } from '../src/core/codes.js';
-import { CREATE_APP_LINE, containedPath, findProject } from '../src/core/project.js';
+import { containedPath, createAppLine, findProject } from '../src/core/project.js';
+import { ownVersion } from '../src/core/versions.js';
 import { makeStack, makeTsOnly, tempDir, write } from './fixtures.js';
 
 function refusal(fn: () => unknown): CliRefusal {
@@ -49,14 +50,14 @@ describe('project discovery', () => {
     expect(findProject(root).mode).toBe('ts-only');
   });
 
-  it('refuses a folder with no app with CLI-003, exit 3, and the create-app line', () => {
+  it('refuses a folder with no app with CLI-003, exit 3, and the line of forma new', () => {
     const dir = tempDir();
     write(path.join(dir, 'package.json'), JSON.stringify({ name: 'not-forma', dependencies: { react: '19.0.0' } }));
     const err = refusal(() => findProject(dir));
     expect(err.code).toBe('CLI-003');
     expect(err.exit).toBe(3);
-    expect(err.next).toEqual(['npx -y @getforma/create-app@3.2.0 <name> --template minimal']);
-    expect(CREATE_APP_LINE).toBe(err.next[0]);
+    expect(err.next).toEqual([`npx -y @getforma/cli@${ownVersion()} new <name> --template minimal`]);
+    expect(createAppLine()).toBe(err.next[0]);
   });
 });
 
