@@ -160,7 +160,7 @@ silent by oversight. The page names no thread and no label: the server wrote bot
 Three lines of the build belong to this script, and the starter's `admin/build.ts` has them: the script as an entry
 of its own with `ssr: false`, `catalogs: ['@getforma/a2ui/basic']`, which brings the compiled components to the
 server, and `codeSplitting: true`. Without the last one the script is larger than a route may load, and the build
-stops with `BUILD-819`.
+stops with [`BUILD-819`](troubleshooting.md#when-you-build).
 
 That is a whole conversation. Say `Socks`, then `Map`, and the screen reads `2 to pack` and `Socks, Map`. Load the
 page again and it still does, in the first HTML.

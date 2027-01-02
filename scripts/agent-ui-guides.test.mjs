@@ -244,7 +244,7 @@ test('the sentence that the guide gives for each outcome, and whether a button s
   try {
     /** The sentence, and whether the button is there that loads the page again. */
     const reads = (outcome, words) => { element.written = []; tellPerson(element, words)(outcome); return [element.written[0] ?? '', element.written.length > 1]; };
-    const text = guide('conversation.md');
+    const text = withoutLinks(guide('conversation.md'));
     const table = text.split('## What became of it')[1].split('\n## ')[0];
     const rows = [...table.matchAll(/^\| `(\w+)`(?:, with the code `(\w+)`|, without a (network|status)|, with a status from (\d+) to (\d+))? \| .* \| (.*) \| (Yes|No) \|$/gm)];
     assert.equal(rows.length, table.match(/^\| `\w+`/gm).length, 'every row is read');
