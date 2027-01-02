@@ -478,8 +478,12 @@ stale too. One that differs from the shipped skill in another way is an `info` l
 as `process.execPath` with an argv array, no shell and no prompts; create-app
 copies the template and attempts the app's initial Git commit. The command
 has a 60-second timeout (`CLI-006`). With `--agents` it then writes the agent files, left
-for your next commit. The answer includes `dir`, `files[]`, `steps[]` and
-`next[]`. The last item in `next[]` is the command you can paste in `admin/`,
+for your next commit. The `native-router` and `dashboard` starters ask for
+`@getforma/router` 3.2.0 (`CHECK-105`), so it puts 3.2.1 in its place in
+`admin/package.json` and `admin/package-lock.json`, without npm, and leaves
+both for that commit too. Where a file is not as the starter has it, neither
+changes, and a step gives the command. The answer includes `dir`, `files[]`,
+`steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
 `npx --offline --no-install @getforma/cli verify full`. The timing note in
 `steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
 it in the background.
