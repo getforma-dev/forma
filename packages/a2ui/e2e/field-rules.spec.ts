@@ -57,6 +57,8 @@ const bags = (page: Page): Locator => page.getByRole('slider', { name: 'Bags' })
 const button = (page: Page): Locator => page.getByRole('button', { name: 'Send' });
 /** The three fields in which a person chooses. Of the other two, who only passes through has typed nothing. */
 const CHOSEN = ['way', 'terms', 'bags'];
+/** Every field as before anybody was in it, by two values of the agent's. */
+const unused = async (page: Page): Promise<void> => { await data(page, '/', FULL); await data(page, '/', EMPTY); };
 const first = (page: Page, id: string): Locator => page.locator(`[data-a2ui-id=${id}] input`).first();
 
 test('five empty fields say their rule as a hint and none is marked, until a person was in them', async ({ page }) => {
@@ -104,6 +106,9 @@ test('from one option to the next nobody has left the field, and neither has who
   await expect(page.getByRole('checkbox', { name: 'Train' })).toBeFocused();
   await page.getByRole('searchbox').fill('');
   await page.getByRole('checkbox', { name: 'Train' }).focus();
+  await page.getByRole('searchbox').click();
+  await expect(page.getByRole('searchbox')).toBeFocused();
+  await page.getByRole('checkbox', { name: 'Train' }).focus();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('checkbox', { name: 'Bus' })).toBeFocused();
   expect([await now(), await heard(page)]).toEqual([[null, '', '', 'Take the train.'], []]);
@@ -116,6 +121,49 @@ test('from one option to the next nobody has left the field, and neither has who
   await page.getByRole('checkbox', { name: 'Train' }).click();
   await page.keyboard.press('Tab');
   expect(await now()).toEqual(['true', 'Take the train.', '', '']);
+});
+
+test('a press on the legend, or on the sentence under a field, leaves it as one outside does, and the mark comes', async ({ page }) => {
+  await form(page);
+  await listen(page);
+  for (const [id, words] of [['way', 'legend'], ...CHOSEN.map(id => [id, '.a2ui-notes'])] as const) {
+    await first(page, id!).focus();
+    expect([await states(page), await heard(page)], id).toEqual([all(hint), []]);
+    await page.locator(`[data-a2ui-id=${id}] ${words}`).click();
+    await button(page).focus();
+    expect([await states(page), await heard(page)], `${id} ${words}`).toEqual([{ ...all(hint), [id!]: error(sentenceOf(id!)) }, [sentenceOf(id!)]]);
+    await unused(page);
+  }
+});
+
+test('who presses on an option and lets go beside it is in the field on what they pressed, and is judged when they go', async ({ page }) => {
+  await form(page);
+  await listen(page);
+  // On the words, and on the control itself. Of a slider the words alone: a press on the other moves it.
+  const presses = (['span', 'input'] as const).flatMap(part => [['way', 'label:last-child', part], ['terms', 'label', part]] as const);
+  for (const [id, label, part] of [...presses, ['bags', 'label', 'span']] as const) {
+    const before = await model(page);
+    await first(page, id).focus();
+    const pressed = page.locator(`[data-a2ui-id=${id}] ${label}`);
+    await pressed.locator(part).hover();
+    await page.mouse.down();
+    await button(page).hover();
+    await page.mouse.up();
+    await expect(pressed.locator('input')).toBeFocused();
+    expect([await model(page), await states(page), await heard(page)], `${id} ${part}`).toEqual([before, all(hint), []]);
+    await button(page).focus();
+    expect([await states(page), await heard(page)], `${id} ${part}`).toEqual([{ ...all(hint), [id]: error(sentenceOf(id)) }, [sentenceOf(id)]]);
+    await unused(page);
+  }
+  // Who was somewhere else did not come in by that.
+  await page.getByLabel('Name').focus();
+  await page.getByText('Bus', { exact: true }).hover();
+  await page.mouse.down();
+  await button(page).hover();
+  await page.mouse.up();
+  await expect(way(page, 'Bus')).not.toBeFocused();
+  await button(page).focus();
+  expect([await states(page), await heard(page)]).toEqual([all(hint), []]);
 });
 
 test('a choice that fails is marked at once, and so is a box whose tick is taken back. What is put right is right at once', async ({ page }) => {
@@ -156,6 +204,20 @@ test.describe('with a finger', () => {
     await page.getByText('Train', { exact: true }).tap();
     expect(await states(page)).toEqual({ ...all(hint), terms: RIGHT, way: RIGHT });
   });
+
+  test('a slider is judged when the finger lifts', async ({ page }) => {
+    await form(page);
+    await listen(page);
+    const { x, y, width, height } = (await bags(page).boundingBox())!;
+    const tap = (part: number): Promise<void> => page.touchscreen.tap(x + 8 + (width - 16) * part, y + height / 2);
+    const now = async (): Promise<unknown> => [(await model(page) as Body).bags, await stateOf(page, 'bags'), await heard(page)];
+    await tap(0.1);
+    expect(await now()).toEqual([1, error('Three bags at least.'), ['Three bags at least.']]);
+    await tap(0.8);
+    expect(await now()).toEqual([8, RIGHT, []]);
+    await tap(0.2);
+    expect(await now()).toEqual([2, error('Three bags at least.'), ['Three bags at least.']]);
+  });
 });
 
 test('a slider is judged when the hand lets go, and by each key', async ({ page, browserName }) => {
@@ -172,6 +234,17 @@ test('a slider is judged when the hand lets go, and by each key', async ({ page,
   await page.mouse.up();
   expect([await stateOf(page, 'bags'), await heard(page), (await model(page) as Body).bags]).toEqual([error('Three bags at least.'), ['Three bags at least.'], 2]);
   if (pressGivesFocus(browserName)) expect(await states(page)).toEqual({ ...all(hint), bags: error('Three bags at least.') });
+  // Nor for who was in it before they took hold of it.
+  await data(page, '/', EMPTY);
+  await bags(page).focus();
+  await move(0.5);
+  await page.mouse.down();
+  for (const part of [0.5, 0.9, 0.1]) {
+    await move(part);
+    expect([(await stateOf(page, 'bags') as unknown[])[0], await heard(page)], `again ${part}`).toEqual([false, []]);
+  }
+  await page.mouse.up();
+  expect([await stateOf(page, 'bags'), await heard(page)]).toEqual([error('Three bags at least.'), ['Three bags at least.']]);
   // By the keys that the page moves it with itself, where it has no steps.
   await draw(page, [{ ...FIELDS[4]!, id: 'root', steps: undefined } as Body], {});
   const own = (): Promise<unknown> => page.evaluate(() => globalThis.stage.find('input').getAttribute('aria-invalid'));
@@ -181,6 +254,17 @@ test('a slider is judged when the hand lets go, and by each key', async ({ page,
   expect(await own()).toBe(null);
   for (const _ of 'x'.repeat(25)) await page.keyboard.press('ArrowLeft');
   expect(await own()).toBe('true');
+});
+
+test('a press on a slider without a number, where it stands, is judged by the number that it writes', async ({ page }) => {
+  for (const [least, marked, said] of [[3, null, []], [6, 'true', ['More.']]] as const) {
+    await draw(page, [{ ...FIELDS[4]!, id: 'root', '@checks': [{ condition: { '@call': 'numeric', args: { value: at('/bags'), min: least } }, message: 'More.' }] }], {});
+    await listen(page);
+    const slider = page.getByRole('slider').last();
+    await slider.focus();
+    await slider.click();
+    expect([await model(page), await slider.getAttribute('aria-invalid'), await heard(page)], String(least)).toEqual([{ bags: 5 }, marked, said]);
+  }
 });
 
 test('a form that is filled in, sent and emptied by the agent has no mark, and a new mistake is marked again', async ({ page }) => {

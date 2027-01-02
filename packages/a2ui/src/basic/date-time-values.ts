@@ -101,7 +101,5 @@ export function isOutside(shown: string, earliest: string, latest: string, type:
  * the one on the page may hold half a date, or still the limits from before.
  */
 export function rangeSentence(shown: string, earliest: string, latest: string, type: ControlType): string {
-  const control = document.createElement('input');
-  Object.assign(control, { type, min: earliest, max: latest, value: shown });
-  return control.validationMessage;
+  return Object.assign(document.createElement('input'), { type, min: earliest, max: latest, value: shown }).validationMessage;
 }

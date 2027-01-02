@@ -29,13 +29,12 @@ export const derive: DateTimeInputDerive = {
 };
 export const on: DateTimeInputHandlers = {
   input(gesture) {
-    const { props, set } = gesture;
-    const { value } = gesture.event.target as HTMLInputElement;
+    const { event, props, set } = gesture;
     // While a person changes one part, the control holds nothing. The value before says how the next one is written.
     const form = props.value || props.form;
     follow(gesture, () => {
       set('form', form);
-      set('value', fromControl(value, props.type, form, [props.min ?? '', props.max ?? '']));
+      set('value', fromControl((event.target as HTMLInputElement).value, props.type, form, [props.min ?? '', props.max ?? '']));
     });
   },
   change: follow,

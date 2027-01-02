@@ -19,10 +19,9 @@ function partsOf({ min, max, steps = 0 }: Scale): number {
  * short decimal form is made shorter by less than anybody sees.
  */
 export function stepOf(scale: Scale): string {
-  const parts = partsOf(scale);
-  if (parts === 0) return 'any';
-  const step = (scale.max - scale.min) / parts;
-  return String(step).length < 15 ? String(step) : String(step * (1 - 1e-12));
+  const step = (scale.max - scale.min) / partsOf(scale);
+  if (!(step > 0 && step < Infinity)) return 'any';
+  return String(String(step).length < 15 ? step : step * (1 - 1e-12));
 }
 
 /**

@@ -365,6 +365,7 @@ Each of these is what a browser does by itself. None is worked around, and each 
 | In | What a person has | Why |
 |---|---|---|
 | WebKit on macOS | A button, a box, a radio button or a slider that is pressed with the mouse has no focus, and the Tab key goes to fields only. With "Press Tab to highlight each item" it goes to every control, and so does Option with Tab, which is what the tests press | A setting of the system |
+| WebKit | A slider that a finger moved sends `input` and no `change`, and has no focus. So the Slider of the Basic Catalog is judged when the finger lifts. An own component that waits for the `change` hears nothing. Seen in Playwright's build, and not tried on a telephone | Its own slider |
 | WebKit | From the last radio button of a group the arrow key does not go on to the first | Its own way with a group |
 | WebKit | After two digits a date stays in its part: the right arrow goes on. An empty date shows today's date in grey. The sentence about a limit names the day as the attribute has it: "Value must be less than or equal to 2025-12-31" | Its own control and its own sentences |
 | WebKit | What a component draws outside the box of its surface, such as the ring of the focus, is cut at the edge of the box. With `basic.css` the box has 16 pixels of room, and nothing is cut | No `overflow-clip-margin` |
