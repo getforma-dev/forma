@@ -342,6 +342,11 @@ fn a_hostile_string_is_written_as_text() {
             } in &found
             {
                 let nothing = json!({});
+                // A field says what its rule says while it is empty.
+                let mut plainest = plainest.clone();
+                if pointer.starts_with("/@checks") && plainest.get("value").is_some() {
+                    plainest["value"] = json!({ "@path": "/nothing" });
+                }
                 if *literal {
                     try_place(
                         &stage,
@@ -422,6 +427,11 @@ fn a_hostile_string_is_written_as_text() {
         "ChoicePicker/options/0/value",
         "Tabs/tabs/0/title",
         "Button/@checks/0/message",
+        "TextField/@checks/0/message",
+        "CheckBox/@checks/0/message",
+        "ChoicePicker/@checks/0/message",
+        "Slider/@checks/0/message",
+        "DateTimeInput/@checks/0/message",
         "Text/@accessibility/label",
         "Card/@accessibility/description",
         "Trend/@accessibility/label",
@@ -435,8 +445,6 @@ fn a_hostile_string_is_written_as_text() {
             tried.seen
         );
     }
-    // The sentence of a rule that is more than `required` is the page's to write under a field.
-    assert!(!tried.seen.contains("CheckBox/@checks/0/message"));
 }
 
 #[test]
