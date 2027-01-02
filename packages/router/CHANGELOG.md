@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+## [3.2.1]
+
+[Published package](https://www.npmjs.com/package/@getforma/router/v/3.2.1) ·
+[Source and release record](https://github.com/getforma-dev/forma/releases/tag/router-v3.2.1)
+
 - A page no longer goes blank when its reader comes back to the tab a second
   time, and a link to an address outside the routes works at every click
   (FORMA-658). The guard against reload loops allows one automatic reload for
@@ -33,6 +38,8 @@
   `location.hash`, is left to the browser, and nothing is loaded. Before, it
   was counted as a reload and could write "Recovery stopped" into the status
   region.
+- This standalone patch works with the 3.2.0 framework. Follow the
+  [installation steps](README.md#install) to update an affected app.
 
 ## [3.2.0] - 2026-10-27
 

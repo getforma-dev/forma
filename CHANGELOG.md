@@ -4,7 +4,8 @@ This changelog covers the coordinated framework packages. For `@getforma/cli`
 3.2.1 through 3.2.7, see the [CLI and MCP release notes](packages/cli/CHANGELOG.md).
 
 For the independent SSR compiler patch, see the
-[compiler 3.2.1 release notes](packages/compiler/CHANGELOG.md#321).
+[compiler 3.2.1 release notes](packages/compiler/CHANGELOG.md#321). For the
+router patch, see the [router 3.2.1 release notes](packages/router/CHANGELOG.md#321).
 
 ## [3.2.0] - 2026-10-27
 
