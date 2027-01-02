@@ -74,6 +74,7 @@ const INPUTS = [
   ['The log of a surface on the page, in messages. After that the page asks for a whole paint', 'packages/a2ui/src/bridge/index.ts', 'MAX_MESSAGES', '', 'packages/a2ui/tests/bridge/activities.test.ts', 'names a surface with up to 200 messages in its activity, and after that asks for a new start'],
   ['The same log, in JSON values', 'packages/a2ui/src/bridge/index.ts', 'MAX_VALUES', '', 'packages/a2ui/tests/bridge/activities.test.ts', 'names a surface with up to 50,000 values in its activity, so that a change of as many still fits'],
   ['The log of a surface on the server, in messages with changes', 'crates/forma-a2ui/src/agui.rs', 'MAX_CHANGES', '', 'crates/forma-a2ui/tests/agui.rs', 'the_log_of_a_surface_stays_under_its_bound_after_10_000_changes'],
+  ['The same log, as the one event that gives it to a page that is loaded again', 'crates/forma-a2ui/src/agui.rs', 'MAX_KEPT', 'B', 'crates/forma-a2ui/tests/agui.rs', 'a_change_goes_out_only_while_the_thread_can_keep_the_activity_with_it'],
   ['A thread: messages that the server keeps', 'crates/forma-ag-ui/src/store.rs', 'KEPT_MESSAGES', '', 'crates/forma-ag-ui/tests/thread_store.rs', 'a_thread_keeps_a_bounded_history'],
   ['A thread: what these messages take', 'crates/forma-ag-ui/src/store.rs', 'KEPT_BYTES', 'B', 'crates/forma-ag-ui/tests/thread_store.rs', 'a_thread_keeps_a_bounded_history'],
   ['A request', 'crates/forma-ag-ui/src/limits.rs', 'body_bytes', 'B', 'crates/forma-ag-ui/tests/limits.rs', 'a_body_one_byte_over_the_cap_gets_413_and_no_stream'],

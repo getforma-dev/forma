@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D89, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D92, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -1596,9 +1596,9 @@ impl SurfaceUpdate {
 
 **To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application keeps its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
 
-`PageSurfaces` in memory also holds the page in a `Validator`, and how many JSON values each activity may still gather ([BRIDGE.md](BRIDGE.md) 2.4). As JSON it holds only what the surfaces offer, and the number of messages since each full paint. `of` makes the page again from the activities of the thread, and counts the values in them. So after a replay the server knows what the page was given, and a change that such a page refuses does not go out. A server that keeps the JSON somewhere else sends changes it cannot check, until its next full paint, and counts from the 50,000 values that a page has at most when it asks for changes.
+`PageSurfaces` in memory also holds the page in a `Validator`, and how many JSON values and bytes each activity may still gather ([BRIDGE.md](BRIDGE.md) 2.4). As JSON it holds only what the surfaces offer, and the number of messages since each full paint. `of` makes the page again from the activities of the thread, and counts the values in them. So after a replay the server knows what the page was given, and a change that such a page refuses does not go out. A server that keeps the JSON somewhere else sends changes it cannot check, until its next full paint, and counts from the 50,000 values that a page has at most when it asks for changes.
 
-**What a surface's activity gathers after a paint has two bounds: 256 messages, and the 50,000 values that a page has room for.** `show` then paints in full, which starts the activity anew. That bounds what a thread keeps of a surface, what a replay sends of it, and what every client holds. A surface whose full paint does not fit into one event is refused before anything is recorded.
+**What a surface's activity gathers after a paint has three bounds: 256 messages, the 50,000 values that a page has room for, and the bytes that a thread keeps of one activity, 1,047,552 with its paint.** `show` then paints in full, which starts the activity anew. That bounds what a thread keeps of a surface, what a replay sends of it, and what every client holds. A surface whose full paint does not fit into one event is refused before anything is recorded.
 
 With the feature `agent`, in `forma_a2ui::agent`:
 
@@ -2727,7 +2727,7 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **The names count only where the state is the server's**, for a page that names the thread's last run. On a thread that has had no run yet they are read anywhere, and there is no surface for them | There the page says exactly which run it has. Where the page holds the state, an equal state is the only sign, and two tabs can have an equal state and other logs. Such a page is painted as before | To read them there too, for an agent that builds the old surface by hand |
 | **An error of the engine that names its surface puts only that one in doubt** | One message that the page refuses would else cost the full paint of all the others. An error that names none, a cut, a failure and a patch that does not apply still put all of them in doubt | |
 | **A thread keeps that the page of its last run was brought nothing** (`forma.conversation.behind`) | A tab that missed a run presses, the screen is too large, and the agent goes on. The run comes to its end, so the page names it, and it has the surfaces of before the run that it missed. One surface was wrong then before this, and all of them would be now | To end such a run with an error: the person would be told that the assistant could not answer, and not that the list is too large |
-| **What was typed into a surface beside the one that was used is sent back once** | The thread has to have the picture of the page. When every other surface went whole, it got what was typed with that. Without it a person changes a name in the form, takes a place in the list and loads the page again, and reads the old name | To write it into the log of the thread without an event: then page and thread would hold different messages. To do it for the surface that was used too: what a person ticks there while the agent answers would be taken back |
+| **What was typed into a surface beside the one that was used is sent back once** | The thread has to have the picture of the page. When every other surface went whole, it got what was typed with that. Without it a person changes a name in the form, takes a place in the list and loads the page again, and reads the old name | To write it into the log of the thread without an event: then page and thread would hold different messages. To do it for the surface that was used too: what a person ticks there while the agent answers would be taken back. D92 does that one without an event |
 | **A page that lacks the last run is told of each removal that the thread still has**, the last 32 | A tab that missed a removal, in a run that said no words, kept the surface for as long as nobody spoke, once another page had said that it has everything | To tell only a page that names such a surface: an older page names one, and one in doubt none |
 | **A surface belongs to the activity that painted it**, also for a paint that only says its activity again (FORMA-678) | The bridge kept what stood there, and so the data of another activity under the components of this one | |
 
@@ -2785,6 +2785,39 @@ Only a page that still has the answer sends it again. A person who says yes and 
 
 - The sentence stands in the line that is no live region, so nothing is read out when the page takes over, and `aria-describedby` names it already.
 - Cost if wrong: where a check that only the page can work out comes first and fails too, its sentence takes the place of the one that was there, as on a Button ([SSR.md](SSR.md) section 3). And an empty field with a pattern now needs the file that reads one before the page takes over, as such a Button does: `hydrateWhenReady` waits for it, and `hydrateSurfaces` alone draws the surface again ([SSR.md](SSR.md) section 4.2).
+
+### 9.24 What one side takes from the other (FORMA-689, FORMA-690, FORMA-691)
+
+**D90. Whether an answer is a yes is one function, `Answer::is_yes`, and the record goes by it.** The standard has `resolved` say that a question was answered. Our pages send it for a yes alone, and another client may send its no so, with `{"approved": false}`. Two guides and two examples acted on any `resolved`, and an application copies them.
+
+| Question | Decided |
+|---|---|
+| What is a yes? | `resolved` with a payload whose `approved` is `true`, or without a payload to a question without a schema |
+| And without a payload to a question with a schema? | No yes. The page could not show what was asked for, and the person agreed to the message alone. The audit log called it `unjudged` before this, and an agent by hand did not act on it |
+| A question with fields, and no `approved` among them? | `false`, because the crate does not know what the fields mean. What was entered is the yes: the agent reads it, and takes `cancelled`, and an `approved` that is anything but `true`, for a no first. So `"approved": "no"` is a no to a form as it is to a yes-or-no question |
+| Why no second function for the no? | Nobody needs more than the line that looks for an `approved` that is not `true`, and two functions that are not each other's opposite are easily taken for that |
+
+- Cost if wrong: an application whose approval has a schema that the forms cannot draw never gets a yes from our page, which offers "Approve" there. It leaves the schema out, or reads the status itself.
+
+**D91. Over AG-UI a page that names no catalog is taken to have the server's default one, and no other.** [BRIDGE.md](BRIDGE.md) 3.3 said so, and the server drew with all of its catalogs. The official renderers refused what they did not have, and the person saw nothing.
+
+| Question | Decided |
+|---|---|
+| Which is the default? | The first that the server was given: `Setup::catalogs`, or `ServedCatalogs::new` |
+| Why in `PageRequest::read`, and not in `ServedCatalogs::agree`? | Upstream's suite has a case for the second: without capabilities every catalog of the agent is active (`test_absent_capabilities_activate_every_catalog`). That is the negotiation of an SDK, before a transport says anything. What a request of AG-UI without a word means is for the binding to say, and this is the binding |
+| What does a screen do that needs another one? | What it does on any page that lacks it: nothing of it is sent, the run fails with `REPLY_FAILED`, and the log names the catalog. `showing.catalogs` says which are there, so a screen can draw without it |
+
+- Cost if wrong: a page by hand that has both catalogs and never said so is not sent the second one any more. Our own page names its catalogs in every request.
+
+**D92. What a person typed into the surface that they used is noted in the thread, and no event says so.** D86 left it out, because an event would take back what the person enters while the agent answers. So with a name typed, changed and sent, a page that was loaded again showed the name from before the change.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **The thread's log gets the messages before the agent runs** (`PageSurfaces::note_typed`) | The server's picture of the page is then the page, and everything after it is as it was | To add only what the screen leaves, after it was drawn: fewer messages in the thread, and two kinds of updates in `show` |
+| **The log of the page lacks them** | No page knows of it, and none has to | To keep what was typed beside the log: whoever sends the thread to a new page would have to put the two together, in the right order |
+| **Only of a surface that the screen makes** | A page that missed a run and is sent its thread keeps what was typed since where the log is the same. Where it is not, the screen is painted with what the page returned. Nobody paints a surface that a model wrote | For those too: a form of a model would come back filled in, and a second tab would lose what was typed since its last request |
+
+- Cost if wrong: a tab that missed a run, and whose own next run fails before it shows the screen, has in its fields what it sent last, and not what was typed since.
 
 ## 10. Seams for tickets that own no module above
 

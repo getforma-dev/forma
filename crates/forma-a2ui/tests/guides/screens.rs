@@ -548,24 +548,29 @@ async fn a_press_sends_each_surface_what_changed_of_it_and_nothing_of_one_that_d
     fill(&mut tab, "Ada", "ada@example.org", 2);
     let events = tab.run(tab.pressing("details", "save")).await.unwrap();
     assert_eq!(tab.last_words(), "Thank you, Ada. Now take a place in a class.");
-    // What Ada typed is on her page already, and nothing changed in the list.
+    // What Ada typed is on her page already, and nothing changed in the list. The thread has it from here on.
     assert_eq!(sent(&events), [Value::Null; 0]);
     let [form, list] = whole(server.state("desk").await);
 
     let left = tab.surface("classes").data()["classes"][41]["left"].as_u64().unwrap();
     let events = tab.run(taking(&tab, 41)).await.unwrap();
     assert_eq!(tab.last_words(), "2 of the places in Pottery on Mondays are yours.");
-    // Of the hundred rows one number goes over the line. Of the form it is what she typed, which the thread did not
-    // have yet: a page that gets the form from there has to show it.
+    // Of the hundred rows one number goes over the line, and of the form nothing.
     let row = json!({ "surfaceId": "classes", "path": "/classes/41/left", "value": left - 2 });
     let change = json!({ "version": "1.0", "updateDataModel": row });
+    assert_eq!(sent(&events), std::slice::from_ref(&change));
+    assert_eq!(tab.surface("classes").data()["classes"][41]["left"], left - 2);
+
+    // What she types now stands beside the next press. The thread does not have it yet, and a page that gets the form
+    // from there has to show it.
+    tab.write("details", "/mail", "ada@example.net");
+    let events = tab.run(taking(&tab, 41)).await.unwrap();
     let (typed, listed): (Vec<Value>, Vec<Value>) =
         sent(&events).into_iter().partition(|message| message["updateDataModel"]["surfaceId"] == "details");
-    assert_eq!(listed, std::slice::from_ref(&change));
+    assert_eq!(listed.len(), 1);
     let values: Vec<&Value> = typed.iter().map(|message| &message["updateDataModel"]["value"]).collect();
-    assert_eq!(json!(values), json!(["ada@example.org", "Ada", 2]));
+    assert_eq!(json!(values), json!(["ada@example.net"]));
     let typed: usize = typed.iter().map(|message| message.to_string().len()).sum();
-    assert_eq!(tab.surface("classes").data()["classes"][41]["left"], left - 2);
     // Once, and never again.
     let again = tab.run(taking(&tab, 41)).await.unwrap();
     assert_eq!(sent(&again).len(), 1, "{again:?}");

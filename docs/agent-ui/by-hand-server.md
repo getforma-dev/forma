@@ -156,8 +156,11 @@ delete is what the server kept with the question, and only the yes is the page's
 `input.answers()` has each question as you kept it, with the entry that answers it, and has it once. When a page sends
 the same answers again, because it did not hear of the run that took them, they are in `input.repeated_answers()`.
 That run may have done the work, a part of it, or nothing. So record what you did under the id of the question, and do
-only what is missing. An answer of another client than ours may say its yes as `{"approved": true}`, and `approved` of
-[the module](../../crates/forma-ag-ui/tests/by_hand/main.rs) takes both.
+only what is missing.
+
+Whether it is a yes, `answer.is_yes()` says, and the record below goes by the same. The status does not say it: another
+client than ours may send `resolved` with `{"approved": true}` for its yes, and with `{"approved": false}` for its no.
+`approved` of [the module](../../crates/forma-ag-ui/tests/by_hand/main.rs) gives the report for a yes alone.
 
 ## The record, and where it goes
 
@@ -504,7 +507,9 @@ agent that you pass on: it also lets through what a newer peer adds. To undo a r
 `check_message` judges one message by itself, without the page.
 
 `ServedCatalogs` has the catalogs that the server draws with, and `agree` chooses those for a page from what the page
-says that it can draw. A page that was built with an older version of a catalog names that version.
+says that it can draw. Without a word of the page it gives all of them. `PageRequest::read` of
+[a handler](#a-surface-in-the-runs-of-forma-ag-ui) gives the first one alone then, because nobody knows whether such a
+page has another. A page that was built with an older version of a catalog names that version.
 `ServedCatalogs::new(vec![new]).older(old, until)` serves it to such a page until that `SystemTime`, and to no other
 page. A conversation has no such call yet: there
 [a page of an older version is loaded again](components.md#an-older-page-and-a-newer-server).

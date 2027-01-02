@@ -26,7 +26,7 @@ What you have to do yourself on such a page:
 | A press | Goes into the next request as `forwardedProps.a2uiAction.userAction`, as the renderer gives it |
 | What a person typed | A2UI leaves open where the returned data travels. Your server reads it at `forwardedProps.forma.a2ui`, as `{ version: 1, a2uiRendererDataModel }`. Without it a press is taken and what stands in the fields is not: the quickstart then counts with the old sum |
 | Which catalogs the page has | In the same object as `a2uiRendererCapabilities`, or in the entry of `context` that CopilotKit's client sends. See [the second catalog](#what-is-ours-in-a-renderer-that-does-not-know-it) |
-| A question | Arrives as an interrupt of AG-UI, and the page draws it. A no is `status: "cancelled"`. A client may also say it as `resolved` with `{ "approved": false }`, so let your agent read the payload before it does what cannot be undone: `is_yes` of [the assistant](../../examples/agent-ui/assistant/server/src/agent.rs) does |
+| A question | Arrives as an interrupt of AG-UI, and the page draws it. A no is `status: "cancelled"`. A client may also say it as `resolved` with `{ "approved": false }`, so ask [`answer.is_yes()`](questions.md#the-smallest-that-works-a-yes-or-a-no) before you do what cannot be undone, and not whether the question was answered |
 | Every run | Paints each surface in full, because changes alone go only to a page that asks for them. What was typed and not sent is lost then |
 
 The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/agent.ts), which you can start from.
@@ -60,12 +60,13 @@ The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/
 | Our mark that a paint only restates a surface | Nothing changes |
 | A screen that is written piece by piece | Each piece is there when it comes |
 | The first HTML | The page shows it, and the renderer draws the same screen in its place, once. It cannot take over the elements that are there, so they are made anew, and what was typed before is lost |
-| The second catalog, [Forma Data](tables.md), on a page that says which catalogs it has | It is not sent. The `screen` of the board example draws with nothing else, so the run fails with [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error), and your log says which catalog the page lacks |
-| The same, on a page that says nothing | **A fault of our server, FORMA-691.** Such a page should get the Basic Catalog and nothing else. Today it is sent Forma Data too, the renderer refuses the surface, and the person sees nothing. Until that is repaired, let the page say what it has |
+| The second catalog, [Forma Data](tables.md), on a page that does not name it | It is not sent. The `screen` of the board example draws with nothing else, so the run fails with [`REPLY_FAILED`](troubleshooting.md#a-run-that-ends-with-an-error), and your log says which catalog is missing |
+| The same, on a page that names no catalog at all | The same. Such a page is taken to have the default catalog of your server and no other: the first one in `catalogs` of your `Setup`. With the examples that is the Basic Catalog |
 
 To serve both kinds of page, look at the catalogs that `screen` is given, `showing.catalogs`. They are those that this
-page has too. Where `forma_a2ui::dataset::CATALOG_ID` is not among them, draw the same with the Basic Catalog. We tried
-that once by hand, with such a branch in the board, and the renderer for Lit and CopilotKit's drew it. No test holds it.
+page has too, and for a page that names none the first one alone. Where `forma_a2ui::dataset::CATALOG_ID` is not among
+them, draw the same with the Basic Catalog. We tried that once by hand, with such a branch in the board, and the
+renderer for Lit and CopilotKit's drew it. No test holds it.
 
 ## Try it again
 

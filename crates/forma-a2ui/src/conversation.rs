@@ -573,7 +573,8 @@ impl<C: Conversation> Turn<'_, C> {
 
     /// The answers to what the agent asked, in the order in which it asked: those that the thread waited for, and
     /// those of an earlier run that the page sends again, because it did not hear of that run. Each comes with the
-    /// question as this server kept it. Take what to do from there, and only the decision from the entry.
+    /// question as this server kept it. Take what to do from there, and only the decision from the entry: an answer is
+    /// not yet a yes, and [`is_yes`](Answer::is_yes) says whether it is one.
     ///
     /// **An answer is taken when its run begins**, also when that run fails before it showed anything: the thread
     /// asks the question no more, and the server cannot know what the run had done by then. So an answer that is to
@@ -1047,7 +1048,11 @@ impl<C: Conversation> Turn<'_, C> {
                 if matches!(&error, Failed::Surface(problems) if problems.iter().any(lacks)) {
                     // The catalogs of a run are those that both sides have, so the words say which these are.
                     let both: Vec<&str> = self.page.catalogs.iter().map(|it| it.id()).collect();
-                    let detail = format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script");
+                    let detail = if self.page.names_catalogs() {
+                        format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script")
+                    } else {
+                        format!("{error}. This page names no catalogs, or not in a version that this server reads, so it is taken to have the server's first one alone, {both:?}. Let the page name what it has")
+                    };
                     say("REPLY_FAILED", &detail);
                 } else {
                     say("REPLY_FAILED", &error);
@@ -1185,8 +1190,9 @@ const REPLY_FAILED: &str = "The assistant could not answer.";
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
 pub struct Setup<'a> {
     /// The documents of the catalogs that the server draws with, as JSON. The first is the catalog of each surface,
-    /// whose components need no `@catalogId`. Of two versions of one catalog name the newest first. A page may name its
-    /// own in any order.
+    /// whose components need no `@catalogId`. It is also the only one that a page which names no catalogs is taken to
+    /// have, so put the Basic Catalog first where renderers of others are served. Of two versions of one catalog name the
+    /// newest first. A page may name its own in any order.
     pub catalogs: &'a [&'a str],
     /// The text of the build's `manifest.json`, which lists the compiled views of each catalog.
     pub manifest: &'a str,
@@ -1569,7 +1575,7 @@ impl<C: Conversation> Conversations<C> {
             });
         })?;
         // What this person's thread has kept: also what `serve` recorded when it wrote the document.
-        let surfaces = PageSurfaces::of(input);
+        let mut surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
         let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
         let is_behind = !input.page_shows(&Value::Null) || input.kept(BEHIND).is_some();
@@ -1602,9 +1608,14 @@ impl<C: Conversation> Conversations<C> {
             request
         };
         let app = Arc::clone(&self.app);
-        let respond = request.respond_as(move |owner, input, run| async move {
+        let respond = request.respond_as(move |owner, input, mut run| async move {
             let entered = page.data.clone().map(|data| data.surfaces);
             let screen = screen_of(input.kept(SCREEN));
+            // Of a surface that the screen makes. A tab that missed a run keeps what was typed into any other, such as
+            // one that a model wrote, only while the thread says the same of it as before (BRIDGE.md, 2.3).
+            if page.names_first(&screen) {
+                surfaces.note_typed(&mut page, &mut run);
+            }
             let thread = name_of(input.kept(NAME), input.thread_id());
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();

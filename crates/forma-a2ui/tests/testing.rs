@@ -88,12 +88,19 @@ async fn what_a_person_types_and_presses_reaches_the_handler_and_the_surface_fol
     page.run(page.saying("clear the list"))
         .await
         .expect("a run");
-    let no = page.answering(&ResumeEntryStatus::Cancelled, None);
-    page.run(no).await.expect("a run");
-    assert_eq!(items(&page).len(), 3);
-    page.run(page.saying("clear the list"))
-        .await
-        .expect("a run");
+    // The no of a page of ours, and the no of another client.
+    let other = json!({ "approved": false });
+    for (status, payload) in [
+        (ResumeEntryStatus::Cancelled, None),
+        (ResumeEntryStatus::Resolved, Some(&other)),
+    ] {
+        let no = page.answering(&status, payload);
+        page.run(no).await.expect("a run");
+        assert_eq!(items(&page).len(), 3, "{status:?}");
+        page.run(page.saying("clear the list"))
+            .await
+            .expect("a run");
+    }
     let yes = page.answering(&ResumeEntryStatus::Resolved, None);
     page.run(yes).await.expect("a run");
     assert_eq!(items(&page), [""; 0]);

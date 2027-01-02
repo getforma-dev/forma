@@ -8,7 +8,8 @@ use axum::response::IntoResponse;
 use forma_a2ui::conversation::{Failed, Turn};
 use forma_a2ui::typed::{path, Event};
 use forma_a2ui::{Catalog, Problem, Surface};
-use forma_ag_ui::types::{Interrupt, ResumeEntryStatus};
+use forma_ag_ui::types::Interrupt;
+use forma_ag_ui::Answer;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
 
@@ -99,7 +100,7 @@ pub(crate) async fn reply(
     // An answer that comes again, as from an older tab, has been acted on or was lost with its run. The state is
     // the server's, so nothing is done for it twice: the page is shown the list, and the person asks again.
     let mut answers = turn.input.answers().iter();
-    if answers.any(|answer| answer.entry.status == ResumeEntryStatus::Resolved) {
+    if answers.any(Answer::is_yes) {
         turn.state.items.clear();
     }
     // What a person adds with the button, or says in words.

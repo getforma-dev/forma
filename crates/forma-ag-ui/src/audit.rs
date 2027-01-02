@@ -328,8 +328,8 @@ pub struct OpenCall {
 #[serde(rename_all = "camelCase")]
 #[non_exhaustive]
 pub enum AnswerOutcome {
-    /// A yes and nothing else: resolved without a payload where the question asks for
-    /// none, or with `{"approved": true}`.
+    /// A yes and nothing else: [`Answer::is_yes`], without a payload or with
+    /// `{"approved": true}`.
     Approved,
     /// A yes with more in it: `approved` is `true`, and the person filled in or changed
     /// something beside it.
@@ -750,24 +750,22 @@ pub fn recorded_id(id: &str) -> Cow<'_, str> {
 /// What the server takes this answer for. What is in it is not checked against the
 /// schema of the question.
 fn judged(answer: &Answer, is_late: bool) -> AnswerOutcome {
+    let payload = answer.entry.payload.as_ref();
+    if answer.is_yes() {
+        let members = payload.and_then(Value::as_object).map_or(0, Map::len);
+        return match members {
+            0 | 1 => AnswerOutcome::Approved,
+            _ => AnswerOutcome::Changed,
+        };
+    }
     if answer.entry.status != ResumeEntryStatus::Resolved {
         return match is_late {
             true => AnswerOutcome::Expired,
             false => AnswerOutcome::Declined,
         };
     }
-    let Some(payload) = &answer.entry.payload else {
-        return match answer.interrupt.response_schema {
-            None => AnswerOutcome::Approved,
-            Some(_) => AnswerOutcome::Unjudged,
-        };
-    };
-    match payload.get("approved") {
+    match payload.and_then(|it| it.get("approved")) {
         Some(Value::Bool(false)) => AnswerOutcome::Declined,
-        Some(Value::Bool(true)) if payload.as_object().is_some_and(|it| it.len() == 1) => {
-            AnswerOutcome::Approved
-        }
-        Some(Value::Bool(true)) => AnswerOutcome::Changed,
         _ => AnswerOutcome::Unjudged,
     }
 }
@@ -1124,7 +1122,10 @@ impl TrustedInput {
     /// # use forma_ag_ui::{Answer, TrustedInput};
     /// # async fn refund(input: &TrustedInput, answer: &Answer) -> std::io::Result<()> {
     /// # async fn pay_back(_: &Answer) -> std::io::Result<()> { Ok(()) }
-    /// input.tool("issue_refund").under(answer).run(pay_back(answer)).await
+    /// if answer.is_yes() {
+    ///     input.tool("issue_refund").under(answer).run(pay_back(answer)).await?;
+    /// }
+    /// # Ok(())
     /// # }
     /// ```
     #[must_use = "nothing runs and nothing is on record before `run`"]
@@ -1183,7 +1184,7 @@ impl<'a> ToolUse<'a> {
         self
     }
 
-    /// The answer that allows it. Look first whether it does: this only writes it down.
+    /// The answer that allows it. Look first whether it does, with [`Answer::is_yes`]: this only writes it down.
     pub fn under(mut self, answer: &'a Answer) -> Self {
         self.answer = Some(answer);
         self

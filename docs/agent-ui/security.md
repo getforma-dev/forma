@@ -66,7 +66,7 @@ test that proves it.
 | Reach the thread of somebody else | The id of a thread holds a digest over its owner, which the server works out again from the sign-in of whoever asks. Another person's id is refused with `THREAD_NOT_YOURS` |
 | Ask from another site | The agent's route takes a `POST` of JSON from your own origin. A request from elsewhere is refused with `CROSS_SITE` before its body is read, and no answer has a header that lets another site read it |
 | Press what was not offered | The server takes a press only for a name that it offered on that surface of that thread, with a context of the offered shape. Anything else is `PRESS_REFUSED` |
-| Say that a person agreed | Nothing in an answer of an agent can mark a question as answered or a tool as allowed. An answer counts once, for the question that it was given to, and the server does what it kept with that question |
+| Say that a person agreed | Nothing in an answer of an agent can mark a question as answered or a tool as allowed. An answer counts once, for the question that it was given to, and the server does what it kept with that question. Ask `answer.is_yes()` whether the person agreed, and not the status: a page that is not ours may send its no as an answer too |
 | Put words into the mouth of the system | The history comes from your store. Of the messages of a request only what the person said now is taken, and what a person typed never becomes an instruction to a model |
 | Show a key or a path in an error | A page gets a code and a fixed sentence. The words of an error go to `failed`, and so to your log |
 | Make your server fetch an address | No crate fetches what a request or a model names: none of them has an HTTP client |

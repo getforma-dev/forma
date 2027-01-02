@@ -35,8 +35,7 @@ use forma_a2ui::agui::{allow_surfaces, Asks, PageRequest, PageSurfaces};
 use forma_a2ui::typed::{path, Event};
 use forma_a2ui::{Catalog, Problem, ServedCatalogs, Surface};
 use forma_ag_ui::types::{
-    Interrupt, Message, ResumeEntryStatus, Tool, ToolMessage, ToolMessageContent,
-    UserMessageContent,
+    Interrupt, Message, Tool, ToolMessage, ToolMessageContent, UserMessageContent,
 };
 use forma_ag_ui::{
     reads_as, result_reads_as, DefaultTrustPolicy, MemoryThreadStore, Owner, Rejection, Run,
@@ -173,7 +172,7 @@ async fn reply(
     let mut cleared = None;
     for answer in input.answers().iter().chain(input.repeated_answers()) {
         let id = json!(answer.interrupt.id);
-        settled.push(if answer.entry.status != ResumeEntryStatus::Resolved {
+        settled.push(if !answer.is_yes() {
             "The list stays."
         } else if input.kept("cleared") == Some(&id) {
             "The list was cleared before."

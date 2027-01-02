@@ -80,9 +80,10 @@ Both paths must end in the state a fresh renderer would reach. So the bridge fir
 - The first event of an activity in a run is a delta only for a page that named the surface in `forwardedProps.forma.surface` of this request (4.1). Every other client gets a full snapshot on every run. After either, more deltas may follow in the same run: whoever reads it has the content they add to.
 - A delta for an unknown activity, or a patch that does not apply, is skipped with a warning (S, `agui/docs/spec/1.0/events/activity.mdx:62-64` and `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:60-68`) and puts the surface in doubt (F).
 - The content is a log and grows with each delta. Once it holds more than 200 messages or 50,000 JSON values, the page does not name its surfaces, and the full paint that follows starts a new log (F).
-- A server does not wait for that, also within one run. In place of the next change it sends a full paint in two cases (F):
+- A server does not wait for that, also within one run. In place of the next change it sends a full paint in three cases (F):
   - The surface has had 256 messages with changes since its last full paint. So what a thread keeps of a surface has a bound.
   - The changes would hold more than 50,000 values. A page refuses a delta after which the content holds more than 100,000, and the run ends there. It asks for changes with at most 50,000, so the other 50,000 are for the changes of one run. Of a paint, what is over 50,000 counts too, because the page may get changes after it in the same run. A surface with more values than that is therefore painted in full in each run.
+  - The log with the changes would be longer than 1,047,552 bytes as one event. A page that is loaded again gets it as one, so a thread does not keep a longer one, and that page would be without the surface. The page that is open can go on with it, so a surface that is written while its run is open is painted in full for this once, at its end.
 - **Both sides count alike** (F): each object, list, text, number, yes or no and `null` is one value, and a text is one more for every 16 characters (UTF-16 code units). A server that finds the activity in its thread at the start of a run counts from what is there.
 - The messages of one event are applied in order, and no state between two of them is ever drawn (F). If one is refused, the others stand and the surface is in doubt (2.7).
 - **A surface that is written while its run is open** (F), such as one that a model draws ([ARCHITECTURE.md](ARCHITECTURE.md) D47), travels by these same rules. Its first event in a run is a full paint of what there is of it, unless the page asked for the changes of that surface. Each time more of it is written, the new messages follow as one change. Messages that create the surface go out as a full paint, because a change cannot create a surface that a page may still have (2.3). A surface that the writer takes back is removed as every surface is (section 5).
@@ -206,7 +207,7 @@ AG-UI's request has no metadata field and strips members it does not know (`agui
 **Capabilities** count for the request that carries them (F; A2UI asks each binding to say, `a2ui/docs/a2ui_protocol.md:1663`).
 
 - `supportedCatalogIds` lists the page's catalogs, preferred first. The server draws with the first one it has. If it has none, or cannot read the capabilities, it refuses the request before the stream opens, with HTTP 422 and the code `A2UI_CATALOG_MISMATCH`.
-- A request with neither capabilities nor a context entry is served with the server's default catalog. A standard client that knows no A2UI ignores the activity (S, `agui/docs/spec/1.0/events/activity.mdx:29-30`).
+- A request with neither capabilities nor a context entry is served with the server's default catalog, which is the first one that the server was given, and with no other. What needs another one is then refused as for any page that lacks it. `ServedCatalogs::agree` by itself gives all of them for such a request, as upstream's suite asks of an agent's SDK (`test_absent_capabilities_activate_every_catalog`), so `PageRequest::read` takes the first. A standard client that knows no A2UI ignores the activity (S, `agui/docs/spec/1.0/events/activity.mdx:29-30`).
 - `inlineCatalogs` may be sent only to an agent that declared `acceptsInlineCatalogs` (S, `a2ui/json/renderer_capabilities.json:19`). AG-UI 1.0 carries no such declaration on the wire (`agui/docs/spec/1.0/basic/capabilities.mdx:113-118`). The page's author sets it as an option, off by default (F).
 - Our server declares `"acceptsInlineCatalogs": false`. If inline catalogs arrive anyway, it ignores them.
 
@@ -290,18 +291,26 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 | A tab that missed a run, and whose own next run comes to its end and shows nothing, because a surface was too large and the agent went on | Differs, and the page names that run, which is the last one. The thread keeps that the page was brought nothing (`forma.conversation.behind`), so its next request is painted in full | |
 | A page that was loaded again | It has the log of the thread from the replay. It names no run before one of its own has ended, so that one paints in full | |
 | A surface that was removed, and is made again under its name, in one run or in two | The same. A creation is always a full paint (2.4) | |
-| The data of a surface that returns none, and that a person changed | The same log. What the person changed is on the page alone, as it is for the surface that they used. A change that does not touch it leaves it there | |
+| The data of a surface that returns none, and that a person changed | The same log. What the person changed is on the page alone. A change that does not touch it leaves it there | |
 
 What goes out for a surface that the screen has, in a run of a conversation:
 
 | The page | The surface | What is sent | The log of the page and of the thread |
 |---|---|---|---|
 | Names it | Did not change, and nobody typed into it since | Nothing | Stays as it is, in both |
+| Names it first, as the one that the person used | Did not change, and a person typed into it | Nothing | The page's stays as it is. The thread's gets the messages that write what was typed |
 | Names it | Changed, or a person typed into it and it is not the one that they used | A delta with the messages of the difference (2.4) | Gets the same messages at its end, in both |
 | Names it | Changed, and a change does not do or has no room (2.4) | A snapshot | Begins anew, in both |
 | Does not name it, or lacks the last run | Any | A snapshot, also where nothing changed | Begins anew, in both |
 
-**What a person typed beside the surface that they used goes back to the page once** (F, FORMA-647). The page has it, and the screen was made with it, but the log of the thread does not have it. A page that gets the surface from there would show what stood in the field before. So the change of a surface of `others` is one that makes the new surface of both, of what the page has and of the log. Where they differ and no such change is found, a snapshot goes out. In the surface that the person used it is as it was before: what they typed and what the screen leaves as it is goes out with nothing.
+**What a person typed beside the surface that they used goes back to the page once** (F, FORMA-647). The page has it, and the screen was made with it, but the log of the thread does not have it. A page that gets the surface from there would show what stood in the field before. So the change of a surface of `others` is one that makes the new surface of both, of what the page has and of the log. Where they differ and no such change is found, a snapshot goes out.
+
+**What a person typed into the surface that they used goes into the thread, and to nobody** (F, FORMA-689). It is the surface that `surfaceId` names, in a request with a press or with words. Before the agent's code runs, the thread's log gets the messages that turn its surface into the one that the page returned. What the screen changes comes after that, in both logs, so a field that the screen writes has what the screen wrote. The page is sent nothing for it: it has it, and a message would take back what the person enters while the agent answers.
+
+- From then on the two logs are not the same, and both draw the same surface. So a page that is sent its thread again finds another log, and takes the data of the thread (2.3). Each surface of the screen is then painted with what this page returned.
+- That is only so for a surface that the screen makes, so nothing is noted of any other, such as one that a model wrote. What was typed there is on the page alone, as before.
+- A surface that does not return its data has nothing to note.
+- The messages count as changes of the surface (2.4). Where there is no room for them, or no such change is found, the surface is painted in full.
 
 ### 4.2 `paint`
 

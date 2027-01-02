@@ -109,8 +109,9 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
   if (typeof surfaceId === 'string' && (isPrototypeKey(surfaceId) || /\p{Surrogate}/u.test(surfaceId))) add('/surfaceId', 'surfaceId is not valid.');
   if (operation === 'updateDataModel' && typeof body.path === 'string' && !isPointer(body.path)) add('/path', `Invalid path syntax: "${body.path}".`);
 
-  const surface = operation === 'createSurface' ? body as { catalogId?: unknown } : scope.surface(idOf(surfaceId));
-  if (surface === undefined) return [...found.values()];
+  // What follows is about components, and two messages bring them. In any other, a member of that name is unknown.
+  const surface = operation === 'createSurface' ? body as { catalogId?: unknown } : operation === 'updateComponents' && scope.surface(idOf(surfaceId));
+  if (!surface) return [...found.values()];
 
   const judge: Judge = { surfaceId: idOf(surfaceId), catalog: (id = idOf(surface.catalogId)) => scope.catalog(id), say: add, run };
   const checkPath = (value: unknown, path: () => string): void => {
@@ -151,10 +152,10 @@ export function checkMessage(message: unknown, scope: CheckScope): Problem[] {
     if (typeof id === 'string' && isPrototypeKey(id)) add(`${path}/id`, `components/${index}/id is not valid.`);
     if (typeof type !== 'string') return;
     const catalog = catalogOf(named, `component "${idOf(id)}"`, path, judge);
-    if (catalog !== undefined) {
+    if (catalog) {
       const entry = own(catalog.components, type);
       if (!isName(type)) add(`${path}/component`, `Component type '${type}' is not a Unicode identifier.`);
-      else if (entry === undefined) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
+      else if (!entry) add(`${path}/component`, `Unknown component type '${type}': catalog ${catalog.id} does not have it.`, undefined, 'allowUnknownElements');
       else {
         runTable(entry.table, component, path, `Component "${idOf(id)}"`, judge);
         for (const { way, template } of references(entry.table, component as Component)) if (template !== undefined && !full()) checkPath(template, () => `${path}${pointerTo(way.slice(0, -1))}/path`);
@@ -202,7 +203,7 @@ export function refusalOf(problems: readonly Problem[], config: ValidationConfig
 /** Where a value calls `@index`, as a path into it. */
 export function indexCallIn(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined;
-  if (Object.hasOwn(value, '@call') && (value as Record<string, unknown>)['@call'] === '@index') return '';
+  if ((value as Record<string, unknown>)['@call'] === '@index') return '';
   for (const [key, member] of Object.entries(value)) {
     const inside = indexCallIn(member);
     if (inside !== undefined) return join('', key) + inside;

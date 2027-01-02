@@ -395,7 +395,7 @@ more, as after a restart, the form says that the answer did not count. It then h
 next run.
 
 A server that asks with a schema takes `resolved` without a payload for what it is: a yes to the message alone. If
-that is not enough, it does not do the thing, and says so.
+that is not enough, it does not do the thing, and says so. `Answer::is_yes` of our crate says no to it.
 
 ### A dialog of your own
 
@@ -421,7 +421,8 @@ export async function decide(open: readonly PendingInterrupt[]): Promise<ResumeE
 ```
 
 `yours.js` stands for the dialogs and the API of your application. The server decides what a payload means: here
-`approved: true` says yes, and `cancelled` says no.
+`approved: true` says yes, and `cancelled` says no. Send no `resolved` for a no unless `approved: false` is in it: by
+the standard it says only that the question was answered, and a server may take it for a yes.
 
 - A request that leaves a question out, answers one twice, names another or resolves an expired one settles
   `rejected`. `failure.message` names the interrupt, and all of them still wait.

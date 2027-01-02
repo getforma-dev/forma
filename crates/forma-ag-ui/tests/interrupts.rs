@@ -5,7 +5,9 @@ mod support;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use forma_ag_ui::types::{Interrupt, ResumeEntry};
-use forma_ag_ui::{rfc3339, PendingInterrupts, ResumeError, Resumed, RunError, SequenceError};
+use forma_ag_ui::{
+    rfc3339, Answer, PendingInterrupts, ResumeError, Resumed, RunError, SequenceError,
+};
 use serde_json::{json, Value};
 use support::{abandon, run};
 
@@ -441,4 +443,56 @@ fn a_time_is_written_as_the_calendar_has_it() {
         rfc3339(UNIX_EPOCH - Duration::from_secs(1)),
         "1970-01-01T00:00:00.000Z"
     );
+}
+
+/// By the standard `resolved` says that the question was answered, and another client can answer no with it.
+#[tokio::test]
+async fn an_answer_is_a_yes_only_when_it_says_so_and_the_question_was_shown_whole() {
+    let with_schema = Interrupt {
+        response_schema: Some([("type".to_owned(), json!("object"))].into()),
+        ..ask("i")
+    };
+    let plain = ask("i");
+    let yes = json!({"approved": true});
+    for (interrupt, status, payload, is_yes) in [
+        (&plain, "resolved", None, true),
+        (&plain, "resolved", Some(yes.clone()), true),
+        (
+            &plain,
+            "resolved",
+            Some(json!({"approved": true, "note": "now"})),
+            true,
+        ),
+        (&plain, "resolved", Some(json!({"approved": false})), false),
+        (&plain, "resolved", Some(json!({"approved": "true"})), false),
+        (&plain, "resolved", Some(json!({"approved": 1})), false),
+        (&plain, "resolved", Some(json!({"note": "now"})), false),
+        (&plain, "resolved", Some(json!({})), false),
+        (&plain, "resolved", Some(json!(true)), false),
+        (&plain, "resolved", Some(json!([yes.clone()])), false),
+        (&plain, "cancelled", None, false),
+        (&plain, "cancelled", Some(yes.clone()), false),
+        // The page could not show what the schema describes, so this is a yes to the message alone.
+        (&with_schema, "resolved", None, false),
+        (&with_schema, "resolved", Some(yes), true),
+        (
+            &with_schema,
+            "resolved",
+            Some(json!({"approved": false})),
+            false,
+        ),
+        (&with_schema, "cancelled", None, false),
+    ] {
+        let mut entry = json!({"interruptId": "i", "status": status});
+        if let Some(payload) = &payload {
+            entry["payload"] = payload.clone();
+        }
+        let mut pending = asked(vec![interrupt.clone()]).await;
+        let taken = pending.answer(&entries(json!([entry])), at(NOW)).unwrap();
+        assert_eq!(taken.answers[0].is_yes(), is_yes, "{entry}");
+    }
+    // A status of a later version is no yes, where an application makes the answer itself.
+    let entry = entries(json!([{"interruptId": "i", "status": "agreed"}])).remove(0);
+    let interrupt = plain;
+    assert!(!Answer { interrupt, entry }.is_yes());
 }

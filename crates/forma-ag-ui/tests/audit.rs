@@ -122,16 +122,14 @@ fn refund_question(id: String, call: &str, order: &str) -> Interrupt {
 
 /// An agent of a shop. It looks an order up, asks, and refunds what was approved. On a thread
 /// called `late` the time of a question is over at once, and on one called `hang` the run stays
-/// open after the refund.
+/// open after the refund. On one called `schema` the question asks for more than a yes.
 async fn shop(input: TrustedInput, mut run: Run<ThreadSink>, refunds: Arc<AtomicUsize>) {
     let id = |what: &str| format!("{}/{what}", input.run_id());
     run.set_usage(usage(100, 20)).unwrap();
     for answer in input.answers().iter().chain(input.repeated_answers()) {
         let call = answer.interrupt.tool_call_id.clone().unwrap();
-        let payload = answer.entry.payload.as_ref();
-        let is_yes = payload.is_some_and(|it| it["approved"] == json!(true));
         let mut said = "The person did not approve it.";
-        if is_yes {
+        if answer.is_yes() {
             let refund = async {
                 refunds.fetch_add(1, Ordering::SeqCst);
                 Ok::<_, io::Error>(())
@@ -170,6 +168,9 @@ async fn shop(input: TrustedInput, mut run: Run<ThreadSink>, refunds: Arc<Atomic
     let mut question = refund_question(id("q"), &refund, "A-1");
     if input.thread_id().starts_with("late") {
         question.expires_at = Some(rfc3339(std::time::SystemTime::now()));
+    }
+    if input.thread_id().starts_with("schema") {
+        question.response_schema = Some([("type".to_owned(), json!("object"))].into());
     }
     let _ = run.interrupt(vec![question]).await;
 }
@@ -419,6 +420,37 @@ async fn an_answer_says_what_the_server_took_it_for() {
         outcomes.push(said["outcome"].clone());
     }
     assert_eq!(outcomes, ["approved", "changed", "declined", "unjudged"]);
+}
+
+/// The record and `Answer::is_yes`, by which the agent of this shop refunds, are one rule.
+#[tokio::test]
+async fn the_record_calls_an_answer_a_yes_exactly_where_the_agent_acts_on_it() {
+    let shop = Shop::new();
+    for (thread, payload, outcome) in [
+        ("none", None, "approved"),
+        ("yes", Some(json!({"approved": true})), "approved"),
+        ("more", Some(json!({"approved": true, "a": 1})), "changed"),
+        ("no", Some(json!({"approved": false})), "declined"),
+        ("text", Some(json!({"approved": "true"})), "unjudged"),
+        ("other", Some(json!({})), "unjudged"),
+        // The page could not show what was asked for beside the yes.
+        ("schema", None, "unjudged"),
+        ("schema-yes", Some(json!({"approved": true})), "approved"),
+    ] {
+        let q = shop.asks("ada", thread).await;
+        let mut input = no(thread, &q);
+        input["resume"][0]["status"] = json!("resolved");
+        if let Some(payload) = payload {
+            input["resume"][0]["payload"] = payload;
+        }
+        let before = shop.refunds.load(Ordering::SeqCst);
+        shop.server.run("ada", &input).await;
+        let said = shop.book.of("approval.answered").pop().unwrap();
+        assert_eq!(said["outcome"], outcome, "{thread}");
+        let is_done = shop.refunds.load(Ordering::SeqCst) > before;
+        let is_yes = ["approved", "changed"].contains(&outcome);
+        assert_eq!(is_done, is_yes, "{thread}");
+    }
 }
 
 #[tokio::test]

@@ -413,6 +413,41 @@ async fn a_page_without_a_common_catalog_is_refused_before_the_stream() {
     assert_eq!(Rejection::from(error).status(), 422);
 }
 
+/// BRIDGE.md 3.3 (FORMA-691).
+#[tokio::test]
+async fn a_page_that_names_no_catalog_is_taken_to_have_the_first_one_of_the_server_alone() {
+    let surfaces = PageSurfaces::default();
+    let (basic, own) = (pairs::basic(), grid());
+    let given = |catalogs: [&Arc<Catalog>; 2], props: Value| {
+        let served = ServedCatalogs::new(catalogs.map(Arc::clone).to_vec());
+        let surfaces = &surfaces;
+        async move {
+            let page = sent(&asking(&props), surfaces, served).await.expect("read");
+            let ids = page.catalogs.iter().map(|it| it.id().to_owned());
+            ids.collect::<Vec<_>>()
+        }
+    };
+    // A standard client, one that returns its data and no more, and one whose additions are of a later version.
+    let names = |version: u8| {
+        let capabilities = capabilities(&[own.id(), basic.id()]);
+        json!({ "forma": { "a2ui": { "version": version, "a2uiRendererCapabilities": capabilities } } })
+    };
+    let silent = [
+        json!({}),
+        json!({ "forma": { "a2ui": { "version": 1 } } }),
+        names(2),
+    ];
+    for props in silent {
+        assert_eq!(given([&basic, &own], props.clone()).await, [basic.id()]);
+        assert_eq!(given([&own, &basic], props).await, [own.id()]);
+    }
+    // One that names them gets what it names.
+    assert_eq!(
+        given([&basic, &own], names(1)).await,
+        [own.id(), basic.id()]
+    );
+}
+
 #[tokio::test]
 async fn data_that_is_refused_is_dropped_and_the_run_goes_on() {
     let surfaces = painted();
@@ -1127,6 +1162,33 @@ fn a_change_goes_out_only_while_the_page_has_room_for_its_values() {
     }
 }
 
+/// A page that is loaded again gets the activity as one event, and a thread keeps none that is longer than 1,047,552
+/// bytes (2.4).
+#[test]
+fn a_change_goes_out_only_while_the_thread_can_keep_the_activity_with_it() {
+    let text = |letter: &str, bytes: usize| orders(&letter.repeat(bytes));
+    let sent = |bytes: usize| {
+        let mut surfaces = PageSurfaces::default();
+        let (first, second) = (text("a", 500_000), text("b", bytes));
+        let paint = surfaces.show(None, &first).expect("shown");
+        let change = surfaces.show(Some(&first), &second).expect("shown");
+        (event(&paint), event(&change))
+    };
+    // What the activity holds when the change is at its end, as the event that gives all of it.
+    let whole = |(mut paint, change): (Value, Value)| {
+        let log = paint["content"]["a2ui_operations"].as_array_mut();
+        let added = change["patch"].as_array().expect("a change").iter();
+        log.expect("a log")
+            .extend(added.map(|it| it["value"].clone()));
+        let event = serde_json::from_value(paint).expect("an event");
+        frame(&event).expect("it has a frame").len()
+    };
+    let around = whole(sent(1)) - 1;
+    let most = 1_047_552 - around;
+    assert_eq!(whole(sent(most)), 1_047_552);
+    assert!(is_paint(&sent(most + 1).1));
+}
+
 /// What the paint says of a component that was left behind is a value of the content too.
 #[test]
 fn what_a_paint_says_beside_its_messages_takes_room_like_any_other_value() {
@@ -1238,6 +1300,17 @@ mod kept {
         state["total"].as_str().unwrap_or("nothing").to_owned()
     }
 
+    /// The screen for a total. `45000 rows of 1` brings as many numbers with it: many values in few bytes.
+    fn screen_for(total: &str) -> Surface {
+        let mut screen = orders(total);
+        if let Some((rows, number)) = total.split_once(" rows of ") {
+            let [rows, number]: [usize; 2] = [rows, number].map(|it| it.parse().expect("a number"));
+            let rows = json!(vec![number; rows]);
+            screen.data("/rows", rows).expect("the data is right");
+        }
+        screen
+    }
+
     fn note() -> Surface {
         let mut note = Surface::new("note", &[pairs::basic()]).expect("the id is right");
         note.component("root", "Text", json!({ "text": "A note" }))
@@ -1258,7 +1331,7 @@ mod kept {
                     .lock()
                     .expect("no panic")
                     .push((page.clone(), surfaces.clone()));
-                let mut old = page.shown("orders").map(|shown| orders(&total(shown)));
+                let mut old = page.shown("orders").map(|shown| screen_for(&total(shown)));
                 let again = surfaces.remove_again(&page);
                 let question = input.question().filter(|_| page.asks != Asks::Paint);
                 let asked = question.map(|question| json!(question.content));
@@ -1283,7 +1356,7 @@ mod kept {
                         update.send(&mut run).await.expect("sent");
                         continue;
                     }
-                    let new = orders(line);
+                    let new = screen_for(line);
                     let update = surfaces.show(old.as_ref(), &new).expect("shown");
                     surfaces.keep(&mut run);
                     update.send(&mut run).await.expect("sent");
@@ -1595,9 +1668,9 @@ mod kept {
     /// Such a page does not follow BRIDGE.md 2.4, or is of another release. A change would end its run.
     #[tokio::test]
     async fn a_page_that_names_a_surface_with_too_many_values_gets_all_of_it() {
-        for (length, kind) in [(60_000, "ACTIVITY_SNAPSHOT"), (45_000, "ACTIVITY_DELTA")] {
+        for (rows, kind) in [(60_000, "ACTIVITY_SNAPSHOT"), (45_000, "ACTIVITY_DELTA")] {
             let server = Server::new();
-            let (first, second) = ("a".repeat(length * 16), "b".repeat(45_000 * 16));
+            let (first, second) = (format!("{rows} rows of 1"), "45000 rows of 2".to_owned());
             let mut content = Vec::new();
             let painted = server
                 .run("r1", json!({ "messages": says("q1", &first) }))
@@ -1630,7 +1703,7 @@ mod kept {
         // Of the paints that the page did not ask for: how many were due for the values, and how many for the messages.
         let (mut changes, mut asked, mut full, mut long) = (0, 0, 0, 0);
         for run in 0..24 {
-            // One run is long, and in some the texts are.
+            // One run is long, and some have long lists.
             let is_large = run % 6 == 0;
             let updates = match run {
                 10 => 280,
@@ -1638,12 +1711,15 @@ mod kept {
                 _ => 1 + next(4),
             };
             let sizes = (0..updates).map(|_| match is_large {
-                true => 8_000 + next(16_000),
+                true => 7_990 + next(16_000),
                 false => next(4),
             });
             let lines: Vec<String> = sizes
                 .enumerate()
-                .map(|(n, size)| format!("{run}.{n} {}", "x".repeat(size * 16)))
+                .map(|(n, size)| match is_large {
+                    true => format!("{size} rows of {n}"),
+                    false => format!("{run}.{n} {}", "x".repeat(size * 16)),
+                })
                 .collect();
             let words = says(&format!("q{run}"), &lines.join("\n"));
             // As the bridge of the page does.
@@ -1664,7 +1740,8 @@ mod kept {
                 held = if is_paint(event) {
                     count_values(&event["content"])
                 } else {
-                    values + count_values(&event["patch"][0]["value"])
+                    let added = event["patch"].as_array().expect("a change").iter();
+                    values + added.map(|it| count_values(&it["value"])).sum::<usize>()
                 };
                 if !is_paint(event) {
                     changes += 1;
@@ -1674,8 +1751,11 @@ mod kept {
                 } else if messages > 256 {
                     long += 1;
                 } else {
-                    // The message of the change, and what the page held, are over the half that is left for changes.
-                    assert!(values + 6 + line.len() / 16 > 50_000, "run {run}, {n}");
+                    // The messages of the change, and what the page held, are over the half that is left for changes.
+                    let rows = line.split_once(" rows of ");
+                    let rows = rows.map_or(0, |(rows, _)| rows.parse().expect("a number"));
+                    let added = 6 + line.len() / 16 + 6 + rows;
+                    assert!(values + added > 50_000, "run {run}, {n}");
                     full += 1;
                 }
             }
@@ -2123,6 +2203,41 @@ mod written {
             read(&examples()[3], &surfaces).await.asks,
             Asks::Action(_)
         ));
+    }
+
+    /// The page goes on with a log that is too long for a thread. So that the thread has the surface too, all of it goes
+    /// out once when it is written.
+    #[tokio::test]
+    async fn a_surface_whose_messages_are_too_long_for_its_thread_goes_out_whole_at_its_end() {
+        for (notes, end) in [(2, "nothing"), (3, "ACTIVITY_SNAPSHOT")] {
+            let mut surfaces = PageSurfaces::default();
+            let request = read(&asking(&json!({})), &surfaces).await;
+            let mut page = surfaces.page(&request.catalogs);
+            let mut client = Client::default();
+            let note = |letter: &str, bytes: usize| {
+                let body = json!({ "surfaceId": "orders", "path": "/note", "value": letter.repeat(bytes) });
+                message("updateDataModel", body)
+            };
+            let mut first = orders_in_parts();
+            first.push(note("a", 600_000));
+            let changes = ["b", "c", "d"][..notes]
+                .iter()
+                .map(|it| vec![note(it, 200_000)]);
+            let mut heard = Vec::new();
+            for parts in [first].into_iter().chain(changes) {
+                for part in &parts {
+                    assert_eq!(page.check(part), Ok(()));
+                }
+                let update = surfaces.add(&request, &page, "orders", &parts);
+                heard.push(client.hear(&update.expect("it fits")));
+            }
+            assert_eq!(heard[0], "ACTIVITY_SNAPSHOT");
+            assert_eq!(heard[1..], vec!["ACTIVITY_DELTA"; notes]);
+            let rest = surfaces.written(&page, "orders").expect("it fits");
+            assert_eq!(client.hear(&rest), end);
+            assert!(held(&client.page()) == held(&page));
+            assert_eq!(left(&mut surfaces, &page), None);
+        }
     }
 
     /// Large messages are no such case: what is sent stays in proportion to what came.
