@@ -338,14 +338,17 @@ test('with two surfaces a press on one sends the other what changed of it or not
     await first.add('Milk');
     assert.deepEqual([await first.brought(), await first.sees()], [both('paint'), [['Milk'], '1 to buy']]);
 
-    // A press on the list changes one text of the other surface, and a press on that one nothing of the list.
+    // A press on the list changes one text of the other surface, and a press on that one nothing of the list. What was
+    // typed beside the press goes to the thread once.
     await first.remark.fill('half a remark');
     assert((await first.mark()) > 10);
     await first.add('Tea');
     assert.deepEqual([await first.brought(), await first.sees()], [both('change'), [['Milk', 'Tea'], '2 to buy']]);
     await first.page.locator('[data-a2ui-id="draft"] input').fill('half a wo');
     await first.keep();
-    assert.deepEqual([await first.brought(), await first.sees()], [[], [['Milk', 'Tea'], '2 to buy']]);
+    assert.deepEqual([await first.brought(), await first.sees()], [['change of shopping'], [['Milk', 'Tea'], '2 to buy']]);
+    await first.keep();
+    assert.deepEqual(await first.brought(), []);
     assert.deepEqual([await first.remark.inputValue(), await first.draft(), await first.gone()], ['half a remark', 'half a wo', 0]);
 
     // A second tab. The first one has missed its run then, so it gets both, and after that changes again.

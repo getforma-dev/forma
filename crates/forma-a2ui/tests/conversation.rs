@@ -4401,6 +4401,27 @@ async fn a_page_that_lacks_a_run_is_painted_in_full_whatever_it_names() {
     );
 }
 
+/// BRIDGE.md 2.7. No run here says a word, so nothing but the removal tells a tab that a surface has gone.
+#[tokio::test]
+async fn a_surface_that_one_tab_took_away_leaves_the_other_with_its_next_run_however_late_that_is()
+{
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let (mut one, mut two) = (server.tab("ann", "desk").await, older_tab(&server).await);
+    let has = |tab: &SurfacePage| tab.surface_ids().any(|id| id == "third");
+    paint(&mut one).await;
+    press(&mut one, "left", "third").await;
+    paint(&mut two).await;
+    assert!(has(&one) && has(&two));
+    press(&mut one, "left", "third").await;
+    // The first tab has it all, so the server is done with the removal as far as that one goes.
+    press(&mut one, "left", "x").await;
+    press(&mut one, "left", "x").await;
+    assert!(!has(&one) && has(&two));
+    press(&mut two, "left", "x").await;
+    assert!(!has(&two));
+    assert_eq!(picture(&two), screen_of(&server).await);
+}
+
 /// The run of a tab that had missed one came to its end, and showed nothing. The tab names that run, which is the last
 /// one of the thread, and still has the surfaces of before the run that it missed.
 #[tokio::test]
