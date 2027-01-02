@@ -613,6 +613,87 @@ async fn a_press_that_is_refused_on_a_known_surface_gets_all_of_it() {
     assert_eq!(page.shown("orders"), Some(&state));
 }
 
+/// A request that names this surface, and these beside it.
+fn naming(others: &Value) -> Value {
+    let surface = json!({ "version": 1, "surfaceId": "first", "others": others });
+    asking(&json!({ "forma": { "surface": surface } }))
+}
+
+/// BRIDGE.md 4.1 (FORMA-647).
+#[tokio::test]
+async fn the_other_surfaces_that_a_page_names_are_sent_changes_and_a_list_that_is_none_is_passed_over(
+) {
+    let long = |bytes: usize| "x".repeat(bytes);
+    let many = |count: usize| {
+        (1..count)
+            .map(|n| json!(n.to_string()))
+            .chain([json!("orders")])
+    };
+    let many = |count: usize| many(count).collect::<Value>();
+    for (others, is_taken) in [
+        (json!(["orders"]), true),
+        (
+            json!(["gone", "", "__proto__", "orders", "orders", "first"]),
+            true,
+        ),
+        (json!([]), true),
+        (many(16), true),
+        (many(17), false),
+        (json!([long(1_018), "orders"]), true),
+        (json!([long(1_019), "orders"]), false),
+        (json!(["é".repeat(509), "orders"]), true),
+        (json!(["é".repeat(510), "orders"]), false),
+        (json!(["orders", 7]), false),
+        (json!("orders"), false),
+        (json!({ "orders": true }), false),
+        (json!(null), false),
+    ] {
+        let mut surfaces = painted();
+        let page = read(&naming(&others), &surfaces).await;
+        let names_it = others
+            .as_array()
+            .is_some_and(|all| all.contains(&json!("orders")));
+        let shown = surfaces.shown(&page, "orders");
+        assert_eq!(shown.is_some(), is_taken && names_it, "{others}");
+        assert_eq!(
+            page.ignored.is_empty(),
+            is_taken,
+            "{others}: {:?}",
+            page.ignored
+        );
+        // The first one counts whatever stands beside it. What the thread does not have is painted.
+        assert!(page.shown("first").is_some(), "{others}");
+        assert!(surfaces.shown(&page, "first").is_none());
+        // A page does not say from which state the others were drawn, so nobody is told one.
+        assert!(page.shown("orders").is_none());
+
+        let update = surfaces
+            .show(shown.as_ref(), &orders("4 orders"))
+            .expect("shown");
+        let kind = if shown.is_some() {
+            "ACTIVITY_DELTA"
+        } else {
+            "ACTIVITY_SNAPSHOT"
+        };
+        assert_eq!(event(&update)["type"], kind, "{others}");
+        if shown.is_some() {
+            let same = surfaces
+                .show(shown.as_ref(), &orders("3 orders"))
+                .expect("shown");
+            assert_eq!(same.event(), None, "what did not change is not sent");
+        }
+    }
+    // The same press on the same button, refused: that surface is painted, whoever names it.
+    let mut surfaces = painted();
+    let mut press = examples()[3].clone();
+    press["forwardedProps"]["a2uiAction"]["userAction"]["name"] = json!("send_all");
+    press["forwardedProps"]["forma"]["surface"] =
+        json!({ "version": 1, "surfaceId": "first", "others": ["orders"] });
+    let page = read(&press, &surfaces).await;
+    assert_eq!(page.asks, Asks::Refused(ActionError::NotIssued));
+    assert!(surfaces.shown(&page, "orders").is_none());
+}
+
 #[tokio::test]
 async fn only_error_reports_are_taken_from_the_messages_and_only_so_many() {
     let surfaces = painted();
@@ -1356,6 +1437,22 @@ mod kept {
             let (page, _) = server.last();
             assert_eq!(page.shown("orders").is_some(), kind == "ACTIVITY_DELTA");
         }
+    }
+
+    /// BRIDGE.md 4.1 and 4.6. Here the page holds the state, and no run has to draw what it changed of it. So what the
+    /// page names beside the first surface may have been drawn from another state, and is painted.
+    #[tokio::test]
+    async fn where_the_state_is_the_pages_only_the_surface_with_its_state_is_sent_changes() {
+        let server = Server::new();
+        let words = says("q1", "a note\n3 orders");
+        server.run("r1", json!({ "messages": words })).await;
+        let mut next = asking_with(json!({ "total": "3 orders" }), says("q2", "4 orders"));
+        next["forwardedProps"]["forma"]["surface"]["others"] = json!(["note"]);
+        assert_eq!(kinds(&server.run("r2", next).await), ["ACTIVITY_DELTA"]);
+        let (page, mut surfaces) = server.last();
+        assert!(page.ignored.is_empty(), "{:?}", page.ignored);
+        assert!(surfaces.shown(&page, "orders").is_some());
+        assert!(surfaces.shown(&page, "note").is_none());
     }
 
     /// What a page that applies these events shows: its activities by their id, and the surfaces they draw.

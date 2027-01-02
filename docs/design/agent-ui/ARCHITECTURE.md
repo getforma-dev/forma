@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D85, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D86, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -2667,10 +2667,9 @@ These work and are not promised: TypeScript refuses them where the options are w
 | A page that is loaded again | `SurfacePage::reload` is a new page and has nothing that anybody typed, as before. A page that stays open sends the request for its thread with `run` |
 | What else differed, and is the bridge's now | A snapshot of the messages that carries an activity of any kind names them all. A full paint without messages, and one of another kind of activity, takes the surfaces of its activity away. A snapshot with `replace: false` changes nothing of an activity that is there. A surface belongs to the activity that drew it last, and a message of another activity for it fails the test. A change that creates a surface of another activity takes it over with a full paint |
 | A page that opens | `SurfacePage::open` begins again after `THREAD_CHANGED`, and gives up the fifth time, as the page does (D76). It does not wait in between |
-| What still differs: the surface that a request names | After a run that painted none the test page names the last one by its id, and the bridge the one that was painted last and is not in doubt. A server answers both with the same surfaces, in full paints or in changes |
-| What still differs: a surface that another activity drew since | A full paint that only says its activity again takes it back. The test page makes it anew. The bridge can keep the surface that is there, and then leaves the data of the other activity in it |
+| The surfaces that a request names | As the bridge names them since D86: those that had a full paint and no run since that broke off, the one that the person used first, and then the last that was painted. Two things are left out, which cost a page only bytes: the test page names a surface also past 200 messages or 50,000 values, and nothing after a replay that the server refused |
 | What still differs: an activity of another kind | The page's store keeps it, and the test page does not. So `replace: false` on its id draws a surface in the test page and nothing on a page. And one that turns into a surface keeps its place in the conversation on a page, and goes to the end in the test page, so another activity can have a surface that both make |
-| Who meets the last two? | Only an agent written by hand. This crate gives each surface an activity of its own, and its activities are of no other kind |
+| Who meets that? | Only an agent written by hand. This crate gives each surface an activity of its own, and its activities are of no other kind |
 
 - Cost if wrong: a test that relied on a field being empty after another tab's run finds what a person has there.
 
@@ -2711,6 +2710,22 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **The crates have no layer that checks the host name** | Which names are a server's is known to the application alone, and often its proxy does this already. The guide has the few lines | A setting beside `origin`: two places that say who the server is |
 
 - Cost if wrong: a person with four tabs on a line so slow that all four responses are still on their way is told to wait at the fifth request. And two owners of one place draw one after the other.
+
+### 9.20 Every surface is sent what changed (FORMA-647, FORMA-678)
+
+**D86. A page names every surface that it has as the thread has it, and a conversation sends each of them what changed.** Before, a request named one surface. With a list of a hundred rows beside a form, a press on the form sent the whole list again, 9,937 bytes, and a press on the list sent the form, 1,793.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **The other surfaces are a list of names, `others`, beside `surfaceId`** ([BRIDGE.md](BRIDGE.md) 4.1). At most 16, with 1,024 bytes together | A few bytes of each request. A page and a server of before go on as they did, because neither reads a member that it does not know | An object for each surface with a hash of what it shows: more bytes in each request, and the run that the page names says the same |
+| **A name says that the page has the surface as the thread has it, and nothing of a state** | The first thought was that every surface which is not in doubt was drawn from the state at the end of the last run. That is not so: a tool can draw in the middle of a run, and an agent can save a state and leave a surface as it was. A server that built the old surface from that state would find no difference, and the old picture would stay for good. The log of an activity is the same on both sides in all of these cases, so the difference is taken from that | A second `shows` for each surface: megabytes in a request, for what the server has already |
+| **The names count only where the state is the server's**, for a page that names the thread's last run | There the page says exactly which run it has. Where the page holds the state, an equal state is the only sign, and two tabs can have an equal state and other logs. Such a page is painted as before | To read them there too, for an agent that builds the old surface by hand |
+| **An error of the engine that names its surface puts only that one in doubt** | One message that the page refuses would else cost the full paint of all the others. An error that names none, a cut, a failure and a patch that does not apply still put all of them in doubt | |
+| **A thread keeps that the page of its last run was brought nothing** (`forma.conversation.behind`) | A tab that missed a run presses, the screen is too large, and the agent goes on. The run comes to its end, so the page names it, and it has the surfaces of before the run that it missed. One surface was wrong then before this, and all of them would be now | To end such a run with an error: the person would be told that the assistant could not answer, and not that the list is too large |
+| **A surface that a page names and the thread took away is taken off it again** | A tab that missed a removal, in a run that said no words, kept the surface for as long as nobody spoke. Its names say that it has it | |
+| **A surface belongs to the activity that painted it**, also for a paint that only says its activity again (FORMA-678) | The bridge kept what stood there, and so the data of another activity under the components of this one | |
+
+- Cost if wrong: a page that is taken to have a surface as the thread has it, and has another, shows a wrong picture of that one until the surface is next painted in full. `crates/forma-a2ui/tests/conversation.rs` has two tabs do anything by chance, and holds the page, the thread and the state to one picture.
 
 ## 10. Seams for tickets that own no module above
 

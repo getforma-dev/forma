@@ -62,6 +62,9 @@ const MAX_MESSAGES: usize = 32;
 /// The messages that a surface's activity gathers after a full paint. The next one starts it anew, so what a
 /// thread keeps of a surface, and what a page is given again after a reload, has a bound.
 const MAX_CHANGES: usize = 256;
+/// The surfaces that a request names beside the first one, and the bytes of their names together (4.1).
+pub(crate) const MAX_OTHERS: usize = 16;
+pub(crate) const MAX_OTHERS_BYTES: usize = 1_024;
 /// The name under which a thread keeps its [`PageSurfaces`].
 const KEPT: &str = "forma.a2ui";
 /// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
@@ -108,9 +111,14 @@ pub struct PageRequest {
     pub ignored: Vec<String>,
     /// The surface the page wants changes for, and the state it was drawn from.
     shows: Option<(String, Value)>,
+    /// The other surfaces that the page has as this thread has them (4.1).
+    others: BTreeSet<String>,
     /// Whether it names a surface at all, and has the thread's last run. Only a page whose last run came to its
     /// end does (2.7).
     is_whole: bool,
+    /// The surfaces that it names and that this thread has taken away.
+    #[cfg(feature = "conversation")]
+    gone: Vec<String>,
     /// The surface of a refused press, and whether this thread has a record of it.
     #[cfg(feature = "conversation")]
     refused_on: Option<(String, bool)>,
@@ -234,6 +242,13 @@ impl PageRequest {
             }
             Asks::Question | Asks::Paint => {}
         }
+        let others = shows.and_then(|shows| {
+            let others = others_in(shows.get("others")?);
+            if others.is_none() {
+                ignored.push(format!("{FORMA}.surface.others: no list of at most {MAX_OTHERS} names with {MAX_OTHERS_BYTES} bytes"));
+            }
+            others
+        });
         let shows = shows.and_then(|shows| {
             let state = shows.get("shows").unwrap_or(input.state());
             let id = shows.get("surfaceId").and_then(Value::as_str);
@@ -242,6 +257,13 @@ impl PageRequest {
             }
             Some((id?.to_owned(), state.clone()))
         });
+        // Also of a page that missed the run which took one away: it keeps the surface, and nothing else would say so.
+        #[cfg(feature = "conversation")]
+        let gone = {
+            let first = shows.iter().map(|(id, _)| id);
+            let named = first.chain(others.iter().flatten());
+            named.filter(|id| surfaces.took_away(id)).cloned().collect()
+        };
         // It may have missed a run, or another tab had one. Then it has another copy than it says, or than this
         // server sent last.
         let shows = shows.filter(|(_, state)| input.page_shows(state));
@@ -254,7 +276,14 @@ impl PageRequest {
         );
         let refused = refused.and_then(|action| action.get("surfaceId")?.as_str());
         let is_known = |id: &str| surfaces.issued.sends_data_model(id).is_some();
-        let shows = shows.filter(|(id, _)| refused != Some(id.as_str()) || !is_known(id));
+        let may_change = |id: &str| refused != Some(id) || !is_known(id);
+        let shows = shows.filter(|(id, _)| may_change(id));
+        // Nothing says which state these were drawn from, and a run may save another one without drawing them. So they
+        // count only for a page that names the thread's last run, and is taken to have what that run left.
+        let mut others = others
+            .filter(|_| is_whole && input.page_shows(&Value::Null))
+            .unwrap_or_default();
+        others.retain(|id| may_change(id));
         #[cfg(feature = "conversation")]
         let refused_on = refused.map(|id| (id.to_owned(), is_known(id)));
         Ok(Self {
@@ -264,7 +293,10 @@ impl PageRequest {
             errors,
             ignored,
             shows,
+            others,
             is_whole,
+            #[cfg(feature = "conversation")]
+            gone,
             #[cfg(feature = "conversation")]
             refused_on,
             #[cfg(feature = "conversation")]
@@ -281,12 +313,21 @@ impl PageRequest {
         self.other_release.as_ref()
     }
 
-    /// The surface of a refused press that this thread has no record of: it was sent in a run whose end was not
-    /// saved, or by a thread that was deleted since. Nothing but a removal takes it off the page.
+    /// The page lacks a part of what the thread's last run left, so nothing that it says of its surfaces counts.
     #[cfg(feature = "conversation")]
-    pub(crate) fn unknown(&self) -> Option<&str> {
-        let (id, is_known) = self.refused_on.as_ref()?;
-        (!is_known).then_some(id)
+    pub(crate) fn claims_nothing(&mut self) {
+        self.shows = None;
+        self.others.clear();
+        self.is_whole = false;
+    }
+
+    /// The surfaces that only the page has, and that nothing but a removal takes off it: those that this thread took
+    /// away, and that of a refused press which the thread has no record of. That one was sent in a run whose end was
+    /// not saved, or by a thread that was deleted since.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn unknown(&self) -> impl Iterator<Item = &String> {
+        let pressed = self.refused_on.iter().filter(|(_, is_known)| !is_known);
+        self.gone.iter().chain(pressed.map(|(id, _)| id))
     }
 
     /// The offers that the press of this request fits, as the thread kept them. None without a press that was taken.
@@ -305,7 +346,8 @@ impl PageRequest {
     /// changes only. Build the old surface from it, for [`PageSurfaces::show`].
     ///
     /// `None` too when that is not the state this thread's last run left: the page missed a run, or another tab
-    /// had one.
+    /// had one. And `None` for the other surfaces that the page names as its own, because it does not say from which
+    /// state those were drawn. [`PageSurfaces::shown`] has them too.
     ///
     /// **The page says so, and it can say anything.** Read it as you read the state. If it does not read, paint in
     /// full. A wrong one spoils that page's own picture and nothing else.
@@ -314,6 +356,22 @@ impl PageRequest {
         let (id, state) = self.shows.as_ref()?;
         (id == surface_id).then_some(state)
     }
+
+    /// Whether the page has this surface as the thread has it, and so takes a change of it.
+    fn has(&self, surface_id: &str) -> bool {
+        self.shown(surface_id).is_some() || self.others.contains(surface_id)
+    }
+}
+
+/// The names beside the first one, when a page may send so many (4.1).
+fn others_in(names: &Value) -> Option<BTreeSet<String>> {
+    let names = names.as_array()?;
+    let ids: Option<Vec<&str>> = names.iter().map(Value::as_str).collect();
+    let ids = ids.filter(|ids| {
+        let bytes: usize = ids.iter().map(|id| id.len()).sum();
+        ids.len() <= MAX_OTHERS && bytes <= MAX_OTHERS_BYTES
+    })?;
+    Some(ids.into_iter().map(str::to_owned).collect())
 }
 
 /// The capabilities of a page that has only the context entry: the one catalog it describes.
@@ -518,6 +576,13 @@ impl PageSurfaces {
         thread.keep(KEPT, json!(self));
     }
 
+    /// Whether the thread had this surface and took it away.
+    #[cfg(feature = "conversation")]
+    fn took_away(&self, surface_id: &str) -> bool {
+        let last = self.drawn.get(surface_id).and_then(|drawn| drawn.last());
+        last.is_some_and(|message| message.get("deleteSurface").is_some())
+    }
+
     /// Whether a page returns the data of this surface with each request.
     #[cfg(all(feature = "conversation", feature = "agent"))]
     pub(crate) fn returns_data(&self, surface_id: &str) -> bool {
@@ -601,11 +666,17 @@ impl PageSurfaces {
     /// It comes from this server's own record, and not from a state that is drawn again. So it is right also where
     /// the screen shows data that the thread does not hold, such as rows of a database that somebody else changed.
     ///
-    /// `None` when the page does not say that it has all of the thread's last run ([`PageRequest::shown`]), or
-    /// the thread has no such surface. Then `show` paints in full.
+    /// It is there for each surface that the page names, and so for every one that it is sure of where the state is
+    /// the server's ([`RunEndpoint::state_from_thread`](forma_ag_ui::RunEndpoint::state_from_thread)).
+    ///
+    /// `None` when the page does not say that it has the surface and all of the thread's last run, or the thread has
+    /// no such surface. Then `show` paints in full. **Do that in the same run, for each surface that the page should
+    /// have**: a page that reads this run to its end names it with its next request, and is taken to have them all.
     #[must_use]
     pub fn shown(&mut self, request: &PageRequest, surface_id: &str) -> Option<Surface> {
-        request.shown(surface_id)?;
+        if !request.has(surface_id) {
+            return None;
+        }
         self.recall(&request.catalogs);
         let held = self.page.as_ref()?.surface(surface_id)?;
         let returned = request.data.as_ref();
@@ -745,7 +816,7 @@ impl PageSurfaces {
         self.writing.insert(surface_id.to_owned());
         let before = self.sent.get(surface_id).copied();
         let mut sent = before.unwrap_or(Sent {
-            is_whole: request.shown(surface_id).is_some(),
+            is_whole: request.has(surface_id),
             ..Sent::default()
         });
         sent.messages += messages.len();
@@ -1232,7 +1303,9 @@ mod tests {
                 errors: Vec::new(),
                 ignored: Vec::new(),
                 shows: None,
+                others: BTreeSet::new(),
                 is_whole: true,
+                gone: Vec::new(),
                 refused_on: None,
                 other_release: None,
                 offered: Vec::new(),

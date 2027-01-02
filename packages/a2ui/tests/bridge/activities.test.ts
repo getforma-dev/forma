@@ -447,6 +447,70 @@ describe('what the next request says', () => {
     expect(bridge.trusted()).toBe(false);
   });
 
+  it('names every other surface that it is sure of beside the first, each once, and the last that was painted first', async () => {
+    const { run, asked, processor } = page();
+    processor.processMessages([surface('Of the application', 'own')]);
+    await run([snapshot([surface('One', 'one')], 'a'), snapshot([surface('Two', 'two'), surface('Three', 'three')], 'b')]);
+    await run();
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'three', others: ['two', 'one'] });
+    const action = { name: 'go', surfaceId: 'two', sourceComponentId: 'root', timestamp: '2026-12-23T10:00:00Z', context: {} };
+    await run([append([data('/n', 1, 'one')], 'a')], { action, shows: { n: 0 } });
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'two', shows: { n: 0 }, others: ['three', 'one'] });
+    processor.processMessages([remove('three')]);
+    await run([], { action: { ...action, surfaceId: 'one' } });
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one', others: ['two'] });
+    processor.processMessages([remove('two')]);
+    await run();
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one' });
+  });
+
+  it('a surface that is in doubt is not named, and the others are: what the page could not apply of one says nothing of them', async () => {
+    const bad = components([{ id: 'root', component: 'Marquee' }], 'two');
+    for (const order of [['one', 'two'], ['two', 'one']]) {
+      const { run, asked, bridge, processor } = page();
+      const paint = (surfaceId: string) => snapshot([surface(surfaceId, surfaceId)], surfaceId);
+      await run(order.map(paint));
+      await run([append([bad], 'two')]);
+      // The application hears that something is wrong, and asks for what is missing.
+      expect(bridge.trusted()).toBe(false);
+      await run([paint('two')]);
+      expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'one' });
+      expect(bridge.trusted()).toBe(true);
+      await run();
+      expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'two', others: ['one'] });
+      // What names no surface can be about any of them, and so can a change that does not apply.
+      await run([append([7], 'two')]);
+      await run(order.map(paint));
+      expect(asked().forma.surface).toBe(undefined);
+      await run([patch([{ op: 'remove', path: '/nothing' }], 'two')]);
+      await run();
+      expect(asked().forma.surface).toBe(undefined);
+      expect(processor.surfaceIds().sort()).toEqual(['one', 'two']);
+    }
+  });
+
+  it.each([
+    ['sixteen names beside the first, and no more', Array.from({ length: 20 }, (_, index) => `s${index}`), 16],
+    ['as many as 1,024 bytes hold', Array.from({ length: 12 }, (_, index) => `${index + 10}${'x'.repeat(198)}`), 5],
+    ['bytes, and not characters', Array.from({ length: 12 }, (_, index) => `${index + 10}${'é'.repeat(99)}`), 5],
+    ['a name that fits to the byte', ['last', 'x'.repeat(1_024)].reverse(), 1],
+    ['none that is a byte too long', ['last', 'x'.repeat(1_025)].reverse(), 0],
+  ])('names other surfaces within bounds: %s', async (_name, ids, count) => {
+    const { run, asked } = page();
+    await run(ids.map(id => snapshot([surface(id, id)], `of ${id}`)));
+    await run();
+    const [first, ...others] = [...ids].reverse();
+    const named = others.slice(0, count);
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: first, ...(count > 0 && { others: named }) });
+  });
+
+  it('a surface whose activity is due for a new start is not named beside another one either', async () => {
+    const { run, asked } = page();
+    await run([snapshot([surface('Long', 'long'), ...Array.from({ length: 200 }, (_, n) => data('/n', n, 'long'))], 'a'), snapshot([surface('Short', 'short')], 'b')]);
+    await run();
+    expect(asked().forma.surface).toEqual({ version: 1, surfaceId: 'short' });
+  });
+
   it('a report waits until a run that carried it has started, and starts none by itself', async () => {
     const { run, requests, asked, processor, bridge } = page();
     await run([snapshot([surface('One')])]);

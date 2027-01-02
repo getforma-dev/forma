@@ -120,6 +120,10 @@ const SCREEN: &str = "forma.conversation.screen";
 /// The name under which a thread keeps the name that the application gave it: its id has a digest for a name with
 /// anything but letters, digits, `-` and `_`.
 const NAME: &str = "forma.conversation.name";
+/// Under this a thread keeps that the page of its last run did not get all that the thread has: it had missed a run, and
+/// this one could not show the screen, as when a surface was too large. The page names the run all the same, because it
+/// came to its end, so its next request is painted in full.
+const BEHIND: &str = "forma.conversation.behind";
 
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
 /// not yield, so it runs where such work may run, and a few at a time.
@@ -499,12 +503,14 @@ pub struct Turn<'a, C: Conversation> {
     sent: BTreeMap<String, Surface>,
     /// The surfaces that the screen made when it was shown last.
     screen: Vec<String>,
-    /// The surfaces that an earlier run began to write and never ended, and one that only the page has, until this
+    /// The surfaces that an earlier run began to write and never ended, and those that only the page has, until this
     /// one takes them away.
     unwritten: Vec<String>,
     /// Those that an earlier run began and this one took away, until this one writes them to their end: see
     /// [`NOT_FINISHED`].
     unfinished: Vec<String>,
+    /// Whether the page lacks a part of what the thread has, until `show` has brought it all: see [`BEHIND`].
+    is_behind: bool,
     /// Whether `show` was called, and whether it worked.
     has_tried: bool,
     has_shown: bool,
@@ -665,7 +671,7 @@ impl<C: Conversation> Turn<'_, C> {
         let left = self.screen.iter().chain(&self.unwritten);
         let is_there = |id: &&String| !made.contains(id) && !self.surfaces.is_removed(id);
         let gone: Vec<String> = left.filter(is_there).cloned().collect();
-        // Not one that only the page has: the press on it was refused, and the person hears that.
+        // Not one that only the page has: nobody waits for it, or the press on it was refused, which the person hears.
         let halves = self.surfaces.unwritten();
         let is_half = |id: &String| self.unwritten.contains(id) && halves.contains(id);
         let taken: Vec<String> = gone.iter().filter(|id| is_half(id)).cloned().collect();
@@ -674,7 +680,7 @@ impl<C: Conversation> Turn<'_, C> {
         }
         // What else the thread has, for a page that missed a run: the screen does not make it, so nothing above
         // brings it.
-        if !self.has_shown && !self.input.page_shows(&Value::Null) {
+        if self.is_behind {
             updates.extend(self.surfaces.others(&self.input, &made));
         }
         self.surfaces.keep(&mut self.run);
@@ -717,6 +723,7 @@ impl<C: Conversation> Turn<'_, C> {
         for (_, surface) in screen.0 {
             self.sent.insert(surface.id().to_owned(), surface);
         }
+        self.is_behind = false;
         Ok(())
     }
 
@@ -1049,6 +1056,15 @@ impl<C: Conversation> Turn<'_, C> {
                 self.run.fail(REPLY_FAILED, "REPLY_FAILED").await.map(drop)
             }
             Ok(()) => {
+                // The page names this run from now on, and has not got all that the thread has.
+                self.run.keep(
+                    BEHIND,
+                    if self.is_behind {
+                        json!(true)
+                    } else {
+                        Value::Null
+                    },
+                );
                 // A press on a surface that was never finished. It has gone, so nobody can do that once more, which is
                 // what the person would hear. That it was not finished says it.
                 let on = self.page.refused_on();
@@ -1563,6 +1579,10 @@ impl<C: Conversation> Conversations<C> {
         let surfaces = PageSurfaces::of(input);
         // An HTTP 422 when the page has none of these catalogs.
         let mut page = PageRequest::read(input, &self.served, &surfaces, SystemTime::now())?;
+        let is_behind = !input.page_shows(&Value::Null) || input.kept(BEHIND).is_some();
+        if is_behind {
+            page.claims_nothing();
+        }
         // The same for a page of another release, which has one of them in another version: before `reply`, which
         // may write to a database, and whose `show` would only then find that the page cannot draw the screen.
         if let Some(error) = page.other_release() {
@@ -1596,7 +1616,7 @@ impl<C: Conversation> Conversations<C> {
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();
             let mut unwritten = surfaces.unwritten();
-            unwritten.extend(page.unknown().map(str::to_owned));
+            unwritten.extend(page.unknown().cloned());
             #[cfg(feature = "agent")]
             let placed = press::placed_of(input.kept(press::PLACED), &screen);
             // Now, and not when a model is asked: by then `show` may have put another screen on the surface.
@@ -1613,7 +1633,7 @@ impl<C: Conversation> Conversations<C> {
                         }
                     } else {
                         press::Whose::Models {
-                            is_current: input.page_shows(&Value::Null),
+                            is_current: !is_behind,
                         }
                     };
                     Some(press::sentence(action, page.offered(), &whose))
@@ -1639,6 +1659,7 @@ impl<C: Conversation> Conversations<C> {
                 app: &*app,
                 sent: BTreeMap::new(),
                 screen,
+                is_behind,
                 has_tried: false,
                 has_shown: false,
                 questions: Vec::new(),

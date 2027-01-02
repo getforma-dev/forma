@@ -23,7 +23,10 @@ use forma_ag_ui::types::{
 use forma_ag_ui::{rfc3339, types::RunFinishedOutcome};
 use serde_json::{json, Map, Value};
 
-use crate::agui::{ACTION, ACTIVITY, FORMA, LEFT_BEHIND, OPERATIONS, RESTATED, VERSION};
+use crate::agui::{
+    ACTION, ACTIVITY, FORMA, LEFT_BEHIND, MAX_OTHERS, MAX_OTHERS_BYTES, OPERATIONS, RESTATED,
+    VERSION,
+};
 use crate::capabilities::RENDERER_CAPABILITIES;
 use crate::eval::{evaluate_checks, try_resolve_dynamic, Budget, Evaluation, Resolved};
 use crate::{Catalog, Problem, Scope, SurfaceState, ValidationConfig, Validator};
@@ -54,8 +57,8 @@ pub struct SurfacePage {
     owned: BTreeMap<String, Vec<String>>,
     /// The surface activities as the conversation of the page holds them, in its order, each with its content.
     held: Vec<(String, Content)>,
-    /// The surface that was painted or used last, while the page knows that it is what the server has.
-    sure: Option<String>,
+    /// The surfaces that had a full paint, and no run since that broke off. The one that was painted last is at the end.
+    sure: Vec<String>,
     /// The code with which the last run said that something was not done.
     refused: Option<String>,
     /// The code with which the last run ended in an error.
@@ -86,7 +89,7 @@ impl SurfacePage {
             catalogs,
             owned: BTreeMap::new(),
             held: Vec::new(),
-            sure: None,
+            sure: Vec::new(),
             refused: None,
             failed: None,
         }
@@ -159,10 +162,12 @@ impl SurfacePage {
     /// finished.
     pub async fn run(&mut self, mut input: RunAgentInput) -> Result<Vec<Event>, Refused> {
         self.speak(&mut input);
-        self.sure = None;
+        // A request that is refused leaves nothing sure.
+        let sure = std::mem::take(&mut self.sure);
         self.refused = None;
         self.failed = None;
         let events = self.page.run(input).await?;
+        self.sure = sure;
         self.show(&events);
         Ok(events)
     }
@@ -185,6 +190,7 @@ impl SurfacePage {
         self.shown = empty(&self.catalogs);
         self.owned.clear();
         self.held.clear();
+        self.sure.clear();
         let input = self.page.reloading();
         self.run(input).await
     }
@@ -345,9 +351,26 @@ impl SurfacePage {
         let mut props = input.forwarded_props.take().unwrap_or_else(|| json!({}));
         let used = props.pointer("/a2uiAction/userAction/surfaceId");
         let used = used.and_then(Value::as_str).map(str::to_owned);
-        if let Some(sure) = &self.sure {
-            let id = used.unwrap_or_else(|| sure.clone());
-            let surface = json!({"version": VERSION, "surfaceId": id});
+        // The one that the person used, and then the others, the last one that was painted first.
+        let used = used.filter(|id| self.sure.contains(id));
+        let others = self
+            .sure
+            .iter()
+            .rev()
+            .filter(|id| used.as_ref() != Some(id));
+        let mut names = used.iter().chain(others);
+        if let Some(id) = names.next() {
+            let mut surface = json!({"version": VERSION, "surfaceId": id});
+            let mut room = MAX_OTHERS_BYTES;
+            let fitting = names.filter(|id| {
+                let rest = room.checked_sub(id.len());
+                room = rest.unwrap_or(room);
+                rest.is_some()
+            });
+            let others: Vec<&String> = fitting.take(MAX_OTHERS).collect();
+            if !others.is_empty() {
+                surface["others"] = json!(others);
+            }
             forma.insert("surface".to_owned(), surface);
         }
         // What the test says itself counts.
@@ -359,7 +382,6 @@ impl SurfacePage {
     }
 
     fn show(&mut self, events: &[Event]) {
-        let mut painted = None;
         for event in events {
             match event {
                 Event::Custom(event) if event.name == REFUSED => {
@@ -389,7 +411,6 @@ impl SurfacePage {
                     self.hold(id, event.content.clone());
                     // A content without messages, such as a status, takes the place of the surface too.
                     self.draw(id, &event.content, &BTreeMap::new(), is_same);
-                    painted = Some(id.clone());
                 }
                 Event::ActivityDelta(event) if event.activity_type == ACTIVITY => {
                     for operation in &event.patch {
@@ -398,7 +419,6 @@ impl SurfacePage {
                         };
                         self.append(&event.message_id, &add.value);
                     }
-                    painted = Some(event.message_id.clone());
                 }
                 Event::MessagesSnapshot(event) => {
                     let activities = event.messages.iter().filter_map(|message| match message {
@@ -412,7 +432,7 @@ impl SurfacePage {
                     }
                     let surfaces = activities.iter().filter(|it| it.activity_type == ACTIVITY);
                     let said: Vec<&ActivityMessage> = surfaces.copied().collect();
-                    painted = self.follow(&said).or(painted);
+                    self.follow(&said);
                 }
                 _ => {}
             }
@@ -420,6 +440,7 @@ impl SurfacePage {
         let is_finished = matches!(events.last(), Some(Event::RunFinished(end))
             if !matches!(end.outcome, Some(RunFinishedOutcome::Cancelled(_))));
         if !is_finished {
+            self.sure.clear();
             return;
         }
         let ids: Vec<String> = self.surface_ids().map(str::to_owned).collect();
@@ -428,15 +449,12 @@ impl SurfacePage {
                 panic!("the surface {id:?} is not whole{}", list(&problems));
             }
         }
-        let last = painted.and_then(|activity| self.owned.get(&activity)?.last().cloned());
-        self.sure = last.or_else(|| ids.last().cloned());
     }
 
     /// Brings the page to a conversation that was said again, as `follow` of the bridge does for a
     /// `MESSAGES_SNAPSHOT`: an activity that is gone takes its surfaces with it, one that is new or says something
-    /// else is drawn from its start, and one that says what it said is left alone, with what a person typed. Gives
-    /// the last activity of the conversation.
-    fn follow(&mut self, said: &[&ActivityMessage]) -> Option<String> {
+    /// else is drawn from its start, and one that says what it said is left alone, with what a person typed.
+    fn follow(&mut self, said: &[&ActivityMessage]) {
         // The conversation of a page keeps the place of a message that it has, and a new one goes to the end.
         let content_of = |id: &str| said.iter().find(|it| it.id == id).map(|it| &it.content);
         let kept = self
@@ -466,7 +484,6 @@ impl SurfacePage {
                 _ => self.draw(id, content, &heirs, false),
             }
         }
-        live.last().map(|(id, _)| id.clone())
     }
 
     /// 2.5: for each surface that a conversation draws otherwise than before, the last activity that makes it.
@@ -537,6 +554,14 @@ impl SurfacePage {
         };
         let messages: Vec<&Value> = messages.iter().filter(is_its).collect();
         self.paint(activity, &messages, !is_same);
+        // One that stays as it is was painted too.
+        let made = messages_of(content).iter();
+        for id in made.filter_map(|message| surface_of(message, "createSurface")) {
+            if self.owner(&id) == Some(activity) {
+                self.sure.retain(|sure| *sure != id);
+                self.sure.push(id);
+            }
+        }
         if content.get(LEFT_BEHIND) == Some(&Value::Bool(true)) {
             for id in self.owned.get(activity).into_iter().flatten() {
                 // What is not reached now is no mistake. The end of the run still finds what did not come.
@@ -612,6 +637,7 @@ impl SurfacePage {
         for surfaces in self.owned.values_mut() {
             surfaces.retain(|id| id != surface_id);
         }
+        self.sure.retain(|id| id != surface_id);
     }
 
     fn apply(&mut self, activity: &str, message: &Value) {
@@ -635,6 +661,7 @@ impl SurfacePage {
         }
         if let Some(made) = made {
             self.disown(&made);
+            self.sure.push(made.clone());
             self.owned
                 .entry(activity.to_owned())
                 .or_default()

@@ -537,35 +537,43 @@ fn taking(tab: &SurfacePage, at: usize) -> forma_ag_ui::types::RunAgentInput {
 }
 
 #[tokio::test]
-async fn a_press_on_a_row_sends_the_list_one_message_and_a_press_on_the_form_sends_the_list_whole() {
+async fn a_press_sends_each_surface_what_changed_of_it_and_nothing_of_one_that_did_not_change() {
     let server = start();
     let mut tab = server.tab("desk").await;
+    // What each of the two is with all of its data, which a page gets that does not have it.
+    let whole = |state: Value| {
+        let (desk, app) = (Desk::deserialize(state).unwrap(), server.talk.app());
+        let form = details(&desk, &Entered::default(), server.talk.catalogs()).unwrap();
+        let list = classes(&app.classes, &desk, server.talk.catalogs()).unwrap();
+        [form, list].map(|surface| json!(surface.paint().unwrap()).to_string().len())
+    };
     fill(&mut tab, "Ada", "ada@example.org", 2);
     let events = tab.run(tab.pressing("details", "save")).await.unwrap();
     assert_eq!(tab.last_words(), "Thank you, Ada. Now take a place in a class.");
-    // The press was on the form. So the list, in which nothing changed, is sent whole.
-    let whole = sent(&events);
-    assert_eq!(whole.len(), 1, "{whole:?}");
-    assert_eq!(whole[0]["createSurface"]["surfaceId"], "classes");
-    let whole = whole[0].to_string().len();
+    // What Ada typed is on her page already, and nothing changed in the list.
+    assert_eq!(sent(&events), [Value::Null; 0]);
+    let [form, list] = whole(server.state("desk").await);
 
     let left = tab.surface("classes").data()["classes"][41]["left"].as_u64().unwrap();
     let events = tab.run(taking(&tab, 41)).await.unwrap();
     assert_eq!(tab.last_words(), "2 of the places in Pottery on Mondays are yours.");
-    // The press was on the list. Of its hundred rows one number goes over the line, and the form goes whole.
-    let messages = sent(&events);
-    let [form, change] = &messages[..] else { panic!("{messages:?}") };
+    // Of the hundred rows one number goes over the line, and nothing of the form.
     let row = json!({ "surfaceId": "classes", "path": "/classes/41/left", "value": left - 2 });
-    assert_eq!(*change, json!({ "version": "1.0", "updateDataModel": row }));
-    assert_eq!(form["createSurface"]["surfaceId"], "details");
+    let change = json!({ "version": "1.0", "updateDataModel": row });
+    assert_eq!(sent(&events), [change.clone()]);
     assert_eq!(tab.surface("classes").data()["classes"][41]["left"], left - 2);
     // The guide has the message and the three sizes.
-    let (change, form) = (change.to_string(), form.to_string().len());
+    let change = change.to_string();
     assert!(GUIDE.contains(&change), "{change}");
-    for (what, bytes) in [("the message", change.len()), ("the list", whole), ("the form", form)] {
+    for (what, bytes) in [("the message", change.len()), ("the list", list), ("the form", form)] {
         assert!(GUIDE.contains(&format!("{} bytes", written(bytes))), "{what} has {bytes} bytes");
     }
-    assert!(whole > 50 * change.len());
+    // A page that lacks the last run gets both of them whole, as the guide says too.
+    let mut other = server.tab("desk").await;
+    other.reload().await.unwrap();
+    let events = other.run(taking(&other, 41)).await.unwrap();
+    let sizes: Vec<usize> = sent(&events).iter().map(|message| message.to_string().len()).collect();
+    assert_eq!(sizes, whole(server.state("desk").await));
     assert!(server.talk.app().log.lock().unwrap().is_empty());
 }
 

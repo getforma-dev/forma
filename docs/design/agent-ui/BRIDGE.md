@@ -65,7 +65,7 @@ A2UI forbids creating a surface that is already live (S, `a2ui/json/agent_to_ren
 - **Keep** the live surface when all of these hold: nothing is in doubt (2.7); the new content is right, message for message; `createSurface` is the same apart from `components` and `dataModel`; and the new content names every component id the live surface has. Focus and typing position survive.
 - **Rebuild** otherwise: delete the surface, then apply the content from the start.
 
-**A full paint can say that it only restates (F).** A server that keeps the state of a thread sends every surface to a page that does not have the thread's last run (4.6). One that the agent did not touch in this run, such as a plan that a model wrote earlier, has `metadata: {"forma": {"restated": {"version": 1}}}`. If the page has drawn these very messages for this activity, it keeps the surface, also when that is in doubt, and leaves out the data: what a person typed there is still theirs, and no agent has seen it. Every component is written again, so the paint settles the doubt. If the content is another one, or the mark is missing, the two rules above hold. A client that does not know the mark paints in full.
+**A full paint can say that it only restates (F).** A server that keeps the state of a thread sends every surface to a page that does not have the thread's last run (4.6). One that the agent did not touch in this run, such as a plan that a model wrote earlier, has `metadata: {"forma": {"restated": {"version": 1}}}`. If the page has drawn these very messages for this activity, it keeps each surface that is still the activity's, also when that is in doubt, and leaves out the data: what a person typed there is still theirs, and no agent has seen it. A surface that another activity drew since is taken back with the data of this paint, and nothing of the other activity's stays in it (2.5, FORMA-678). Every component is written again, so the paint settles the doubt. If the content is another one, or the mark is missing, the two rules above hold. A client that does not know the mark paints in full.
 
 **A full paint can arrive in the document (F).** A page that was drawn on the server holds, beside the HTML, the content of the snapshot that would have drawn it ([SSR.md](SSR.md) section 4). When the page has taken it over, it hands that content to the bridge. The bridge records it as a full paint in a run that finished: the surface is sure, and its activity has the `messageId` that the server named. The page's store has no such activity yet, and a request cannot bring one (S: an activity is never sent). So the first request names no surface, the first run paints in full, and the keep rule above leaves the surface as it is (D45 in [ARCHITECTURE.md](ARCHITECTURE.md)). The state it was drawn from goes to the page's requests and not to the bridge (4.1). The server records the same when it writes the HTML.
 
@@ -77,9 +77,9 @@ Both paths must end in the state a fresh renderer would reach. So the bridge fir
 - Upstream never sends a delta for a surface. **The use of deltas here is ours** (F). It is valid AG-UI, so a standard client applies it and holds the right content.
 - Our server sends one entry per new message: `{"op": "add", "path": "/a2ui_operations/-", "value": <message>}`.
 - A patch made only of such entries is applied by handing the new messages to the engine. Any other patch that applies is legal too: the bridge treats the patched content as a new snapshot.
-- The first event of an activity in a run is a delta only for a page that sent `forwardedProps.forma.surface` in this request (4.1). Every other client gets a full snapshot on every run. After either, more deltas may follow in the same run: whoever reads it has the content they add to.
+- The first event of an activity in a run is a delta only for a page that named the surface in `forwardedProps.forma.surface` of this request (4.1). Every other client gets a full snapshot on every run. After either, more deltas may follow in the same run: whoever reads it has the content they add to.
 - A delta for an unknown activity, or a patch that does not apply, is skipped with a warning (S, `agui/docs/spec/1.0/events/activity.mdx:62-64` and `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:60-68`) and puts the surface in doubt (F).
-- The content is a log and grows with each delta. Once it holds more than 200 messages or 50,000 JSON values, the page leaves out `forma.surface`, and the full paint that follows starts a new log (F).
+- The content is a log and grows with each delta. Once it holds more than 200 messages or 50,000 JSON values, the page does not name its surfaces, and the full paint that follows starts a new log (F).
 - A server does not wait for that, also within one run. In place of the next change it sends a full paint in two cases (F):
   - The surface has had 256 messages with changes since its last full paint. So what a thread keeps of a surface has a bound.
   - The changes would hold more than 50,000 values. A page refuses a delta after which the content holds more than 100,000, and the run ends there. It asks for changes with at most 50,000, so the other 50,000 are for the changes of one run. Of a paint, what is over 50,000 counts too, because the page may get changes after it in the same run. A surface with more values than that is therefore painted in full in each run.
@@ -138,7 +138,7 @@ Everything a failed run delivered stays delivered (S, `agui/docs/spec/1.0/events
 
 Upstream adds one thing: before it passes on `RUN_ERROR`, it replaces an unfinished paint with `failed` (`mw/src/index.ts:817-819`). A complete, valid paint stays.
 
-**The full-paint rule (F).** The page keeps one flag, *trusted*. It starts false. A surface is *in doubt* when a "No" row below has happened since its last full paint. With several surfaces, a "No" row puts all of them in doubt, and a full paint settles the one it paints.
+**The full-paint rule (F).** The page keeps one flag, *trusted*. It starts false. A surface is *in doubt* when a "No" row below has happened since its last full paint. With several surfaces, a "No" row puts all of them in doubt, and a full paint settles the one it paints. One thing puts a single surface in doubt: an error of the engine that says which surface it is about (FORMA-647). What the page could not apply of that one says nothing of the others, so they are still named in the request (4.1). *Trusted* is false all the same, until something is painted in full.
 
 | What happened | Trusted afterwards |
 |---|---|
@@ -163,7 +163,7 @@ A removal makes its surface before it deletes it, and a page that already has 32
 | It finished, and the page names another surface | Nothing. The server forgets the removal |
 | It was cut, or the page names no surface for any other reason | The removal again, and full paints of the surfaces that are there |
 
-**This is kept for a thread, which may be open in a second tab (F).** That tab does not read the runs of the first one. So a surface that such a run took away stays on it until its own next run, which brings it the thread ([ARCHITECTURE.md](ARCHITECTURE.md) D31). What is pressed on that surface is refused. Only what a run without words took away can stay longer, because nothing shows then that the tab missed something. So a run that takes a surface away should also say something.
+**This is kept for a thread, which may be open in a second tab (F).** That tab does not read the runs of the first one. So a surface that such a run took away stays on it until its own next run, which brings it the thread ([ARCHITECTURE.md](ARCHITECTURE.md) D31). What is pressed on that surface is refused. Where the run said no words, nothing shows that the tab missed something. A tab of a conversation (4.6) is then told by its own names: a surface that it names in `forma.surface`, and that the thread took away, is taken off it with its next run (FORMA-647). An older page names one surface, and a page that is not of a conversation none of that kind, so there a surface can stay longer. So a run that takes a surface away should also say something.
 
 While the flag is false, or no surface is live, the request carries no `forma.surface`, and the server paints in full. The rule asks nothing about the reason and has no exceptions.
 AG-UI recommends the same to a producer that cannot be sure of the page's copy (S, `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:26-29`).
@@ -230,7 +230,11 @@ All of them sit under `forwardedProps.forma`. Each member has its own integer `v
 ```ts
 interface FormaProps {
   /** "I still show this surface, drawn from this state. Send me only what changed." */
-  surface?: { version: 1; surfaceId: string; shows?: JsonValue };
+  surface?: {
+    version: 1; surfaceId: string; shows?: JsonValue;
+    /** "These others I have as the thread has them." */
+    others?: string[];
+  };
   /** "Draw the state I sent. The last user message is not a new request." */
   paint?: { version: 1 };
   /** "Give me the thread as you have it. This is not a run of the agent." */
@@ -262,13 +266,42 @@ A standard peer passes `forwardedProps` on untouched and gives it no meaning (S,
 
 ### 4.1 `surface`
 
-- Sent only while the surface is trusted (2.7). Of several surfaces it names the one the person used, else the one painted last.
+- Sent only for a surface that is not in doubt (2.7). Of several surfaces `surfaceId` names the one the person used, else the one painted last.
+- `others` names the rest of those that are not in doubt, each once, the last that was painted first (FORMA-647). There are at most 16, and their names have at most 1,024 bytes of UTF-8 together. The page counts each name as 64 bytes at least, and stops where the next one does not fit. It is left out when there is none.
 - `shows` is the run `state` the live surface was drawn from, in the same shape as the request's `state`. It is left out when it equals `state`, which is the usual case, so the state is not sent twice.
-- The server rebuilds the old surface from `shows` and the new one from its result, and sends the difference. It may always send a full paint instead. Surfaces that are not named get a full paint.
+- The server rebuilds the old surface from `shows` and the new one from its result, and sends the difference. It may always send a full paint instead. A surface that is not named gets a full paint.
 - A page that was drawn on the server has a surface before its store has a state. It sends the state that came with the surface as `state`, with each request until one has started a run ([SSR.md](SSR.md) 4.4). `shows` cannot stand in for it: the new surface is built from `state`. Such a page names no surface before a run has brought the activity into its store (2.3).
 - `shows` is a claim by the page. The server validates it like `state` and uses it only to compute the difference. A false claim can only spoil that page's own picture.
 - **The claim has to be the state that the thread's last run left.** Else another tab had a run since, or the page missed one, and its surface is not the one that the server has. It is then painted in full, and the thread, the page and the server's copy are one again. A server that does not know the thread takes the claim as it is.
+- **A name in `others` says less: that the page has the surface as the thread has it, and not from which state it was drawn.** The next table says why. So the server builds the old surface from its own record of what the runs of the thread sent (`PageSurfaces::shown`), and never from `shows`. It counts the names only where the state is the server's (4.6), and only of a page that names the thread's last run. Of any other page they are not read, and its other surfaces are painted in full as before.
+- `others` is checked as `surfaceId` is. A list that is none, or is longer than the bounds, is passed over and named in `ignored`, and `surfaceId` counts all the same. A name of a surface that the thread does not have does nothing. The surface of a refused press is painted in full, also when it is named. A false or a stale name can only spoil that page's own picture: what it changes is which events go to this page, and the thread has the same surface after a change as after a full paint.
 - On the page `shows` shares the room of the press and the returned data, and comes last (3.1). When there is none left for it, the page leaves out `surface`, and is painted in full.
+
+**Is each surface that is not in doubt what the thread has of it?** The page has all events of the last run of the thread, in order, and each of its surfaces had a full paint with nothing in doubt since. A surface is drawn by the log of its activity alone. So the question is only whether the log of the page is the log of the thread, in each case:
+
+| Case | The log of the page, and that of the thread | Was every surface drawn from the state of the run's end? |
+|---|---|---|
+| A tool draws in the middle of a run, and the state changes after that | The same: a thread keeps of an activity what its runs sent, and the page got each event | No. The surface is of the state in the middle. This is why a name says nothing of a state |
+| A surface that a run did not touch, because its agent does not draw it, or because nothing changed in it | The same: no event, so neither changed | Only if the agent drew it. An agent written by hand may save a state and leave a surface as it was |
+| The screen shows what no state holds, such as a row of a database | The same | The state says nothing of it |
+| A run that was cut, was stopped or failed, also after it drew one of two surfaces | May differ. The page has everything in doubt, and names none. It names no last run either | |
+| The page could not apply something of one surface | Differs for that one, which is in doubt and not named. The same for the others | |
+| Two tabs | May differ in the one that missed a run. It names an older run, so its names do not count, and its own next run paints all of them in full | |
+| A tab that missed a run, and whose own next run comes to its end and shows nothing, because a surface was too large and the agent went on | Differs, and the page names that run, which is the last one. The thread keeps that the page was brought nothing (`forma.conversation.behind`), so its next request is painted in full | |
+| A page that was loaded again | It has the log of the thread from the replay. It names no run before one of its own has ended, so that one paints in full | |
+| A surface that was removed, and is made again under its name, in one run or in two | The same. A creation is always a full paint (2.4) | |
+| The data of a surface that returns none, and that a person changed | The same log. What the person changed is on the page alone, as it is for the surface that they used. A change that does not touch it leaves it there | |
+
+What goes out for a surface that the screen has, in a run of a conversation:
+
+| The page | The surface | What is sent | The log of the page and of the thread |
+|---|---|---|---|
+| Names it | Did not change | Nothing | Stays as it is, in both |
+| Names it | Changed | A delta with the messages of the difference (2.4) | Gets the same messages at its end, in both |
+| Names it | Changed, and a change does not do or has no room (2.4) | A snapshot | Begins anew, in both |
+| Does not name it, or lacks the last run | Any | A snapshot, also where nothing changed | Begins anew, in both |
+
+What a person typed and sent is in the log only when an event said so. Where the page has it already nothing is sent, so a page that is loaded later draws the field as the screen writes it.
 
 ### 4.2 `paint`
 
@@ -309,6 +342,7 @@ A server may keep the state of a thread to itself (`RunEndpoint::state_from_thre
 | `state` in a request | Not read: not checked, not compared, not kept. The run starts from the state of the thread. A page of `conversation` sends none |
 | Whether the page has what the thread sent last | It says so with `forma.follows`: the id of the last run of this thread that it has all of. The standard's `parentRunId` is not used for it: that names the run that spawned this one. The claim of 4.1 holds when that is the thread's last run, and the page has all that was said. A page that names an older run, or none, is painted in full. A replay is no run of the thread, so a page still names the run that it had before one |
 | `forma.surface.shows` | Not needed, and not read against a state of the page |
+| `forma.surface.others` | Read here, and only here (4.1) |
 | The old surface, for the difference | Not built from a state: it is what the runs of the thread sent of it, with the data that the page returned in place of what was sent (`PageSurfaces::shown`). So what a person typed since is in it, and the difference is right where the screen shows data that the thread does not hold |
 | `STATE_SNAPSHOT`, `STATE_DELTA` | Never sent, not in a run and not with a replay: a run that sends one is refused. The run saves the state before it sends what shows it (`Run::save_state`). What a page has to know comes as a surface, or in an event of the application's own |
 | `forma.paint` | The screen of the state that the thread has. Undo is the application's own action, on its own data |
@@ -349,6 +383,8 @@ AG-UI versions, A2UI versions, catalogs and Forma's additions change independent
 |---|---|
 | Older page, newer server | The page sends version 1 of an addition. A server keeps reading the previous version of each. If it no longer can, it ignores that member and paints in full |
 | Newer page, older server | The server does not know the member or its version and ignores it. For `surface` that means a full paint. A page must accept a snapshot at any time, also after it asked for changes. Full paints and actions need nothing from `forma` |
+| A page from before `others` (FORMA-647), and a server that reads it | The page names one surface. That one is sent what changed, and every other one is painted in full with each run, as before. Nothing is refused, and nothing is missing |
+| A page that sends `others`, and a server from before it | The server passes over the member that it does not know, reads `surfaceId` and `shows`, and paints every other surface in full, as before. The page takes a full paint at any time |
 | The page's catalogs are unknown to the server | HTTP 422 `A2UI_CATALOG_MISMATCH` before the stream. The page asks the person to reload. A server that keeps the previous catalog during a rollout avoids this |
 | The page has one of the server's catalogs in another version, and in none that the server draws with, beside a catalog that both have | A conversation (`Conversations` of `forma-a2ui`) refuses it in the same way, before `reply` is called and before anything of the thread changes, and its log says which version the page has, if that is short, and which id the server has (FORMA-651). The name of a catalog is its id without the last part that reads `v1` or `v1_0`. A page that names no version of that catalog is taken: it may have been built without it. A handler that reads `PageRequest` by hand draws with the catalogs in common, as before |
 | Same catalog, other layout: a page that an earlier release drew, and a release that calls the action of a button by another name | The page sends its state, and the new server finds no difference between two surfaces of its own. The press is refused. If the thread knows the surface, `shown` is empty for it and the page gets a full paint. If not, as when the threads did not outlive the release, the first press only makes the surface known, so that a plain restart does not cost what a person typed. The second press then brings the full paint |

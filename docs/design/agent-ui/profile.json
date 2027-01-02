@@ -3267,7 +3267,7 @@
       "ticket": [
         "FORMA-484"
       ],
-      "where": "The request's `forwardedProps.forma.surface`, naming the surface and what the page already shows",
+      "where": "The request's `forwardedProps.forma.surface`, naming the surfaces that the page has, and the state of the one that was used",
       "versionField": "`forwardedProps.forma.surface.version`",
       "peer": "Ignores it and sends full paints",
       "discussion": "JSON Patch for updates (#1316)",
