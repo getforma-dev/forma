@@ -29,6 +29,13 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   so that none of its rules worked.
 - In an app without a Rust server, the advice on a picture that a page imports
   speaks of the app's own server. It named `src/main.rs`.
+- `forma check` finds what the build refuses in code for production alone, such as
+  `if (process.env.NODE_ENV === 'production') import('./gone')`: it is
+  `CHECK-001` like any other import that leads nowhere. The build stopped there in
+  its second step, and the check said "no findings".
+- A style sheet that only the `mount()` of a server-rendered page loads is no
+  `CHECK-104` any more. The compiler takes that call out, so the build writes no
+  such style sheet and replaces none.
 
 ## [3.2.7]
 

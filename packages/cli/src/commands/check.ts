@@ -323,6 +323,8 @@ export async function pagesBundle(
     npmDir: project.npmDir,
     root: project.root,
     entries: entries.map(({ file }) => file),
+    server: entries.flatMap(({ server }, entry) => (server ? [entry] : [])),
+    mounts: entries.flatMap(({ mount }, entry) => (mount ? [{ entry, ...mount }] : [])),
     ...(config.formaAlias !== undefined ? { formajs: config.formaAlias } : config.formaAliasUnknown ? { formajs: null } : {}),
     ...(deadlineMs !== undefined ? { deadlineMs } : {}),
   };

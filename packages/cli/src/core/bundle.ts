@@ -38,10 +38,15 @@
 // `alias` for `formajs` too, where build.ts gives a `formaAlias`.
 //
 // What the build writes comes from its second step, which minifies: esbuild has
-// "production" for process.env.NODE_ENV there, and drops more branches. So where
-// the clean pass took a style sheet, or a file of the app has such a branch, that
-// bundle is made too, once and with the same things left out (BB-302): CHECK-104
-// is about what is written. What this one refuses is not noted.
+// "production" for process.env.NODE_ENV there, takes the branches that are for
+// production alone, and drops more of the others. So where the clean pass took a
+// style sheet, or a file of the app has such a branch, that step is made too,
+// with the same things left out, in passes of its own (BB-302): what it refuses
+// is noted as in the first, and its clean pass says which style sheets are
+// written (CHECK-104). It is the build's own step, so it does not bundle a file
+// that only the server renders from, and a server-rendered page goes without the
+// statement of its mount(), which the compiler takes out: what stands there
+// alone is no fault of an app that builds.
 //
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
@@ -120,6 +125,10 @@ export interface BundleRequest {
    * read, so where such an import leads is not known, and it is left out.
    */
   formajs?: string | null;
+  /** The entries, by their index, that the build's second step does not bundle: files that only the server renders from. */
+  server?: number[];
+  /** What that step does not have of an entry: the statement of a server-rendered page's mount(), from one byte of the file to another. */
+  mounts?: Array<{ entry: number; start: number; end: number }>;
   /** The deadline of all passes together; BUNDLE_DEADLINE_MS when absent. */
   deadlineMs?: number;
 }
@@ -172,17 +181,18 @@ export interface Lost {
 /** What the passes gave. */
 export interface PageBundle {
   kind: 'bundle';
-  /** What esbuild refused, over all passes, each error once. */
+  /** What esbuild refused, over all passes of both steps, each error once. */
   errors: BundleError[];
-  /** The files of the clean pass with their imports; null when no pass was clean. */
+  /** The files of the first step's clean pass with their imports; null when no pass was clean. */
   inputs: BundleInput[] | null;
   /**
-   * With `inputs`, and only where a style sheet may come of it: what the build's
-   * second step makes of the pages, which alone is written. It minifies, so
-   * process.env.NODE_ENV is "production" there. Its files, and for each entry the
-   * style sheets that go to one beside its script, one before those that it imports.
+   * With `inputs`, and only where that step may take what the first does not, or
+   * a style sheet may come of it: what the build's second step makes of the
+   * pages, which alone is written. Its files, and for each entry the style sheets
+   * that go to one beside its script, one before those that it imports. Null when
+   * no pass of it was clean.
    */
-  second?: { inputs: BundleInput[]; sheets: string[][] };
+  second?: { inputs: BundleInput[]; sheets: string[][] } | null;
   /** The files of the app's own that esbuild loaded in any pass or in the second step, by real path. */
   own: string[];
   /** The files outside the app root that were not read, by real path. */
@@ -191,8 +201,9 @@ export interface PageBundle {
   unread: OddFile[];
   /** The files that an error is placed in, that lack a name that is imported or that cannot be read, and that a later pass left out for it. */
   replaced: string[];
+  /** Those of the first step. */
   passes: number;
-  /** Set when a pass after the first was lost: what the passes before it found stands, and there is no graph. */
+  /** Set when a pass after the first was lost: what the passes before it found stands, and there is no graph of its step. */
   lost?: Lost;
 }
 
@@ -315,6 +326,12 @@ function withoutPattern(file: string, line: number, byte: number, bytes?: Buffer
   return left;
 }
 
+/** The bytes of a file with nothing but spaces and the ends of its lines from one byte to another, so that no other place in it moves. */
+function blanked(bytes: Buffer, start: number, end: number): Buffer {
+  const cut = bytes.toString('latin1', start, end).replace(/(\r\n|[\r\n]|\xe2\x80[\xa8\xa9])|[^]/g, (_, lineEnd?: string) => lineEnd ?? ' ');
+  return Buffer.concat([bytes.subarray(0, start), Buffer.from(cut, 'latin1'), bytes.subarray(end)]);
+}
+
 type Loaded = { contents: string | Uint8Array; loader: string } | undefined;
 
 interface BuildApi {
@@ -323,8 +340,8 @@ interface BuildApi {
 }
 
 /**
- * The first pass of the app's build over `request.entries`, in memory, with
- * `esbuild`, the app's own.
+ * The first pass of the app's build over `request.entries`, and what goes with
+ * it of the second, in memory, with `esbuild`, the app's own.
  */
 export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest, help: BundleHelp = {}): Promise<Bundled> {
   // esbuild names each file by its path from this folder: its real one, as the files' own are.
@@ -343,6 +360,8 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   const external = new Map<string, Set<string>>();
   /** The files inside the root that hold a refused pattern, without it. */
   const edited = new Map<string, Buffer>();
+  /** In the second step, the entries of server-rendered pages without their mount(). */
+  const mountless = new Map<string, Buffer>();
   /** What a stand-in needs to be for what imports it: the names of a CSS module's, and a file that a style sheet uses as a URL. */
   const classes = new Map<string, Set<string>>();
   const asUrl = new Set<string>();
@@ -389,7 +408,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     if (standIns.has(file)) return standIn(file, inside && !installed);
     for (const ext of empty) if (file.endsWith(ext)) return { contents: '', loader: 'empty' };
     // Not for an import with attributes, which choose another loader: a file that is loaded as text holds no import.
-    const contents = Object.keys(attributes).length === 0 ? edited.get(file) : undefined;
+    const contents = Object.keys(attributes).length === 0 ? (edited.get(file) ?? mountless.get(file)) : undefined;
     return contents && { contents, loader: 'default' };
   };
 
@@ -418,7 +437,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     // The build says one pattern once of a file: another import by the same one is refused when the first is gone.
     if (!ours && !stood.has(file) && !(pattern && editedBefore.has(file))) {
       // An edited file is not as esbuild quotes it, and no line of it has moved.
-      const lineText = editedBefore.has(file) ? undefined : quoted;
+      const lineText = editedBefore.has(file) || mountless.has(file) ? undefined : quoted;
       // The file is compared with what esbuild quotes of it only where the CLI may read it.
       const at = file === '' ? { line: 0, column: 0 } : inside ? placeOf(file, line, byte, lineText) : { line, column: byte === undefined || lineText === undefined ? 0 : esbuildColumn(byte, lineText) };
       const key = JSON.stringify([file, at.line, at.column, text]);
@@ -450,13 +469,13 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       return quoted !== undefined && lines.includes(quoted) && add(refused.get(file)!, quoted);
     }
     // In the later passes the whole file goes: where one pattern is in many places of it, each pass shows one of them.
-    const bytes = pattern && inside && pass <= MAX_PASSES / 2 ? withoutPattern(file, line, byte ?? 0, edited.get(file)) : null;
+    const bytes = pattern && inside && pass <= MAX_PASSES / 2 ? withoutPattern(file, line, byte ?? 0, edited.get(file) ?? mountless.get(file)) : null;
     if (bytes !== null) return !!edited.set(file, bytes);
     // A name that a file lacks: that file, where it is one of the bundle's. Anything else: the file that the error is placed in.
     return add(standIns, about?.name !== undefined && NO_EXPORT.test(text) && loaded.has(subject) ? subject : file);
   };
 
-  /** The bundle of the pages without what was left out so far, as the build's first step makes it, or its second. */
+  /** The bundle of the pages without what was left out so far, as the build's first step makes it, or its second (`minify`). */
   const bundle = (minify: boolean) => {
     const names = [...new Set([...external.values()].flatMap((set) => [...set]))];
     const plugin = {
@@ -473,7 +492,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       {
         // The build's own options, and nothing else.
         absWorkingDir: npmDir,
-        entryPoints: request.entries.map((file, i) => ({ in: file, out: `entry-${i}` })),
+        entryPoints: request.entries.map((file, i) => ({ in: file, out: `entry-${i}` })).filter((_, i) => !minify || !request.server?.includes(i)),
         bundle: true,
         write: false,
         metafile: true,
@@ -495,36 +514,53 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
       help.lateError,
     );
   };
-  /** Whether the second step may take a style sheet for a file: it is one, or it is the app's and has a branch by NODE_ENV, the one thing by which that step takes what the first does not. */
-  const sheetOf = (file: string): boolean => {
+  /** One step of the build, made again without what it refuses, until a bundle is clean or nothing new can be left out: what the clean one gave, or why a pass had no answer. */
+  const step = async (minify: boolean): Promise<{ result?: unknown; lost?: Lost }> => {
+    for (pass = 1; ; pass++) {
+      stood = new Map();
+      editedBefore = new Set(edited.keys());
+      const end = await bundle(minify);
+      if (end.kind === 'built') return { result: end.result };
+      if (end.kind === 'stalled') return { lost: { why: end.kind, ms: budget } };
+      if (end.kind !== 'refused') return { lost: { why: end.kind, ...(end.errno !== undefined ? { errno: end.errno } : {}) } };
+      // Every error is noted, whatever the first of them leaves out.
+      const fresh = end.messages.map(note).some(Boolean);
+      if (!fresh || pass === MAX_PASSES || Date.now() >= ends) return {};
+    }
+  };
+  /** Whether the second step may take more for a file than the first: a style sheet, or what the app itself has in a branch by NODE_ENV, the one thing by which they differ. */
+  const differs = (file: string): boolean => {
     const read = own.has(file) && readRegular(file, SOURCE_FILE_CAP);
     return /\.css$/i.test(file) || (read && read.ok && read.text.includes('NODE_ENV'));
   };
 
-  for (; ; pass++) {
-    stood = new Map();
-    editedBefore = new Set(edited.keys());
-    const end = await bundle(false);
-    const found = (inputs: BundleInput[] | null, lost?: Lost): PageBundle => ({ kind: 'bundle', errors, inputs, own: [...own], outside: [...outside], unread: [...unread.values()], replaced: [...standIns], passes: pass, ...(lost ? { lost } : {}) });
-    if (end.kind === 'stalled' || end.kind === 'service' || end.kind === 'machine') {
-      const lost: Lost = { why: end.kind, ...(end.kind !== 'stalled' && end.errno !== undefined ? { errno: end.errno } : {}), ...(end.kind === 'stalled' ? { ms: budget } : {}) };
-      // What the passes before this one found is esbuild's verdict already.
-      return errors.length > 0 ? found(null, lost) : { kind: 'none', ...lost };
-    }
-    if (end.kind === 'built') {
-      const inputs = inputsOf(end.result, npmDir);
-      if (inputs === null) return { kind: 'none', why: 'stand-in' };
-      const second = [...loaded].some(sheetOf) ? await bundle(true) : null;
-      if (second?.kind !== 'built') return found(inputs);
-      const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
-      // esbuild names a style sheet after those that it imports.
-      const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)).reverse());
-      return { ...found(inputs), second: { inputs: inputsOf(second.result, npmDir)!, sheets } };
-    }
-    // Every error is noted, whatever the first of them leaves out.
-    const fresh = end.messages.map(note).some(Boolean);
-    if (!fresh || pass === MAX_PASSES || Date.now() >= ends) return found(null);
+  const first = await step(false);
+  const passes = pass;
+  const found = (inputs: BundleInput[] | null, more: Pick<PageBundle, 'second' | 'lost'> = {}): PageBundle => ({ kind: 'bundle', errors, inputs, own: [...own], outside: [...outside], unread: [...unread.values()], replaced: [...standIns], passes, ...more });
+  const lost = ({ lost }: { lost?: Lost }) => (lost ? { lost } : {});
+  if (!('result' in first)) {
+    // What the passes before a lost one found is esbuild's verdict already.
+    return first.lost && errors.length === 0 ? { kind: 'none', ...first.lost } : found(null, lost(first));
   }
+  const inputs = inputsOf(first.result, npmDir);
+  if (inputs === null) return { kind: 'none', why: 'stand-in' };
+  if (![...loaded].some(differs)) return found(inputs);
+
+  // A name that the first step did not resolve may stand in another place of the file, for production alone.
+  external.clear();
+  for (const { entry, start, end } of request.mounts ?? []) {
+    const file = realOrNull(request.entries[entry]) ?? request.entries[entry];
+    const read = edited.has(file) ? null : readRegularBytes(file, SOURCE_FILE_CAP);
+    const bytes = read?.ok ? read.bytes : edited.get(file);
+    if (bytes) (edited.has(file) ? edited : mountless).set(file, blanked(bytes, start, end));
+  }
+  const second = await step(true);
+  const graph = 'result' in second ? inputsOf(second.result, npmDir) : null;
+  if (graph === null) return found(inputs, { second: null, ...lost(second) });
+  const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
+  // esbuild names a style sheet after those that it imports.
+  const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)).reverse());
+  return found(inputs, { second: { inputs: graph, sheets } });
 }
 
 /** The files of a build's metafile with their imports, by real path; null when the build gave none. */

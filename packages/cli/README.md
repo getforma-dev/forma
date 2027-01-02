@@ -566,7 +566,8 @@ without running it and reports three layers, in this order:
 - `lint` (`src/core/lint.ts`, whose head has the rules): `CHECK-001`, what the
   app's build refuses of any page, in esbuild's words. The check makes the
   first pass of the build itself, in memory, with the esbuild that the build
-  loads and the installed packages (`src/core/bundle.ts`). `CHECK-001` is also
+  loads and the installed packages, and the second where code for production
+  alone or a style sheet may change it (`src/core/bundle.ts`). `CHECK-001` is also
   an entry of `build.ts` that is not there, (a note) a navigation group's
   client that is not there, and a package that is not installed, unless
   `package.json` names it. `BUILD-808`: a `'use server'` directive.

@@ -37,10 +37,11 @@
 //
 // CHECK-001, what the app's build refuses of a page: check makes the build's
 // first pass itself, one bundle of every entry with the app's own esbuild,
-// installed packages included (bundle.ts, FORMA-586), and what esbuild refuses
-// there is the finding, for a browser page and a server-rendered one: a file
-// or an import that is not there, a file type with no loader, a name that the
-// other file does not export, syntax that the build does not take, JSON that
+// installed packages included, and the second, which minifies, where that one
+// may take something else (bundle.ts, FORMA-586, BB-302); and what esbuild
+// refuses there is the finding, for a browser page and a server-rendered one: a
+// file or an import that is not there, a file type with no loader, a name that
+// the other file does not export, syntax that the build does not take, JSON that
 // is not strict, a package that cannot be bundled for a browser, or that is not
 // installed while package.json does not name it (D36, BB-301: one that it names
 // is an install away, and no finding). The layer guesses nothing of this. It
@@ -193,6 +194,8 @@ interface FileAnalysis {
   patterns?: PatternImport[];
   /** Where core's mount() is called, if anywhere. */
   mount: { line: number; column: number } | null;
+  /** The bytes of the file's own statement of that call, which the compiler takes out of a server-rendered page's entry. */
+  mountStatement?: { start: number; end: number };
   /** Where it holds a 'use server' directive, if anywhere: of the file or of a function. */
   serverFunctions?: Array<{ line: number; column: number }>;
   /** Every import whose name it writes out in full, by the value of its strings, with the place of that name: `import`, `export … from`, import() and require(). */
@@ -670,6 +673,8 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
   const findings: ReactiveReadFinding[] = [];
   const imports: string[] = [];
   let mount: FileAnalysis['mount'] = null;
+  let mountStatement: FileAnalysis['mountStatement'];
+  const bytesTo = (at: number) => Buffer.byteLength(source.slice(0, at));
   const required: RequiredImport[] = [];
   const patterns: NonNullable<FileAnalysis['patterns']> = [];
   /** The module of an import() or a require(), which the build looks for unless it drops the call. */
@@ -737,6 +742,9 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
         }
         if (mount === null && callee?.type === 'Identifier' && scope.coreImport(callee, node) === 'mount' && node.loc) {
           mount = { line: node.loc.start.line, column: node.loc.start.column + 1 };
+          const statement = scope.parents.get(node);
+          // A byte that is no UTF-8 is read as another character, of more bytes.
+          if (statement.type === 'ExpressionStatement' && scope.parents.get(statement) === program && !source.includes('\ufffd')) mountStatement = { start: bytesTo(statement.start), end: bytesTo(statement.end) };
         }
         if (args.length > 0 || callee?.type !== 'Identifier') break;
         const kind = scope.getterKind(scope.resolve(callee.name, node));
@@ -751,7 +759,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
     }
   });
   findings.sort((a, b) => a.line - b.line || a.column - b.column);
-  return { findings, imports, required, patterns, mount, ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
+  return { findings, imports, required, patterns, mount, ...(mountStatement ? { mountStatement } : {}), ...(serverFunctions.length > 0 ? { serverFunctions } : {}), ...(written.length > 0 ? { written } : {}), ...(parseError ? { parseError, widened: true } : {}) };
 }
 
 /** The finding's message, as BUILD-304 words it, with `where` (file:line:column) at the end. */
@@ -947,12 +955,18 @@ export interface UnparsedFile {
   column: number;
 }
 
-/** A file that build.ts declares as an entry, with its page. `browser`: the page is not server-rendered; `server`: the file is that of ssrEntryPoints alone. */
+/**
+ * A file that build.ts declares as an entry, with its page. `browser`: the page
+ * is not server-rendered; `server`: the file is that of ssrEntryPoints alone.
+ * `mount`: the bytes that the compiler takes out of it, where every page that it
+ * is the entry of is server-rendered (bundle.ts).
+ */
 export interface PageFile {
   page: string;
   file: string;
   browser: boolean;
   server?: boolean;
+  mount?: FileAnalysis['mountStatement'];
 }
 
 /** The bundle of the pages (bundle.ts), as check hands it to the layer. */
@@ -1248,8 +1262,14 @@ export function bundleEntries(project: Project, config: BuildConfig, ctx: PathCo
   // A server-rendered page's files exist where the compiler layer bundles them; a file that is not there is its finding.
   const files = declaredFiles(project, config, ctx, listed).files.filter(({ file }) => existsSync(file) && listed(file));
   for (const entry of files) if (!left.has(entry.page) && !readable(entry)) left.add(entry.page);
-  const entries = files.filter(({ page }) => !left.has(page));
   const base = path.dirname(config.file);
+  const inBrowser = new Set(config.entryPoints.filter((e) => config.ssrMode === 'off' || !e.ssr).map((e) => path.resolve(base, e.entry)));
+  const entries = files
+    .filter(({ page }) => !left.has(page))
+    .map((entry) => {
+      const mount = entry.server || inBrowser.has(entry.file) ? undefined : analyzeCached(entry.file)?.mountStatement;
+      return { ...entry, ...(mount ? { mount } : {}) };
+    });
   for (const { client } of config.ssrMode !== 'off' ? (config.navigationClients ?? []) : []) {
     // As esbuild finds an entry: by the path, with the extensions that it adds.
     const file = filesTried(path.resolve(base, client)).find((p) => isFile(p) && listed(p));
@@ -1395,6 +1415,8 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     const own = new Set(taken.own);
     const starts = bundle.entries.map(({ file }) => realOrNull(file) ?? file);
     const reach = taken.inputs ? reaches(taken.inputs, starts, own) : new Map<string, Reach>();
+    // What only the build's second step takes.
+    if (taken.second) for (const [file, at] of reaches(taken.second.inputs, starts, own)) if (!reach.has(file)) reach.set(file, at);
     const entryOf = (file: string): number => reach.get(file)?.entry ?? starts.indexOf(file);
     /**
      * The first page, in the order of build.ts, that reaches a file. For one
@@ -1566,9 +1588,9 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
         const under = path.dirname(file) + path.sep;
         d.page = walkPages.get(file) ?? [...walkPages].find(([other]) => other.startsWith(under))?.[1] ?? '';
       }
-      // What the passes found stands (m6), and the line says why there are no more.
-      layer.info.push(notBundledInfo(taken.lost ? lostWords(taken.lost) : 'esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
     }
+    // What the passes found stands (m6), and the line says why there are no more.
+    if (taken.inputs === null || taken.second === null) layer.info.push(notBundledInfo(taken.lost ? lostWords(taken.lost) : 'esbuild refused the bundle, and check could not set the reason aside', 'to the end'));
   } else {
     const none = bundle?.bundled.kind === 'none' ? bundle.bundled : null;
     const why =
