@@ -628,6 +628,8 @@ pub struct TrustedInput {
     pub(crate) activities: Vec<ActivityMessage>,
     pub(crate) kept: BTreeMap<String, Value>,
     pub(crate) unfinished: Vec<String>,
+    /// The ids of the messages that the page has, with what this response sends it first.
+    pub(crate) on_page: BTreeSet<String>,
     /// The state the thread's last run left.
     pub(crate) last_state: Option<Value>,
     /// Whether the page has all that was said, by a run that came to its end.
@@ -764,10 +766,19 @@ impl TrustedInput {
 
     /// The ids of the messages that the agent wrote in a run that never came to its end: the page went away or was
     /// loaded again, or the run failed. They stand in the history as far as they came. Tell the person once that the
-    /// rest is missing: after the next run that ends in order there are none here.
+    /// rest is missing: after the next run that ends in order there are none here. Not every page shows them: see
+    /// [`page_has`](Self::page_has).
     #[must_use]
     pub fn unfinished(&self) -> &[String] {
         &self.unfinished
+    }
+
+    /// Whether the page has the message with this id: its request named it, or the response begins with it. A tab that
+    /// was opened before the first words of a thread has none of what another tab said, until it is loaded again. It is
+    /// the page's word, so decide by it only what that page is told.
+    #[must_use]
+    pub fn page_has(&self, message_id: &str) -> bool {
+        self.on_page.contains(message_id)
     }
 
     /// Whether a page whose activities were drawn from the state `shown` has what this

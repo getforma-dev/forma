@@ -194,6 +194,17 @@ pub(crate) fn snapshots(
     events
 }
 
+/// The ids of the messages that the page has once it has read the `head` of the response: those it `named`, and those
+/// it is sent there.
+pub(crate) fn on_page(mut named: BTreeSet<String>, head: &[Event]) -> BTreeSet<String> {
+    for event in head {
+        if let Event::MessagesSnapshot(event) = event {
+            named.extend(event.messages.iter().filter_map(id_of).map(str::to_owned));
+        }
+    }
+    named
+}
+
 fn is_in(named: &BTreeSet<String>, message: &Message) -> bool {
     id_of(message).is_some_and(|id| named.contains(id))
 }

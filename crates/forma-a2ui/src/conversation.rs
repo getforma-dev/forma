@@ -109,7 +109,8 @@ pub const REFUSED: &str = "forma.conversation.refused";
 /// The name of the custom event that says that an earlier run never came to its end, as when its page was loaded again.
 /// Its value is `{"version": 1, "surfaces": ["..."], "messages": ["..."]}`. `surfaces` are those that it began to write:
 /// this run took them away, because nothing on them could be used, and did not write them anew. `messages` are the ids of
-/// what it had said so far, which stands there as it is. Where it had said nothing there is no such member. The event
+/// what it had said so far, which stands there as it is. They are named only to a page that has them, or is sent them in
+/// this run, and wait for one otherwise. Where there is none there is no such member. The event
 /// comes once, at the end of the run: that of a page that opens, or the next one. What this run was asked for was done
 /// all the same. The page tells the person, unless its own run is the one that broke off, which they know, or there are
 /// only surfaces and each is there by then: the agent may call a tool of the page first, and write it in the run after.
@@ -126,6 +127,9 @@ const NAME: &str = "forma.conversation.name";
 /// this one could not show the screen, as when a surface was too large. The page names the run all the same, because it
 /// came to its end, so its next request is painted in full.
 const BEHIND: &str = "forma.conversation.behind";
+/// The ids of messages that broke off, of which nobody was told yet: no run that came to its end since was of a page
+/// that shows them.
+const UNTOLD: &str = "forma.conversation.untold";
 
 /// How many surfaces are written as HTML at the same time. A drawing takes up to some 0.3 s of a processor and does
 /// not yield, so it runs where such work may run, and a few at a time.
@@ -1071,7 +1075,8 @@ impl<C: Conversation> Turn<'_, C> {
                 if self.unfinished.iter().any(|id| Some(id.as_str()) == on) {
                     self.refused.retain(|code| *code != "PRESS_REFUSED");
                 }
-                let halves = (self.unfinished, self.input.unfinished());
+                let messages = half_said(&self.input, &mut self.run);
+                let halves = (self.unfinished, messages);
                 finish(self.run, halves, self.refused, self.questions).await
             }
         };
@@ -1087,11 +1092,29 @@ impl<C: Conversation> Turn<'_, C> {
     }
 }
 
+/// What earlier runs had said when they broke off, as far as this page shows it. The rest waits with the thread for a
+/// page that does, for as long as the thread has the message.
+fn half_said(input: &TrustedInput, run: &mut Run<ThreadSink>) -> Vec<String> {
+    let waits = input
+        .kept(UNTOLD)
+        .and_then(|ids| Vec::deserialize(ids).ok());
+    let waits: Vec<String> = waits.unwrap_or_default();
+    let halves = input.history().iter().filter_map(|it| match &it.message {
+        Message::Assistant(it) if waits.contains(&it.id) || input.unfinished().contains(&it.id) => {
+            Some(it.id.clone())
+        }
+        _ => None,
+    });
+    let (told, waits): (Vec<_>, Vec<_>) = halves.partition(|id| input.page_has(id));
+    run.keep(UNTOLD, json!((!waits.is_empty()).then_some(waits)));
+    told
+}
+
 /// Ends a run in order: with the surfaces and the messages that an earlier one left unfinished and what was not done,
 /// for the person, and with the questions.
 async fn finish(
     mut run: Run<ThreadSink>,
-    (surfaces, messages): (Vec<String>, &[String]),
+    (surfaces, messages): (Vec<String>, Vec<String>),
     refused: Vec<&'static str>,
     questions: Vec<Interrupt>,
 ) -> Result<(), RunError<ThreadSinkError>> {

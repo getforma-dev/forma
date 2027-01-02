@@ -816,6 +816,24 @@ async fn what_the_agent_said_in_a_run_that_never_ended_is_named_to_the_next_ones
 }
 
 #[tokio::test]
+async fn a_run_knows_which_messages_its_page_has() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let (server, tell) = scripted(endpoint(&store));
+    let has = || ["q1", "a1", "q2"].map(|id| server.last_input().page_has(id));
+    tell(list(text("a1", "One.")));
+    server.run("ada", &sends(list([user("q1", "one")]))).await;
+    assert_eq!(has(), [true, false, false]);
+    // A page that opened before there was anything is not sent what another one said.
+    let events = server.run("ada", &sends(list([user("q2", "two")]))).await;
+    assert!(!types(&events).contains(&"MESSAGES_SNAPSHOT"));
+    assert_eq!(has(), [false, false, true]);
+    // One that lacks a part of what it began is, in this response.
+    let events = server.run("ada", &sends(list([user("q1", "one")]))).await;
+    assert_eq!(restated(&events), ["q1", "a1", "q2"]);
+    assert_eq!(has(), [true, true, true]);
+}
+
+#[tokio::test]
 async fn a_state_that_a_page_accepts_can_come_back_with_a_full_request() {
     let store = Arc::new(MemoryThreadStore::new());
     let limits = forma_ag_ui::Limits::default();

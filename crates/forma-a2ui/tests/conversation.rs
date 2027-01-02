@@ -3585,10 +3585,13 @@ async fn a_page_that_was_loaded_again_in_the_middle_of_words_hears_once_that_the
         assert!(half_said(&add(page, "Milk").await).is_empty());
     }
 
-    // By another tab, with the next answer: what was asked for is done all the same.
-    let told = begin(&mut loaded).await;
+    // By another tab that has the talk, with the next answer, which brings it the half sentence too: what was asked for is
+    // done all the same.
     let mut other = server.tab("ann", "week").await;
+    when_free(&mut other).await;
+    let told = begin(&mut loaded).await;
     let events = say_when_free(&mut other, "Eggs").await;
+    assert!(json!(events).to_string().contains("Once upon a ti"));
     assert_eq!(half_said(&events), [told]);
     assert!(refused(&events).is_empty() && rows(&other).contains(&"Eggs".to_owned()));
     assert!(half_said(&paint(&mut other).await).is_empty());
@@ -3612,6 +3615,69 @@ async fn a_page_that_was_loaded_again_in_the_middle_of_words_hears_once_that_the
     let mut whole = server.tab("ann", "week").await;
     when_free(&mut whole).await;
     assert!(half_said(&paint(&mut whole).await).is_empty());
+}
+
+#[tokio::test]
+async fn a_page_that_does_not_show_what_broke_off_is_not_told_of_it_and_the_next_one_that_does_is()
+{
+    let server = shop();
+    let app = server.talk.app();
+    let untold = async || {
+        let thread = server.stored("ann", "week").await.expect("a thread");
+        thread.kept("forma.conversation.untold").cloned()
+    };
+    let (mut first, mut second) = (
+        server.tab("ann", "week").await,
+        server.tab("ann", "week").await,
+    );
+    let begin = async |tab: &mut SurfacePage| {
+        let request = tab.saying("a long story");
+        let id = format!("{}/story", request.run_id);
+        tokio::select! {
+            ended = tab.run(request) => panic!("the story is never finished: {ended:?}"),
+            () = app.shown.pass() => {}
+        }
+        id
+    };
+    let half = begin(&mut first).await;
+
+    // A tab that was opened before the first words has none of them, and its answers bring none.
+    for words in ["Milk", "Eggs"] {
+        let events = say_when_free(&mut second, words).await;
+        assert!(half_said(&events).is_empty(), "{words}");
+        assert!(!json!(events).to_string().contains("Once upon a ti"));
+        assert_eq!(untold().await, Some(json!([half])), "{words}");
+    }
+    assert!(half_said(&add(&mut second, "Tea").await).is_empty());
+
+    // Its own answer breaks off too. A page that is loaded then shows both, and is told of both, in their order.
+    let own = begin(&mut second).await;
+    let mut loaded = server.tab("ann", "week").await;
+    while let Err(busy) = loaded.reload().await {
+        assert_eq!(busy.code, "THREAD_BUSY");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(
+        half_said(&paint(&mut loaded).await),
+        [json!({ "version": 1, "surfaces": [], "messages": [half, own] })]
+    );
+    assert_eq!(untold().await, None);
+    assert!(half_said(&say(&mut loaded, "hello").await).is_empty());
+
+    // It waits for as long as the thread has the message, and no longer: a thread keeps 200.
+    let mut third = server.tab("ann", "month").await;
+    let mut fourth = server.tab("ann", "month").await;
+    begin(&mut third).await;
+    let kept = async || {
+        let thread = server.stored("ann", "month").await.expect("a thread");
+        thread.kept("forma.conversation.untold").is_some()
+    };
+    say_when_free(&mut fourth, "hello").await;
+    assert!(kept().await);
+    for _ in 0..101 {
+        say(&mut fourth, "hello").await;
+    }
+    assert!(!kept().await);
 }
 
 #[tokio::test]

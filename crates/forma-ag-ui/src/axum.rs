@@ -625,18 +625,23 @@ impl<O: Owner> RunRequest<O> {
             activities: thread.activities().cloned().collect(),
             kept: thread.all_kept().clone(),
             unfinished: thread.unfinished().to_vec(),
+            on_page: BTreeSet::new(),
             last_state,
             page_is_current,
             state_is_servers,
             audit: None,
         };
         if is_replay {
+            let head = replay::snapshots(&thread, own, &[], &named, state_is_servers);
             return Ok(Self {
                 owner,
-                input: input(&thread, admitted),
+                input: TrustedInput {
+                    on_page: replay::on_page(named, &head),
+                    ..input(&thread, admitted)
+                },
                 ids,
                 dropped: None,
-                head: replay::snapshots(&thread, own, &[], &named, state_is_servers),
+                head,
                 thread,
                 revision,
                 ignored: Vec::new(),
@@ -685,6 +690,7 @@ impl<O: Owner> RunRequest<O> {
                 brought,
                 answers: taken.answers,
                 repeated_answers: taken.repeated,
+                on_page: replay::on_page(named, &head),
                 audit: endpoint
                     .audit
                     .map(|audit| RunAudit::new(audit, whose(), taken.late)),
