@@ -17,8 +17,8 @@ const HOME = 'admin/src/home/app.tsx';
 const TAILWIND = { 'node_modules/tailwindcss/package.json': '{"name":"tailwindcss","version":"4.3.3","exports":{".":{"style":"./index.css"}}}', 'node_modules/tailwindcss/index.css': '@layer theme;\n', 'src/styles/site.css': '@import "tailwindcss";\n.own {}\n' };
 const OUT = /^Take this import out\. cssEntries of build\.ts makes the style sheet already, .*in the css list of its routes\.$/;
 
-/** An app whose cssEntries and css lists of home are these. */
-function app(home: string, { files = {}, ssr = false }: Given = {}, css = "{ input: 'src/styles/site.css', outfile: 'site.css', tailwind: true }", lists = ['site']): string {
+/** An app whose cssEntries and css lists of home are these, and `more` its other options. */
+function app(home: string, { files = {}, ssr = false }: Given = {}, css = "{ input: 'src/styles/site.css', outfile: 'site.css', tailwind: true }", lists = ['site'], more = ''): string {
   const root = lintApp(home, { files: { ...TAILWIND, ...files }, ssr });
   write(path.join(root, 'admin/build.ts'), `import { build } from '@getforma/build';
 await build({
@@ -27,7 +27,7 @@ await build({
   entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }, { entry: 'src/about/app.tsx', outfile: 'about.js' }],
   cssEntries: [${css}],
   routes: { '/': { js: ['home'], css: ${JSON.stringify(lists)} }, '/about': { js: ['about'], css: [] } },
-  outputDir: 'dist',
+  outputDir: 'dist',${more}
 });
 `);
   return root;
@@ -104,6 +104,11 @@ describe('BB-322: one that does bundle', () => {
     expect(await said(app(home, PLAIN, css, ['home']))).toEqual([]);
   });
 
+  it('control: where codeSplitting is computed, nobody knows whether it is there twice', async () => {
+    const css = "{ input: 'src/styles/site.css', outfile: 'site.css' }, { input: 'src/styles/more.css', outfile: 'home.css' }";
+    expect(await said(app(`${IMPORT}import '../styles/more.css';\n`, PLAIN, css, ['site', 'home'], '\n  codeSplitting: Boolean(process.env.SPLIT),'))).toEqual([]);
+  });
+
   it('control: once on the page, by its route: nothing to say', async () => {
     expect(await said(app(IMPORT, PLAIN, "{ input: 'src/styles/site.css', outfile: 'site.css' }"))).toEqual([]);
   });
@@ -113,6 +118,11 @@ describe('BB-322: a sheet of its own that begins with Tailwind', () => {
   it.each(DOORS)('%s: the fix line says how the build makes one, and not to take the line out', async (_door, door) => {
     const [[code, , file, line, message, fix], ...more] = await said(app("import './card.css';\n", { files: { 'src/home/card.css': '@import "tailwindcss";\n.card { @apply p-4; }\n' } }), door);
     expect([code, file, line, message, more]).toEqual(['CHECK-001', 'admin/src/home/card.css', 1, 'Could not resolve "tailwindcss"', []]);
-    expect(fix).toMatch(/^Only an entry of cssEntries with tailwind: true knows Tailwind: .*@reference.*\.$/);
+    expect(fix).toMatch(/^Only an entry of cssEntries with tailwind: true knows Tailwind\. .*@reference.*\.$/);
+  });
+
+  it("where check cannot read cssEntries, it may be the app's own: the same fix line says to take the import out then", async () => {
+    const root = app(IMPORT, {}, "...JSON.parse(process.env.CSS ?? '[]')");
+    expect(await said(root)).toEqual([['CHECK-001', 'error', 'admin/src/styles/site.css', 1, 'Could not resolve "tailwindcss"', expect.stringMatching(/ Where one makes this sheet already, take the import of it out of the page\. Else /)]]);
   });
 });

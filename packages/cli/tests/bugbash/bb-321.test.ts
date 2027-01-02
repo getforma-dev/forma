@@ -40,8 +40,8 @@ describe('BB-321: a style sheet of a page in a navigation group', () => {
   });
 
   it('where the sheet does not bundle, by a font or by its language, or is made by cssEntries already', async () => {
-    const files = { 'src/home/font.css': "@font-face { src: url('./f.woff2') }\n", 'src/home/f.woff2': 'x', 'src/home/card.scss': '$a: 1;\n', 'node_modules/map/map.css': "@font-face { src: url('./f.woff2') }\n", 'node_modules/map/f.woff2': 'x' };
-    for (const [name, css] of [['./font.css', ''], ['./card.scss', ''], ['map/map.css', ''], ['./font.css', "{ input: 'src/home/font.css', outfile: 'font.css' }"]]) {
+    const files = { 'src/home/font.css': "@font-face { src: url('./f.woff2') }\n", 'src/home/f.woff2': 'x', 'src/home/card.scss': '$a: 1;\n', 'src/home/tail.css': "@import 'tailwindcss';\n", 'node_modules/map/map.css': "@font-face { src: url('./f.woff2') }\n", 'node_modules/map/f.woff2': 'x', 'node_modules/tailwindcss/package.json': '{"name":"tailwindcss","exports":{".":{"style":"./index.css"}}}', 'node_modules/tailwindcss/index.css': '' };
+    for (const [name, css] of [['./font.css', ''], ['./card.scss', ''], ['./tail.css', ''], ['map/map.css', ''], ['./font.css', "{ input: 'src/home/font.css', outfile: 'font.css' }"]]) {
       const root = app(`import '${name}';\n`, '', css);
       for (const [file, text] of Object.entries(files)) write(path.join(root, 'admin', file), text);
       expect([name, css, await fixes(root)]).toEqual([name, css, [['CHECK-001', 'error', expect.stringMatching(LISTS)]]]);

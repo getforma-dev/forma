@@ -76,7 +76,7 @@ import path from 'node:path';
 import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { cssHead, noLoaderFor, reaches, SCRIPT, subjectOf, unresolvedName, type Bundled, type BundleError, type BundleInput, type KeptImport, type Lost, type Reach } from './bundle.js';
-import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES } from './compiler.js';
+import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES, TAILWIND_FIX } from './compiler.js';
 import { BUILD_FILE_CAP, isPageSheet, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
@@ -1212,18 +1212,20 @@ export function esbuildWords(text: string, file: string, project: Project, ctx: 
 }
 
 /**
- * The fix line of its own of a file that the build has no loader for, where the
- * app itself names it: a picture that a page imports (BB-305), which the Rust
- * server gives, or the app's own (BB-311); a style sheet in another language
- * (BB-310); and what a style sheet of a page in a navigation group names
- * (BB-321). Any other, and one that a package names, has the code's.
+ * The fix line of its own of what a file of the app imports and the build does
+ * not take: a picture (BB-305), which the Rust server gives, or the app's own
+ * (BB-311); a style sheet in another language (BB-310); Tailwind, in a sheet that
+ * a page imports (BB-322); and any file that a sheet of a page in a navigation
+ * group names (BB-321). All else, and what a package names, has the code's.
  */
-export function loaderFix(text: string, file: string, project: Project, page: string, config: BuildConfig): { fix?: string } {
+export function importFix(text: string, file: string, project: Project, page: string, config: BuildConfig): { fix?: string } {
+  if (inNodeModules(file)) return {};
   const ext = noLoaderFor(text)?.ext.toLowerCase() ?? '';
-  if (ext === '' || inNodeModules(file)) return {};
   const language = SHEET_LANGUAGES.get(ext);
-  const picture = /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file);
-  const fix = picture ? (project.mode === 'stack' ? PICTURE_FIX : OWN_SERVER_PICTURE_FIX) : language !== undefined || isSheet(file) ? fixFor(page, config, language && compiledSheetFix(language)) : undefined;
+  const fix = isSheet(file) && /^tailwindcss(?:\/|$)/.test(unresolvedName(text) ?? '') ? fixFor(page, config, TAILWIND_FIX)
+    : /^\.(?:png|jpe?g|gif|svg|webp|avif|ico)$/.test(ext) && !isSheet(file) ? (project.mode === 'stack' ? PICTURE_FIX : OWN_SERVER_PICTURE_FIX)
+    : language !== undefined || (ext !== '' && isSheet(file)) ? fixFor(page, config, language && compiledSheetFix(language))
+    : undefined;
   return fix ? { fix } : {};
 }
 
@@ -1563,8 +1565,10 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
       }
       // An error in a sheet that cssEntries makes stands where a page imports the sheet; any other at its own place.
       const madeAt = madeImports(e.file);
-      if (madeAt.length > 0) (layer.moved ??= new Set()).add(e.file);
-      const give: (...args: Parameters<typeof refuse>) => void = madeAt.length === 0 ? refuse : () => madeAt.forEach((from) => atImport(e, from, BUNDLE_FAILURE, true));
+      const give: (...args: Parameters<typeof refuse>) => void = madeAt.length === 0 ? refuse : () => {
+        (layer.moved ??= new Set()).add(e.file);
+        for (const from of madeAt) atImport(e, from, BUNDLE_FAILURE, true);
+      };
       if (installed(e.file)) {
         // A package.json of an installed package that npm would not take is a broken install, not the page's (D36).
         if (!own.has(e.file) && path.basename(e.file) === 'package.json' && !taken.inputs?.some((input) => input.file === e.file)) continue;
@@ -1609,12 +1613,12 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
             continue;
           }
         }
-        give(placed(e), e);
+        give({ ...placed(e), ...importFix(e.text, e.file, project, pageOf(e.file), config) }, e);
         continue;
       }
       // What is not resolved here is a pattern of files.
       const other = noLoaderFor(e.text) !== null || e.text.startsWith('Could not resolve ');
-      give({ ...placed(e), ...loaderFix(e.text, e.file, project, pageOf(e.file), config) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
+      give({ ...placed(e), ...importFix(e.text, e.file, project, pageOf(e.file), config) }, e, other ? 'other' : LINKING.test(e.text) ? 'link' : 'syntax');
     }
     for (const file of taken.serverWords ?? []) {
       const read = readRegular(file, LINT_FILE_CAP);
