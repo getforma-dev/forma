@@ -226,7 +226,7 @@ export function showLines(talk: Conversation, said: Element, form: HTMLFormEleme
     });
     while (said.children.length > messages.length) said.lastElementChild?.remove();
   });
-  const field = form.querySelector('input')!;
+  const field = form.querySelector<HTMLInputElement | HTMLTextAreaElement>('input, textarea')!;
   form.addEventListener('submit', async event => {
     event.preventDefault();
     const words = field.value.trim();
@@ -235,6 +235,8 @@ export function showLines(talk: Conversation, said: Element, form: HTMLFormEleme
   form.querySelector('button')!.disabled = false;
 }
 ```
+
+The page calls it with its elements: `showLines(talk, main.querySelector('#said')!, main.querySelector('form')!)`.
 
 That the agent works is `talk.client.store.status() === 'running'`. While the page opens that is so too, for what it
 asks by itself, until `talk.opened` has settled.
@@ -366,7 +368,7 @@ changed, and any other page gets all of it, as one that was just loaded does, on
 | `turn.show().await?` | Saves the state with the thread, and then sends its screen |
 | `turn.said()`, `turn.pressed("add")` | What the person said, or pressed |
 | `turn.refused()` | Why a press was not taken, such as one on a button that is gone. `said` and `pressed` give nothing then. Do nothing of it: the person is told, and is sent the screen as it is |
-| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`, as to empty one. A field with a rule is then [not marked as wrong](screens.md#rules-that-a-field-is-held-to) |
+| `turn.entered` | What the person typed. `set` changes what stands in a field with the next `show`. A field that you empty so is [not marked as wrong](screens.md#rules-that-a-field-is-held-to), and another value that fails its rule is |
 | `turn.say(..).await?` | Words of the agent |
 | `turn.refuse("LIST_FULL")` | Tells the person that it was not done, with a code that the page has words for |
 | `turn.ask([..])` | Asks the person, and ends the run with the question |
@@ -412,7 +414,9 @@ if turn.pressed("empty").is_some() {
 `Interrupt` and `ResumeEntryStatus` are in `forma_ag_ui::types`. An answer can come twice. The run that took it may
 have failed, or its response was lost, and the person sends it again after a look at the page. So `turn.answers()` has
 the answers that the thread waited for, and those of such an earlier run. That run may have done its work, or a part,
-or nothing, and only your state knows which. So `Packing`, above the agent, keeps the question that was answered last:
+or nothing, and only your state knows which. And where the person has closed the page,
+[nobody sends it again](questions.md#the-smallest-that-works-a-yes-or-a-no). So `Packing`, above the agent, keeps the
+question that was answered last:
 
 ```rust
 /// What a thread remembers.
@@ -530,7 +534,7 @@ one sentence for each, and after some of them a button that loads the page again
 | `failed`, with the code `THREAD_NOT_YOURS` | The server does not have this thread, as after a start that lost the threads in memory | This page is out of date. | Yes |
 | `failed`, with the code `NO_OWNER` | The sign-in has ended. The same after every answer with the status 401, with or without a code, which is how most sign-ins answer, and after the code `REDIRECTED`: the request was sent on to another address, and what came back is no run and has a status below 404, as the page of a sign-in has, and its 401 or 403 | You are signed out. Sign in to go on. | No |
 | `waiting` | The page opens and cannot have its thread or its screen yet, most often because a run of another page is open. [It asks again](#a-page-that-opens-while-the-agent-works) | The assistant is still working. | No |
-| `behind` | The thread or the screen did not come when the page opened. A few codes have their own sentence here too: signed out, `BUDGET_SPENT`, and those of a page, a thread or a request that the server will not take the next time either | This may not be everything. Load the page again to see all of it. | Yes |
+| `behind` | The thread or the screen did not come when the page opened. A few codes have their own sentence here too: signed out, and those of a page, a thread or a request that the server will not take the next time either | This may not be everything. Load the page again to see all of it. | Yes |
 | `missing` | Something of the page is not there, such as its place. Also later, when the file that reads the pattern of a rule does not come: a right value is then marked as wrong until the page is loaded again | This cannot be used right now. | Yes |
 
 A code comes before a status, and a few more codes of the server have a sentence of their own. Only the status 401

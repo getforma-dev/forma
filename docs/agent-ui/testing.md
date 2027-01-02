@@ -322,8 +322,8 @@ async fn what_a_person_types_and_presses_is_out_and_the_agent_says_so() {
 }
 ```
 
-A second page on the same thread is a second tab. It keeps what was typed into a surface that the thread still has as
-the tab has it, as a tab in a browser does, and `page.reload()` is the page loaded again, with nothing typed. What the
+A second page on the same thread is a second tab. Like a tab in a browser it keeps what was typed into a surface, as
+long as the thread has that surface unchanged. `page.reload()` is the page loaded again, with nothing typed. What the
 agent refused is on the page as the code that a person is told a sentence for:
 
 ```rust

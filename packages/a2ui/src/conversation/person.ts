@@ -35,7 +35,7 @@ const WORDS = {
   },
   /** The server refuses the request as it is, so the same one again changes nothing. */
   broken: 'That cannot be done from this page right now.',
-  /** The thread did not come when the page opened. */
+  /** The thread or the screen did not come when the page opened. */
   behind: 'This may not be everything. Load the page again to see all of it.',
   /** A surface that the server drew is not live, or the page has no thread. */
   missing: 'This cannot be used right now.',

@@ -28,7 +28,7 @@ import type { PageTools } from './tools.js';
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
  * - `cut`: the answer broke off, or the page ended the run itself (`talk.client.stop()`). The agent may have done it all the same. So it is for what answers a question of the agent (`talk.answer`) when its request failed and no server refused it with a status from 400 to 499: no network, a server that is down. `code` and `status` say what came.
  * - `failed`: the agent did not get it, or it stopped with an error, or the page could not read its answer to the end: then `result.failure.kind` is neither `http` nor `network`, and it may have done a part or all of it. `code` and `status` say why, where the server did. `TOOL_ROUNDS`, for an agent that called the page's tools again and again, has no `result`, and has `afterTool`.
- * - `waiting`, `behind`: only while the conversation opens. A run of another page is open, and this one asks again. The thread did not come, so the page may not show everything.
+ * - `waiting`, `behind`: only while the conversation opens. The page cannot have its thread or its screen yet, most often because a run of another page is open, and asks again. One of the two did not come, so the page may not show everything.
  * - `missing`: something of the page is not there. A surface that the server drew is not live, the page names no thread, or, at any time, the file that reads the pattern of a rule did not come.
  */
 export interface Outcome {
@@ -125,7 +125,7 @@ export interface Conversation {
   readonly bridge: SurfaceBridge;
   /** On a page that arrived drawn they are there when `opened` has settled. Before, there are none. */
   readonly surfaces: Drawn;
-  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. A question is taken away by what `askPerson` or `askYesOrNo` gave. */
+  /** Lets go of everything: the run that is open, a wait, the surfaces, the listeners. Nothing is sent after it. What `showTalk`, `askPerson` and `askYesOrNo` gave lets go of their elements. */
   dispose(): void;
 }
 
