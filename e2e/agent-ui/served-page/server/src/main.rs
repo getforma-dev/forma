@@ -43,6 +43,7 @@ mod agent;
 mod restless;
 #[cfg(test)]
 mod tests;
+#[path = "../../../../../examples/agent-ui/visitor.rs"]
 mod visitor;
 
 /// What `build.mjs` wrote: the page's module and script, the stylesheet, and the manifest that names them.

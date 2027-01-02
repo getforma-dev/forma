@@ -22,7 +22,7 @@ before it draws, and for another one before its run ends, so you can load the pa
 | [`src/assistant.ts`](src/assistant.ts) | The script of the page: one call, [`conversation`](../../../docs/agent-ui/conversation.md#on-the-page), with where the surfaces stand and where the person is told, and one for the form of what a person says |
 | [`server/src/main.rs`](server/src/main.rs) | The application: its state, [one trait](../../../docs/agent-ui/conversation.md#on-the-server), the handler of its page with one call for the surfaces, and what is made before the server listens |
 | [`server/src/agent.rs`](server/src/agent.rs) | The surface, and what the scripted agent does |
-| [`server/src/visitor.rs`](server/src/visitor.rs) | A stand-in for your sign-in |
+| [`examples/agent-ui/visitor.rs`](../../../examples/agent-ui/visitor.rs) | A stand-in for your sign-in, which the examples share |
 | [`server/src/restless.rs`](server/src/restless.rs) | For the tests alone: a store in which somebody else writes meanwhile |
 
 The page script is 17 lines of code beside its form and its marks for tests, and the conversation in `main.rs` is 60. Before the
