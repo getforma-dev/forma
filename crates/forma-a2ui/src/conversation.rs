@@ -125,7 +125,8 @@ const NAME: &str = "forma.conversation.name";
 /// not yield, so it runs where such work may run, and a few at a time.
 const DRAWN_AT_ONCE: usize = 4;
 
-/// How long a page waits for its turn to be drawn. Then it leaves without its surfaces, and its script asks for them.
+/// How long a page waits for its turn to be drawn, each time that it is: twice at the most. Then it
+/// leaves without its surfaces, and its script asks for them.
 const DRAWING_WAIT: Duration = Duration::from_secs(1);
 
 /// Who is drawn for, a few at a time and one person once: however many pages somebody loads, the others have their turn.
@@ -1667,7 +1668,8 @@ impl<C: Conversation> Conversations<C> {
     /// the surfaces offer is saved with it before this returns, so a press on the page is taken.
     /// A page whose surfaces cannot be read, made, written or kept leaves without them and asks for them, and
     /// [`Conversation::failed`] hears why. A drawing does not hold up other requests. Four pages are drawn at the same
-    /// time, and one of each person. A page that has no turn within a second leaves without its surfaces too.
+    /// time, and one of each person. A page that has no turn within a second leaves without its surfaces too. It is
+    /// drawn once more, and may wait a second again, where another tab saved the thread in between.
     pub async fn serve(&self, owner: &C::Owner, thread: &str, ctx: RenderCtx) -> RenderCtx {
         let thread_id = ThreadId::of(owner, thread);
         let drawn = self.drawn(owner, thread, thread_id.as_str()).await;

@@ -257,7 +257,7 @@ Do not put a cache that stores HTML in front of the page: what it kept would be 
 | The store of the threads does not answer | The same | `STORE_FAILED` |
 | The state of the thread is of another release and cannot be read | The same. Nothing is saved over it | `STATE_UNREADABLE` |
 | A surface is larger than a document may hold | The same | `NOT_DRAWN` |
-| Too many pages are drawn at once, and this one had no turn within a second | The same | `NOT_DRAWN` with `no turn to draw` |
+| Too many pages are drawn at once, and this one had no turn within a second. Where another tab saved the thread in between, the page is drawn again and may wait a second for that too | The same | `NOT_DRAWN` with `no turn to draw` |
 
 A drawing does not hold up other requests: it runs where such work may run, four at a time and one for each person.
 
