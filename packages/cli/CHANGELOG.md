@@ -67,6 +67,24 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   file with decorators is `BUILD-808`. A file that holds the words, in a comment
   too, and syntax that the build's reader does not know, such as `accessor`, is
   `CHECK-001`, with what to take out: the build stops there.
+- An app that yarn installed with Plug'n'Play, the default of yarn 4, gets the step
+  that switches yarn to `node_modules` beside a starter's `package-lock.json` too.
+  forma said that nothing was installed and gave `npm ci`, which rewrites
+  `yarn.lock` so that yarn no longer runs in the app. In an app that has gone back to
+  npm or pnpm, an `info` line says to delete the `.pnp.cjs` that yarn left: the
+  build fails while it is there.
+- Where there is no app, and where a command needs a Forma Stack app, the CLI gives
+  its own line to start one:
+  `npx -y @getforma/cli@3.2.8 new <name> --template minimal`. It named create-app
+  3.2.0, and `npm install` breaks the apps that come from there.
+- Smaller repairs of what the CLI says. The command for a Babel that compiler 3.2.0
+  misreads, and those for a version mismatch, go to `admin/` by themselves. In an app
+  without a CLI of its own, `forma verify` and `forma agents --check` give the
+  `npx -y` line, which runs there. `forma new` says when the app stands inside
+  another Git repository, and why it cannot run through `yarn dlx`. The advice on
+  style sheets names no package: with uPlot, its example, a server-rendered page does
+  not build. After an update of the CLI, the lines of `forma agents --skill --check`
+  work in the order that they stand.
 
 ## [3.2.7]
 

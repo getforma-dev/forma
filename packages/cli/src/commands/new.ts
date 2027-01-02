@@ -23,7 +23,7 @@ import { repairStarter } from '../core/new-app.js';
 import { includeDev, readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
-import { RELEASE_CRATES } from '../core/versions.js';
+import { npxCli, RELEASE_CRATES } from '../core/versions.js';
 import { fileLine, outcomeTail } from './agents.js';
 
 /** The create-app this CLI runs: an exact dependency (package.json, npm-shrinkwrap.json). */
@@ -75,10 +75,11 @@ export function refusedAppName(name: string): string | null {
 /** create-app's own refusal of a name, as its last stderr line: `Project name "<name>": <rule>.` */
 const CREATE_APP_NAME_REFUSAL = /^Project name (?:"[^"]*": |required\.)/;
 
-/** The process seam: tests spy on spawn and shorten the timeout. */
+/** The process seam: tests spy on spawn, shorten the timeout and say where create-app is. */
 export const newSeams = {
   spawn: spawn as typeof spawn,
   timeoutMs: 60_000,
+  bin: createAppBin,
 };
 
 const input = z
@@ -218,6 +219,28 @@ function exists(p: string): boolean {
   }
 }
 
+/** Whether `dir` is the top of a Git repository; of a worktree or a submodule, whose .git is a file, too. */
+function isRepository(dir: string): boolean {
+  const git = path.join(dir, '.git');
+  try {
+    return exists(path.join(git, 'HEAD')) || lstatSync(git).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * BB-315: the step for an app that create-app made a Git repository of its own
+ * inside another one, which takes it for an embedded repository. What is right
+ * there only the person knows, so nothing is deleted. None anywhere else.
+ */
+function nestedRepository(cwd: string, name: string): string[] {
+  let outer = cwd;
+  while (!isRepository(outer) && path.dirname(outer) !== outer) outer = path.dirname(outer);
+  if (!isRepository(outer) || !isRepository(path.join(cwd, name))) return [];
+  return [`create-app made ${name}/ a Git repository of its own, and it stands inside another one. A commit in the outer one holds none of the app's files. If the app is to be part of it, delete ${name}/.git before you add the app there.`];
+}
+
 /** The done command, last in next[] (plan §8 loop (a), D57). */
 export const VERIFY_FULL_LINE =
   'npx --offline --no-install @getforma/cli verify full';
@@ -300,7 +323,13 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       if (isPermissionError(err)) throw cannotCreate(name, (err as NodeJS.ErrnoException).code ?? 'EACCES');
       throw err;
     }
-    const bin = createAppBin();
+    const bin = newSeams.bin();
+    // BB-316: yarn's runtime reads in the zip files of its cache, and the fs.cpSync that create-app copies with does not.
+    if (process.versions.pnp !== undefined && /\.zip[\\/]/.test(bin)) {
+      throw new CliRefusal('CLI-003', "forma new cannot run through yarn's Plug'n'Play: yarn keeps the starter in a zip file, and create-app cannot copy it from there", [
+        npxCli(`new ${name} --template ${template}${client === null ? '' : ` --agents ${client}`}`),
+      ]);
+    }
     let ran: CreateAppRun;
     try {
       ran = await runCreateApp(bin, name, template, cwd);
@@ -365,7 +394,7 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
     // Last: a refusal of the agent files names all that was done.
     const repair = repairStarter(root, template, path.resolve(bin, '..', '..', 'templates', template), ctx.env);
     files.push(...repair.files.map((file) => `${name}/${file}`));
-    steps = [...steps, repair.step];
+    steps = [...steps, repair.step, ...nestedRepository(cwd, name)];
     const data: NewData = {
       schema: 'forma-new/1',
       ok: true,

@@ -135,7 +135,7 @@ describe('forma agents: the block', () => {
     expect(check.data.ok).toBe(false);
     expect(check.data.files[0]).toMatchObject({ path: 'AGENTS.md', state: 'stale', written: false });
     expect(check.data.files[0].detail).toBe(`stamped 3.2.0 cli=3.2.0, this CLI writes 3.2.0 cli=${CLI}`);
-    expect(check.data.next).toEqual(['cd admin && npx --offline --no-install @getforma/cli agents']);
+    expect(check.data.next).toEqual([`npx -y @getforma/cli@${CLI} agents`]);
     expect(read(root, 'AGENTS.md')).toBe(stale);
 
     const { data } = agents(root);
@@ -311,6 +311,9 @@ describe('forma agents: --check and the door', () => {
     expect(existsSync(path.join(root, 'AGENTS.md'))).toBe(false);
     agents(root);
     expect(agents(root, { check: true }).exit).toBe(0);
+    // The app has the CLI: the line runs that one (BB-314).
+    mkdirSync(path.join(root, 'admin', 'node_modules', '@getforma', 'cli', 'bin'), { recursive: true });
+    writeFileSync(path.join(root, 'admin', 'node_modules', '@getforma', 'cli', 'bin', 'forma.js'), '');
     const noClient = agents(root, { client: 'claude', check: true });
     expect(noClient.exit).toBe(2);
     expect(noClient.data.next[0]).toBe('cd admin && npx --offline --no-install @getforma/cli agents --client claude');

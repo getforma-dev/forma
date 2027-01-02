@@ -51,7 +51,7 @@ describe.each(DOORS)('BB-297, %s', (_door, door) => {
       const r = await check(root, door);
       expect(said(r)).toEqual([[HOME, 1, 8, 'error', OVER("'../extra.css'")]]);
       expect(r.data).toMatchObject({ ok: false, total: 1, diagnostics: [{ page: 'home', doc: { see: 'forma explain CHECK-104' } }] });
-      expect(r.data.diagnostics[0].fix).toContain("{ input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries");
+      expect(r.data.diagnostics[0].fix).toContain("{ input: 'node_modules/<package>/<file>.css', outfile: 'widget.css' } in cssEntries");
     }
   }, 60_000);
 

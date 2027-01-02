@@ -312,7 +312,9 @@ verify findings also include a `doc.see` command such as
 When Forma dependencies are missing, run `npm ci` if the install directory
 contains a `package-lock.json` or `npm-shrinkwrap.json` that agrees with
 `package.json`. Otherwise run `npm install`. In an app that pnpm or yarn
-installed, use the command that the CLI prints: it is theirs. No install brings
+installed, use the command that the CLI prints: it is theirs. With yarn's
+Plug'n'Play, the default of yarn 4, it is a step that switches yarn to
+`node_modules`, which the CLI reads. No install brings
 a Forma package that `package.json` does not declare: `CLI-003` then prints the
 line that adds it. A shared package or a monorepo root is no app of its own, so
 run `forma` in the app's folder.
@@ -489,7 +491,9 @@ for that commit too. A `minimal` or `native-router` app gets its lockfile from
 `lockfiles/`, and the compiler 3.2.1 and router 3.2.1 that it holds: with the
 starter's own, `npm install` takes away packages that the build needs.
 `dashboard` gets router 3.2.1 in both files (`CHECK-105`). Where a file is not the
-starter's, neither changes, and a step gives the command. The answer includes
+starter's, neither changes, and a step gives the command. Inside another Git
+repository a step says that the app has one of its own, and what to delete for an
+app that is to be part of the outer one. The answer includes
 `dir`, `files[]`, `steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
 `npx --offline --no-install @getforma/cli verify full`. The timing note in
 `steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
@@ -503,7 +507,8 @@ its BEGIN marker (move it below, then re-run); `CLI-009` when a different
 hard link, and also when a target is a directory or a folder on the way to it
 is a file (the refusal says which, and its next line is for that fault);
 `CLI-018` when `forma new`'s folder already exists (it is left
-untouched); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
+untouched); `CLI-003` when `yarn dlx` runs `forma new` with yarn's Plug'n'Play
+(use the `npx` line that it prints); and `CLI-019` (exit 3) when a file cannot be read (an `AGENTS.md`
 with no read permission) or the folder or file cannot be written (permission
 denied or a read-only file system); and `CLI-021` when `AGENTS.md` or
 `CLAUDE.md` is not UTF-8 text (a UTF-16 or UTF-32 file, or one that holds NUL

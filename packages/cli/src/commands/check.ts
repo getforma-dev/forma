@@ -447,7 +447,7 @@ export const checkCommand: CommandSpec<typeof input, CheckData> = {
       typesAsked?.catch(() => {});
       const compiler = await compilerLayer(project, pathCtx, toolchain, ctx.cwd);
       // BB-121: a Babel the compiler misreads makes its refusals false, so one refusal of ours stands in their place.
-      const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check') : null;
+      const misread = compiler.diagnostics.some((d) => d.strict && d.code.startsWith('BUILD-')) ? babelMisread(project, 'forma check', ctx.cwd) : null;
       if (misread !== null) {
         // A session holds the Babel it loaded; the check after the next line must load the one installed then.
         toolchain.reload?.(project.npmDir);

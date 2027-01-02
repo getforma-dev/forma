@@ -11,7 +11,7 @@ import { mkdirSync, renameSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CODES } from '../../src/core/codes.js';
-import { STACK_APP_LINE } from '../../src/core/project.js';
+import { stackAppLine } from '../../src/core/project.js';
 import { makeStack, makeTsOnly, tempDir } from '../fixtures.js';
 import { forma } from '../scaffold-app.js';
 import { installCli } from './r3-fixtures.js';
@@ -69,6 +69,6 @@ describe("BB-259: CLI-015's launch line in an app that has the CLI", () => {
 
   it("guard: a folder in no app gets the code's own line; a TypeScript-only app, which has no admin/, the way to a Stack app (BB-296)", async () => {
     expect(await refused(tempDir())).toEqual([CODES['CLI-015'].next]);
-    expect(await refused(makeTsOnly(tempDir()))).toEqual([STACK_APP_LINE]);
+    expect(await refused(makeTsOnly(tempDir()))).toEqual([stackAppLine()]);
   });
 });

@@ -31,7 +31,7 @@ import type { VerifyData } from '../src/core/render.js';
 import { npmAdmits } from '../src/core/semver-range.js';
 import { ownVersion } from '../src/core/versions.js';
 import { installCli, mcpChild } from './bugbash/r3-fixtures.js';
-import { verify } from './bugbash/r3-verify-app.js';
+import { CLI, verify } from './bugbash/r3-verify-app.js';
 import { FAKE_COMPILER, FAKE_ESBUILD } from './check-fixtures.js';
 import { tempDir, write } from './fixtures.js';
 import { call, connect } from './mcp-client.js';
@@ -338,7 +338,7 @@ describe('FORMA-684: an app that npm install has broken', () => {
       const data = await built(app(), level);
       expect(data).toMatchObject({ done: false, steps: { build: 'failed' }, diagnostics: [{ layer: 'build', code: 'CLI-003', severity: 'error', message: `${REASON}; run ${REPAIR} in admin/`, fix: 'Run the next line: npm install and npm ci do not help here.' }] });
       expect(data.total).toBe(1);
-      expect(data.next).toEqual([`cd admin && ${REPAIR}`, `cd admin && npx --offline --no-install @getforma/cli verify ${level}`]);
+      expect(data.next).toEqual([`cd admin && ${REPAIR}`, `npx -y @getforma/cli@${CLI} verify ${level}`]);
     }
   }, 60_000);
 
@@ -370,7 +370,7 @@ describe('FORMA-684: an app that npm install has broken', () => {
     }
     const data = await built(root);
     expect(data.diagnostics).toMatchObject([{ code: 'CLI-003', message: `@babel/parser, which @getforma/compiler needs, is gone from node_modules; run ${line} in admin/` }]);
-    expect(data.next).toEqual([`cd admin && ${line}`, 'cd admin && npx --offline --no-install @getforma/cli verify build']);
+    expect(data.next).toEqual([`cd admin && ${line}`, `npx -y @getforma/cli@${CLI} verify build`]);
   }, 60_000);
 
   it('control: packages that are not installed yet, and an error of the build itself, keep their lines', async () => {

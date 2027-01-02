@@ -42,7 +42,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolRequest, ty
 import { z } from 'zod';
 import { CliRefusal, CODES, UsageError } from './core/codes.js';
 import { COMMANDS, type AnyCommandSpec } from './core/commands.js';
-import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, needsStackApp, ownInstall, readJsonFile, restoreCommand, STACK_APP_LINE, type Project } from './core/project.js';
+import { declaresPackage, findProject, installHow, installLines, leaveLaunchFolder, linkNote, needsStackApp, ownInstall, readJsonFile, restoreCommand, stackAppLine, type Project } from './core/project.js';
 import { issueReason, issueWhere } from './core/input-issue.js';
 import { adminLinked } from './core/install-links.js';
 import { quietWhenReaderGoes, readerGone } from './core/reader-gone.js';
@@ -194,7 +194,7 @@ function installThenLaunch({ cwd, cliVersion }: Started): { next?: string[]; not
   } catch {
     return {};
   }
-  if (project.mode !== 'stack') return { next: [STACK_APP_LINE], needs: needsStackApp('forma mcp', project) };
+  if (project.mode !== 'stack') return { next: [stackAppLine()], needs: needsStackApp('forma mcp', project) };
   const bin = path.join(project.root, ...BIN_UNDER_ROOT);
   // Only from outside the root (a linked admin/) does a folder's name stand in the way there: one that is not plain gives the root's own line.
   const there = path.relative(from, bin).split(path.sep).join('/');

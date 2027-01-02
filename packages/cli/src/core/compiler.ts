@@ -104,10 +104,11 @@ export const SERVER_ROOT = "a path from the server's root";
  * entry of its own; it copies a sheet as it is, and the browser passes over an
  * @import that stands after a rule, so the sheet that it names comes first; the
  * server's policy allows data: for pictures and not for fonts; and in a sheet of
- * its own Tailwind knows an @apply only by an @reference (BB-309). With TAKES
- * and the code's own fix line it fills CATALOGUE_CAP (render.ts).
+ * its own Tailwind knows an @apply only by an @reference (BB-309). It names no
+ * package: a page need not build with the one that is the example (BB-317).
+ * With TAKES and the code's own fix line it fills CATALOGUE_CAP (render.ts).
  */
-export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/uplot/dist/uPlot.min.css', outfile: 'uplot.css' } in cssEntries of build.ts, and 'uplot' in the css list of its routes. It is copied as it is: write pictures as data: URLs, fonts as url("/_assets/<file>.woff2"), with the files in fontDir. A sheet that it @imports is not followed: name that one too, before it, as input: ['a.css', 'b.css']. Only an entry with tailwind: true, of one file, follows an @import and knows @apply, after an @reference to the app's Tailwind sheet.`;
+export const SHEET_FIX = `In place of a style sheet's import, put { input: 'node_modules/<package>/<file>.css', outfile: 'widget.css' } in cssEntries of build.ts, and 'widget' in the css list of its routes. It is copied as it is: write pictures as data: URLs, fonts as url("/_assets/<file>.woff2"), with the files in fontDir. A sheet that it @imports is not followed: name that one too, before it, as input: ['a.css', 'b.css']. Only an entry with tailwind: true, of one file, follows an @import and knows @apply, after an @reference to the app's Tailwind sheet.`;
 const TAKES = 'The build takes only .ts, .tsx, .js, .jsx, .json, .css and .txt.';
 /** What to write in place of a page's import of a picture: tried with the templates' servers and a browser (BB-305). */
 export const PICTURE_FIX = `${TAKES} The server gives a picture: in src/main.rs, add #[derive(Embed)] #[folder = "admin/src/pictures/"] struct Pictures; and .route("/pictures/{*filename}", get(assets::serve_asset::<Pictures>)). Write <img src="/pictures/<file>"> in the page; in a navigation group, which takes no <img>, a CSS background.`;
