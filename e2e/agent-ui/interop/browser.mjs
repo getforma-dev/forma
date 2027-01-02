@@ -24,8 +24,11 @@ export const pageOf = name => {
 const html = scripts => `<!doctype html><html lang="en"><meta charset="utf-8"><title>Interop</title><main></main>${scripts.map(name => `<script type="module" src="/interop/${name}.js"></script>`).join('')}</html>`;
 
 let visitors = 0;
-/** A page with this renderer on the origin of the server, as a person of its own. */
-export async function openPage(browser, { origin }, name, { query = '', also = [], first = false, person = `interop-${visitors += 1}` } = {}) {
+/**
+ * A page with this renderer on the origin of the server, as a person of its own. `first`: in the place of the first HTML,
+ * where that person has `typed` into the fields of these labels. `patience`: how long a run may take, in milliseconds.
+ */
+export async function openPage(browser, { origin }, name, { query = '', also = [], first = false, typed = {}, patience = 60_000, person = `interop-${visitors += 1}` } = {}) {
   const context = await browser.newContext({ serviceWorkers: 'block' });
   await context.addCookies([{ name: 'visitor', value: person, url: origin }]);
   const errors = [];
@@ -53,10 +56,18 @@ export async function openPage(browser, { origin }, name, { query = '', also = [
   await page.addInitScript(readFileSync(MEASURE, 'utf8'));
   const picture = async () => { await page.evaluate(() => globalThis.measure.frame()); return page.evaluate(() => globalThis.measure.picture()); };
   await page.goto(`${origin}/interop/${first ? 'first' : query}`);
+  for (const [label, text] of Object.entries(typed)) await page.getByLabel(label).fill(text);
   const before = first ? await picture() : undefined;
   if (first) await page.addScriptTag({ type: 'module', url: `/interop/${name}.js` });
   await page.waitForFunction(() => globalThis.interop);
-  const on = (method, ...args) => page.evaluate(([method, args]) => globalThis.interop[method](...args), [method, args]);
+  /** Calls a method of the page. Playwright waits for ever for a promise of a page, and a run can stand still. */
+  const on = async (method, ...args) => {
+    let timer;
+    const late = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${name}: \`${method}\` did not end in ${patience / 1000} seconds`)), patience); });
+    try {
+      return await Promise.race([page.evaluate(([method, args]) => globalThis.interop[method](...args), [method, args]), late]);
+    } finally { clearTimeout(timer); }
+  };
   return {
     page, errors, name, on, picture,
     /** What a person saw of the first HTML, before any script. */

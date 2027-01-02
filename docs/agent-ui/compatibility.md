@@ -41,6 +41,8 @@ The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/
 | A recorded agent of LangGraph that gave up | | The person reads the same sentence, as they should |
 | The contact form of the specification of A2UI 1.0 | | **Works**, from its first message to the one that takes it away |
 | The Rust crate `ag-ui-a2ui`, by the community | 1.0.0 | **Read, not run.** By its source it sends the same activities with full paints, and reads a press at the same place. It also refuses some screens that the standard takes today, because it follows a text of November 2026 |
+| The Rust crates `ag-ui` and `agui-sdk`, by the community | 1.0.0 and 0.9.1 | **Read, not run.** Both send all events of AG-UI 1.0. Neither knows A2UI, so your agent writes the `a2ui-surface` activity itself |
+| The Rust crate `agent86-ui`, by the community | 1.5.0 | **Read, not run.** It has the messages of A2UI 1.0 and checks what a model wrote. It sends nothing, so how the messages reach the page is up to you. It refuses a sixth function call inside five others, which the standard takes today |
 
 - **Start from [the bridge](by-hand-page.md#the-bridge-and-its-requests)** for such an agent. `conversation` works too,
   but it is made for a server of Forma: when the page opens it asks for the thread and then for the screen. An agent
@@ -59,14 +61,14 @@ The pages that ran all do this with [one file](../../e2e/agent-ui/interop/pages/
 | A screen that is written piece by piece | Each piece is there when it comes |
 | The first HTML | The page shows it, and the renderer draws the same screen in its place, once. It cannot take over the elements that are there, so they are made anew, and what was typed before is lost |
 | The second catalog, [Forma Data](tables.md), on a page that says which catalogs it has | It is not sent. The `screen` of the board example draws with nothing else, so the run fails with `REPLY_FAILED`, and your log says which catalog the page lacks |
-| The same, on a page that says nothing | It is sent, the renderer refuses the surface, and **the person sees nothing**. So let the page say what it has |
+| The same, on a page that says nothing | **A fault of our server, FORMA-691.** Such a page should get the Basic Catalog and nothing else. Today it is sent Forma Data too, the renderer refuses the surface, and the person sees nothing. Until that is repaired, let the page say what it has |
 
 To serve both kinds of page, look at the catalogs that `screen` is given, `showing.catalogs`. They are those that this
-page has too. Where `forma_a2ui::dataset::CATALOG_ID` is not among them, draw the same with the Basic Catalog. In a
-trial with such a branch in the board, the renderer for Lit and CopilotKit's drew it.
+page has too. Where `forma_a2ui::dataset::CATALOG_ID` is not among them, draw the same with the Basic Catalog. We tried
+that once by hand, with such a branch in the board, and the renderer for Lit and CopilotKit's drew it. No test holds it.
 
 ## Try it again
 
-`npm run interop:agent-ui` in a clone of the repository runs all of this, but for the crate and that trial. It
+`npm run interop:agent-ui` in a clone of the repository runs all of this, but for the crates and that trial. It
 installs the packages of others with their scripts off. Their code runs in a page that reaches the server on your
 machine and nothing else, and none of it tried to reach anything.

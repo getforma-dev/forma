@@ -3471,7 +3471,7 @@
       ],
       "where": "A catalog of its own, `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`, which a surface names in `catalogId` or a component in `@catalogId` ([DATA-CATALOG.md](DATA-CATALOG.md))",
       "versionField": "`v1` in the id",
-      "peer": "Is not sent it when it lists its catalogs, because this one is not among them. One that lists none is sent it, and answers `CATALOG_NOT_FOUND`, as the official renderers do",
+      "peer": "Is never sent it, because it does not list the catalog. For a component of it that arrives all the same it answers `CATALOG_NOT_FOUND`",
       "covers": []
     }
   ]

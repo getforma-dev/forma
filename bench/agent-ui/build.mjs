@@ -38,7 +38,7 @@ export function install(folder = FOLDER) {
 /** Our pages are built from the published files, so those have to be as new as the source. */
 export function assertBuilt() {
   const newest = folder => Math.max(...readdirSync(join(ROOT, 'packages', folder), { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => statSync(join(entry.parentPath, entry.name)).mtimeMs));
-  for (const [name, ...sources] of [['core', 'core/src'], ['a2ui', 'a2ui/src', 'shared']]) {
+  for (const [name, ...sources] of [['core', 'core/src'], ['ag-ui', 'ag-ui/src', 'shared'], ['a2ui', 'a2ui/src', 'shared']]) {
     if (Math.max(...sources.map(newest)) > newest(`${name}/dist`)) throw new Error(`packages/${name}/dist is older than its source. Run: npm run build`);
   }
 }

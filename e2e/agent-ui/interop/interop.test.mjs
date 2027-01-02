@@ -6,6 +6,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { ROOT, buildServer, run, serve, stopServers, takeStarter, targetDir } from '../starter.mjs';
+import { assertBuilt } from '../../../bench/agent-ui/build.mjs';
 import { launch, openPage, pageOf, stopped } from './browser.mjs';
 import { installAll, versionsOf } from './build.mjs';
 
@@ -19,6 +20,7 @@ let browser;
 let starter;
 
 before(async () => {
+  assertBuilt();
   installAll();
   for (const example of ['assistant', 'board']) {
     run(process.execPath, [join(ROOT, `examples/agent-ui/${example}/build.mjs`)], ROOT);
@@ -136,6 +138,13 @@ test('the starter in the official renderers: what a person typed goes with the p
     assert.deepEqual([silent.presses, sums(silent.screens)], [ours.presses, [sums(ours.screens)[0], sums(ours.screens)[0], sums(ours.screens)[2], '34.47each94.00and10%tipis103.40,between3']]);
     assert.deepEqual(silent.controls, ['=10', '=3', '=94.00', 'button']);
   });
+  await t.test('copilotkit, which refuses the screen', async t => {
+    const server = await serve(binaries.starter);
+    t.after(() => server.stop());
+    const page = await opened(t, server, 'copilotkit');
+    assert.deepEqual(await page.open(), DONE);
+    assert.deepEqual(await page.picture(), { words: plain(refusal('Text', 'each', '@accessibility')), controls: [], drawings: [] });
+  });
 });
 
 test("CopilotKit's renderer shows a screen without the four names that 1.0 writes with an @, and refuses one that has any of them", async t => {
@@ -202,26 +211,36 @@ test('hints of ours in the metadata of a component change nothing in a renderer 
   });
 });
 
-test('another renderer in the place of our first HTML shows the same screen, once', async t => {
+test('another renderer in the place of our first HTML shows the same screen, once, without what was typed before', async t => {
   const server = await serve(binaries.assistant);
-  t.after(() => server.stop());
+  const bill = await serve(binaries.starter);
+  t.after(() => Promise.all([server.stop(), bill.stop()]));
   for (const name of OFFICIAL) await t.test(name, async t => {
     const page = await opened(t, server, name, { first: true });
     assert(page.before.words.includes(plain(`5 subscriptions, 64.97 a month${ROWS.join('')}`)), 'the screen is there before any script');
     assert.deepEqual(await page.open(), DONE);
     assert.deepEqual(await page.picture(), page.before);
     await nothingWrong(page);
+    const typed = await opened(t, bill, name, { first: true, typed: { 'The bill': '77' } });
+    // The box for a message, and its button, are the starter's own and stay.
+    assert.deepEqual(typed.before.controls, ['=', '=15', '=4', '=77', 'button', 'disabled'], 'it was typed into the first HTML');
+    assert.deepEqual(await typed.open(), DONE);
+    assert.deepEqual((await typed.picture()).controls, ['=', '=15', '=4', '=84.00', 'button', 'disabled']);
+    await nothingWrong(typed);
   });
 });
 
+// A page that lists none should get the Basic Catalog alone (BRIDGE.md 3.3). That it is sent the other one is a fault of
+// our server, FORMA-691. Its repair turns this red, and then the row in compatibility.md goes too.
 test('a screen with our second catalog: the server refuses a page that lists its catalogs without it, and a page that lists none gets what it cannot draw', async t => {
   const server = await serve(binaries.board);
   t.after(() => server.stop());
   for (const name of THEIRS) await t.test(name, async t => {
     const page = await opened(t, server, name);
+    const printed = server.output().length;
     assert.deepEqual(await page.open(), { code: 'REPLY_FAILED', message: 'The assistant could not answer.' });
     assert.equal((await page.picture()).words, '');
-    assert.match(server.output(), /names the catalog .*catalogs\/data\/v1\/catalog\.json.* which is not here/);
+    assert.match(server.output().slice(printed), /names the catalog .*catalogs\/data\/v1\/catalog\.json.* which is not here/);
     const silent = await opened(t, server, name, { query: '?silent' });
     assert.deepEqual(await silent.open(), DONE);
     assert.deepEqual((await silent.picture()).controls, []);
@@ -263,7 +282,7 @@ test("an agent behind CopilotKit's A2UI middleware draws in our page, and a pres
   });
 });
 
-test("upstream's recorded messages and streams that no other test of ours draws", async t => {
+test("upstream's recorded messages and streams that no other test of ours draws in a browser", async t => {
   const server = await serve(binaries.board);
   t.after(() => server.stop());
   const fixture = name => JSON.parse(readFileSync(join(VENDOR, 'ag-ui/upstream/middlewares/a2ui-middleware/__tests__/fixtures', name), 'utf8'));
@@ -326,8 +345,27 @@ test('no page of theirs tried to reach anybody, and one that does is stopped and
     await new Promise(done => { const socket = new WebSocket('wss://socket.example/'); socket.onclose = done; socket.onerror = done; });
   });
   assert.deepEqual(stopped.splice(0).sort(), ['copilotkit https://beacon.example/', 'copilotkit https://telemetry.example/ingest', 'copilotkit wss://socket.example/']);
-  // And what could report home is in none of the pages.
+  // And Segment's client and the licence check are in none of the pages.
   for (const name of [...THEIRS, 'middleware']) assert.deepEqual((await pageOf(name)).inside.filter(it => /^@(segment|copilotkit\/(shared|license-verifier))/.test(it)), name === 'copilotkit' ? ['@copilotkit/shared'] : [], name);
+});
+
+test('a run that does not end is a red test, and not a lane that stands still', async t => {
+  const server = await serve(binaries.assistant, {}, { stepped: true });
+  t.after(() => server.stop());
+  const page = await opened(t, server, 'lit', { patience: 1_000 });
+  assert.deepEqual(await page.open(), DONE);
+  // Nobody lets the agent take its next step.
+  await assert.rejects(page.say('what does a year cost'), /^Error: lit: `say` did not end in 1 seconds$/);
+});
+
+test('copilotkit/package.json names each package that its two pages import, in the version that ran', () => {
+  const folder = join(ROOT, 'e2e/agent-ui/interop');
+  const named = JSON.parse(readFileSync(join(folder, 'copilotkit/package.json'), 'utf8')).devDependencies;
+  for (const page of ['copilotkit.tsx', 'middleware.ts']) {
+    const imported = [...readFileSync(join(folder, 'pages', page), 'utf8').matchAll(/^import .* from '((?:@[^/']+\/)?[^./'][^/']*)/gm)].map(([, name]) => name);
+    assert(imported.length > 2, page);
+    for (const name of imported) assert.equal(named[name], JSON.parse(readFileSync(join(folder, 'copilotkit/node_modules', name, 'package.json'), 'utf8')).version, `${page} imports ${name}`);
+  }
 });
 
 test('docs/agent-ui/compatibility.md names the versions that ran here', () => {
