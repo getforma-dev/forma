@@ -12,6 +12,7 @@
 // declared is no literal (BB-105). What cannot be read statically is named in
 // `unread`.
 
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from '@babel/parser';
 import { changesIn, propertyKey, type Changes, type Node } from './build-changes.js';
@@ -772,6 +773,17 @@ export function entriesUnknown(config: BuildConfig): string | null {
 export function pagesUnread(config: BuildConfig): string[] {
   if (config.unread.includes(PARSE_FAILURE)) return [];
   return [...new Set(config.unread.filter((k) => PAGE_KEYS.includes(k)))];
+}
+
+/**
+ * Whether the build writes the style sheets of a page over one of cssEntries
+ * (CHECK-104): their outfiles are one file, however build.ts writes its name, and
+ * in whatever letter case where the disk does not tell one from the other, which
+ * it says of build.ts itself (BB-320).
+ */
+export function isPageSheet(config: BuildConfig, outfile: string, page: string): boolean {
+  const [own, css] = [path.posix.normalize(outfile.replace(/\\/g, '/')), `${page}.css`];
+  return own === css || (own.toLowerCase() === css.toLowerCase() && existsSync(path.join(path.dirname(config.file), path.basename(config.file).toUpperCase())));
 }
 
 /** CHECK-103's message: why the pages of `unread` (pagesUnread) were not found, and what the real build does not say of them either (BB-306). */

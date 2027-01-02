@@ -41,7 +41,7 @@ import { CliRefusal, CODES, EXIT, isPermissionError, type CliCode, type ExitCode
 import type { CommandSpec } from '../core/commands.js';
 import { CLI_CATALOGUE, esbuildColumn, sourceLine, withMessageFix } from '../core/compiler.js';
 import { appImports } from '../core/app-imports.js';
-import { callsInfo, givenInfo, pagesUnread, readBuildConfig, type BuildConfig } from '../core/entries.js';
+import { callsInfo, givenInfo, isPageSheet, pagesUnread, readBuildConfig, type BuildConfig } from '../core/entries.js';
 import {
   DIST_JSON_CAP,
   blankRoutesForUnroutedPages,
@@ -597,7 +597,7 @@ async function sheetsLevel(project: Project, config: BuildConfig | null, st: Run
   if (!config || css?.length === 0 || config.codeSplitting) return true;
   const unread = pagesUnread(config);
   if (unread.length > 0) st.info.push(`build.ts: ${unread.join(', ')} is not a literal verify can read without running build.ts; the style sheets that the pages import were not checked (CHECK-104)`);
-  if (css && !css.some(({ outfile }) => config.entryPoints.some(({ page }) => outfile === `${page}.css`))) return true;
+  if (css && !css.some(({ outfile }) => config.entryPoints.some(({ page }) => isPageSheet(config, outfile, page)))) return true;
   const toolchain = runToolchain();
   const found = await pagesBundle(project, config, project, toolchain)
     .then((bundle) => importedSheets(config, bundle, project, appImports(project.root, linkedPackages(project)), 'verify'), () => [])

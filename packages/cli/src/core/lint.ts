@@ -77,7 +77,7 @@ import { parse, type ParserPlugin } from '@babel/parser';
 import { appImports, BUILD_EXTENSIONS, filesTried, folderListings, isFile, packageName, RELATIVE, type AppImports, type Lead, type Listed, type Unused } from './app-imports.js';
 import { cssHead, noLoaderFor, reaches, SCRIPT, subjectOf, unresolvedName, type Bundled, type BundleError, type BundleInput, type KeptImport, type Lost, type Reach } from './bundle.js';
 import { BUNDLE_FAILURE, compiledSheetFix, missingEntry, NODE_ONLY, OWN_SERVER_PICTURE_FIX, PICTURE_FIX, SERVER_ROOT, SHEET_FIX, SHEET_LANGUAGES } from './compiler.js';
-import { BUILD_FILE_CAP, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
+import { BUILD_FILE_CAP, isPageSheet, pagesNotFound, pagesUnread, repeatedOutfile, type BuildConfig } from './entries.js';
 import { inNodeModules, linkedPackages, realOrNull } from './linked-packages.js';
 import { containedPath, containmentReason, ContainmentRefusal, declaresPackage, existsNotRegular, notReadInfo, readRegular, type NotRead, type Project } from './project.js';
 import { OLD_ROUTER, OLD_ROUTER_ENTRY } from './router-release.js';
@@ -1805,16 +1805,15 @@ interface Brought {
  */
 function broughtBy(page: string, written: readonly string[], config: BuildConfig, made: readonly MadeSheet[] | undefined, who: string): Brought {
   const { codeSplitting, linked } = config;
-  const css = `${page}.css`;
-  const [shownPage, shownCss] = [projectText(page), projectText(css)];
+  const shownPage = projectText(page);
   if (inGroup(page, config)) return { level: 3, about: () => ' into a navigation group: the build stops (BUILD-827)' };
-  const mayTake = (why: string): Brought => ({ level: 2, about: () => `, which takes the place of ${shownCss} ${why} without running build.ts` });
-  if (!made && !codeSplitting) return mayTake(`if cssEntries makes one by that name; ${who} cannot read cssEntries`);
-  const same = codeSplitting ? undefined : made?.find(({ outfile }) => outfile === css);
+  const mayTake = (outfile: string, why: string): Brought => ({ level: 2, about: () => `, which takes the place of ${projectText(outfile)} ${why} without running build.ts` });
+  if (!made && !codeSplitting) return mayTake(`${page}.css`, `if cssEntries makes one by that name; ${who} cannot read cssEntries`);
+  const same = codeSplitting ? undefined : made?.find(({ outfile }) => isPageSheet(config, outfile, page));
   if (same && (same.tailwind || same.input.some((file) => file !== null && !written.includes(file)))) {
-    return codeSplitting === false ? { level: 3, about: () => `, which replaces ${shownCss} of cssEntries` } : mayTake(`of cssEntries if codeSplitting is off; ${who} cannot read codeSplitting`);
+    return codeSplitting === false ? { level: 3, about: () => `, which replaces ${projectText(same.outfile)} of cssEntries` } : mayTake(same.outfile, `of cssEntries if codeSplitting is off; ${who} cannot read codeSplitting`);
   }
-  if (same?.input.includes(null)) return mayTake(`of cssEntries; ${who} cannot read the input of that one`);
+  if (same?.input.includes(null)) return mayTake(same.outfile, `of cssEntries; ${who} cannot read the input of that one`);
 
   // Nothing is lost: `same` has its rules, beside those of the page's other sheets.
   /** The name of a sheet of cssEntries in the css list of a route. */
@@ -1826,7 +1825,7 @@ function broughtBy(page: string, written: readonly string[], config: BuildConfig
     const makers = madeOf(sheet, made);
     if (same && listed(same)) {
       const other = linked && makers.find((maker) => maker !== same && listed(maker));
-      return other ? ` a second time: a route of ${shownPage} links it in ${projectText(other.outfile)}, and now in ${shownCss} too` : null;
+      return other ? ` a second time: a route of ${shownPage} links it in ${projectText(other.outfile)}, and now in ${projectText(same.outfile)} too` : null;
     }
     if (open || makers.some(listed)) return null;
     const [maker] = makers;

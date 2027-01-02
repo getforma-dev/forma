@@ -8,7 +8,7 @@
 // silent: it points at the import, at the pattern, or else at the page's entry.
 // Each case was tried with @getforma/build 3.2.0.
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { appImports } from '../../src/core/app-imports.js';
@@ -146,4 +146,31 @@ describe('BB-320: where no import is found to point at', () => {
     expect(sheets(root, 'home.css', second)).toEqual([expect.objectContaining({ code: 'CHECK-104', strict: true, page: 'home', file: path.join(root, 'admin/src/home/app.tsx'), line: 0, column: 0, message: 'the page brings the style sheet admin/src/home/themes/dark.css, which replaces home.css of cssEntries' })]);
     expect(sheets(root, 'app.css', second)).toEqual([]);
   });
+});
+
+describe('BB-320: the file of the page and the one of cssEntries are one, by another way to write its name', () => {
+  /** Whether this disk opens a file by its name in another letter case, as macOS and Windows do. */
+  const ANY_CASE = existsSync(import.meta.filename.toUpperCase());
+  const IMPORT = "import './themes/dark.css';\n";
+  const LOST = (outfile: string) => [['CHECK-104', 'error', 'home', HOME, 1, 8, `'./themes/dark.css' brings the style sheet admin/src/home/themes/dark.css, which replaces ${outfile} of cssEntries`]];
+
+  it('by a path', async () => {
+    for (const outfile of ['./home.css', 'sheets/../home.css']) expect(await said(app(IMPORT, {}, outfile))).toEqual(LOST(outfile));
+  });
+
+  it('in another letter case, where the disk does not tell them apart', async () => {
+    const found = await said(app(IMPORT, {}, 'Home.css'));
+    if (ANY_CASE) expect(found).toEqual(LOST('Home.css'));
+    else expect(found.map(([code, severity]) => [code, severity])).toEqual([['CHECK-104', 'note']]);
+  });
+
+  it('forma verify asks by the same rule', async () => {
+    for (const outfile of ['./home.css', ...(ANY_CASE ? ['Home.css'] : [])]) {
+      const root = tsOnlyApp(WRITES_MANIFEST());
+      installRealEsbuild(root);
+      const build = `import { build } from '@getforma/build';\nawait build({ app: 'web', entryPoints: [{ entry: 'src/home/app.tsx', outfile: 'home.js' }], cssEntries: [{ input: 'src/app.css', outfile: '${outfile}' }], routes: { '/': { js: ['home'], css: ['${path.basename(outfile, '.css')}'] } }, outputDir: 'dist' });\n`;
+      for (const [name, text] of Object.entries({ ...THEMES, 'build.ts': build, 'src/home/app.tsx': IMPORT })) write(path.join(root, name), text);
+      expect((await verify(root, 'full')).data).toMatchObject({ done: false, diagnostics: [{ code: 'CHECK-104' }] });
+    }
+  }, 60_000);
 });
