@@ -489,7 +489,9 @@ for that commit too. A `minimal` or `native-router` app gets its lockfile from
 `lockfiles/`, and the compiler 3.2.1 and router 3.2.1 that it holds: with the
 starter's own, `npm install` takes away packages that the build needs.
 `dashboard` gets router 3.2.1 in both files (`CHECK-105`). Where a file is not the
-starter's, neither changes, and a step gives the command. The answer includes
+starter's, neither changes, and a step gives the command. Inside another Git
+repository a step says that the app has one of its own, and what to delete for an
+app that is to be part of the outer one. The answer includes
 `dir`, `files[]`, `steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
 `npx --offline --no-install @getforma/cli verify full`. The timing note in
 `steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
