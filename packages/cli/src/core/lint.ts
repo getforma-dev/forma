@@ -1847,6 +1847,9 @@ const inGroup = (page: string, { navigationGroups }: BuildConfig): boolean => (p
 /** The fix line of a sheet that an import of a page's own brings: `fix`, or else the code's own; with what a navigation group needs besides. */
 const fixFor = (page: string, config: BuildConfig, fix?: string): string | undefined => (inGroup(page, config) ? `${fix ?? SHEET_FIX} ${SAME_LISTS}` : fix);
 
+/** Whether esbuild has this name for a data: URL, which is no file. */
+const isDataUrl = (name: string): boolean => name.startsWith('<');
+
 /** The sheets of cssEntries that have the rules of a sheet. */
 const madeOf = (sheet: string, made: readonly MadeSheet[] | undefined): MadeSheet[] => made?.filter(({ input, taken }) => input.includes(sheet) || taken.includes(sheet)) ?? [];
 
@@ -1874,7 +1877,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column'>, subject: string, sheet: string, fix?: string | false): void => {
       if (level <= (levels.get(key) ?? 0)) return;
       levels.set(key, level);
-      found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: level === 3, page, ...at, message: `${subject} brings the style sheet ${projectPath(sheet, ctx)}${about(sheet)}`, ...(fix ? { fix } : {}), ...(level === 2 ? { unsure: true } : {}) });
+      found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: level === 3, page, ...at, message: `${subject} brings ${isDataUrl(sheet) ? 'a style sheet' : `the style sheet ${projectPath(sheet, ctx)}`}${about(sheet)}`, ...(fix ? { fix } : {}), ...(level === 2 ? { unsure: true } : {}) });
     };
     let pointed = false;
     for (const { file, imports } of inputs) {
@@ -1885,7 +1888,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
         if (!sheet) continue;
         pointed = true;
         const fix = sheet !== to ? inGroup(page, config) && GROUP_WIDGET_FIX : fixFor(page, config, pattern ? PATTERN_FIX : madeOf(sheet, made).length > 0 ? TAKE_OUT : undefined);
-        say(`${file}\0${original}`, { file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }) }, `${pattern ? 'the pattern ' : ''}${named(original)}`, sheet, fix);
+        say(`${file}\0${original}`, { file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }) }, isDataUrl(to) ? 'a data: URL' : `${pattern ? 'the pattern ' : ''}${named(original)}`, sheet, fix);
       }
     }
     if (!pointed && level > 1) say(entry, { file: entry, line: 0, column: 0 }, 'the page', written[0]);

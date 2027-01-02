@@ -174,6 +174,26 @@ describe('BB-320: where no import is found to point at', () => {
   });
 });
 
+describe('BB-320: an import that has more than the name of a file', () => {
+  const THEME = 'admin/src/home/themes/dark.css';
+
+  it('a data: URL takes the place as any other, from the page, a file of it and a package', async () => {
+    const URL = 'data:text/css,.a{color:red}';
+    const FOUND = (file: string, line: number, subject: string) => [['CHECK-104', 'error', 'home', file, line, 8, `${subject} brings a style sheet, which replaces home.css of cssEntries`]];
+    expect(await said(app(`console.log(1);\nimport '${URL}';\n`))).toEqual(FOUND(HOME, 2, 'a data: URL'));
+    expect(await said(app("import './part';\n", { files: { 'src/home/part.ts': `import '${URL}';\n` } }))).toEqual(FOUND('admin/src/home/part.ts', 1, 'a data: URL'));
+    expect(await said(app("import 'widget';\n", { files: { 'node_modules/widget/index.js': `import '${URL}';\n` } }))).toEqual(FOUND(HOME, 1, "'widget'"));
+  });
+
+  it('a query, as Vite has it: the sheet is the file without it', async () => {
+    const [[code, severity, , file, line, , message], ...more] = await said(app("import css from './themes/dark.css?inline';\nconsole.log(css);\n"));
+    expect([code, severity, file, line, more]).toEqual(['CHECK-104', 'error', HOME, 1, []]);
+    expect(message).toMatch(new RegExp(`brings the style sheet ${THEME}, which replaces home\\.css of cssEntries$`));
+    // The sheet of cssEntries itself: nothing is lost.
+    expect(await said(app("import css from '../app.css?inline';\nconsole.log(css);\n"))).toEqual([['CHECK-104', 'note', 'home', HOME, 1, 17, expect.stringMatching(/brings the style sheet admin\/src\/app\.css: cssEntries makes home\.css of it, and no route of home has 'home' in its css list$/)]]);
+  });
+});
+
 describe('BB-320: the file of the page and the one of cssEntries are one, by another way to write its name', () => {
   /** Whether this disk opens a file by its name in another letter case, as macOS and Windows do. */
   const ANY_CASE = existsSync(import.meta.filename.toUpperCase());

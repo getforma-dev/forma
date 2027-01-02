@@ -450,7 +450,7 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   /** A file of a message, as esbuild loaded it, which on some disks is the import's own letter case; a package.json that it read through a link, by its real path. */
   const fileOf = (named: unknown): string => {
     if (typeof named !== 'string' || named === '' || named.startsWith('<')) return '';
-    const placed = path.resolve(npmDir, named);
+    const placed = fileNamed(npmDir, named);
     return loaded.has(placed) ? placed : (realOrNull(placed) ?? placed);
   };
   const add = <T>(set: Set<T>, value: T): boolean => !set.has(value) && !!set.add(value);
@@ -614,8 +614,16 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   if (graph === null) return found(inputs, { second: null, ...lost(second) });
   const { outputs } = (second.result as { metafile: { outputs?: Record<string, { inputs: object }> } }).metafile;
   // esbuild names a style sheet after those that it imports.
-  const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => path.resolve(npmDir, name)).reverse());
+  const sheets = request.entries.map((_, i) => Object.keys(outputs?.[`${NEVER}/entry-${i}.css`]?.inputs ?? {}).map((name) => fileNamed(npmDir, name)).reverse());
   return found(inputs, { second: { inputs: graph, sheets } });
+}
+
+/** The file of a name that esbuild gives, without the query that an import may add to it (`./page.css?inline`). A name in angle brackets is no file (a data: URL), and stays as it is. */
+function fileNamed(npmDir: string, name: string): string {
+  if (name.startsWith('<')) return name;
+  const file = path.resolve(npmDir, name);
+  if (!/[?#]/.test(name) || isFile(file)) return file;
+  return [...file.matchAll(/[?#]/g)].map(({ index }) => file.slice(0, index)).find(isFile) ?? file;
 }
 
 /** An import by a pattern, in esbuild's account of a bundle: one that leads nowhere, by a path with a `*` in it. */
@@ -634,8 +642,7 @@ function inputsOf(result: unknown, npmDir: string): BundleInput[] | null {
   const metafile = (result as { metafile?: { inputs?: unknown } } | null)?.metafile;
   const inputs = metafile?.inputs;
   if (inputs === null || typeof inputs !== 'object') return null;
-  // A name in angle brackets is no file (a data: URL).
-  const fileOf = (name: string) => (name.startsWith('<') ? name : path.resolve(npmDir, name));
+  const fileOf = (name: string) => fileNamed(npmDir, name);
   const files = Object.keys(inputs).map(fileOf);
   return Object.entries(inputs as Record<string, { imports?: Array<{ path?: unknown; original?: unknown; external?: unknown }> }>).map(([name, input]) => ({
     file: fileOf(name),

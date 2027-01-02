@@ -37,6 +37,9 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   own without a word from `forma check` and `forma verify`.
   `./home.css` in `cssEntries` is the page's `home.css` too, and so is `Home.css`
   on macOS and Windows: where it is replaced, that is an error, and was a note.
+- An import with a query, such as `./page.css?inline` in Vite, is an import of
+  `page.css`. `CHECK-104` took the app's own sheet, imported that way, for another
+  one that replaces it.
 - Where `build.ts` computes `cssEntries`, `forma check` does not know which style
   sheets it makes. For one that a page imports, `CHECK-104` is now a note that
   says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
