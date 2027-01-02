@@ -22,6 +22,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
 - Where a package's own script imports its style sheet, and the page is in a
   navigation group, `CHECK-104` says to put the widget on a page outside the
   group. An entry in `cssEntries`, which it named, does not help there.
+- The advice on style sheets says what an `@apply` needs in an entry with
+  `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
 
 ## [3.2.7]
 
