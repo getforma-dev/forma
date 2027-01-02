@@ -50,11 +50,13 @@ export function readManifest(name, root = VENDOR_ROOT) {
   }));
 }
 
-function filesUnder(directory) {
+/** Everything but the folders. A link is an entry too, and is not followed, as `readdirSync` with `recursive` would. */
+function entriesUnder(directory) {
   if (!existsSync(directory)) return [];
-  return readdirSync(directory, { recursive: true, withFileTypes: true })
-    .filter(entry => entry.isFile())
-    .map(entry => join(entry.parentPath, entry.name));
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const file = join(directory, entry.name);
+    return entry.isDirectory() ? entriesUnder(file) : [{ file, isFile: entry.isFile() }];
+  });
 }
 
 /** Every difference between a vendored folder and its manifest, as sentences. An empty list means the copy is intact. */
@@ -64,11 +66,12 @@ export function verifySource(name, root = VENDOR_ROOT) {
   const manifest = readManifest(name, root);
   const problems = [];
   const present = new Set();
-  for (const file of filesUnder(join(folder, UPSTREAM))) {
+  for (const { file, isFile } of entriesUnder(join(folder, UPSTREAM))) {
     const path = relative(folder, file).split(sep).join('/');
     present.add(path);
     const expected = manifest.get(path);
-    if (expected === undefined) problems.push(`${name}/${path} is not in ${MANIFEST}`);
+    if (!isFile) problems.push(`${name}/${path} is a link or another entry that is no file`);
+    else if (expected === undefined) problems.push(`${name}/${path} is not in ${MANIFEST}`);
     else if (sha256(readFileSync(file)) !== expected) problems.push(`${name}/${path} differs from ${MANIFEST}`);
     if (!isVendored(path.slice(UPSTREAM.length + 1), provenance)) problems.push(`${name}/${path} is outside the paths PROVENANCE.json includes`);
   }
