@@ -117,7 +117,7 @@ import { oldRouter } from '../core/router-release.js';
 import { embedDirs, embedReport, readInPart, routeRegistered, scanRust, type RustScan } from '../core/rust-scan.js';
 import { exitCause, localRefusalFinding, parameterRoutes, serveAndProbe, type ServeResult } from '../core/serve-probe.js';
 import { VERIFY_CATALOGUE, VERIFY_NEVER_LISTENED, VERIFY_PAGE_STATUS, VERIFY_SERVER_EXITED, VERSIONS_FINDING } from '../core/verify-codes.js';
-import { assertVersionsMatch, babelMisread, fileAbove, readVersions } from '../core/versions.js';
+import { assertVersionsMatch, babelMisread, fileAbove, lostPackage, readVersions } from '../core/versions.js';
 import { safeTarget } from '../core/safe-write.js';
 import { runToolchain } from '../core/toolchain.js';
 import { pagesBundle, rootAliases } from './check.js';
@@ -495,6 +495,16 @@ async function buildLevel(level: 'build' | 'full', project: Project, config: Bui
       }
       st.diagnostics.push(cliFinding('CLI-003', 'build', `esbuild cannot run from node_modules on this machine: ${projectText(program)}`));
       st.next.push(VERIFY_NEXT.npmCiIn(inNpmFolder(project), restoreCommand(project.npmDir, env).line));
+      return false;
+    }
+    // FORMA-684: @getforma/compiler or @getforma/build cannot load, so the build never began.
+    const lost = lostPackage(project.npmDir, env);
+    if (lost) {
+      st.steps.build = 'failed';
+      const install = reinstallLine(project.npmDir, { project, cwd }, env, true, lost.command);
+      const fix = lost.command === undefined ? {} : { fix: 'Run the next line: npm install and npm ci do not help here.' };
+      st.diagnostics.push(cliFinding('CLI-003', 'build', `${lost.why}; ${install.says(`run ${install.run}${install.why}`)}`, fix));
+      st.next.push(install.next, npxLine(project, cwd, `verify ${level}`));
       return false;
     }
     const npmFailed = npmEnvironmentFailure(r.stderr);

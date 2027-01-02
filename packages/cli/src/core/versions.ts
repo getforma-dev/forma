@@ -16,6 +16,7 @@ import { CARGO_LOCK_CAP, readToml, type TomlValue } from './cargo.js';
 import { parseJson } from './json.js';
 import { CliRefusal } from './codes.js';
 import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked } from './install-links.js';
+import { lookUp } from './npm-lock.js';
 import { appPackageInfo, CONFIG_FILE_CAP, containedPath, declaresPackage, fromNpmDir, includeDev, INSIDE_STACK_INFO, installHow, leftOut, linkNote, notReadInfo, npmFolderName, npmLock, ownInstall, readContained, readJsonFile, reinstallLine, serverNear, stackAround, type Project } from './project.js';
 import { cap, isInsideRel, projectText, quote, showInvisibleLine, stripKeepSpaces } from './render.js';
 import { cargoRangeAdmitsVersion, npmAdmits, rangeAdmitsMinor, STRICT_SEMVER } from './semver-range.js';
@@ -857,6 +858,44 @@ export function babelMisread(project: Project, again?: string): { message: strin
     message: `@babel/traverse ${babel.version} does not work with @getforma/compiler ${babel.compiler}: it refuses pages that are right (BUILD-611); ${installHow(project.npmDir, `${pnpm ? 'follow' : 'run'} the next line in ${where}${again === undefined ? '' : `, then ${again} again`}`)}`,
     next,
   };
+}
+
+/** Whether Node finds a package from a folder: in its node_modules, or in that of a folder above. Existence only. */
+function finds(from: string, name: string): boolean {
+  if (existsSync(path.join(from, 'node_modules', name, 'package.json'))) return true;
+  const above = path.dirname(from);
+  return above !== from && finds(above, name);
+}
+
+/**
+ * FORMA-684: what the installed @getforma/compiler or @getforma/build asks for
+ * and Node does not find from there, so that the package does not load: the
+ * reason, for a message. Null where nothing is missing, or neither is there.
+ * npm install leaves an app so that started with the lockfile of create-app
+ * 3.2.0's minimal or native-router: the packages are gone from the lockfile too.
+ * npm install again would bring a Babel that compiler 3.2.0 misreads, so
+ * `command` is then the one that helps. A lockfile that still has them is whole:
+ * an install that was cut short, which the app's own install mends.
+ */
+export function lostPackage(npmDir: string, env: NodeJS.ProcessEnv = process.env): { why: string; command?: string } | null {
+  for (const of of ['@getforma/compiler', '@getforma/build']) {
+    let dir: string;
+    try {
+      dir = realpathSync.native(path.join(npmDir, 'node_modules', of));
+    } catch {
+      continue; // Not installed.
+    }
+    const pkg = readJson(path.join(dir, 'package.json'));
+    const name = Object.keys((pkg?.dependencies ?? {}) as Record<string, unknown>).find((asked) => NPM_NAME.test(asked) && !finds(dir, asked));
+    if (name === undefined) continue;
+    const gone = `${projectText(name, 120)}, which ${of} needs, is gone`;
+    const lock = npmLock(npmDir) as { packages: Record<string, unknown> } | null;
+    const damaged = of === '@getforma/compiler' && pkg?.version === '3.2.0' && packageManager(npmDir) === 'npm' && lock !== null && lookUp(lock.packages, `node_modules/${of}`, name) === null;
+    return damaged
+      ? { why: `${gone}: npm install does that with a 3.2.0 starter`, command: addCommand(npmDir, ' -D -E', COMPILER_REPAIR, false, env) }
+      : { why: `${gone} from node_modules` };
+  }
+  return null;
 }
 
 export interface ReexecPlan {

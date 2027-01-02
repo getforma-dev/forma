@@ -317,6 +317,11 @@ a Forma package that `package.json` does not declare: `CLI-003` then prints the
 line that adds it. A shared package or a monorepo root is no app of its own, so
 run `forma` in the app's folder.
 
+In an app that create-app 3.2.0 or an older CLI made, `npm install` can take away
+packages that the build needs, and the build stops with "Cannot find package
+'@babel/parser'". Run `npm i -D -E @getforma/compiler@3.2.1` in `admin/`. An app
+that this version makes takes `npm install` as well as `npm ci`.
+
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
 prints `cd admin && npm ci` at the app root. Forma's build packages and the

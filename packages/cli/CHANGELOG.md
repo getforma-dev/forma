@@ -14,6 +14,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   "Cannot find package '@babel/parser'". The cause is the lockfile that create-app
   3.2.0 brings. `forma new` now puts one that npm wrote itself in its place, with
   `@getforma/compiler` 3.2.1.
+- An app that `npm install` has broken already needs one command, in `admin/`:
+  `npm i -D -E @getforma/compiler@3.2.1`. `forma check` and `forma verify` give it
+  now. The check named `npm install`, which brings a Babel that compiler 3.2.0
+  misreads, and verify only repeated the build's error.
 - `forma new` makes `native-router` and `dashboard` apps with `@getforma/router`
   3.2.1. The starters ask for 3.2.0, and with that release a page that Rust
   renders can go blank when its reader comes back to the tab, Back after a reload

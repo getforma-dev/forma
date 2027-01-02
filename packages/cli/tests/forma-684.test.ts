@@ -13,22 +13,29 @@
 //   install, npm ci, one after the other, npm install twice, npm i of another
 //   package or of the CLI. After each the build works and check has no finding,
 //   and npm install leaves the file as it is.
+// - `npm i -D -E @getforma/compiler@3.2.1` in the damaged app, and after the
+//   second npm install: the build works, also after one more npm install.
 // - `npm ci` and then `npm i` of the newer versions, for an app that forma new
 //   could not change: the same.
 //
 // The starters here are those of the pinned create-app, which needs no network.
 
 import { spawn, spawnSync } from 'node:child_process';
-import { appendFileSync, chmodSync, cpSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, chmodSync, cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppBin, newCommand, newSeams, type NewData } from '../src/commands/new.js';
 import { lockIncomplete } from '../src/core/npm-lock.js';
+import type { VerifyData } from '../src/core/render.js';
 import { npmAdmits } from '../src/core/semver-range.js';
 import { ownVersion } from '../src/core/versions.js';
-import { tempDir } from './fixtures.js';
-import { forma } from './scaffold-app.js';
+import { installCli, mcpChild } from './bugbash/r3-fixtures.js';
+import { verify } from './bugbash/r3-verify-app.js';
+import { FAKE_COMPILER, FAKE_ESBUILD } from './check-fixtures.js';
+import { tempDir, write } from './fixtures.js';
+import { call, connect } from './mcp-client.js';
+import { forma, scaffold } from './scaffold-app.js';
 
 const LOCKFILES = fileURLToPath(new URL('../lockfiles', import.meta.url));
 const STARTERS = ['minimal', 'native-router'] as const;
@@ -228,4 +235,160 @@ describe('FORMA-684: forma new', () => {
     const { data } = await newCommand.run({ name: 'shop', template: 'native-router' }, { cwd, cliVersion: ownVersion(), env: { ...process.env, NODE_ENV: 'production' } });
     expect(data.steps[0]).toBe(BY_HAND('native-router', ' --include=dev'));
   });
+});
+
+// ---------------------------------------------------------------------------
+// An app that npm install has broken
+// ---------------------------------------------------------------------------
+
+/** What npm install took away in a real minimal app, and @getforma/core's alien-signals with it. */
+const GONE = ['@babel/code-frame', '@babel/generator', '@babel/helper-globals', '@babel/helper-string-parser', '@babel/helper-validator-identifier', '@babel/parser', '@babel/template', '@babel/traverse', '@babel/types', '@jridgewell/gen-mapping', '@jridgewell/resolve-uri', '@jridgewell/sourcemap-codec', '@jridgewell/trace-mapping', 'alien-signals', 'debug', 'js-tokens', 'jsesc', 'ms', 'picocolors'];
+/** What the two packages ask for, as they are published. */
+const ASKS = { compiler: { '@babel/parser': '^7.29.8', '@babel/traverse': '^7.29.8', '@babel/types': '^7.29.8' }, build: { '@babel/parser': '^7.29.8', esbuild: '^0.28.1', 'smol-toml': '1.9.1' } };
+
+interface State {
+  compiler?: string;
+  /** The lockfile; the damaged one without it. */
+  lock?: string | null;
+  /** Files in admin/, by their path there. */
+  files?: Record<string, string>;
+}
+const damaged = () => {
+  const lock = JSON.parse(starter('minimal', 'package-lock.json')) as { packages: Packages };
+  for (const key of Object.keys(lock.packages)) if (GONE.includes(nameOf(key)) || /^node_modules\/@getforma\/compiler\//.test(key)) delete lock.packages[key];
+  return JSON.stringify(lock, null, 2);
+};
+
+/** A minimal app whose installed compiler and build package do not find @babel/parser, by Node's own error. */
+function app({ compiler = '3.2.0', lock = damaged(), files = {} }: State = {}): string {
+  const root = scaffold('minimal');
+  const admin = path.join(root, 'admin');
+  const at = (...name: string[]) => path.join(admin, 'node_modules', ...name);
+  for (const [name, version] of [['compiler', compiler], ['build', '3.2.0']] as const) {
+    write(at('@getforma', name, 'package.json'), JSON.stringify({ name: `@getforma/${name}`, version, type: 'module', exports: { '.': { import: './dist/index.js' } }, dependencies: ASKS[name] }));
+    write(at('@getforma', name, 'dist', 'index.js'), `import '@babel/parser';\n${name === 'compiler' ? FAKE_COMPILER : ''}`);
+  }
+  write(at('smol-toml', 'package.json'), '{"version":"1.9.1"}');
+  write(at('esbuild', 'package.json'), '{"version":"0.28.2","main":"lib/main.js"}');
+  write(at('esbuild', 'lib', 'main.js'), FAKE_ESBUILD);
+  const pkg = JSON.parse(readFileSync(path.join(admin, 'package.json'), 'utf8'));
+  write(path.join(admin, 'package.json'), JSON.stringify({ ...pkg, scripts: { 'build:ssr': 'node build-fake.mjs' } }, null, 2));
+  write(path.join(admin, 'build-fake.mjs'), "import '@getforma/build';\n");
+  if (lock === null) rmSync(path.join(admin, 'package-lock.json'));
+  else write(path.join(admin, 'package-lock.json'), lock);
+  for (const [name, text] of Object.entries(files)) write(path.join(admin, name), text);
+  return root;
+}
+
+/** The packages come back, as an install brings them. */
+function mend(root: string): void {
+  for (const name of GONE) write(path.join(root, 'admin', 'node_modules', name, 'package.json'), JSON.stringify({ name, version: '7.29.9', main: 'index.js' }));
+  write(path.join(root, 'admin', 'node_modules', '@babel', 'parser', 'index.js'), 'module.exports = {};\n');
+}
+
+interface Refusal {
+  code: string;
+  message: string;
+  next: string[];
+}
+const DOORS: Array<[string, (root: string) => Promise<Refusal>]> = [
+  ['the shell', async (root) => JSON.parse((await forma(root, ['check', '--no-types', '--json'])).out)],
+  ['forma mcp', async (root) => (await call(await connect(root), 'check', { noTypes: true })).structuredContent as unknown as Refusal],
+];
+const built = async (root: string, level: 'build' | 'full' = 'build') => (await verify(root, level)).data as VerifyData;
+
+const REPAIR = 'npm i -D -E @getforma/compiler@3.2.1';
+const REASON = '@babel/parser, which @getforma/compiler needs, is gone: npm install does that with a 3.2.0 starter';
+
+describe('FORMA-684: an app that npm install has broken', () => {
+  it.each(DOORS)('check, %s: CLI-003 with the one command that helps, and why', async (_door, check) => {
+    const refused = await check(app());
+    expect(refused).toMatchObject({ code: 'CLI-003', next: [`cd admin && ${REPAIR}`] });
+    expect(refused.message).toBe(`${REASON}; run ${REPAIR} in admin/`);
+  });
+
+  it('from admin/ the command stands alone', async () => {
+    const root = app();
+    expect(JSON.parse((await forma(path.join(root, 'admin'), ['check', '--no-types', '--json'])).out)).toMatchObject({ code: 'CLI-003', next: [REPAIR], message: `${REASON}; run ${REPAIR}` });
+  });
+
+  it('a session of forma mcp goes on after the repair', async () => {
+    const root = app();
+    const at = (...name: string[]) => path.join(root, 'admin', 'node_modules', ...name);
+    // The CLI as npm installs it, with its own two packages below it: the app has no @babel/parser.
+    installCli(root);
+    for (const name of ['zod', '@babel/parser']) {
+      mkdirSync(path.dirname(at('@getforma', 'cli', 'node_modules', name)), { recursive: true });
+      renameSync(at(name), at('@getforma', 'cli', 'node_modules', name));
+    }
+    const session = await mcpChild(root);
+    try {
+      const check = async () => (await session.call('check', { noTypes: true })).structuredContent;
+      for (let i = 0; i < 2; i++) expect(await check()).toMatchObject({ code: 'CLI-003', next: [`cd admin && ${REPAIR}`] });
+      mend(root);
+      expect(await check()).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran' } });
+      expect(await session.close()).toBe(0);
+    } finally {
+      await session.close();
+    }
+  }, 60_000);
+
+  it('verify: the same in place of VERIFY-001, and then itself again', async () => {
+    for (const level of ['build', 'full'] as const) {
+      const data = await built(app(), level);
+      expect(data).toMatchObject({ done: false, steps: { build: 'failed' }, diagnostics: [{ layer: 'build', code: 'CLI-003', severity: 'error', message: `${REASON}; run ${REPAIR} in admin/`, fix: 'Run the next line: npm install and npm ci do not help here.' }] });
+      expect(data.total).toBe(1);
+      expect(data.next).toEqual([`cd admin && ${REPAIR}`, `cd admin && npx --offline --no-install @getforma/cli verify ${level}`]);
+    }
+  }, 60_000);
+
+  it.each(DOORS)("through the helpers for install lines, %s: where npm leaves dev dependencies out, and where node_modules is a link to another checkout's", async (_door, check) => {
+    expect((await check(app({ files: { '.npmrc': 'omit=dev\n' } }))).next).toEqual([`cd admin && ${REPAIR} --include=dev`]);
+    const root = app();
+    const [own, other] = [path.join(root, 'admin', 'node_modules'), path.join(tempDir(), 'main', 'admin', 'node_modules')];
+    mkdirSync(path.dirname(other), { recursive: true });
+    renameSync(own, other);
+    symlinkSync(other, own, 'junction');
+    const run = `node -e "fs.unlinkSync('node_modules')" && ${REPAIR}`;
+    expect(await check(root)).toMatchObject({ next: [`cd admin && ${run}`], message: `${REASON}; admin/node_modules is a link to another folder, and the next line gives this app an install of its own; run ${run} in admin/` });
+  });
+
+  it.each([
+    // An install that was cut short: the lockfile is whole, and npm ci brings all of it.
+    ["the starter's lockfile, which is complete", { lock: starter('minimal', 'package-lock.json') }, 'npm ci'],
+    // The newest Babel does this compiler no harm.
+    ['compiler 3.2.1', { compiler: '3.2.1' }, 'npm install'],
+    ['a release candidate, beside which npm refuses compiler 3.2.1', { compiler: '3.2.0-rc.3' }, 'npm install'],
+    ['no lockfile', { lock: null }, 'npm install'],
+    ['pnpm', { lock: null, files: { 'pnpm-lock.yaml': "lockfileVersion: '9.0'\n", 'node_modules/.modules.yaml': '' } }, 'pnpm install --force'],
+    ['yarn 1', { lock: null, files: { 'yarn.lock': '# yarn lockfile v1\n' } }, 'yarn install --check-files'],
+  ] as Array<[string, State, string]>)('control: %s keeps its line, in verify too', async (_case, state, line) => {
+    const root = app(state);
+    for (const [, check] of DOORS) {
+      const refused = await check(root);
+      expect(refused).toMatchObject({ code: 'CLI-003', message: `the installed @getforma/compiler failed to load (Error); run ${line} in admin/`, next: [`cd admin && ${line}`] });
+    }
+    const data = await built(root);
+    expect(data.diagnostics).toMatchObject([{ code: 'CLI-003', message: `@babel/parser, which @getforma/compiler needs, is gone from node_modules; run ${line} in admin/` }]);
+    expect(data.next).toEqual([`cd admin && ${line}`, 'cd admin && npx --offline --no-install @getforma/cli verify build']);
+  }, 60_000);
+
+  it('control: packages that are not installed yet, and an error of the build itself, keep their lines', async () => {
+    const fresh = app();
+    rmSync(path.join(fresh, 'admin', 'node_modules'), { recursive: true });
+    const refused = await DOORS[0][1](fresh);
+    expect(refused).toMatchObject({ code: 'CLI-003', next: ['cd admin && npm install'], message: expect.stringContaining('Forma is not installed in admin/: missing @getforma/core, @getforma/build') });
+    // All packages are there: what the script prints is its own.
+    const own = app({ files: { 'build-fake.mjs': "import 'no-such-package';\n" } });
+    mend(own);
+    expect((await built(own)).diagnostics).toMatchObject([{ code: 'VERIFY-001', message: expect.stringContaining("Cannot find package 'no-such-package'") }]);
+  }, 60_000);
+
+  it('a healthy app hears nothing of it', async () => {
+    const root = app({ lock: lockfile('minimal') });
+    mend(root);
+    for (const [, check] of DOORS) expect(await check(root)).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran' } });
+    // The script ends without a manifest, which is all that verify finds.
+    expect((await built(root)).diagnostics).toMatchObject([{ code: 'CLI-007' }]);
+  }, 60_000);
 });

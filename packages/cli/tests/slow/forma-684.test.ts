@@ -5,8 +5,11 @@
 //   then a package more; and npm ci, then npm install. After each the build
 //   works and check has no finding, and npm install leaves the lockfile as
 //   forma new wrote it, byte for byte.
+// - minimal as create-app 3.2.0 makes it: npm install breaks it, check and
+//   verify give the one command, and that command, as it is printed, mends it.
 // The apps are made in a temp directory, never inside the repository.
 
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -14,9 +17,10 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { npm } from '../../scripts/e2e-npm.mjs';
 import { checkCommand } from '../../src/commands/check.js';
-import { newCommand } from '../../src/commands/new.js';
+import { createAppBin, newCommand } from '../../src/commands/new.js';
 import type { CheckData } from '../../src/core/render.js';
 import { ownVersion } from '../../src/core/versions.js';
+import { BIN } from '../bugbash/r2-fixtures.js';
 
 const work = realpathSync.native(mkdtempSync(path.join(tmpdir(), 'forma-cli-684-')));
 // Windows holds a program that has just ended for a moment longer.
@@ -64,3 +68,25 @@ describe.each(['minimal', 'native-router'] as const)('FORMA-684, a new %s app', 
     await works(app);
   }, 600_000);
 });
+
+it("FORMA-684, minimal as create-app 3.2.0 makes it: npm install breaks it, and the command that check and verify give mends it", async () => {
+  const made = spawnSync(process.execPath, [createAppBin(), 'broken', '--template', 'minimal'], { cwd: work, encoding: 'utf8' });
+  expect(made.status, made.stderr).toBe(0);
+  const app = path.join(work, 'broken');
+  const admin = path.join(app, 'admin');
+  npm(['ci'], admin);
+  npm(['install'], admin);
+  expect(() => npm(['run', 'build:ssr'], admin)).toThrow("Cannot find package '@babel/parser'");
+
+  // The built command, a process of its own each time.
+  const forma = (...args: string[]) => JSON.parse(spawnSync(process.execPath, [BIN, ...args, '--json'], { cwd: admin, env: { ...process.env, FORMA_CLI_REEXEC: '1' }, encoding: 'utf8' }).stdout) as { code?: string; next: string[]; diagnostics?: unknown[] };
+  const repair = 'npm i -D -E @getforma/compiler@3.2.1';
+  expect(forma('check')).toMatchObject({ code: 'CLI-003', next: [repair] });
+  expect(forma('verify', 'build')).toMatchObject({ done: false, diagnostics: [{ code: 'CLI-003' }], next: [repair, expect.any(String)] });
+  npm(repair.split(' ').slice(1), admin);
+  for (const again of [false, true]) {
+    if (again) npm(['install'], admin);
+    expect(forma('check')).toMatchObject({ ok: true, total: 0 });
+    expect(forma('verify', 'build')).toMatchObject({ ok: true, steps: { build: 'ok' } });
+  }
+}, 600_000);

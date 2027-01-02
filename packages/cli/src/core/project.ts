@@ -566,16 +566,18 @@ export function installLines(project: Project, cwd: string, add?: string): strin
  * npm lockfile of another platform, which npm 11 completes with its versions
  * kept, or a link (BB-289, BB-292). `says` puts it before how the line is run,
  * which it leaves out where there is no line. `gone`: a package is missing or broken, not only of another version.
+ * `instead`: a command that installs more than that, in place of the app's own install (FORMA-684).
  */
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
   env: NodeJS.ProcessEnv = process.env,
   gone = true,
+  instead?: string,
 ): { line: string; next: string; run: string; why: string; cause: string; says: (how: string) => string } {
   const restore = restoreCommand(npmDir, env, gone);
-  const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
-  const line = ownInstall(npmDir, foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`);
+  const foreign = instead === undefined && packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
+  const line = ownInstall(npmDir, instead ?? (foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`));
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
   const cause = `${foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `}${linkNote(npmDir, '', '; ')}`;
   return {
