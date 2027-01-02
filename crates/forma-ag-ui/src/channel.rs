@@ -172,8 +172,8 @@ impl RunStream {
     }
 
     /// Counts as an open run of its owner until the page has all of it or is gone.
-    pub(crate) fn holding(mut self, slot: Option<Arc<Slot>>) -> Self {
-        self.slot = slot;
+    pub(crate) fn holding(mut self, slot: Arc<Slot>) -> Self {
+        self.slot = Some(slot);
         self
     }
 

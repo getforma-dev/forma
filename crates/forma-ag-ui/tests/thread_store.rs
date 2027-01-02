@@ -840,6 +840,29 @@ async fn a_question_asked_again_after_a_run_that_failed_is_still_the_question() 
     assert!(server.last_input().question().is_none());
 }
 
+#[tokio::test]
+async fn a_request_without_words_asks_nothing_also_where_the_history_ends_with_some() {
+    // The agent had no time to say anything.
+    let server = Server::new(
+        RunEndpoint::new(Arc::new(MemoryThreadStore::new()) as Arc<dyn ThreadStore>),
+        |_, run| async move {
+            run.complete().await.unwrap();
+        },
+    );
+    server.run("ada", &ask("t", "delete it")).await;
+    for messages in [
+        json!([]),
+        json!([{"id": "x", "role": "assistant", "content": "Done"}]),
+    ] {
+        server
+            .run("ada", &with(ask("t", ""), json!({"messages": messages})))
+            .await;
+        let input = server.last_input();
+        assert_eq!(history(&input), ["user:delete it"]);
+        assert!(input.question().is_none() && !input.is_question_new());
+    }
+}
+
 /// How the save at the end of a run goes.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum End {

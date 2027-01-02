@@ -30,9 +30,10 @@ pub struct Limits {
     pub messages: usize,
     /// The requests of one owner in any 60 seconds. `usize::MAX` turns it off.
     pub requests_per_minute: usize,
-    /// The runs one owner may have open. A response that costs no [`RunBudget`] counts
-    /// until its last event is handed to the connection: the thread it asked for, or the
-    /// open questions.
+    /// The runs one owner may have open. Every response counts as one until its last event is
+    /// handed to the connection, also when its run has ended: what a page has not read waits in
+    /// the memory of the server. So this bounds that memory too. A page that reads is done with
+    /// a response as soon as it has all of it.
     pub runs_per_owner: usize,
 }
 

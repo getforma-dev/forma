@@ -1015,13 +1015,16 @@ async fn what_no_snapshot_can_bring_is_not_missed_for_ever() {
 }
 
 /// Reads this many events of a response and leaves the rest.
-async fn read(body: &mut axum::body::BodyDataStream, events: usize) {
+/// Reads so many events, and gives the last.
+async fn read(body: &mut axum::body::BodyDataStream, events: usize) -> String {
+    let mut last = Vec::new();
     for _ in 0..events {
         let next = std::future::poll_fn(|cx| {
             futures_core::Stream::poll_next(std::pin::Pin::new(&mut *body), cx)
         });
-        next.await.expect("an event").unwrap();
+        last = next.await.expect("an event").unwrap().to_vec();
     }
+    String::from_utf8(last).unwrap()
 }
 
 #[tokio::test]
@@ -1082,6 +1085,54 @@ async fn a_response_that_cost_no_budget_counts_as_a_run_until_the_page_has_read_
     refused(when_free().await, 429, "TOO_MANY_RUNS").await;
     unread.clear();
     server.run("ada", &ask("t", "hello?")).await;
+}
+
+#[tokio::test]
+async fn a_response_of_a_run_that_has_ended_counts_as_a_run_until_the_page_has_read_it() {
+    let store = Arc::new(MemoryThreadStore::new());
+    let limits = forma_ag_ui::Limits {
+        requests_per_minute: usize::MAX,
+        ..Default::default()
+    };
+    let (server, tell) = scripted(endpoint(&store).limits(limits));
+    tell(json!([]));
+    // The thread is free again when its run has ended, whoever read it.
+    let when_free = async |text: &str| loop {
+        let response = server.post("ada", &ask("t", text)).await;
+        if response.status() != 409 {
+            return response;
+        }
+        tokio::task::yield_now().await;
+    };
+    let mut unread = Vec::new();
+    for text in ["one", "two", "three", "four"] {
+        let response = when_free(text).await;
+        assert_eq!(response.status(), 200);
+        unread.push(response.into_body().into_data_stream());
+    }
+    refused(when_free("five").await, 429, "TOO_MANY_RUNS").await;
+    refused(
+        server.post("ada", &ask("other", "x")).await,
+        429,
+        "TOO_MANY_RUNS",
+    )
+    .await;
+    // Nobody else waits for her.
+    server.run("ben", &ask("t", "one")).await;
+
+    // One that is read to its last event frees its place, and so does one that is given up.
+    while !read(&mut unread[0], 1).await.contains("RUN_FINISHED") {
+        refused(when_free("five").await, 429, "TOO_MANY_RUNS").await;
+    }
+    unread.push(when_free("five").await.into_body().into_data_stream());
+    refused(when_free("six").await, 429, "TOO_MANY_RUNS").await;
+    unread.truncate(3);
+    assert_eq!(when_free("six").await.status(), 200);
+
+    // A page that reads meets no limit, however often it asks.
+    for n in 0..20 {
+        server.run("cleo", &ask("t", &format!("{n}"))).await;
+    }
 }
 
 #[tokio::test]

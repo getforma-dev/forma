@@ -660,21 +660,19 @@ impl TrustedInput {
         &self.history
     }
 
-    /// What the person asks: their message at the end of the request, or else at
-    /// the end of the history.
+    /// What the person asks: their message at the end of the request. A request that
+    /// ends with none asks nothing, whatever the history ends with.
     ///
     /// It is there too when they ask the same message again, as after a run that
     /// failed. The history then goes on behind it, with what that run had said.
     /// Messages an earlier request did not bring through stand in front of it.
     #[must_use]
     pub fn question(&self) -> Option<&UserMessage> {
-        let asked = self.history.iter().find(|entry| {
-            matches!(&entry.message, Message::User(message) if self.asked.as_ref() == Some(&message.id))
-        });
-        match &asked.or(self.history.last())?.message {
-            Message::User(message) => Some(message),
+        let asked = self.asked.as_ref()?;
+        self.history.iter().find_map(|entry| match &entry.message {
+            Message::User(message) if message.id == *asked => Some(message),
             _ => None,
-        }
+        })
     }
 
     /// Whether this request brought the [`question`](Self::question). If not, the
