@@ -25,7 +25,8 @@ explains the supported combinations and current native-group build constraints.
 
 If your app of Forma 3.2.0 has the router, install [router 3.2.1](https://www.npmjs.com/package/@getforma/router/v/3.2.1)
 in `admin/` and build the app again. Apps made from the `native-router` and the
-`dashboard` starter have the router.
+`dashboard` starter have the router, and since CLI 3.2.8 `forma new` makes them
+with 3.2.1.
 
 ```sh
 npm install --save-exact @getforma/router@3.2.1

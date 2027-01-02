@@ -10,7 +10,7 @@ together. See the [routing guide](ROUTING.md) and the
 [reader controls](design/router/qualification.md#writerreader-result-and-release-consequence).
 
 The [project CLI](../packages/cli/README.md#install) has a separate
-release line. Pin `@getforma/cli@3.2.7` in a Forma 3.2.0 project and keep
+release line. Pin `@getforma/cli@3.2.8` in a Forma 3.2.0 project and keep
 the eight framework packages at 3.2.0. Run `forma info` to compare versions.
 The CLI checks the major and minor, so a mismatch gives `CLI-001`.
 
@@ -19,7 +19,8 @@ package for apps of Forma 3.2.0. With router 3.2.0 a page from the
 `native-router` starter goes blank when its reader comes back to the tab a second
 time: "Recovery stopped. Refresh this page". Run
 `npm install --save-exact @getforma/router@3.2.1` in `admin/` and build the app
-again. It works with the other packages at 3.2.0, and with compiler 3.2.1.
+again. It works with the other packages at 3.2.0, and with compiler 3.2.1. Apps
+that CLI 3.2.8 makes have it already.
 
 ## Window and upgrade order
 

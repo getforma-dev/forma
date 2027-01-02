@@ -86,10 +86,10 @@ counter, with line breaks added and four `data-forma-*` attributes left out:
 You need Node.js 22+ and Rust 1.85+.
 
 ```sh
-npx -y @getforma/cli@3.2.7 new my-app --template minimal
+npx -y @getforma/cli@3.2.8 new my-app --template minimal
 cd my-app/admin
 npm ci
-npm i -D -E @getforma/cli@3.2.7
+npm i -D -E @getforma/cli@3.2.8
 npx --offline --no-install @getforma/cli verify full
 ```
 
@@ -214,10 +214,11 @@ If your app uses the router, as one from the `native-router` starter does, a pag
 can go blank when its reader comes back to the tab: "Recovery stopped. Refresh
 this page". [Router 3.2.1](packages/router/README.md#install) repairs it. Run
 `npm install --save-exact @getforma/router@3.2.1` in `admin/` and build again.
+Apps that CLI 3.2.8 makes have it already.
 
 ## Work with a coding agent
 
-[`@getforma/cli` 3.2.7](https://www.npmjs.com/package/@getforma/cli/v/3.2.7)
+[`@getforma/cli` 3.2.8](https://www.npmjs.com/package/@getforma/cli/v/3.2.8)
 ships separately. It includes a local Model Context Protocol (MCP) server with
 five read-only tools, so an editor or agent can see the project before it
 changes anything: which routes exist, which Rust type feeds each page, what a
