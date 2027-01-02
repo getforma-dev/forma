@@ -75,17 +75,20 @@ describe('a surface that came in the document', () => {
     expect(shown(processor).s).toMatchObject({ components: [{ id: 'root', component: 'Text', text: { '@path': '/title' } }] });
   });
 
-  it('returns its data as that of the document until a surface of a run has come, so that an empty field is no word of the person', async () => {
+  it('returns its data as that of the document until a run has brought it, whatever else has come, so that an empty field is no word of the person', async () => {
     const paint = [create('s', { components: [label('root', 'Orders')], sendDataModel: true, dataModel: { note: '' } })];
     const { processor, bridge, run, asked } = page();
     processor.processMessages(paint);
     bridge.served({ messageId: ACTIVITY, messages: paint });
     const returned = (note: string, more: object = {}) => ({ a2uiRendererDataModel: { version: '1.0', surfaces: { s: { note } } }, ...more });
     // A run that failed or brought no surface has changed nothing of that.
-    for (const answer of [{ events: [], end: FAILED }, [], [snapshot(paint, ACTIVITY)]]) {
+    for (const answer of [{ events: [], end: FAILED }, { events: [snapshot([create('other', { components: [label('root', 'Other')], sendDataModel: true, dataModel: { text: '' } })], 'a2ui-surface-other')], end: FAILED }]) {
       await run(answer);
-      expect(asked().forma.a2ui).toMatchObject(returned('', { fromDocument: true }));
+      expect(asked().forma.a2ui).toMatchObject(returned('', { fromDocument: ['s'] }));
     }
+    await run([snapshot(paint, ACTIVITY)]);
+    // The other surface has come, so what stands there is the person's.
+    expect(asked().forma.a2ui).toMatchObject({ a2uiRendererDataModel: { surfaces: { s: { note: '' }, other: { text: '' } } }, fromDocument: ['s'] });
     processor.surface('s')!.dataModel.set('/note', 'typed');
     await run({ events: [], end: FAILED });
     await run();

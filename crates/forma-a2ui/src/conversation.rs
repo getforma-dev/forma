@@ -340,12 +340,16 @@ fn hex(bytes: &[u8]) -> String {
 /// any other there is nothing here.
 ///
 /// A page whose thread has not come yet has the fields of its document, which the screen wrote with nothing entered. Where
-/// the person has not touched one of them, this has what the thread has of it. A press brings what stood on the page.
+/// somebody had entered something before, and the person has not touched the field since, this has what the thread has of
+/// it. A press brings what stood on the page.
+///
+/// For a page that asks for nothing but the screen, as one does that was just opened, `showing.entered` has only what
+/// somebody entered. So a field that the screen fills in first, such as from a row of a database, has the row of now.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entered {
     data: BTreeMap<String, BTreeMap<String, Value>>,
-    /// The surfaces of which the agent set something that was not shown yet.
-    set: BTreeSet<String>,
+    /// What the agent set and was not shown yet: the members, by surface.
+    set: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl Entered {
@@ -365,9 +369,20 @@ impl Entered {
     /// Sets a member of the data of a surface, for the next [`Turn::show`]. For a surface that the screen does not
     /// make, or that does not return its data, [`Conversation::failed`] hears `NOT_ENTERED`.
     pub fn set(&mut self, surface_id: &str, name: &str, value: Value) {
-        self.set.insert(surface_id.to_owned());
+        let set = self.set.entry(surface_id.to_owned()).or_default();
+        set.insert(name.to_owned());
         let surface = self.data.entry(surface_id.to_owned()).or_default();
         surface.insert(name.to_owned(), value);
+    }
+
+    /// Forgets what was entered into a surface, for the next [`Turn::show`]: call it when you have saved that elsewhere,
+    /// such as in a row of a database. The screen then fills its fields from there.
+    ///
+    /// What is entered and not forgotten stays with the thread, and goes before the row in every page that is loaded later,
+    /// also when somebody else has changed the row by then.
+    pub fn forget(&mut self, surface_id: &str) {
+        self.data.remove(surface_id);
+        self.set.remove(surface_id);
     }
 }
 
@@ -723,15 +738,26 @@ impl<C: Conversation> Turn<'_, C> {
         self.unfinished.extend(taken);
         self.unfinished.retain(|id| !made.contains(id));
         let had = std::mem::replace(&mut self.screen, made);
-        self.look_at_entered(&screen, &had);
+        let set = std::mem::take(&mut self.entered.set);
+        self.look_at_entered(&screen, &had, set.keys());
         for update in lost {
             update.send(&mut self.run).await?;
         }
+        // Those of the screen come first, in its order.
+        let mut shown = screen.0.iter();
         for (returned, update) in updates {
             if let Some(returned) = returned {
                 self.run.note_activity(returned, update.event().is_some());
             }
             update.send(&mut self.run).await?;
+            // Not before the thread has what was entered: of a page that left it has what stood there until now.
+            if let Some((_, surface)) = shown.next() {
+                let id = surface.id();
+                let given = self.entered.data.get(id);
+                if self.surfaces.note_entered(surface, given, set.get(id)) {
+                    self.surfaces.keep(&mut self.run);
+                }
+            }
         }
         for id in gone {
             self.sent.remove(&id);
@@ -759,13 +785,18 @@ impl<C: Conversation> Turn<'_, C> {
 
     /// Says in the log what the agent set in `entered` for nothing: the field stands on the page as it was, and
     /// nothing else would say why. A surface that the screen `had` until now may leave with what was set.
-    fn look_at_entered(&mut self, screen: &Screen, had: &[String]) {
-        for id in std::mem::take(&mut self.entered.set) {
+    fn look_at_entered<'s>(
+        &self,
+        screen: &Screen,
+        had: &[String],
+        set: impl Iterator<Item = &'s String>,
+    ) {
+        for id in set {
             let mut made = screen.0.iter().map(|(_, surface)| surface);
             let why = match made.find(|surface| surface.id() == id) {
                 Some(surface) if surface.returns_data() => continue,
                 Some(_) => "which is not built with send_data_model(): so no request says what was typed there, and what was set does not reach the field",
-                None if had.contains(&id) => continue,
+                None if had.contains(id) => continue,
                 None => "and the screen makes no surface of that id",
             };
             let detail = format!("turn.entered.set named the surface {id:?}, {why}");
@@ -1653,9 +1684,10 @@ impl<C: Conversation> Conversations<C> {
                 }
                 _ => None,
             };
-            // The page has its document and not its thread. So a field that stands as the document brought it says nothing
-            // of what was typed there before the page was loaded.
-            if surfaces.has_more_than(&page) {
+            // Of a surface that no run has brought to the page yet it has what the document brought. So a field that stands
+            // like that says nothing of what was typed there before the page was loaded.
+            let mut of_document = Screen::empty();
+            if surfaces.needs_document(&page) {
                 let showing = Showing {
                     owner: &owner,
                     thread: &thread,
@@ -1664,19 +1696,26 @@ impl<C: Conversation> Conversations<C> {
                     catalogs: &page.catalogs,
                 };
                 // What is wrong with a screen is said when it is shown.
-                if let Ok(drawn) = app.screen(&showing).await {
-                    surfaces.fill_returned(&mut page, drawn.0.iter().map(|(_, it)| it));
+                of_document = app.screen(&showing).await.unwrap_or_default();
+            }
+            surfaces.take_returned(&mut page, of_document.0.iter().map(|(_, it)| it));
+            let entered = page.data.clone().map(|data| data.surfaces);
+            let mut entered = entered.unwrap_or_default();
+            if is_paint {
+                // All else that the page returns is what the screen filled in when it was drawn before. What it is drawn
+                // from may have changed since.
+                for (id, data) in &mut entered {
+                    data.retain(|name, _| surfaces.is_entered(id, name));
                 }
             }
-            let entered = page.data.clone().map(|data| data.surfaces);
             let mut turn = Turn {
                 owner: &owner,
                 thread,
                 state,
                 settled,
                 entered: Entered {
-                    data: entered.unwrap_or_default(),
-                    set: BTreeSet::new(),
+                    data: entered,
+                    set: BTreeMap::new(),
                 },
                 saved: None,
                 input,
@@ -1854,8 +1893,7 @@ impl<C: Conversation> Conversations<C> {
                 press::note_screen(&mut placed, surface, None);
             }
             // What was typed there before this page was loaded: a document brings none of it.
-            drawn.has_more |=
-                PageSurfaces::has_other_data(&thread, screen.0.iter().map(|(_, it)| it));
+            drawn.has_more |= surfaces.has_entered(&thread, screen.0.iter().map(|(_, it)| it));
             let Some((written, html)) = self.write(&key, surfaces, screen, &say).await else {
                 break;
             };

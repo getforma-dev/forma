@@ -67,8 +67,8 @@ export interface Outgoing {
   readonly messages: readonly RendererToAgentMessage[];
   readonly capabilities: RendererCapabilities;
   readonly data: RendererDataModel | undefined;
-  /** 3.3: whether the data is that of the document, and what a person entered since. */
-  readonly fromDocument: boolean;
+  /** 3.3: the surfaces whose data is that of the document, and what a person entered since. */
+  readonly fromDocument: readonly string[];
   /** The page's preferred one. */
   readonly catalog: Catalog | undefined;
 }
@@ -87,7 +87,7 @@ export function writeRequest({ action, surfaces: [surfaceId, ...others], shows, 
           version,
           ...(messages.length > 0 && { messages }),
           a2uiRendererCapabilities: capabilities,
-          ...(data && { a2uiRendererDataModel: data, ...(fromDocument && { fromDocument }) }),
+          ...(data && { a2uiRendererDataModel: data, ...(fromDocument[0] && { fromDocument }) }),
         },
       },
     },

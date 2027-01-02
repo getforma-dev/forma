@@ -4588,7 +4588,7 @@ async fn a_document_says_that_something_was_typed_and_a_page_that_has_only_the_d
     assert!(server.document("ann", "desk").await.contains(MORE));
 
     // A page that did not get its thread, and is used all the same: it returns what its document has.
-    let pressing = |tab: &SurfacePage, typed: &str, is_said: bool| {
+    let pressing = |tab: &SurfacePage, typed: &str, from_document: &[&str]| {
         let of = |id: &str, done: &str, note: &str, what: &str| json!({ "done": format!("{id}: {done}"), "outside": 0, "note": note, "what": what });
         let mut request = tab.request();
         request.forwarded_props = Some(json!({
@@ -4603,16 +4603,16 @@ async fn a_document_says_that_something_was_typed_and_a_page_that_has_only_the_d
                 } },
             } },
         }));
-        if is_said {
+        if !from_document.is_empty() {
             request.forwarded_props.as_mut().unwrap()["forma"]["a2ui"]["fromDocument"] =
-                json!(true);
+                json!(from_document);
         }
         request
     };
-    let notes =
-        |tab: &SurfacePage| ["left", "right"].map(|id| tab.surface(id).data()["note"].clone());
+    let both = ["left", "right"];
+    let notes = |tab: &SurfacePage| both.map(|id| tab.surface(id).data()["note"].clone());
     let mut loaded = server.tab("ann", "desk").await;
-    loaded.run(pressing(&loaded, "", true)).await.unwrap();
+    loaded.run(pressing(&loaded, "", &both)).await.unwrap();
     assert_eq!(server.state("ann", "desk").await["left"], 2);
     assert_eq!(notes(&loaded), ["Ada", "Bob"]);
     assert_eq!(data_in_thread(&server, "right").await["note"], "Bob");
@@ -4620,18 +4620,284 @@ async fn a_document_says_that_something_was_typed_and_a_page_that_has_only_the_d
 
     // What they typed there since goes before. The document is the one of then, so the row that it has is an older one.
     let mut loaded = server.tab("ann", "desk").await;
-    loaded.run(pressing(&loaded, "Cleo", true)).await.unwrap();
+    loaded.run(pressing(&loaded, "Cleo", &both)).await.unwrap();
     assert_eq!(notes(&loaded), ["Ada", "Cleo"]);
     assert_eq!(picture(&loaded), screen_of(&server).await);
 
+    // A run was cut when it had brought the first surface and not the other. So the person emptied the first, and the
+    // other is still the document's. Names of surfaces that the page did not return say nothing.
+    let mut cut = server.tab("ann", "desk").await;
+    let named = ["right", "right", "nowhere", ""];
+    cut.run(pressing(&cut, "", &named)).await.unwrap();
+    assert_eq!(notes(&cut), ["", "Cleo"]);
+    assert_eq!(data_in_thread(&server, "right").await["note"], "Cleo");
+
     // A page that does not say so returns an empty field as what the person left there.
     let mut other = server.tab("ann", "desk").await;
-    other.run(pressing(&other, "", false)).await.unwrap();
+    other.run(pressing(&other, "", &[])).await.unwrap();
     assert_eq!(notes(&other), ["", ""]);
 }
 
+/// A form over a row of a database, as the guide on screens has it: what the person entered stands in a field, and before
+/// that the row. The second surface shows the row too, and does not return its data.
+#[derive(Default)]
+struct Filled {
+    row: Mutex<String>,
+}
+
+impl Filled {
+    fn has(&self, name: &str) {
+        name.clone_into(&mut self.row.lock().unwrap());
+    }
+}
+
+impl Conversation for Filled {
+    type Owner = Visitor;
+    type State = usize;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        let go = |what: &str| json!({ "event": { "name": what } });
+        let field = |name: &str| json!({ "label": name, "value": { "@path": format!("/{name}") } });
+        let row = json!(*self.row.lock().unwrap());
+        let name = showing.entered.get("form", "name").cloned();
+        let mut form = Surface::new("form", showing.catalogs)?;
+        form.component(
+            "root",
+            "Column",
+            json!({ "children": ["name", "remark", "title", "save", "keep", "other"] }),
+        )?
+        .component("name", "TextField", field("name"))?
+        .component("remark", "TextField", field("remark"))?
+        .component("title", "Text", json!({ "text": "Who" }))?
+        .component(
+            "save",
+            "Button",
+            json!({ "child": "title", "action": go("save") }),
+        )?
+        .component(
+            "keep",
+            "Button",
+            json!({ "child": "title", "action": go("keep") }),
+        )?
+        .component(
+            "other",
+            "Button",
+            json!({ "child": "title", "action": go("other") }),
+        )?
+        .data("/name", name.unwrap_or_else(|| row.clone()))?
+        .data("/remark", json!(showing.entered.text("form", "remark")))?
+        .send_data_model();
+        let mut card = Surface::new("card", showing.catalogs)?;
+        card.component("root", "Text", json!({ "text": { "@path": "/name" } }))?
+            .data("/name", row)?;
+        Ok(Screen::from(form).and(card))
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        let name = turn.entered.text("form", "name").to_owned();
+        if turn.pressed("save").is_some() {
+            self.has(&name);
+            turn.entered.forget("form");
+        }
+        if turn.pressed("keep").is_some() {
+            turn.entered.set("form", "remark", json!("kept"));
+        }
+        turn.state += 1;
+        turn.show().await
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        panic!("{failure}");
+    }
+}
+
+/// The press of a page that has its document alone, in which these fields stand.
+fn pressing_on_document(
+    tab: &SurfacePage,
+    catalog: &Catalog,
+    button: &str,
+    form: Value,
+) -> RunAgentInput {
+    let mut request = tab.request();
+    request.forwarded_props = Some(json!({
+        "a2uiAction": { "userAction": {
+            "name": button, "surfaceId": "form", "sourceComponentId": button, "timestamp": "2026-12-25T10:00:00Z", "context": {},
+        } },
+        "forma": { "a2ui": {
+            "version": 1,
+            "fromDocument": ["form"],
+            "a2uiRendererCapabilities": { "1.0": { "supportedCatalogIds": [catalog.id()] } },
+            "a2uiRendererDataModel": { "version": "1.0", "surfaces": { "form": form } },
+        } },
+    }));
+    request
+}
+
+/// D92: a field that nobody touched differs from the thread too, when the row that it is filled from has changed. That is
+/// no word of a person, so the older value goes before the newer one nowhere.
+#[tokio::test]
+async fn a_row_that_changed_since_the_last_run_is_not_taken_for_what_a_person_typed() {
+    const MORE: &str = " data-more></template>";
+    for (case, is_first_from_document) in [("the page asked", false), ("from the document", true)] {
+        let app = Filled::default();
+        app.has("Ann Lee");
+        let server = Server::start(app, Arc::new(MemoryThreadStore::new()));
+        let mut tab = server.tab("ann", "form").await;
+        if is_first_from_document {
+            // The first request of the thread: what it returns is what the document brought.
+            let html = server.document("ann", "form").await;
+            assert!(html.contains("Ann Lee") && !html.contains(MORE), "{html}");
+            let untouched = json!({ "name": "Ann Lee", "remark": "" });
+            let request = pressing_on_document(&tab, &server.catalog, "other", untouched);
+            tab.run(request).await.unwrap();
+        } else {
+            paint(&mut tab).await;
+        }
+        tab.run(tab.pressing("form", "other")).await.unwrap();
+
+        // Somebody else changes the row. The card shows it too, and returns nothing.
+        server.talk.app().has("Ann Smith");
+        let html = server.document("ann", "form").await;
+        assert!(
+            html.contains("Ann Smith") && !html.contains("Ann Lee"),
+            "{case}"
+        );
+        assert!(!html.contains(MORE), "{case}: {html}");
+
+        // The press from that document, whose thread did not come, saves what the person saw.
+        let mut loaded = server.tab("ann", "form").await;
+        let seen = json!({ "name": "Ann Smith", "remark": "" });
+        let request = pressing_on_document(&loaded, &server.catalog, "save", seen);
+        loaded.run(request).await.unwrap();
+        assert_eq!(
+            *server.talk.app().row.lock().unwrap(),
+            "Ann Smith",
+            "{case}"
+        );
+
+        // And where the page does ask, for another field that somebody typed into, the row is the one of now.
+        loaded.write("form", "/remark", "by the door");
+        loaded.run(loaded.pressing("form", "other")).await.unwrap();
+        server.talk.app().has("Ann Young");
+        assert!(
+            server.document("ann", "form").await.contains(MORE),
+            "{case}"
+        );
+        let mut opened = server.tab("ann", "form").await;
+        opened.open().await.unwrap();
+        let now = json!({ "name": "Ann Young", "remark": "by the door" });
+        assert_eq!(opened.surface("form").data(), now, "{case}");
+        let mut pressed = server.tab("ann", "form").await;
+        let seen = json!({ "name": "Ann Young", "remark": "" });
+        let request = pressing_on_document(&pressed, &server.catalog, "other", seen);
+        pressed.run(request).await.unwrap();
+        assert_eq!(pressed.surface("form").data(), now, "{case}");
+
+        // That field is emptied, and the row changes once more: what differs is nobody's.
+        pressed.write("form", "/remark", "");
+        pressed
+            .run(pressed.pressing("form", "other"))
+            .await
+            .unwrap();
+        server.talk.app().has("Ann Abel");
+        let html = server.document("ann", "form").await;
+        assert!(html.contains("Ann Abel") && !html.contains(MORE), "{case}");
+
+        // A document from before the row changed brings what the thread has, and that is nobody's word either, beside
+        // something that is.
+        let mut old = server.tab("ann", "form").await;
+        let seen = json!({ "name": "Ann Young", "remark": "ring twice" });
+        let request = pressing_on_document(&old, &server.catalog, "other", seen);
+        old.run(request).await.unwrap();
+        server.talk.app().has("Ann Zed");
+        let mut opened = server.tab("ann", "form").await;
+        opened.open().await.unwrap();
+        let now = json!({ "name": "Ann Zed", "remark": "ring twice" });
+        assert_eq!(opened.surface("form").data(), now, "{case}");
+    }
+}
+
+/// The other half: what a person typed into such a field, and what the agent set there, is theirs until it is forgotten.
+#[tokio::test]
+async fn what_was_entered_goes_before_the_row_until_the_screen_writes_something_else_or_the_agent_forgets_it(
+) {
+    const MORE: &str = " data-more></template>";
+    let store = Arc::new(Held::default());
+    let app = Filled::default();
+    app.has("Ann Lee");
+    let server = Server::start(app, Arc::clone(&store) as Arc<dyn ThreadStore>);
+    let mut tab = server.tab("ann", "form").await;
+    // The first thing that happens on the thread is typed into the document.
+    assert!(!server.document("ann", "form").await.contains(MORE));
+    let typed = json!({ "name": "Bea", "remark": "" });
+    let request = pressing_on_document(&tab, &server.catalog, "other", typed);
+    tab.run(request).await.unwrap();
+    server.talk.app().has("Ann Smith");
+    for _ in 0..2 {
+        // It stays so when nobody touches it again.
+        assert!(server.document("ann", "form").await.contains(MORE));
+        let mut loaded = server.tab("ann", "form").await;
+        loaded.open().await.unwrap();
+        assert_eq!(loaded.surface("form").data()["name"], "Bea");
+        loaded.run(loaded.pressing("form", "other")).await.unwrap();
+    }
+    // A press from the document leaves it too, and one that empties the field there does not.
+    let mut loaded = server.tab("ann", "form").await;
+    for (seen, stands) in [("Ann Smith", "Bea"), ("", "")] {
+        let seen = json!({ "name": seen, "remark": "" });
+        let request = pressing_on_document(&loaded, &server.catalog, "other", seen);
+        loaded.run(request).await.unwrap();
+        assert_eq!(loaded.surface("form").data()["name"], stands);
+    }
+
+    // What the agent set stands in no row either.
+    loaded.run(loaded.pressing("form", "keep")).await.unwrap();
+    let mut opened = server.tab("ann", "form").await;
+    opened.open().await.unwrap();
+    let set = json!({ "name": "", "remark": "kept" });
+    assert_eq!(opened.surface("form").data(), set);
+
+    // It is saved, and somebody changes the row after that.
+    opened.write("form", "/name", "Cleo");
+    opened.run(opened.pressing("form", "save")).await.unwrap();
+    assert_eq!(
+        opened.surface("form").data(),
+        json!({ "name": "Cleo", "remark": "" })
+    );
+    server.talk.app().has("Dan");
+    let html = server.document("ann", "form").await;
+    assert!(html.contains("Dan") && !html.contains(MORE), "{html}");
+
+    // The page leaves when the state is saved and before the screen is sent: the thread has none of what was typed, and
+    // does not say that it has.
+    let mut tab = server.tab("ann", "form").await;
+    tab.open().await.unwrap();
+    tab.write("form", "/name", "Eve");
+    store.away.store(2, Ordering::SeqCst);
+    let request = tab.pressing("form", "other");
+    tokio::select! {
+        ended = tab.run(request) => panic!("{ended:?}"),
+        () = store.reached.pass() => {}
+    }
+    store.go_on.open();
+    let mut tab = server.tab("ann", "form").await;
+    while tab.reload().await.is_err() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(tab.surface("form").data()["name"], "Dan");
+    tab.open().await.unwrap();
+    server.talk.app().has("Fay");
+    let html = server.document("ann", "form").await;
+    assert!(html.contains("Fay") && !html.contains(MORE), "{html}");
+}
+
 /// A screen whose field is of no interest to the agent: the surface does not return its data.
-struct Quiet;
+#[derive(Default)]
+struct Quiet {
+    /// What it shows from elsewhere.
+    outside: AtomicUsize,
+    log: Mutex<Vec<String>>,
+}
 
 impl Conversation for Quiet {
     type Owner = Visitor;
@@ -4657,24 +4923,28 @@ impl Conversation for Quiet {
                 "Text",
                 json!({ "text": format!("{}", showing.state) }),
             )?
-            .data("/note", json!(""))?;
+            .data("/outside", json!(self.outside.load(Ordering::Relaxed)))?
+            .data("/note", json!(showing.entered.text("quiet", "note")))?;
         Ok(surface.into())
     }
 
     async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
         turn.state += 1;
+        if turn.said().is_some() {
+            turn.entered.set("quiet", "note", json!("set"));
+        }
         turn.show().await
     }
 
     fn failed(&self, failure: &Failure<'_>) {
-        panic!("{failure}");
+        self.log.lock().unwrap().push(failure.code.to_owned());
     }
 }
 
 /// What is typed there stays on the page, and the thread has none of it, also when a request says what it is.
 #[tokio::test]
 async fn a_surface_that_does_not_return_its_data_leaves_what_is_typed_there_out_of_the_thread() {
-    let server = Server::start(Quiet, Arc::new(MemoryThreadStore::new()));
+    let server = Server::start(Quiet::default(), Arc::new(MemoryThreadStore::new()));
     let mut tab = server.tab("ann", "quiet").await;
     paint(&mut tab).await;
     tab.write("quiet", "/note", "a secret");
@@ -4689,6 +4959,30 @@ async fn a_surface_that_does_not_return_its_data_leaves_what_is_typed_there_out_
     assert_eq!(tab.surface("quiet").data()["note"], "a secret");
     let thread = json!(server.stored("ann", "quiet").await);
     assert!(!thread.to_string().contains("a secret"), "{thread}");
+    assert!(server.talk.app().log.lock().unwrap().is_empty());
+}
+
+/// D92: of such a surface the thread has nothing that somebody entered, whatever else differs there. So no document sends
+/// its page for more because of it: not when what it shows from elsewhere has changed, and not for what the agent set there
+/// for nothing.
+#[tokio::test]
+async fn a_surface_that_does_not_return_its_data_sends_no_page_for_more() {
+    let server = Server::start(Quiet::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "quiet").await;
+    paint(&mut tab).await;
+    tab.run(tab.pressing("quiet", "go")).await.unwrap();
+    server.talk.app().outside.store(7, Ordering::Relaxed);
+    let html = server.document("ann", "quiet").await;
+    assert!(html.contains(r#""outside":7"#), "{html}");
+    assert!(!html.contains(" data-more>"), "{html}");
+
+    let mut tab = server.tab("ann", "set").await;
+    say(&mut tab, "set it").await;
+    assert_eq!(tab.surface("quiet").data()["note"], "set");
+    assert_eq!(*server.talk.app().log.lock().unwrap(), ["NOT_ENTERED"]);
+    let thread = server.stored("ann", "set").await.unwrap();
+    let kept = thread.kept("forma.a2ui").expect("the surfaces");
+    assert!(kept.get("entered").is_none(), "{kept}");
 }
 
 /// What is noted for the thread takes room there as every change does. So a page that types and uses one surface for

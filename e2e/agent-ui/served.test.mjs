@@ -395,6 +395,25 @@ test('with two surfaces a press on one sends the other what changed of it or not
       assert.equal(await first.remark.inputValue(), stands);
       await first.page.unroute('**/agent', noThread);
     }
+    // And when its first run is cut after the list has come: the other surface is still the document's.
+    await first.page.route('**/agent', noThread);
+    await first.page.reload();
+    await first.ready();
+    await first.told('^This may not be everything');
+    const cutAfterPaint = async route => {
+      const response = await route.fetch();
+      const [start, list] = (await response.text()).split(/(?<=\n\n)(?=data: \{"type":"ACTIVITY_SNAPSHOT")/);
+      await route.fulfill({ response, body: start + list });
+    };
+    await first.page.route('**/agent', cutAfterPaint);
+    await first.add('Flour');
+    all.push('Flour');
+    await first.told('^The connection was lost');
+    assert.deepEqual([(await first.sees())[0], await first.remark.inputValue()], [all, '']);
+    await first.page.unroute('**/agent', cutAfterPaint);
+    await first.keep();
+    assert.equal(await first.remark.inputValue(), 'Cleo');
+    await first.page.unroute('**/agent', noThread);
     person.problems.splice(0, person.problems.length, ...person.problems.filter(problem => !/502/.test(problem)));
     // Once it is sent, an empty field is what the person left there.
     await first.remark.fill('');
@@ -415,10 +434,10 @@ test('with two surfaces a press on one sends the other what changed of it or not
     await first.page.route('**/agent', cut);
     await first.add('Oil');
     await first.told('^The connection was lost');
-    assert.deepEqual(await first.sees(), [[...all, 'Oil'], '7 to buy']);
+    assert.deepEqual(await first.sees(), [[...all, 'Oil'], '8 to buy']);
     await first.page.unroute('**/agent', cut);
     await first.keep();
-    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [[...all, 'Oil'], '8 to buy']]);
+    assert.deepEqual([first.brought(), await first.sees()], [both('paint'), [[...all, 'Oil'], '9 to buy']]);
     // And so does a new page, which has the thread.
     assert.deepEqual(await (await openTwo()).sees(), await first.sees());
     assert.deepEqual(person.problems, []);
