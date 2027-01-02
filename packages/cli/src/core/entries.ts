@@ -38,8 +38,8 @@ export interface NavigationGroup {
 /** One entry of cssEntries: a style sheet that the build makes. */
 export interface CssEntry {
   outfile: string;
-  /** The files that it is made of, as written. */
-  input: string[];
+  /** The files that it is made of, as written; null for one that build.ts computes (BB-323). */
+  input: Array<string | null>;
   /** Tailwind makes another sheet, of the first file alone. */
   tailwind: boolean;
 }
@@ -57,7 +57,7 @@ export interface BuildConfig {
   navigationClients?: Array<{ client: string; line: number; column: number }>;
   /** Route keys and the page names each serves. Keyed by project text: no prototype (table.ts). */
   routes: Record<string, string[]>;
-  /** The style sheets that the build makes; absent where build.ts does not write them out (CHECK-104). */
+  /** The style sheets that the build makes; absent where build.ts does not write their names out (CHECK-104). */
   cssEntries?: CssEntry[];
   /** `codeSplitting`, by which no file of a page has the name of one of cssEntries; absent where it was not read. */
   codeSplitting?: boolean;
@@ -600,8 +600,13 @@ function readCall(call: Node, scope: Scope | null, file: string): BuildConfig {
   if (typeof value.diagnosticsJson === 'string') config.diagnosticsJson = value.diagnosticsJson;
   else if (value.diagnosticsJson !== undefined) config.unread.push('diagnosticsJson');
 
-  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e) => (isObject(e) && !OPEN.has(e) ? { outfile: e.outfile, input: [e.input].flat(), tailwind: !!e.tailwind } : null));
-  if (known(value, 'cssEntries') && made.every((e) => e && [e.outfile, ...e.input].every((v) => typeof v === 'string'))) config.cssEntries = made as CssEntry[];
+  const made = ([value.cssEntries ?? []].flat() as Value[]).map((e): CssEntry | null => {
+    if (!isObject(e) || !known(e, 'outfile') || typeof e.outfile !== 'string') return null;
+    const input = known(e, 'input') ? [e.input].flat().map((file) => (typeof file === 'string' ? file : null)) : [null];
+    // Where it is not known whether Tailwind makes another sheet of them, neither is what the sheet holds.
+    return known(e, 'tailwind') && e.tailwind !== UNKNOWN ? { outfile: e.outfile, input, tailwind: !!e.tailwind } : { outfile: e.outfile, input: [...input, null], tailwind: false };
+  });
+  if (known(value, 'cssEntries') && made.every((e) => e !== null)) config.cssEntries = made;
   if (known(value, 'codeSplitting') && value.codeSplitting !== UNKNOWN) config.codeSplitting = !!value.codeSplitting;
 
   const routes = value.routes;

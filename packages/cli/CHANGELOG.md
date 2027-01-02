@@ -39,7 +39,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   sheets it makes. For one that a page imports, `CHECK-104` is now a note that
   says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
   name. `forma verify` has the same in an info line. Both said nothing, also
-  where the app's own style sheet was gone. Where the entries are computed,
+  where the app's own style sheet was gone. Where only an `input` is computed, the
+  names say whether one is replaced. Where the entries are computed,
   `CHECK-103` says that `forma verify build` does not check the style sheets of
   those pages either.
 - The note of `CHECK-104` stays until a route of that page lists the style sheet.
