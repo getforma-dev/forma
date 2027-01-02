@@ -504,6 +504,11 @@ async fn each_of_the_three_places_that_does_not_name_the_second_catalog_says_so_
         assert!(line.starts_with("REPLY_FAILED") && line.contains("is not here"), "{line}");
         assert!(line.contains(basic::CATALOG_ID) && GUIDE.contains("`REPLY_FAILED`"), "{line}");
     }
+    // Each is told what to do: the lists of the one that has them, and to the other that it has to name its own.
+    let words = ["The server and this page both name", "This page names no catalogs"];
+    for (at, line) in log.iter().enumerate() {
+        assert_eq!(words.map(|words| line.contains(words)), [at == 0, at == 1], "{line}");
+    }
 
     // And records that do not fit: the page leaves without the table, and the log has the sentence.
     let html = document(&server, "week").await;

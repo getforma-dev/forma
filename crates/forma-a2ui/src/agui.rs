@@ -33,7 +33,7 @@ use crate::catalog::Catalog;
 use crate::check::{refusal_of, Problem};
 #[cfg(all(feature = "conversation", feature = "agent"))]
 use crate::conversation::reads::{is_known_catalog, Writes};
-use crate::diff::{compare, of_both};
+use crate::diff::{compare, json_bytes, of_both};
 use crate::returned_data::read_each;
 use crate::surface::{creation, message, Surface, MAX_EVENT};
 #[cfg(all(feature = "conversation", feature = "agent"))]
@@ -74,6 +74,9 @@ const KEPT: &str = "forma.a2ui";
 /// A page takes no change that makes an activity hold more than 100,000 JSON values. It asks for changes only while
 /// it holds at most half of them, and the other half is for the changes of one run (2.4).
 const MAX_CHANGED_VALUES: usize = 50_000;
+/// The most bytes of an activity that a thread keeps: a page that is loaded again gets it as one event, with 1,024 bytes
+/// of room around it. A thread drops a longer one, and that page is then without the surface (2.4).
+const MAX_KEPT: usize = 1_047_552;
 /// How many components one run reads of a surface that it writes, for what the application's own ones wrote there: a
 /// surface of 300 components that are all sent again one by one. Past that anything may have been written.
 #[cfg(all(feature = "conversation", feature = "agent"))]
@@ -121,6 +124,9 @@ pub struct PageRequest {
     /// Whether it names a surface at all, and has the thread's last run. Only a page whose last run came to its
     /// end does (2.7).
     is_whole: bool,
+    /// Whether anything that was read says which catalogs the page has.
+    #[cfg(feature = "conversation")]
+    names_catalogs: bool,
     /// The surface of a refused press, and whether this thread has a record of it.
     #[cfg(feature = "conversation")]
     refused_on: Option<(String, bool)>,
@@ -296,6 +302,8 @@ impl PageRequest {
             others,
             is_whole,
             #[cfg(feature = "conversation")]
+            names_catalogs: declared.is_some(),
+            #[cfg(feature = "conversation")]
             refused_on,
             #[cfg(feature = "conversation")]
             other_release,
@@ -309,6 +317,12 @@ impl PageRequest {
     #[cfg(feature = "conversation")]
     pub(crate) fn other_release(&self) -> Option<&CapabilitiesError> {
         self.other_release.as_ref()
+    }
+
+    /// Whether the page says which catalogs it has. One that does not is taken to have the server's first one.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn names_catalogs(&self) -> bool {
+        self.names_catalogs
     }
 
     /// The page lacks a part of what the thread's last run left, so nothing that it says of its surfaces counts.
@@ -459,9 +473,9 @@ pub struct PageSurfaces {
     /// What drew the surfaces on the page, until `page` is made of it.
     #[serde(skip)]
     drawn: BTreeMap<String, Vec<Value>>,
-    /// By surface, how many JSON values its activity may hold beyond the half that a page starts a run with.
+    /// By surface, how full its activity is.
     #[serde(skip)]
-    added: BTreeMap<String, usize>,
+    logs: BTreeMap<String, Log>,
     /// What the surfaces were that this run writes and has not written to their end.
     #[cfg(feature = "conversation")]
     #[serde(skip)]
@@ -481,6 +495,37 @@ struct Before {
     offers: Option<IssuedSurface>,
     /// Whether an earlier run had left it half written.
     is_half: bool,
+}
+
+/// How full the activity of a surface is, which gathers messages until the next full paint (2.4).
+#[derive(Debug, Clone, Copy, Default)]
+struct Log {
+    /// The JSON values that it may hold beyond the half that a page starts a run with.
+    values: usize,
+    /// Its bytes, as the event that gives all of it.
+    bytes: usize,
+}
+
+impl Log {
+    /// With these messages at its end.
+    fn with(self, messages: &[Value]) -> Self {
+        // Each has a comma before it.
+        let bytes = messages.iter().map(|it| json_bytes(it) + 1);
+        Self {
+            values: self.values + count(messages),
+            bytes: self.bytes + bytes.sum::<usize>(),
+        }
+    }
+
+    /// Whether a page takes it.
+    fn is_taken(self) -> bool {
+        self.values <= MAX_CHANGED_VALUES
+    }
+
+    /// Whether a thread keeps it.
+    fn is_kept(self) -> bool {
+        self.bytes <= MAX_KEPT
+    }
 }
 
 /// What this run sent of a surface that is written message by message.
@@ -554,8 +599,8 @@ impl PageSurfaces {
             let messages = activity.content.get(OPERATIONS).and_then(Value::as_array);
             if let (Some(id), Some(messages)) = (surface_id, messages) {
                 // Nothing as a rule: a page names no surface that is over it. One that does gets a full paint.
-                let over = over_half(&activity.content);
-                surfaces.added.insert(id.to_owned(), over);
+                let (_, log) = paint(id, activity.content.clone());
+                surfaces.logs.insert(id.to_owned(), log);
                 let last = messages.last();
                 if last.is_some_and(|last| last.get("deleteSurface").is_some()) {
                     surfaces.gone.push(id.to_owned());
@@ -611,7 +656,8 @@ impl PageSurfaces {
     /// `old` is what the page shows: built from [`PageRequest::shown`], or what you sent before in this same run,
     /// which every client has then. The page gets what changed. Without `old` it gets a full paint, and so it does
     /// when a change would not do, when it still lacks something that [`add`](Self::add) held back or could not send,
-    /// and once 256 messages or 50,000 JSON values have come since the last one.
+    /// once 256 messages or 50,000 JSON values have come since the last one, and when all that came since would not
+    /// fit into one event with it.
     ///
     /// # Errors
     ///
@@ -636,31 +682,31 @@ impl PageSurfaces {
         // It was judged, so what is not reached now was left behind.
         let leaves_out = new.state().is_some_and(SurfaceState::leaves_out);
         let content = content(vec![creation.clone()], leaves_out);
-        let over = over_half(&content);
-        let whole = paint(new.id(), content);
-        if !fits(&whole) {
+        let (whole, painted) = paint(new.id(), content);
+        if painted.bytes > MAX_EVENT {
             return Err(vec![too_large(new.id())]);
         }
         let changes = changes.map(|messages| {
             let messages: Vec<Value> = messages.iter().map(|message| json!(message)).collect();
             (change(new.id(), &messages), messages)
         });
-        let before = self.added.get(new.id()).copied().unwrap_or_default();
-        let (event, added) = match changes {
+        let before = self.logs.get(new.id()).copied().unwrap_or_default();
+        let (event, log) = match changes {
             Some((None, messages)) if self.page_takes(new, &messages) => (None, before),
             Some((Some(event), messages))
-                if before + count(&messages) <= MAX_CHANGED_VALUES
-                    && fits(&event)
+                if fits(&event)
+                    && before.with(&messages).is_taken()
+                    && before.with(&messages).is_kept()
                     && self.page_takes(new, &messages) =>
             {
-                (Some(event), before + count(&messages))
+                (Some(event), before.with(&messages))
             }
             _ => {
                 self.repaint(new, &creation)?;
-                (Some(whole), over)
+                (Some(whole), painted)
             }
         };
-        self.added.insert(new.id().to_owned(), added);
+        self.logs.insert(new.id().to_owned(), log);
         if let Some(sent) = self.sent.get_mut(new.id()) {
             sent.shown();
         }
@@ -721,10 +767,13 @@ impl PageSurfaces {
         let noted = both.and_then(|(kept, typed)| {
             let (_, changes) = compare(&kept, &typed).ok()?;
             let messages: Vec<Value> = changes?.iter().map(|message| json!(message)).collect();
-            let added = self.added.get(&id).copied().unwrap_or_default() + count(&messages);
-            let has_room = added <= MAX_CHANGED_VALUES && self.page_takes(&typed, &messages);
-            self.added.insert(id.clone(), added);
-            change(&id, &messages).filter(|_| has_room)
+            let log = self.logs.get(&id).copied().unwrap_or_default();
+            let log = log.with(&messages);
+            if !log.is_taken() || !log.is_kept() || !self.page_takes(&typed, &messages) {
+                return None;
+            }
+            self.logs.insert(id.clone(), log);
+            change(&id, &messages)
         });
         match noted {
             Some(Event::ActivityDelta(event)) => {
@@ -889,14 +938,15 @@ impl PageSurfaces {
         sent.values += count(messages);
         let changes = self.changes.get(surface_id).copied().unwrap_or_default() + messages.len();
         self.changes.insert(surface_id.to_owned(), changes);
-        let added = self.added.get(surface_id).copied().unwrap_or_default() + count(messages);
+        let log = self.logs.get(surface_id).copied().unwrap_or_default();
+        let log = log.with(messages);
         // A surface that is created goes out in full: no change can create one that a page may still have (2.3).
         let is_change = sent.is_whole && !creates;
-        if is_change && changes <= MAX_CHANGES && added <= MAX_CHANGED_VALUES {
+        if is_change && changes <= MAX_CHANGES && log.is_taken() {
             let event = change(surface_id, messages);
             if event.as_ref().is_none_or(fits) {
                 self.sent.insert(surface_id.to_owned(), sent);
-                self.added.insert(surface_id.to_owned(), added);
+                self.logs.insert(surface_id.to_owned(), log);
                 return Ok(SurfaceUpdate(event));
             }
         }
@@ -927,26 +977,25 @@ impl PageSurfaces {
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
         let creation = creation(surface_id, surface);
         let values = count([&creation]);
-        let content = content(vec![creation], leaves_out);
-        let over = over_half(&content);
-        let whole = paint(surface_id, content);
-        if !fits(&whole) {
+        let (whole, log) = paint(surface_id, content(vec![creation], leaves_out));
+        if log.bytes > MAX_EVENT {
             return Err(vec![too_large(surface_id)]);
         }
         let sent = self.sent.entry(surface_id.to_owned()).or_default();
         sent.painted(values);
-        self.added.insert(surface_id.to_owned(), over);
+        self.logs.insert(surface_id.to_owned(), log);
         self.changes.remove(surface_id);
         Ok(SurfaceUpdate(Some(whole)))
     }
 
     /// A surface that went out through [`add`](Self::add) is written to its end: the drawing is over, with its
     /// screen or with an error that took the page back. Records what the surface offers now, and gives what the page
-    /// still lacks of it. Keep, and then send that.
+    /// still lacks of it. That is all of it once more when the thread could not keep what the page was sent. Keep, and
+    /// then send that.
     ///
     /// # Errors
     ///
-    /// When the page lacks something, and the surface does not fit into one event. It then stays among the
+    /// When there is something to send, and the surface does not fit into one event. It then stays among the
     /// [`unwritten`](Self::unwritten) and offers nothing.
     pub fn written(
         &mut self,
@@ -955,7 +1004,11 @@ impl PageSurfaces {
     ) -> Result<SurfaceUpdate, Vec<Problem>> {
         let mut last = SurfaceUpdate(None);
         if let Some(surface) = page.surface(surface_id) {
-            if self.sent.get(surface_id).is_some_and(|it| !it.is_whole) {
+            let lacks = self.sent.get(surface_id).is_some_and(|it| !it.is_whole);
+            // Only here, and not for each message: a page can go on with a long log, and a full paint can be as long.
+            let has_grown = self.changes.contains_key(surface_id);
+            let is_kept = self.logs.get(surface_id).is_none_or(|log| log.is_kept());
+            if lacks || (has_grown && !is_kept) {
                 last = self.whole(surface_id, surface, surface.leaves_out())?;
             }
             let returns = surface.sends_data_model();
@@ -1079,7 +1132,7 @@ impl PageSurfaces {
         self.read.remove(surface_id);
         self.sent.remove(surface_id);
         self.drawn.remove(surface_id);
-        self.added.remove(surface_id);
+        self.logs.remove(surface_id);
         if let Some(page) = &mut self.page {
             // To delete what is not there does nothing.
             let _ = page.check(&deletion(surface_id));
@@ -1278,7 +1331,7 @@ fn deletion(surface_id: &str) -> Value {
 fn removal(surface_id: &str) -> Event {
     let creation = message("createSurface", json!({ "surfaceId": surface_id }));
     let messages = vec![creation, deletion(surface_id)];
-    paint(surface_id, content(messages, false))
+    paint(surface_id, content(messages, false)).0
 }
 
 /// What an activity holds after a full paint (2.1, 2.3).
@@ -1290,15 +1343,19 @@ fn content(messages: Vec<Value>, leaves_out: bool) -> BTreeMap<String, Value> {
     content
 }
 
-/// A full paint (2.3).
-fn paint(surface_id: &str, content: BTreeMap<String, Value>) -> Event {
-    Event::ActivitySnapshot(ActivitySnapshotEvent {
+/// A full paint (2.3), and how full it makes the activity.
+fn paint(surface_id: &str, content: BTreeMap<String, Value>) -> (Event, Log) {
+    // The content itself is a value too.
+    let values = (1 + count(content.values())).saturating_sub(MAX_CHANGED_VALUES);
+    let event = Event::ActivitySnapshot(ActivitySnapshotEvent {
         message_id: activity_id(surface_id),
         activity_type: ACTIVITY.to_owned(),
         content,
         replace: Some(true),
         ..Default::default()
-    })
+    });
+    let bytes = size(&event);
+    (event, Log { values, bytes })
 }
 
 /// Why a surface that has to go out in full does not.
@@ -1321,19 +1378,17 @@ pub(crate) fn is_too_large(problems: &[Problem]) -> bool {
 
 /// Whether a page reads an event of this size.
 fn fits(event: &Event) -> bool {
-    // One that nests too deep has no frame. The run says so when it is sent.
-    frame(event).map_or(true, |frame| frame.len() <= MAX_EVENT)
+    size(event) <= MAX_EVENT
+}
+
+/// The bytes of an event as it is sent. One that nests too deep has no frame, and the run says so when it is sent.
+fn size(event: &Event) -> usize {
+    frame(event).map_or(0, |frame| frame.len())
 }
 
 /// How many JSON values these messages are made of, as a page counts them.
 fn count<'a>(messages: impl IntoIterator<Item = &'a Value>) -> usize {
     messages.into_iter().map(count_values).sum()
-}
-
-/// How far an activity with this content is over the half that a page starts a run with. The content itself is a value
-/// too.
-fn over_half(content: &BTreeMap<String, Value>) -> usize {
-    (1 + count(content.values())).saturating_sub(MAX_CHANGED_VALUES)
 }
 
 /// Only what changed (2.4).
@@ -1380,6 +1435,7 @@ mod tests {
                 others: BTreeSet::new(),
                 is_whole: true,
                 refused_on: None,
+                names_catalogs: true,
                 other_release: None,
                 offered: Vec::new(),
             };

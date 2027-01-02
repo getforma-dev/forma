@@ -1048,7 +1048,11 @@ impl<C: Conversation> Turn<'_, C> {
                 if matches!(&error, Failed::Surface(problems) if problems.iter().any(lacks)) {
                     // The catalogs of a run are those that both sides have, so the words say which these are.
                     let both: Vec<&str> = self.page.catalogs.iter().map(|it| it.id()).collect();
-                    let detail = format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script");
+                    let detail = if self.page.names_catalogs() {
+                        format!("{error}. The server and this page both name {both:?}: a catalog has to be in Setup::catalogs, in the build's `catalogs` and in those of the page's script")
+                    } else {
+                        format!("{error}. This page names no catalogs, or not in a version that this server reads, so it is taken to have the server's first one alone, {both:?}. Let the page name what it has")
+                    };
                     say("REPLY_FAILED", &detail);
                 } else {
                     say("REPLY_FAILED", &error);
@@ -1186,8 +1190,9 @@ const REPLY_FAILED: &str = "The assistant could not answer.";
 #[allow(missing_debug_implementations, clippy::exhaustive_structs)]
 pub struct Setup<'a> {
     /// The documents of the catalogs that the server draws with, as JSON. The first is the catalog of each surface,
-    /// whose components need no `@catalogId`. Of two versions of one catalog name the newest first. A page may name its
-    /// own in any order.
+    /// whose components need no `@catalogId`. It is also the only one that a page which names no catalogs is taken to
+    /// have, so put the Basic Catalog first where renderers of others are served. Of two versions of one catalog name the
+    /// newest first. A page may name its own in any order.
     pub catalogs: &'a [&'a str],
     /// The text of the build's `manifest.json`, which lists the compiled views of each catalog.
     pub manifest: &'a str,

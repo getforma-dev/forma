@@ -1596,9 +1596,9 @@ impl SurfaceUpdate {
 
 **To decide what goes out and to send it are two steps.** `show` records what the new surface offers, and only `send` needs the run. The application keeps its `PageSurfaces` in between. If the connection is lost while the update is sent, the page still shows the old surface, and a press that the new one does not offer is refused there. Had it been recorded after the event, the same button would have worked twice.
 
-`PageSurfaces` in memory also holds the page in a `Validator`, and how many JSON values each activity may still gather ([BRIDGE.md](BRIDGE.md) 2.4). As JSON it holds only what the surfaces offer, and the number of messages since each full paint. `of` makes the page again from the activities of the thread, and counts the values in them. So after a replay the server knows what the page was given, and a change that such a page refuses does not go out. A server that keeps the JSON somewhere else sends changes it cannot check, until its next full paint, and counts from the 50,000 values that a page has at most when it asks for changes.
+`PageSurfaces` in memory also holds the page in a `Validator`, and how many JSON values and bytes each activity may still gather ([BRIDGE.md](BRIDGE.md) 2.4). As JSON it holds only what the surfaces offer, and the number of messages since each full paint. `of` makes the page again from the activities of the thread, and counts the values in them. So after a replay the server knows what the page was given, and a change that such a page refuses does not go out. A server that keeps the JSON somewhere else sends changes it cannot check, until its next full paint, and counts from the 50,000 values that a page has at most when it asks for changes.
 
-**What a surface's activity gathers after a paint has two bounds: 256 messages, and the 50,000 values that a page has room for.** `show` then paints in full, which starts the activity anew. That bounds what a thread keeps of a surface, what a replay sends of it, and what every client holds. A surface whose full paint does not fit into one event is refused before anything is recorded.
+**What a surface's activity gathers after a paint has three bounds: 256 messages, the 50,000 values that a page has room for, and the bytes that a thread keeps of one activity, 1,047,552 with its paint.** `show` then paints in full, which starts the activity anew. That bounds what a thread keeps of a surface, what a replay sends of it, and what every client holds. A surface whose full paint does not fit into one event is refused before anything is recorded.
 
 With the feature `agent`, in `forma_a2ui::agent`:
 
@@ -2760,8 +2760,8 @@ Only a page that still has the answer sends it again. A person who says yes and 
 |---|---|
 | What is a yes? | `resolved` with a payload whose `approved` is `true`, or without a payload to a question without a schema |
 | And without a payload to a question with a schema? | No yes. The page could not show what was asked for, and the person agreed to the message alone. The audit log called it `unjudged` before this, and an agent by hand did not act on it |
-| A question with fields, and no `approved` among them? | `false`, because the crate does not know what the fields mean. What was entered is the yes: the agent reads it, and takes `approved: false` and `cancelled` for a no first |
-| Why no second function for the no? | Nobody needs more than the line that looks for `approved: false`, and two functions that are not each other's opposite are easily taken for that |
+| A question with fields, and no `approved` among them? | `false`, because the crate does not know what the fields mean. What was entered is the yes: the agent reads it, and takes `cancelled`, and an `approved` that is anything but `true`, for a no first. So `"approved": "no"` is a no to a form as it is to a yes-or-no question |
+| Why no second function for the no? | Nobody needs more than the line that looks for an `approved` that is not `true`, and two functions that are not each other's opposite are easily taken for that |
 
 - Cost if wrong: an application whose approval has a schema that the forms cannot draw never gets a yes from our page, which offers "Approve" there. It leaves the schema out, or reads the status itself.
 

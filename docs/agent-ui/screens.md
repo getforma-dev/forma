@@ -435,7 +435,7 @@ as it was, so nobody sees it. It is bytes.
 | What a person typed | Is not written over by a change that did not touch its place in the data |
 | A page that does not have the last screen | Another tab, or one that lost its connection: it is sent everything. So is a page that was just loaded, once: with its first request, or when it opens and asks for what the HTML did not bring |
 | A surface that `screen` does not make any more | Leaves the page |
-| A long life | After 256 messages of changes a surface is sent whole once, so what a thread keeps of it has a bound |
+| A long life | After 256 messages of changes, or about 1 MB of them, a surface is sent whole once, so what a thread keeps of it has a bound |
 | The most | A surface with all of its data has to fit into 1,048,576 bytes. A larger one is refused, and nothing is sent: show fewer rows |
 
 ## On a telephone

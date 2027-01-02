@@ -48,7 +48,8 @@ pub struct ServedCatalogs {
 }
 
 impl ServedCatalogs {
-    /// The catalogs the server draws with today, preferred first.
+    /// The catalogs the server draws with today, preferred first. Over AG-UI the first is also the only one that a page
+    /// which names no catalogs is taken to have, so put the Basic Catalog first where renderers of others are served.
     #[must_use]
     pub fn new(current: Vec<Arc<Catalog>>) -> Self {
         Self {

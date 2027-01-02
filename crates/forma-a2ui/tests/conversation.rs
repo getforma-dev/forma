@@ -4496,6 +4496,38 @@ async fn a_thread_does_not_grow_with_what_is_typed_into_one_surface_again_and_ag
     let mut loaded = server.tab("ann", "desk").await;
     loaded.reload().await.unwrap();
     assert_eq!(loaded.surface("right").data()["note"], "note 599");
+
+    // Long notes reach another bound first: a thread keeps what one event can give to a page that is loaded again. So
+    // it is with words, after which the screen changes nothing, with a press, and for what was typed beside the surface
+    // that was used, which the page is sent back.
+    for (typed_in, pressed_on) in [
+        ("right", None),
+        ("left", Some("left")),
+        ("left", Some("right")),
+    ] {
+        let case = format!("typed in {typed_in}, pressed on {pressed_on:?}");
+        let mut paints = 0;
+        for letter in ["a", "b", "c", "d", "e"] {
+            let note = letter.repeat(300_000);
+            tab.write(typed_in, "/note", note.clone());
+            let events = match pressed_on {
+                Some(surface_id) => press(&mut tab, surface_id, "x").await,
+                None => say(&mut tab, "hello").await,
+            };
+            assert_eq!(kinds(&events).last().unwrap(), "RUN_FINISHED");
+            let painted = (typed_in.to_owned(), "paint".to_owned());
+            paints += usize::from(brought(&events).contains(&painted));
+            loaded.reload().await.unwrap();
+            let ids: Vec<&str> = loaded.surface_ids().collect();
+            assert_eq!(ids, ["left", "right"], "{letter}, {case}");
+            for tab in [&tab, &loaded] {
+                let shown = &tab.surface(typed_in).data()["note"];
+                assert!(*shown == *note, "{letter}, {case}");
+            }
+        }
+        // Three notes fit, so the surface is not sent whole each time.
+        assert!((1..=3).contains(&paints), "{paints} paints, {case}");
+    }
 }
 
 /// A name counts for the last run of the thread and no other, and a run that failed leaves none.
