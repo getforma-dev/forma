@@ -125,6 +125,9 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
   },
 });
 
+/** The fix line of a sheet that a package's own script brings into a navigation group (BB-308): tried with the native-router starter, its server and a browser. */
+const GROUP_WIDGET_FIX = "A package's script brings this sheet, so an entry in cssEntries does not help here: put the widget on a page outside the navigation group. There, the sheet goes into cssEntries of build.ts, with its name in the css list of that page's route.";
+
 const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
 const NOT_REACTIVE_ATTRIBUTES = new Set(['ref', 'key', 'children']);
@@ -1670,7 +1673,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
             : maker
               ? `: cssEntries makes ${projectText(maker.outfile)} of it, and no route of ${projectText(page)} has ${named(nameOf(maker.outfile))} in its css list`
               : ', which no route links');
-        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(unread ? { unsure: true } : {}) });
+        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(stops && sheet !== to ? { fix: GROUP_WIDGET_FIX } : {}), ...(unread ? { unsure: true } : {}) });
       }
     }
   }
