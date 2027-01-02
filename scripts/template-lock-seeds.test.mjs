@@ -22,6 +22,23 @@ function isolated() {
   return { root, files };
 }
 
+// FORMA-684. npm puts a package below another only where the one above has another version. In a lockfile that has the
+// same one at both places, npm install takes both away: in the starters of 3.2.0 that was @babel/parser and 128 more.
+test('no starter locks a package twice, nested below the same version: npm install would take both away', () => {
+  for (const [template, files] of originals) {
+    const { packages } = JSON.parse(files.get('admin/package-lock.json'));
+    const twice = Object.keys(packages).filter(key => {
+      const places = key.split('/node_modules/'), name = places.pop();
+      for (places.pop(); ; places.pop()) {
+        const above = packages[[...places, places.length ? name : `node_modules/${name}`].join('/node_modules/')];
+        if (above && key !== `node_modules/${name}`) return above.version === packages[key].version;
+        if (!places.length) return false;
+      }
+    });
+    assert.deepEqual(twice, [], template);
+  }
+});
+
 test('identified source seeds preserve every external resolution across dev, alpha, beta and stable preparation', () => {
   for (const next of ['3.0.1-dev', '3.0.0-alpha.1', '3.0.0-beta.2', '3.0.0-rc.1', '3.0.0', '3.1.0']) {
     const output = prepareTemplateSeeds(ROOT, version, next);

@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- `npm install` works in a new application. In one from the minimal or the
+  native-router starter of 3.2.0 it took away 129 packages that the build needs,
+  also after `npm ci`, and the build stopped: "Cannot find package
+  '@babel/parser'". The lockfiles of the starters are written by npm itself now
+  and lock no package twice (FORMA-684). The build tools use the version that the
+  lockfile had at its top beside an older one of their own: esbuild 0.28.2 in
+  place of 0.28.1, @babel/parser 7.29.9 and @babel/traverse 7.29.10 in place of
+  7.29.8, and @jridgewell/sourcemap-codec 1.6.0 in place of 1.5.5. An application
+  of 3.2 that is broken already: `npm i -D -E @getforma/compiler@3.2.1` in `admin/`.
 - The manifests of the templates have a name that Cargo takes, `__PROJECT_NAME__`,
   so an application that takes a Forma crate by git hears nothing of them with
   every cargo command. A scaffold is the same byte for byte (FORMA-612).
