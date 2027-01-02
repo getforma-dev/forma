@@ -53,10 +53,8 @@
 // asks for the second step too, and the words "use server", for which the build
 // has a guard of its own (lint.ts serverWords). Only where they are few
 // (PACKAGE_FILES_READ): a file costs 20 µs or more, and a page with the icons of
-// lucide and lodash-es has 2,900. A branch that loads a style sheet through
-// another file of the package, and one that leads nowhere, are not looked for:
-// the one is rare, and for the other the second step would be made for most
-// packages.
+// lucide and lodash-es has 2,900. A branch of a package that leads nowhere is not
+// looked for: the second step would be made for most packages.
 //
 // A pattern of files whose folder is not there is taken out of its file by one
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
@@ -94,6 +92,7 @@
 // source: a file of one line of megabytes has many errors, each with the line.
 
 import path from 'node:path';
+import { filesTried, isFile } from './app-imports.js';
 import { esbuildColumn, placeOf, runBuild, type EsbuildMessage, type LoadedEsbuild } from './compiler.js';
 import { inNodeModules, realOrNull } from './linked-packages.js';
 import { readRegular, readRegularBytes } from './project.js';
@@ -112,6 +111,9 @@ export const PACKAGE_FILES_READ = 1_000;
 
 /** What the build's guard against server functions reads, by the name of a file (@getforma/build 3.2 serverDirectiveGuard). */
 export const SCRIPT = /\.[cm]?[jt]sx?$/;
+
+/** A file that a script loads by a call, by its relative path. */
+const LOADS = /\b(?:require|import)\s*\(\s*["'](\.[^"'\\]*)["']/g;
 
 /** The folder that the bundle's outputs are named in. */
 const NEVER = 'forma-check-never-written';
@@ -557,13 +559,24 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
     const read = own.has(file) && readRegular(file, SOURCE_FILE_CAP);
     return /\.css$/i.test(file) || (read && read.ok && read.text.includes('NODE_ENV'));
   };
+  /** Whether a script of a package has a branch by NODE_ENV that may bring a style sheet: it names one, or a file that it loads does, where the step did not take that file. */
+  const brings = (file: string, bytes: Buffer): boolean => {
+    if (!bytes.includes('NODE_ENV')) return false;
+    if (bytes.includes('.css')) return true;
+    return [...bytes.toString('latin1').matchAll(LOADS)].some(([, name]) => {
+      const tried = filesTried(path.resolve(path.dirname(file), name));
+      const to = tried.some((at) => loaded.has(at)) ? undefined : tried.find(isFile);
+      const read = to === undefined ? null : readRegularBytes(to, PACKAGE_FILE_CAP);
+      return read !== null && read.ok && read.bytes.includes('.css');
+    });
+  };
   /** Reads the packages' scripts that no step before this one took. */
   const look = (): void => {
     for (const file of packaged.size > PACKAGE_FILES_READ ? [] : packaged) {
       const read = add(looked, file) && readRegularBytes(file, PACKAGE_FILE_CAP);
       if (!read || !read.ok) continue;
       if (read.bytes.includes('use server')) serverWords.push(file);
-      ownBranch ||= read.bytes.includes('NODE_ENV') && read.bytes.includes('.css');
+      ownBranch ||= brings(file, read.bytes);
     }
   };
 

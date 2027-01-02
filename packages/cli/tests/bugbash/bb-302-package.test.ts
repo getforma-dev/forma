@@ -41,6 +41,21 @@ describe('a package whose branch for production alone brings a style sheet', () 
     expect((await check(app(widget('!==')), door)).data).toMatchObject({ ok: true, total: 0 });
   });
 
+  it('through a file of its own, as the entry of a CommonJS package has it', async () => {
+    const entry = "if (process.env.NODE_ENV === 'production') module.exports = require('./cjs/widget.production');\nelse module.exports = require('./cjs/widget.development');\n";
+    const files = (production: string, development = '') => ({
+      'node_modules/widget/index.js': entry,
+      'node_modules/widget/cjs/widget.production.js': `${production}exports.widget = 1;\n`,
+      'node_modules/widget/cjs/widget.development.js': `${development}exports.widget = 1;\n`,
+      'node_modules/widget/cjs/w.css': '.w {}\n',
+    });
+    const LOADS = "require('./w.css');\n";
+    expect((await check(app(files(LOADS)))).found).toEqual([['CHECK-104', HOME, 1, 24, "'widget' brings the style sheet admin/node_modules/widget/cjs/w.css, which replaces home.css of cssEntries"]]);
+    expect((await check(app(files('', LOADS)))).found).toEqual([]);
+    // Where neither loads one, the second step is not made.
+    expect(await asked(app(files('')))).toEqual([false]);
+  });
+
   it('forma verify is not done over it', async () => {
     const root = tsOnlyApp(WRITES_MANIFEST());
     installRealEsbuild(root);
@@ -49,7 +64,7 @@ describe('a package whose branch for production alone brings a style sheet', () 
     expect((await verify(root, 'full')).data).toMatchObject({ done: false, diagnostics: [{ code: 'CHECK-104', file: 'src/home/app.tsx', line: 1 }] });
   }, 60_000);
 
-  it('the second step is made only where one file of a package holds both the branch and a style sheet', async () => {
+  it('the second step is made only where a file of a package holds both the branch and a style sheet', async () => {
     expect(await asked(app(widget('===')))).toEqual([false, true]);
     expect(await asked(app({ 'node_modules/widget/index.js': "if (process.env.NODE_ENV === 'production') exports.fast = true;\nexports.widget = 1;\n" }))).toEqual([false]);
     expect(await asked(app({ 'node_modules/widget/index.js': "// Its sheet is w.css.\nexports.widget = 1;\n" }))).toEqual([false]);

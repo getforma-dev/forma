@@ -37,8 +37,8 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `CHECK-104` any more. The compiler takes that call out, so the build writes no
   such style sheet and replaces none.
 - `CHECK-104` finds a style sheet that an installed package brings in code for
-  production alone, where the packages of the app's pages have up to 1,000 script
-  files.
+  production alone, or in a file that it loads there, where the packages of the
+  app's pages have up to 1,000 script files.
 - `'use server'` inside an installed package is `BUILD-808` at the app's import of
   the package, up to the same number of files. The build stops at it, and the
   check said "no findings".
