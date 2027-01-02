@@ -68,6 +68,12 @@ describe("BB-325: a style sheet that the app's Tailwind sheet takes by an @impor
     expect(await said(app(sheet, { input: "['src/extra.css', 'src/styles/site.css']" }))).toEqual([NOTE]);
   });
 
+  it('a Tailwind sheet outside the app root is not read: nobody knows what it takes, and nothing is said', async () => {
+    const root = app('', { input: "'../../../shared/site.css'" });
+    write(path.join(root, '../../shared/site.css'), '.own {}\n');
+    expect(await said(root)).toEqual([]);
+  });
+
   it('where no route of the page lists the Tailwind sheet, the note says so; under the name of the page it is replaced, as before', async () => {
     const sheet = '@import "widget/dist/w.css";\n';
     expect(await said(app(sheet, { lists: '[]' }))).toEqual([['CHECK-104', 'note', HOME, 1, `${SHEET}: cssEntries makes site.css of it, and no route of home has 'site' in its css list`]]);

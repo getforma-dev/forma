@@ -1548,7 +1548,7 @@ export function lintLayer(project: Project, config: BuildConfig | null, ctx: Pat
     };
     const both = new Map<string, BundleInput>();
     for (const { file, imports } of [...(taken.inputs ?? []), ...(taken.second?.inputs ?? [])]) both.set(file, { file, imports: [...(both.get(file)?.imports ?? []), ...imports] });
-    const sheets = taken.errors.length > 0 ? madeSheets(config, leads) : [];
+    const sheets = taken.errors.length > 0 ? madeSheets(config, project.root, leads) : [];
     const madeImports = importsOfMade([...both.values()], starts, own, new Set(sheets?.flatMap((sheet) => [...sheet.input, ...sheet.taken]).filter((file) => file !== null)));
     /** The files of the bundle in the order of the pages that reach them, which is the order of the findings. */
     const order = new Map([...starts, ...reach.keys()].map((file, i) => [file, i]));
@@ -1767,14 +1767,17 @@ interface MadeSheet {
 const realPath = (file: string): string => realOrNull(file) ?? file;
 
 /** The sheets that cssEntries makes; undefined where their names were not read. */
-function madeSheets(config: BuildConfig, leads: AppImports): MadeSheet[] | undefined {
+function madeSheets(config: BuildConfig, root: string, leads: AppImports): MadeSheet[] | undefined {
   return config.cssEntries?.map(({ outfile, input, tailwind }) => {
     // Tailwind takes the first file alone.
     const files = (tailwind ? input.slice(0, 1) : input).map((name) => name && realPath(path.resolve(path.dirname(config.file), name)));
     const sheet = tailwind ? files[0] : null;
-    const names = sheet ? cssHead(sheet).flatMap((statement) => /^\s*@import\s+(["'])(.+?)\1/.exec(statement)?.[2] ?? []) : [];
-    const taken = names.flatMap((name) => {
-      const lead = leads(path.dirname(sheet!), name);
+    if (!sheet) return { outfile, tailwind, input: files, taken: [] };
+    // One outside the app root is not read: nobody knows what it takes.
+    if (!isInsideRel(path.relative(root, sheet))) return { outfile, tailwind, input: [sheet, null], taken: [] };
+    const taken = cssHead(sheet).flatMap((statement) => {
+      const name = /^\s*@import\s+(["'])(.+?)\1/.exec(statement)?.[2];
+      const lead = name === undefined ? null : leads(path.dirname(sheet), name);
       return lead !== null && 'file' in lead ? realPath(lead.file) : [];
     });
     return { outfile, tailwind, input: files, taken };
@@ -1824,7 +1827,7 @@ function broughtBy(page: string, written: readonly string[], config: BuildConfig
   const about = (sheet: string): string | null => {
     const makers = madeOf(sheet, made);
     if (same && listed(same)) {
-      const other = linked && makers.find((maker) => maker !== same && listed(maker));
+      const other = codeSplitting === false && linked && makers.find((maker) => maker !== same && listed(maker));
       return other ? ` a second time: a route of ${shownPage} links it in ${projectText(other.outfile)}, and now in ${projectText(same.outfile)} too` : null;
     }
     if (open || makers.some(listed)) return null;
@@ -1857,7 +1860,7 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
   if (bundled.kind !== 'bundle' || !bundled.second?.sheets.some((written) => written.length > 0)) return [];
   const { inputs, sheets } = bundled.second;
   const own = new Set(bundled.own);
-  const made = madeSheets(config, leads);
+  const made = madeSheets(config, ctx.root, leads);
   for (const [i, { page, file: entry, server }] of entries.entries()) {
     const written = sheets[i];
     if (server || written.length === 0 || bundled.errors.some((e) => written.includes(e.file))) continue;
