@@ -13,7 +13,7 @@ import { createRequire, SourceMap, type SourceMapPayload } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, resolve } from 'node:path';
 import { type Address, addressesIn, withAddresses } from './css-read.js';
-import { cssString, fileOf, isRelative, ITS_OWN, shownPath, strayReason, withUrls, type SheetFiles, type Unanswered } from './sheet-files.js';
+import { cssString, fileOf, isRelative, ITS_OWN, shownPath, withUrls, type SheetFiles, type Unanswered } from './sheet-files.js';
 import type { BuildConfig } from './types.js';
 
 /** Each sheet by its `outfile`. An address that no file answers is added to `left`. */
@@ -50,8 +50,7 @@ async function joined(inputs: readonly string[], files: SheetFiles, left: Unansw
           // What is imported is published. So no other file is, whatever a sheet names.
           if (!endings.has(extname(path))) return { sheet, address, reason: `${shownPath(path)} is no style sheet (${[...endings].join(', ')})` };
           try { accessSync(path, constants.R_OK); } catch { return { sheet, address, reason: `${shownPath(path)} cannot be read` }; }
-          const reason = strayReason(path, sheet, address);
-          return reason === undefined ? path : { sheet, address, reason };
+          return files.stray(path, sheet, address) ?? path;
         };
         builder.onResolve({ filter: /^forma-input:\d+$/ }, ({ path }) => ({ path: resolve(inputs[Number(path.split(':')[1])]!) }));
         builder.onResolve({ filter: /^/, namespace: 'file' }, async ({ kind, path, importer, pluginData }) => {

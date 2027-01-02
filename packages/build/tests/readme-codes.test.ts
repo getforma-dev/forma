@@ -42,6 +42,12 @@ describe('the codes of the build in its README', () => {
     expect(rows.filter(({ code }) => !/^\*\*Fix\.\*\* \S/m.test(sections.get(code) ?? ''))).toEqual([]);
   });
 
+  it('has in the section of BUILD-809 what the build refuses about a catalog, and what to do then', () => {
+    const [section] = read('../../compiler/docs/subset.md').split('\n### ').filter(each => each.startsWith('BUILD-809'));
+    expect(section).toMatch(/^\*\*Why\.\*\* .*`catalogs`.*not installed.*`\.\/views\.json`/m);
+    expect(section).toMatch(/^\*\*Fix\.\*\* .*For a catalog, .*take it out of `catalogs`\.$/m);
+  });
+
   it('red: a code in a comment is none of the sources, and one in a message is', () => {
     expect(named([' * Refuses it (BUILD-998).\n  // BUILD-997\n  throw new Error(`BUILD-999 ${file}`);\n'])).toEqual(['BUILD-999']);
   });
