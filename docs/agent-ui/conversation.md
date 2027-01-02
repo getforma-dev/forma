@@ -646,7 +646,8 @@ The connection of a request is its run, so the run ends with the page that asked
 second surface that was half written is not: nothing on half a screen can be used, so the next request takes it
 away. What the agent had said so far in words stays, perhaps in the middle of a sentence. In both cases the person
 reads once that an earlier answer was not finished: on the page that is loaded again, or with the next answer on
-another tab, whichever comes first. Their own sentence is still there, and they ask again if they still need it.
+another tab that shows the half one, whichever comes first. Where that answer comes with a question, they read it once
+the question is answered. Their own sentence is still there, and they ask again if they still need it.
 
 Two things are not told. Whoever had asked for something when the answer broke off has read that already, and
 whoever ended the answer themselves, with `talk.client.stop()`, knows it. And where the agent had said nothing yet,
@@ -668,7 +669,8 @@ shows it: whoever loads the page again has it.
 
 A press while there is no network at all does not leave the page. The outcome is `failed`, and the person reads
 `There is no network connection. What you typed is still here.` The sentence goes when the browser says that the
-network is back, and they press again.
+network is back, and they press again. A page that was opened without a network lacks what was said before. It then
+says again that this may not be everything, with the button that loads the page again, until an answer came.
 
 ## The rest of `conversation`
 
