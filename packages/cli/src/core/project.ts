@@ -29,14 +29,14 @@ export interface Project {
 /** Cap on a path a refusal echoes (a cwd, a target): quoted through quoteArg (BB-043). */
 const PATH_ECHO_CAP = 200;
 
-/** The line that starts a new app; step 3.3 switches it to `forma new`. */
-export const CREATE_APP_LINE = 'npx -y @getforma/create-app@3.2.0 <name> --template minimal';
+/** The line that starts a new app: forma new, since npm install breaks an app that create-app 3.2.0 made (BB-319). */
+export const createAppLine = (): string => npxCli('new <name> --template minimal');
 
 /**
  * The next line for a command that needs a Forma Stack app and found a
  * TS-only package (BB-057): `npm ci`, CLI-003's default, cannot clear that.
  */
-export const STACK_APP_LINE = `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${CREATE_APP_LINE}`;
+export const stackAppLine = (): string => `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${createAppLine()}`;
 
 function isFile(p: string): boolean {
   try {
@@ -298,7 +298,7 @@ export function stackAround(project: Project): string | null {
   return project.mode === 'stack' ? null : (ancestors(project.root).slice(1).find(isFormaStack) ?? null);
 }
 
-/** What `command`, which needs a Forma Stack app, says in this TypeScript-only one; its next line is STACK_APP_LINE (BB-057). */
+/** What `command`, which needs a Forma Stack app, says in this TypeScript-only one; its next line is stackAppLine (BB-057). */
 export function needsStackApp(command: string, project: Project): string {
   const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
   return `${command} needs a Forma Stack app: ${why}`;
@@ -382,13 +382,13 @@ export function serverNear(project: Project): { line: string; sure: boolean } | 
 
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
-  if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
+  if (cwd === MISSING_CWD) throw missingCwd([createAppLine()]);
   let start: string;
   try {
     start = realpathSync.native(cwd);
   } catch (err) {
     if (isPermissionError(err)) throw unreadableCwd();
-    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
+    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [createAppLine()]);
   }
   const chain = ancestors(start);
   const stack = (dir: string): Project => ({ root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') });
@@ -411,12 +411,12 @@ export function findProject(cwd: string): Project {
     if (read.ok || read.why !== 'not-json') continue;
     const file = path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/');
     const place = / \(line \d+ column \d+\)$/.exec(read.error ?? '')?.[0] ?? '';
-    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
+    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, createAppLine()]);
   }
   throw new CliRefusal(
     'CLI-003',
     'No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core',
-    [CREATE_APP_LINE],
+    [createAppLine()],
   );
 }
 

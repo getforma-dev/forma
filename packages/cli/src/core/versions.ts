@@ -138,10 +138,16 @@ export function ownPackageDir(): string {
   }
 }
 
+let running: string | undefined;
+
+/** The version of the CLI that runs. Read once: a session of forma mcp can outlive its package, or see another put in its place. */
 export function ownVersion(): string {
-  const pkg = readJson(path.join(ownPackageDir(), 'package.json'));
-  if (typeof pkg?.version !== 'string') throw new Error('@getforma/cli package.json has no version');
-  return pkg.version;
+  if (running === undefined) {
+    const pkg = readJson(path.join(ownPackageDir(), 'package.json'));
+    if (typeof pkg?.version !== 'string') throw new Error('@getforma/cli package.json has no version');
+    running = pkg.version;
+  }
+  return running;
 }
 
 /** This CLI as npx brings it: for an app that has none of its own, and where there is no app. */

@@ -73,6 +73,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   `yarn.lock` so that yarn no longer runs in the app. In an app that has gone back to
   npm or pnpm, an `info` line says to delete the `.pnp.cjs` that yarn left: the
   build fails while it is there.
+- Where there is no app, and where a command needs a Forma Stack app, the CLI gives
+  its own line to start one:
+  `npx -y @getforma/cli@3.2.8 new <name> --template minimal`. It named create-app
+  3.2.0, and `npm install` breaks the apps that come from there.
 
 ## [3.2.7]
 
