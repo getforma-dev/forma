@@ -2,8 +2,7 @@
 //! or another tab may. With `CHANGES=1` that happens once for each line on the standard input. For the tests of a page
 //! that opens: an application has no use for it.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use forma_ag_ui::{BoxFuture, MemoryThreadStore, StoreError, Stored, Thread, ThreadStore};
 
@@ -11,7 +10,7 @@ use forma_ag_ui::{BoxFuture, MemoryThreadStore, StoreError, Stored, Thread, Thre
 pub(crate) struct Restless {
     threads: MemoryThreadStore,
     /// How many of the next saves find the thread changed.
-    changes: Arc<AtomicUsize>,
+    changes: Arc<Mutex<usize>>,
 }
 
 impl Restless {
@@ -21,9 +20,7 @@ impl Restless {
         // The thread ends with the process, or with the input.
         let lines = || std::io::stdin().lines().map_while(Result::ok);
         std::thread::spawn(move || {
-            lines().for_each(|_| {
-                changes.fetch_add(1, Ordering::SeqCst);
-            });
+            lines().for_each(|_| *changes.lock().unwrap() += 1);
         });
         store
     }
@@ -46,11 +43,14 @@ impl ThreadStore for Restless {
         thread: &'a Thread,
     ) -> BoxFuture<'a, Result<u64, StoreError>> {
         Box::pin(async move {
-            let one_less = |left: usize| left.checked_sub(1);
-            let is_next = self
-                .changes
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, one_less);
-            if is_next.is_ok() {
+            // The lock ends here, before anything is saved.
+            let is_next = {
+                let mut left = self.changes.lock().unwrap();
+                let is_next = *left > 0;
+                *left -= usize::from(is_next);
+                is_next
+            };
+            if is_next {
                 // The other one saves what is there, and the thread has another revision then.
                 if let Some(Stored { thread, revision }) =
                     self.threads.load(owner, thread_id).await?
