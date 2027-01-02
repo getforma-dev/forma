@@ -8,6 +8,7 @@ differ:
 |---|---|
 | The crates (`forma-ir`, `forma-ir-derive`, `forma-server`) | The rest of this file |
 | `@getforma/core` (`packages/core`) | [`packages/core/SECURITY.md`](packages/core/SECURITY.md), with [`packages/core/CSP.md`](packages/core/CSP.md) |
+| The agent UI, experimental and not published yet (`@getforma/ag-ui`, `@getforma/a2ui`, `@getforma/a2ui-data`, `forma-ag-ui`, `forma-a2ui`) | [`docs/agent-ui/security.md`](docs/agent-ui/security.md) for an application, and [the threat model](docs/design/agent-ui/SECURITY.md) with each rule and its tests |
 | `@getforma/compiler`, `@getforma/build`, `@getforma/create-app` | No policy of their own; report as below |
 | `@getforma/cli` (`packages/cli`: the `forma` CLI and its MCP server) | [Agent tooling](#agent-tooling-the-forma-cli-and-its-mcp-server) below |
 
@@ -24,7 +25,7 @@ Report security vulnerabilities to **victor@getforma.dev**. Do not open public i
 
 **Threat model — read this first.** FMIR is a **trusted input**. `forma-ir` validates structure and bounds when parsing and walking, returning errors for malformed structures. These checks do not recover allocation failure or a panic compiled with `panic = "abort"`; the typed server boundary catches unwinding request faults. It does *not* treat the IR itself as hostile content that must be neutralised: tag names, attribute names and static attribute values come from the module's own string table, and while names are now validated against an HTML name charset, an IR file you did not compile can still choose what markup your page contains. **Only run IR produced by a compiler you trust.**
 
-For 3.0, every FMIR module must come from the application's own build. A module from any other source requires M9 before admission. M9 and design5 remain deferred; 3.0 does not provide an untrusted-module admission mechanism. Decoder/walker fuzzing (M10) is implemented: the [nightly workflow](.github/workflows/fmir-fuzz.yml) runs `parse_raw`, `parse_body`, `parse_mutated` and `walk` under AddressSanitizer, with retained findings and stable regression replay. Fuzzing does not authenticate module producers. Structural validation does not establish who produced a module (SA4).
+For 3.0, every FMIR module must come from the application's own build. One kind of module comes compiled out of a package: the views of an A2UI catalog that the application names in `catalogs` of its build (experimental). They are the markup that your server writes, so they are trusted as that package's script is: name a package there only if you would run its code. The build takes them from that package's own folder and checks that they begin as a module does, and not what is in them. A module from any other source requires M9 before admission. M9 and design5 remain deferred; 3.0 does not provide an untrusted-module admission mechanism. Decoder/walker fuzzing (M10) is implemented: the [nightly workflow](.github/workflows/fmir-fuzz.yml) runs `parse_raw`, `parse_body`, `parse_mutated` and `walk` under AddressSanitizer, with retained findings and stable regression replay. Fuzzing does not authenticate module producers. Structural validation does not establish who produced a module (SA4).
 
 Given that boundary:
 

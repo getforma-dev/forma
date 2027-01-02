@@ -189,7 +189,7 @@ the sections above: `STORE_FAILED`, `STATE_UNREADABLE`, `TOO_LARGE`, `STATE_NOT_
 | Code | What it means | What to do |
 |---|---|---|
 | `SCREEN_FAILED` | `screen` gave an error, or put a surface into a place that the page does not have. The page comes with its place empty, and its script asks for the screen | Read the reason. A place has to be one of `places` in your `Setup` |
-| `NOT_DRAWN` | The screen could not be written into the first HTML: a surface with a mistake in it, one that is larger than a document may hold, or a handler that set another language than `locale`. The page is sent without it and asks for the screen | Read the reason. Let `serve` set the language, and show fewer rows: [When the screen cannot be drawn](first-response.md#when-the-screen-cannot-be-drawn) |
+| `NOT_DRAWN` | The screen could not be written into the first HTML: a surface with a mistake in it, one that is larger than a document may hold, a handler that set another language than `locale`, or too many pages that are drawn at once. The page is sent without it and asks for the screen | Read the reason. Let `serve` set the language, and show fewer rows: [When the screen cannot be drawn](first-response.md#when-the-screen-cannot-be-drawn) |
 | `NOT_ENTERED` | `turn.entered.set` named a surface that the screen does not make, or one that does not return its data. What was set does not reach the field | Build that surface with `send_data_model()`, and name one that `screen` makes |
 
 Why a press was not taken is one of five codes. `turn.refused()` has it, the reason of `PRESS_REFUSED` in your log

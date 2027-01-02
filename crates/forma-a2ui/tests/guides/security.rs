@@ -5,9 +5,14 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::body::{to_bytes, Body};
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, Request};
+use axum::http::header::HOST;
 use axum::http::request::Parts;
-use axum::http::{Request, StatusCode};
+use axum::http::uri::Authority;
+use axum::http::StatusCode;
+use axum::middleware::{from_fn, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
 use axum::Router;
 use forma_a2ui::conversation::{Conversations, ThreadId};
 use forma_a2ui::testing::SurfacePage;
@@ -299,6 +304,46 @@ fn in_the_open(setup: Setup<'_>, ledger: Ledger) -> Setup<'_> {
     }
 }
 
+/// The names under which people reach this server, from your configuration.
+const NAMES: &[&str] = &["desk.example"];
+
+/// Answers a request for one of `NAMES`, and no other.
+async fn known_host(request: Request, next: Next) -> Response {
+    let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()?.parse::<Authority>().ok());
+    // In HTTP/2 the name is in the address.
+    let host = host.or_else(|| request.uri().authority().cloned());
+    match host {
+        Some(host) if NAMES.contains(&host.host()) => next.run(request).await,
+        _ => StatusCode::FORBIDDEN.into_response(),
+    }
+}
+
+fn at_its_names(routes: Router) -> Router {
+    routes.layer(from_fn(known_host))
+}
+
+#[tokio::test]
+async fn a_server_answers_to_its_own_names_and_to_no_other() {
+    let routes = at_its_names(Router::new().route("/agent", get(|| async { "here" })));
+    for (address, host, status) in [
+        ("/agent", Some("desk.example"), 200),
+        ("/agent", Some("desk.example:8443"), 200),
+        ("https://desk.example/agent", None, 200),
+        ("/agent", Some("other.example"), 403),
+        ("/agent", Some("desk.example.other.example"), 403),
+        ("https://other.example/agent", None, 403),
+        ("/agent", Some("not a name"), 403),
+        ("/agent", None, 403),
+    ] {
+        let mut request = axum::http::Request::get(address);
+        if let Some(host) = host {
+            request = request.header(HOST, host);
+        }
+        let response = routes.clone().oneshot(request.body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), status, "{address} {host:?}");
+    }
+}
+
 /// The desk as it stands when it listens, with a ledger that allows so many runs.
 struct Served {
     talk: Conversations<Desk>,
@@ -342,7 +387,7 @@ impl Served {
 
     /// A request to the agent's route as anybody can write it by hand: the status and the code of the answer.
     async fn post(&self, headers: &[(&str, &str)], body: &str) -> (u16, String) {
-        let mut request = Request::post("/agent");
+        let mut request = axum::http::Request::post("/agent");
         for (name, value) in headers {
             request = request.header(*name, *value);
         }

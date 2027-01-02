@@ -106,6 +106,9 @@ impl Owner for Staff {
 }
 ```
 
+The key is the id of an account, and never a session token or the value of a cookie that signs somebody in. The id of a
+thread is made of a digest of it, and that id stands in the page and in your log.
+
 `Staff` also implements `FromRequestParts` of Axum, which is your sign-in: a request without a session is answered
 as it answers, before anything of the agent runs. The page hears its status, as in `failed` with 401, and sends the
 person to your sign-in from `tell`. After a 401, and after a redirect to a page of your own origin, `tellPerson` says
@@ -240,9 +243,11 @@ fn in_the_open(setup: Setup<'_>, ledger: Ledger) -> Setup<'_> {
 | Runs on one thread | 1, always |
 | The body of a request | 2 MiB |
 
-The limits count in the memory of one process. Behind several servers, limit at your proxy too, and let the ledger
-ask a counter that they share. The server does not bound how long a run takes, and a page gives up after five
-minutes, as [A lost connection](conversation.md#a-lost-connection) says: put a time limit around a call that can hang.
+A response counts as an open run until the page has read it to its end, also when the run is over, because until then
+the server holds it. So a page that reads has its place back at once. The limits count in the memory of one process.
+Behind several servers, limit at your proxy too, and let the ledger ask a counter that they share. The server does not
+bound how long a run takes, and a page gives up after five minutes, as
+[A lost connection](conversation.md#a-lost-connection) says: put a time limit around a call that can hang.
 
 ### The origin, and the policy of the page
 
@@ -253,6 +258,33 @@ Whether a request comes from your own site is judged by what the browser says of
 `Origin` against its `Host` and against this origin. So a proxy that changes the `Host` header needs nothing more.
 Write the origin as a browser writes `location.origin`, with no path and no slash at the end. Anything else stops the
 server before it listens, with an error that says what to write.
+
+The crates do not know which host names are yours, and answer under any. A name of somebody else that leads to your
+server would be an origin of its own to a browser, and its page could ask here. It has no cookie of yours, so a sign-in
+by cookie holds it off. Where a person is known by less, as in a tool on your own machine or behind a network that you
+trust, answer only to your own names. The starter does it, and so does this, as a layer around all routes:
+
+```rust
+/// The names under which people reach this server, from your configuration.
+const NAMES: &[&str] = &["desk.example"];
+
+/// Answers a request for one of `NAMES`, and no other.
+async fn known_host(request: Request, next: Next) -> Response {
+    let host = request.headers().get(HOST).and_then(|host| host.to_str().ok()?.parse::<Authority>().ok());
+    // In HTTP/2 the name is in the address.
+    let host = host.or_else(|| request.uri().authority().cloned());
+    match host {
+        Some(host) if NAMES.contains(&host.host()) => next.run(request).await,
+        _ => StatusCode::FORBIDDEN.into_response(),
+    }
+}
+
+fn at_its_names(routes: Router) -> Router {
+    routes.layer(from_fn(known_host))
+}
+```
+
+Behind a proxy that changes the `Host` header, the name is the one that the proxy sends.
 
 A page of `forma-server` is sent with a content security policy: scripts by a nonce, connections to your own origin
 alone, no inline script, and Trusted Types. The packages run under it unchanged, and it is the second line behind
@@ -327,7 +359,10 @@ Before somebody from outside signs in:
 - `type Owner` is your real sign-in, and the page and the agent's route are served over TLS.
 - The handler of the page decides whether this person may see the thread that it names.
 - The threads are in a store that outlives the server, expire, and can be deleted for one person.
+- The key of an owner is the id of an account, and no session token.
 - `origin` is your public origin, from your configuration, as a browser writes it.
+- The server, or the proxy in front of it, answers only to your own host names, as `known_host` above does, or the
+  sign-in is one that another name cannot carry, such as a cookie.
 - Every press in `reply` is checked twice: may this person do it to this record, and is the thing still there. Ids
   come from the context, and amounts from your records. What a person typed has a bound: a length, a range.
 - Your records say whether something is done, and not the state of a thread. They are marked in one step, before the
