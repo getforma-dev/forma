@@ -400,7 +400,7 @@ function broughtBy(from: string, name: string, file: string): ServerCatalog & { 
       found = realpathSync.native(join(folder, String(path)));
       if (isInside(found, folder)) bytes = readFileSync(found);
     } catch (error) {
-      throw refusal(`${names}, and there is no such file (${(error as NodeJS.ErrnoException).code ?? String(error)})`);
+      throw refusal(`${names}, which cannot be read (${(error as NodeJS.ErrnoException).code ?? String(error)})`);
     }
     if (bytes === undefined) throw refusal(`${names}, which leads to ${shownPath(found)}, outside the folder of views.json`);
     if (!isKind(bytes)) throw refusal(`${names}, which is no ${kind}`);

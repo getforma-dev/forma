@@ -203,12 +203,12 @@ describe('the compiled views of a catalog', () => {
     await refused({ ...own, document: 'linked/catalog.json' }, 'its views.json names "linked/catalog.json" as its document, which leads to ');
     await refused({ ...own, document: 'other.json' }, `its views.json names "other.json" as its document, which is no JSON with the catalogId "${id}"`);
     await refused({ ...own, document: 'notes.txt' }, `its views.json names "notes.txt" as its document, which is no JSON with the catalogId "${id}"`);
-    await refused({ ...own, document: 'none.json' }, 'its views.json names "none.json" as its document, and there is no such file (ENOENT)');
+    await refused({ ...own, document: 'none.json' }, 'its views.json names "none.json" as its document, which cannot be read (ENOENT)');
     await refused({ ...own, views: { Bars: '../../../../private/Bars.ir' } }, 'its views.json names "../../../../private/Bars.ir" as the view of Bars, which leads to ');
     await refused({ ...own, views: { Bars: 'linked/Bars.ir' } }, 'its views.json names "linked/Bars.ir" as the view of Bars, which leads to ');
     await refused({ ...own, views: { Bars: '../Bars.ir' } }, 'its views.json names "../Bars.ir" as the view of Bars, which leads to ');
     await refused({ ...own, views: { Bars: 'notes.txt' } }, 'its views.json names "notes.txt" as the view of Bars, which is no compiled module');
-    await refused({ ...own, views: { Bars: 'views' } }, 'its views.json names "views" as the view of Bars, and there is no such file (EISDIR)');
+    await refused({ ...own, views: { Bars: 'views' } }, 'its views.json names "views" as the view of Bars, which cannot be read (EISDIR)');
     for (const name of ['../../out', 'a/B', 'bars', 'B.ars', 'B\0']) await refused({ ...own, views: { [name]: 'views/Bars.ir' } }, `its views.json has a view with the name ${JSON.stringify(name)}, which is not the name of a component`);
     await refused({ ...own, id: undefined }, 'its views.json is no JSON with the "id" of a catalog and its "views"');
 
