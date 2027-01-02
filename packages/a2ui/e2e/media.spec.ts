@@ -143,9 +143,14 @@ test.describe('the whole screen', () => {
     await expect.poll(() => state(page, 'v')).toBe('ready');
     const before = await label(page);
     expect(before).toMatchObject({ words: 'Assistant' });
-    // WebKit without a window answers no double click, so there a press asks for what its button does.
-    if (browserName === 'webkit') await press(page);
-    else await page.locator('video').dblclick({ position: { x: 160, y: 80 } });
+    if (browserName === 'webkit') {
+      // WebKit without a window answers no double click, and its own buttons answer the keyboard: first the one that
+      // plays, and while the film plays the next one fills the screen. They show with the pointer on the film.
+      await page.locator('video').hover();
+      for (const key of ['Tab', 'Tab', 'Enter']) await page.keyboard.press(key);
+      await expect.poll(async () => (await player(page)).playing).toBe(true);
+      for (const key of ['Tab', 'Enter']) await page.keyboard.press(key);
+    } else await page.locator('video').dblclick({ position: { x: 160, y: 80 } });
     await expect.poll(() => page.evaluate(() => globalThis.filled)).toEqual(['video']);
     await page.evaluate(() => document.exitFullscreen());
     await expect.poll(() => page.evaluate(() => globalThis.filled)).toEqual(['video', 'nothing']);
