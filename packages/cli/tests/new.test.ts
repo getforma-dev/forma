@@ -19,6 +19,8 @@ const door = vi.hoisted(() => ({ on: true }));
 vi.mock('../src/core/release.js', () => ({ MCP_DOOR: true, mcpDoor: () => door.on }));
 
 const CLI = ownVersion();
+/** The two npm files that take the place of the starter's (FORMA-680, FORMA-684). */
+const NPM = (name: string) => [`${name}/admin/package.json`, `${name}/admin/package-lock.json`];
 const GIT_ENV: Record<string, string> = {
   GIT_AUTHOR_NAME: 'forma-cli-test',
   GIT_AUTHOR_EMAIL: 'forma-cli-test@example.invalid',
@@ -64,7 +66,7 @@ describe('forma new', () => {
     expect(exit).toBe(0);
     const data = JSON.parse(out) as NewData;
     expect(data).toMatchObject({ schema: 'forma-new/1', ok: true, dir: 'shop', template: 'minimal', client: 'claude', entry: null });
-    expect(data.files).toEqual(['shop/AGENTS.md', 'shop/CLAUDE.md', 'shop/.mcp.json', 'shop/admin/.mcp.json']);
+    expect(data.files).toEqual(['shop/AGENTS.md', 'shop/CLAUDE.md', 'shop/.mcp.json', 'shop/admin/.mcp.json', ...NPM('shop')]);
     expect(data.steps.at(-1)).toMatch(/first verification compiles Rust.*10 minutes.*background/);
     expect(data.next).toEqual([
       'cd shop',
@@ -86,10 +88,10 @@ describe('forma new', () => {
       'mcp',
     ]);
     for (const rel of ['.cursor', '.vscode', '.claude']) expect(existsSync(path.join(root, rel)), rel).toBe(false);
-    // The agent files are left for the user's next commit.
+    // The agent files and the two npm files are left for the user's next commit.
     const git = spawnSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
     if (git.status === 0 && spawnSync('git', ['rev-parse', 'HEAD'], { cwd: root }).status === 0) {
-      expect(git.stdout.split('\n').filter(Boolean).sort()).toEqual(['?? .mcp.json', '?? AGENTS.md', '?? CLAUDE.md', '?? admin/.mcp.json']);
+      expect(git.stdout.split('\n').filter(Boolean).sort()).toEqual([' M admin/package-lock.json', ' M admin/package.json', '?? .mcp.json', '?? AGENTS.md', '?? CLAUDE.md', '?? admin/.mcp.json']);
     }
   });
 
@@ -105,8 +107,8 @@ describe('forma new', () => {
     expect(options.shell).toBe(false);
     expect(options.cwd).toBe(cwd);
     expect((options.stdio as string[])[0]).toBe('ignore');
-    // Without --agents: no agent files, and no agent lines in next. The router's two files are FORMA-680's.
-    expect(data.files).toEqual(['plain/admin/package.json', 'plain/admin/package-lock.json']);
+    // Without --agents: no agent files, and no agent lines in next.
+    expect(data.files).toEqual(NPM('plain'));
     expect(data.steps.at(-1)).toMatch(/first verification compiles Rust.*10 minutes.*background/);
     expect(data.next).toEqual(['cd plain', `cd admin && npm ci && npm i -D -E @getforma/cli@${CLI}`, VERIFY_FULL_LINE]);
     expect(existsSync(path.join(cwd, 'plain', 'AGENTS.md'))).toBe(false);
@@ -198,7 +200,7 @@ describe('forma new: MCP door off (3.2.1, D56)', () => {
     const exit = await run(['new', 'shop', '--template', 'minimal', '--agents', 'claude', '--json'], { cwd, env: {}, reexec: false, ...io });
     expect(exit).toBe(0);
     const data = JSON.parse(out) as NewData;
-    expect(data.files).toEqual(['shop/AGENTS.md', 'shop/CLAUDE.md']);
+    expect(data.files).toEqual(['shop/AGENTS.md', 'shop/CLAUDE.md', ...NPM('shop')]);
     expect(data.entry).toBeNull();
     expect(data.next.some((l) => /MCP/.test(l))).toBe(false);
     expect(data.steps.join('\n')).toMatch(/arrives in 3\.2\.2/);

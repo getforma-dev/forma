@@ -7,8 +7,8 @@
 // it never prompts. It copies the template and makes the app's first git
 // commit; the whole run has 60 s (CLI-006), after which its process group is
 // killed. The agent files are written after that commit and left for the
-// user's next one, and so is the repaired router in an app that has one
-// (router-release.ts). An existing <name> is refused with CLI-018 and not touched.
+// user's next one, and so are the two npm files that take the place of the
+// starter's (new-app.ts). An existing <name> is refused with CLI-018 and not touched.
 
 import { spawn } from 'node:child_process';
 import { accessSync, constants, lstatSync, realpathSync } from 'node:fs';
@@ -19,10 +19,10 @@ import { brokenInstall, CliRefusal, EXIT, isPermissionError, PERMISSION_ERRNOS, 
 import type { CommandSpec } from '../core/commands.js';
 import { CLIENT_NAMES, CLIENTS, syncAgents, type Client, type ClientEntry } from '../core/agents.js';
 import { dieOnceAnswered, execDisabled, NO_EXEC_ENV, signalStatus } from '../core/exec.js';
+import { repairStarter } from '../core/new-app.js';
 import { includeDev, readJsonFile, realWorkingDir } from '../core/project.js';
 import { mcpDoor } from '../core/release.js';
 import { cap, stripUnsafe } from '../core/render.js';
-import { repairStarter } from '../core/router-release.js';
 import { RELEASE_CRATES } from '../core/versions.js';
 import { fileLine, outcomeTail } from './agents.js';
 
@@ -362,12 +362,10 @@ export const newCommand: CommandSpec<typeof input, NewData> = {
       steps = outcome.steps;
       entry = outcome.entry;
     }
-    // Last: a refusal of the agent files names all that was done. minimal has no router.
-    if (template !== 'minimal') {
-      const router = repairStarter(root, ctx.env);
-      files.push(...router.files.map((file) => `${name}/${file}`));
-      steps = [...steps, router.step];
-    }
+    // Last: a refusal of the agent files names all that was done.
+    const repair = repairStarter(root, template, path.resolve(bin, '..', '..', 'templates', template), ctx.env);
+    files.push(...repair.files.map((file) => `${name}/${file}`));
+    steps = [...steps, repair.step];
     const data: NewData = {
       schema: 'forma-new/1',
       ok: true,

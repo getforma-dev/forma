@@ -33,7 +33,7 @@ import type { SsrEntry } from './entries.js';
 import { LOAD_GUARD, loadGuardPlugin, SOURCE_FILE_CAP, type OddFile, type OddWhy } from './source-guard.js';
 import { esbuildFolder, outsideModulesRefusal, readJsonFile, readRegular, reinstallLine, type RunsIn } from './project.js';
 import { projectText } from './render.js';
-import { shownVersion, versionInText } from './versions.js';
+import { lostPackage, shownVersion, versionInText } from './versions.js';
 
 /** A diagnostic as @getforma/compiler 3.2 hands it to onDiagnostics. */
 interface CompilerDiagnostic {
@@ -158,9 +158,9 @@ export function importTarget(pkg: Record<string, unknown>, allowMain: boolean): 
   return null;
 }
 
-/** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it, then `after` in the message. */
-function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?: Record<string, unknown>, after = ''): CliRefusal {
-  const { says, run, next, why } = reinstallLine(npmDir, at);
+/** CLI-003 for a package that cannot be used as it is installed: `what`, the install that restores it (or `instead`), then `after` in the message. */
+function reinstall(npmDir: string, at: RunsIn | undefined, what: string, detail?: Record<string, unknown>, after = '', instead?: string): CliRefusal {
+  const { says, run, next, why } = reinstallLine(npmDir, at, process.env, true, instead);
   return new CliRefusal('CLI-003', `${what}; ${says(`run ${run}${after}${why}`)}`, [next], detail);
 }
 
@@ -298,6 +298,8 @@ export async function importInstalled(found: { file: string }, name: string, npm
   try {
     return (await import(pathToFileURL(found.file).href)) as Record<string, unknown>;
   } catch (err) {
+    const lost = lostPackage(npmDir);
+    if (lost?.command !== undefined) throw reinstall(npmDir, at, lost.why, undefined, '', lost.command);
     throw reinstall(npmDir, at, `the installed ${name} failed to load (${errorClass(err)})`);
   }
 }

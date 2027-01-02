@@ -317,6 +317,11 @@ a Forma package that `package.json` does not declare: `CLI-003` then prints the
 line that adds it. A shared package or a monorepo root is no app of its own, so
 run `forma` in the app's folder.
 
+In an app that create-app 3.2.0 or an older CLI made, `npm install` can take away
+packages that the build needs, and the build stops with "Cannot find package
+'@babel/parser'". Run `npm i -D -E @getforma/compiler@3.2.1` in `admin/`. An app
+that this version makes takes `npm install` as well as `npm ci`.
+
 The printed command changes to the install directory when needed so npm can
 resolve workspace packages. For example, a stack app with an admin lockfile
 prints `cd admin && npm ci` at the app root. Forma's build packages and the
@@ -478,12 +483,14 @@ stale too. One that differs from the shipped skill in another way is an `info` l
 as `process.execPath` with an argv array, no shell and no prompts; create-app
 copies the template and attempts the app's initial Git commit. The command
 has a 60-second timeout (`CLI-006`). With `--agents` it then writes the agent files, left
-for your next commit. The `native-router` and `dashboard` starters ask for
-`@getforma/router` 3.2.0 (`CHECK-105`), so it puts 3.2.1 in its place in
-`admin/package.json` and `admin/package-lock.json`, without npm, and leaves
-both for that commit too. Where a file is not as the starter has it, neither
-changes, and a step gives the command. The answer includes `dir`, `files[]`,
-`steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
+for your next commit. Last it changes `admin/package.json` and
+`admin/package-lock.json` (`src/core/new-app.ts`), without npm, and leaves both
+for that commit too. A `minimal` or `native-router` app gets its lockfile from
+`lockfiles/`, and the compiler 3.2.1 and router 3.2.1 that it holds: with the
+starter's own, `npm install` takes away packages that the build needs.
+`dashboard` gets router 3.2.1 in both files (`CHECK-105`). Where a file is not the
+starter's, neither changes, and a step gives the command. The answer includes
+`dir`, `files[]`, `steps[]` and `next[]`. The last item in `next[]` is the command you can paste in `admin/`,
 `npx --offline --no-install @getforma/cli verify full`. The timing note in
 `steps[]` explains that the first run compiles Rust. Allow 10 minutes or run
 it in the background.
@@ -698,5 +705,10 @@ lines, the CLI loop and the done rule.
 `templates/agents-block.md` and `templates/agents-block.v0.md` are the managed
 block's two texts; `templates/docs-slugs.json` lists the docs slugs they may
 name.
+
+`lockfiles/` holds the `admin/package-lock.json` of a new `minimal` and
+`native-router` app, as npm wrote it. When the pinned create-app or a release of
+Forma's packages changes, run `node scripts/make-lockfiles.mjs`, which needs the
+registry, then `npm test -- forma-684`.
 
 </details>

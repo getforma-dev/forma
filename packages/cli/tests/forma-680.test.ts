@@ -12,7 +12,8 @@
 //   the browser renders does not go blank. With 3.2.1 none of it happens.
 // - `npm i @getforma/router@3.2.1` in an app of each starter that has the CLI
 //   changes the range (to ^3.2.1), and the version, resolved and integrity of
-//   the router in the lockfile, and nothing else: forma new writes the same.
+//   the router in the lockfile, and nothing else: forma new writes the same into
+//   a dashboard app. native-router gets a whole lockfile (forma-684.test.ts).
 // - In an app of a release candidate npm refuses that command (ERESOLVE): the
 //   router asks for @getforma/core ^3.2.0, and the app has 3.2.0-rc.3.
 //
@@ -38,7 +39,6 @@ const OLD = 'sha512-NNxbHjEdOyFabeGQPF0cyS7zeEEL4nWX2zKFkvzQETqwd6kAe5Y+c50ACG/5
 const NEW = 'sha512-tSuaHxdETQRa6ZeVpFBcjKrLQZ1rJSp4NWDWCkpfO8fAfPVjLnZGLdmvDdlX3XHRHIK9QZecyQuvxb2HBrh0qQ==';
 const tarball = (version: string) => `"resolved": "https://registry.npmjs.org/@getforma/router/-/router-${version}.tgz",`;
 
-const WITH_ROUTER = ['native-router', 'dashboard'] as const;
 const FILES = ['package.json', 'package-lock.json'] as const;
 
 // ---------------------------------------------------------------------------
@@ -75,8 +75,9 @@ describe('FORMA-680: forma new', () => {
   };
   const made = (cwd: string, name: string) => readFileSync(path.join(cwd, 'shop', 'admin', name), 'utf8');
 
-  it.each(WITH_ROUTER)('%s: router 3.2.1 in both files, and not one other byte of them changes', async (template) => {
+  it('dashboard: router 3.2.1 in both files, and not one other byte of them changes', async () => {
     const cwd = tempDir();
+    const template = 'dashboard';
     const data = await make(cwd, template);
     const range = ['"@getforma/router": "^3.2.0"', '"@getforma/router": "^3.2.1"'];
     expect(changed(starter(template, 'package.json'), made(cwd, 'package.json'))).toEqual([range]);
@@ -109,7 +110,7 @@ describe('FORMA-680: forma new', () => {
 
   it("with --agents: the client's files and steps come first, and the text has the same one line", async () => {
     const cwd = tempDir();
-    const r = await forma(cwd, ['new', 'shop', '--template', 'native-router', '--agents', 'claude']);
+    const r = await forma(cwd, ['new', 'shop', '--template', 'dashboard', '--agents', 'claude']);
     expect(r).toMatchObject({ exit: 0, err: '' });
     const lines = r.out.split('\n');
     expect(lines.filter((line) => line.startsWith('  written ')).map((line) => line.trim().split(/ +/)[1])).toEqual([
@@ -121,11 +122,10 @@ describe('FORMA-680: forma new', () => {
     expect(r.out.match(/@getforma\/router/g)).toHaveLength(1);
   });
 
-  it('minimal has no router: both files are the starter\'s, and no line speaks of it', async () => {
+  it('minimal has no router, and no line speaks of it', async () => {
     const cwd = tempDir();
     const data = await make(cwd, 'minimal');
-    for (const name of FILES) expect(made(cwd, name)).toBe(starter('minimal', name));
-    expect(data.files).toEqual([]);
+    for (const name of FILES) expect(made(cwd, name)).not.toContain('@getforma/router');
     expect(JSON.stringify(data)).not.toMatch(/router/);
   });
 
@@ -157,7 +157,7 @@ describe('FORMA-680: forma new', () => {
       edit(at);
       cpSync(at, path.join(cwd, 'before'), { recursive: true });
     });
-    const data = await make(cwd, 'native-router');
+    const data = await make(cwd, 'dashboard');
     expect(spawnSync('diff', ['-r', path.join(cwd, 'before'), admin], { encoding: 'utf8' }).stdout).toBe('');
     expect(data).toMatchObject({ ok: true, files: [], steps: [BY_HAND(), expect.any(String)] });
   });

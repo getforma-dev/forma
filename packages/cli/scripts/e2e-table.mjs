@@ -330,6 +330,13 @@ export const PLANTS = Object.freeze({
     fx.editJson('admin/node_modules/@getforma/core/package.json', (pkg) => ({ ...pkg, version: '3.1.0 $(touch e2e-pwned) `id`' })),
   // FORMA-680: the repaired router, as far as check looks: the version that is installed.
   'router-3.2.1': (fx) => fx.editJson('admin/node_modules/@getforma/router/package.json', (pkg) => ({ ...pkg, version: '3.2.1' })),
+  // FORMA-684: as npm install leaves an app that has the lockfile of create-app 3.2.0: a package
+  // that the compiler needs is gone, from node_modules and from the lockfile. Not @babel/parser,
+  // which the packed CLI shares with the app here.
+  'npm-install-took-babel': (fx) => {
+    fx.remove('admin/node_modules/@babel/traverse/package.json');
+    fx.editJson('admin/package-lock.json', ({ packages: { 'node_modules/@babel/traverse': _, ...packages }, ...lock }) => ({ ...lock, packages }));
+  },
   // BB-048: @getforma/core is not installed (its package.json is gone), so the
   // version gate refuses with CLI-003 and names the folder in `dir`.
   'core-not-installed': (fx) => fx.remove('admin/node_modules/@getforma/core/package.json'),
@@ -441,6 +448,9 @@ const notes = (app) => ROUTER_NOTE[app] ?? [];
 const counted = (app) => (notes(app).length ? '1 finding' : 'no findings');
 /** The line of forma verify and forma info on it; one string of `info` holds it. */
 const routerLine = (app) => (notes(app).length ? ['@getforma/router 3.2.0 has faults that visitors see'] : []);
+
+/** What mends an app that npm install has broken (FORMA-684), for the folder that the rows run in. */
+const COMPILER_REPAIR = 'npm i -D -E @getforma/compiler@3.2.1';
 
 /** What a clean `verify full` states on each app (plan §5; §4 for TS-only). */
 const CLEAN_VERIFY = {
@@ -591,6 +601,23 @@ main.push(
     id: 'native-router/check/dup-outlet',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'nr-dup-outlet',
     expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610', ...notes('native-router')], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
+  },
+  // FORMA-684: the one command that mends such an app, in check and in verify.
+  {
+    id: 'minimal/check/npm-install-broke-it',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'npm-install-took-babel',
+    // The code is asserted on the refusal's JSON (a check row's `codes` must name findings).
+    expect: { exit: 3, json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': COMPILER_REPAIR }, contains: { message: ['@babel/traverse, which @getforma/compiler needs, is gone'] } }, forbid: [NO_ABS_PATH] },
+  },
+  {
+    id: 'minimal/verify/build/npm-install-broke-it',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'verify', args: ['build'], plant: 'npm-install-took-babel',
+    expect: {
+      exit: 3,
+      codes: ['CLI-003'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, total: 1, 'steps.build': 'failed', 'next.0': COMPILER_REPAIR }, contains: { 'diagnostics.0.message': ['@babel/traverse, which @getforma/compiler needs, is gone'] } },
+      forbid: [NO_ABS_PATH],
+    },
   },
   {
     // FORMA-680: with the repaired router there is nothing to say; the clean rows above have the note.
@@ -1131,11 +1158,13 @@ main.push(
           dir: 'e2e-app',
           template: 'minimal',
           client: 'claude',
-          'files.length': 4,
+          'files.length': 6,
           'files.0': 'e2e-app/AGENTS.md',
           'files.1': 'e2e-app/CLAUDE.md',
           'files.2': 'e2e-app/.mcp.json',
           'files.3': 'e2e-app/admin/.mcp.json',
+          'files.4': 'e2e-app/admin/package.json',
+          'files.5': 'e2e-app/admin/package-lock.json',
           'next.0': 'cd e2e-app',
           'next.length': 5,
           'next.2': 'MCP tools arrive in the next session started in e2e-app/ (approve forma-stack when asked)',
@@ -1144,13 +1173,17 @@ main.push(
       },
       files: {
         present: ['e2e-app/AGENTS.md', 'e2e-app/CLAUDE.md', 'e2e-app/admin/package.json', 'e2e-app/src/main.rs'],
-        contains: { 'e2e-app/AGENTS.md': [BLOCK_BEGIN], 'e2e-app/CLAUDE.md': ['@AGENTS.md'], ...Object.fromEntries(Object.entries(MCP_JSON).map(([f, has]) => [`e2e-app/${f}`, has])) },
+        contains: { 'e2e-app/AGENTS.md': [BLOCK_BEGIN], 'e2e-app/CLAUDE.md': ['@AGENTS.md'], 'e2e-app/admin/package.json': ['"@getforma/compiler": "^3.2.1"'], 'e2e-app/admin/package-lock.json': ['/compiler-3.2.1.tgz"'], ...Object.fromEntries(Object.entries(MCP_JSON).map(([f, has]) => [`e2e-app/${f}`, has])) },
       },
       forbid: [NO_ABS_PATH],
     },
   },
   // FORMA-680: an app with the router gets the repaired one, in the two files that npm ci compares.
-  ...['native-router', 'dashboard'].map((template) => ({
+  // FORMA-684: that of native-router is npm's own lockfile, as minimal's above.
+  ...[
+    ['native-router', "forma new replaced the starter's admin/package.json and admin/package-lock.json", ['"@getforma/compiler": "^3.2.1"']],
+    ['dashboard', 'admin/package.json and admin/package-lock.json have @getforma/router 3.2.1', []],
+  ].map(([template, step, compiler]) => ({
     id: `cli-host/new/${template}`,
     app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['e2e-router', '--template', template], cleanup: ['e2e-router'],
     expect: {
@@ -1158,12 +1191,12 @@ main.push(
       json: {
         ...NEW_JSON,
         equal: { ok: true, template, client: null, 'files.length': 2, 'files.0': 'e2e-router/admin/package.json', 'files.1': 'e2e-router/admin/package-lock.json', 'steps.length': 2, 'next.length': 3 },
-        contains: { 'steps.0': ['admin/package.json and admin/package-lock.json have @getforma/router 3.2.1'] },
+        contains: { 'steps.0': [step] },
       },
       files: {
         contains: {
-          'e2e-router/admin/package.json': ['"@getforma/core": "^3.2.0"', '"@getforma/router": "^3.2.1"'],
-          'e2e-router/admin/package-lock.json': ['"@getforma/router": "^3.2.1"', 'https://registry.npmjs.org/@getforma/router/-/router-3.2.1.tgz'],
+          'e2e-router/admin/package.json': ['"@getforma/core": "^3.2.0"', '"@getforma/router": "^3.2.1"', ...compiler],
+          'e2e-router/admin/package-lock.json': ['"@getforma/router": "^3.2.1"', ...compiler, 'https://registry.npmjs.org/@getforma/router/-/router-3.2.1.tgz'],
         },
       },
       forbid: [NO_ABS_PATH],
