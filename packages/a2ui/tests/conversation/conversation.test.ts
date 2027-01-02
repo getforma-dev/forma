@@ -1309,6 +1309,39 @@ describe('what the page is told and lets the application decide', () => {
     }
   });
 
+  it('a page that opens and does not get its thread or its screen leaves that news to the next answer', async () => {
+    for (const first of [[[cut]], [THREAD, [cut]], [THREAD, refuse(500, 'STORE_FAILED')]] as unknown as Answer[][]) {
+      const { place, notice } = page(marked(MORE), ...first, [...THREAD, ...message('m2', 'Noted.'), ...steps(half('m1'))], message('m3', 'And that.'));
+      const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: tellPerson(notice) });
+      expect((await talk.opened).kind).toBe('behind');
+      // The person has asked for nothing so far, and the server says it only once.
+      expect([(await talk.say('Go on')).code, notice.textContent]).toEqual(['NOT_FINISHED', NOT_DONE]);
+      expect([(await talk.say('And?')).code, notice.textContent]).toEqual([undefined, '']);
+      talk.dispose();
+    }
+  });
+
+  it('a mark under a field follows the person again after an event that could not be read', async () => {
+    const FORM = snapshot([create('shopping', { components: [{ id: 'root', component: 'TextField', label: 'Name', value: { '@path': '/name' }, '@checks': [{ condition: { '@call': 'required', args: { value: { '@path': '/name' } } }, message: 'Say who comes.' }] }], dataModel: { name: 'Ann' } })], 'a2ui-surface-shopping');
+    const { place } = page(marked(), steps(FORM), [...steps(FORM), cut] as unknown as Answer);
+    const errors = vi.fn();
+    vi.stubGlobal('reportError', errors);
+    const talk = conversation({ url: '/agent', catalogs: [basicCatalog], place, tell: () => undefined });
+    await talk.say('A form');
+    const input = place!.querySelector('input')!;
+    const line = place!.querySelector('.a2ui-error')!;
+    const enter = (value: string): void => { input.value = value; for (const type of ['input', 'change']) input.dispatchEvent(new Event(type, { bubbles: true })); };
+    const { hooks } = talk.bridge;
+    talk.bridge.hooks = store => ({ ...hooks(store), onEvent(event) { if (event.type === 'ACTIVITY_SNAPSHOT') throw new Error('unreadable'); } });
+    expect((await talk.say('Once more')).kind).toBe('cut');
+    expect(errors).toHaveBeenCalled();
+    enter('');
+    await vi.waitFor(() => expect(line.textContent).toContain('Say who comes.'));
+    enter('Eve');
+    await vi.waitFor(() => expect(line.textContent).not.toContain('Say who comes.'));
+    talk.dispose();
+  });
+
   it('a person whose own request broke off, or who ended it, is not told once more with the next answer, and one on another tab is', async () => {
     const begun = steps({ type: 'TEXT_MESSAGE_START', messageId: 'm1', role: 'assistant' }, { type: 'TEXT_MESSAGE_CONTENT', messageId: 'm1', delta: 'Once upon a ti' });
     const NEXT = [...message('m2', 'Noted.'), ...steps(half('m1'))];

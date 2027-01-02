@@ -7,6 +7,9 @@
 export const JUDGED = Symbol('judged');
 /**
  * Names the switch of the processor that is for `conversation` alone: while it is on, no sentence that is read out under
- * a field changes (`renderer/compiled.ts`).
+ * a field changes (`renderer/compiled.ts`). The environment of its surfaces has the reading half under the same name, and
+ * the public type of it does not: an application is handed that object, and makes one of its own in a test.
  */
 export const HELD = Symbol();
+/** What `renderer/compiled.ts` finds beside the public members of an `Environment`. Tracked. */
+export interface Held { [HELD]?(): boolean }

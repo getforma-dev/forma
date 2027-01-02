@@ -170,6 +170,17 @@ describe('a function', () => {
     expect(reports[0]!.message).not.toContain('secret');
   });
 
+  it('is given the members that the contract lists and no other, so that an application can make them by hand', () => {
+    const seen: string[][] = [];
+    const look: NonNullable<Catalog['functions'][string]['execute']> = (_, context) => { seen.push(Object.keys(context).sort()); return context.locale; };
+    const { evaluate } = page({}, { catalogs: [withFunctions({ look: local(look) })] });
+    evaluate(call('look'));
+    // As the test of an application would: a member more in the type, and this file does not compile.
+    const byHand: FunctionContext = { locale: 'en', timeZone: undefined, now: () => new Date(0), data: { get: () => undefined, set: () => undefined }, resolve: part => part, spend: () => undefined, once: (_, make) => make() };
+    look({}, byHand);
+    expect(seen).toEqual([Object.keys(byHand).sort(), Object.keys(byHand).sort()]);
+  });
+
   it('keeps what is slow to make with its surface, up to a number', () => {
     const made: string[] = [];
     const keep = (key: string, { once }: FunctionContext): string => once(key, () => { made.push(key); return key; });

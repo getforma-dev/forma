@@ -152,6 +152,15 @@ describe('what was said', () => {
       await vi.advanceTimersByTimeAsync(20);
       expect(came.slice(2)).toEqual([['And?', 'log'], ['Two.', 'log']]);
 
+      // Also where the page says something as soon as it has opened: that is a change, and the list stays silent over it.
+      const soon = page({ parts: PARTS.replace(' role="log"', ''), more: true }, thread({ id: 'u', role: 'user', content: 'Count' }), [], message('m', 'Two.'));
+      showTalk(soon.talk, { said: soon.said, working: soon.working });
+      void soon.talk.opened.then(() => soon.talk.say('And?'));
+      await vi.advanceTimersByTimeAsync(100);
+      expect([soon.lines().length, soon.said!.hasAttribute('role')]).toEqual([3, false]);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(soon.said!.getAttribute('role')).toBe('log');
+
       // A role that the page gave it stays.
       const own = page({ parts: '<div id="said" role="feed"></div>' });
       showTalk(own.talk, { said: own.said });

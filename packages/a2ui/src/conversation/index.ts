@@ -24,7 +24,7 @@ import type { PageTools } from './tools.js';
  * the request that carried the results, and no longer of the first one: the agent got what the person asked for with
  * that one, and may have done a part, also after `busy` and after a failure of the kind `http` or `network`. Then
  * `afterTool` is there.
- * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` an earlier answer never came to its end, as when the page was loaded again in the middle of it: what it had said so far stands there, and a surface that it began to write was taken away. Not where a request of this page broke off, which the person knows.
+ * - `done`: the agent has it, and answered. With the code `NOT_FINISHED` an earlier answer never came to its end, as when the page was loaded again in the middle of it: what it had said so far stands there, and a surface that it began to write was taken away. Not where a request with something of the person's broke off, which they know.
  * - `sent`: only for `tell`, before each request of the page goes out. What was told of the last one is over.
  * - `busy`, `asked`: the agent has nothing of it. Another request of this page is under way, or the server has one of the thread. The agent waits for an answer to its question, which this page may have heard of only now.
  * - `refused`: the agent got it and did not do it. `code` says why: `PRESS_REFUSED` for a button that the page should not have shown any more, or a code of your own agent. `TOO_LARGE` comes as this or as `failed`, by what the agent made of it. Nothing was changed either way.
@@ -252,8 +252,9 @@ export function conversation(options: ConversationOptions): Conversation {
   let shut: 'waiting' | 'busy' | undefined = dead || taking || isBehind() ? 'waiting' : undefined;
   /**
    * The last run of the thread that this page has all of. The server sends changes only to a page that names its last one.
-   * Null once a request of this page broke off or failed, until a run ends well: the person read that, or ended it
-   * themselves, so nothing more is said of what it left unfinished.
+   * Null once a request with something of the person's broke off or failed, until a run ends well: they read that, or
+   * ended it themselves, so nothing more is said of what it left unfinished. Not after one for the thread or the screen,
+   * which the page sends by itself: what an earlier answer left unfinished is news to the person still.
    */
   let lastRun: string | null | undefined;
   let hasStarted = false;
@@ -297,15 +298,16 @@ export function conversation(options: ConversationOptions): Conversation {
         // An activity and the messages draw. What the person entered since stands in place of the agent's value at once,
         // and a mark that comes back with it is not read out again.
         processor[HELD][1](/^[AM]/.test(event.type));
-        onEvent(event);
-        for (const [id, enter] of [...entered]) if (carried.get(id) !== enter) enter(true);
-        processor[HELD][1](false);
+        try {
+          onEvent(event);
+          for (const [id, enter] of [...entered]) if (carried.get(id) !== enter) enter(true);
+        } finally { processor[HELD][1](false); }
       },
     });
     for (const type of LEAVES) removeEventListener(type, leave);
     const { status, failure: { code, status: http = 0 } = {} } = result;
     if (status !== 'finished') {
-      lastRun = http ? lastRun && undefined : null;
+      lastRun = http || asks.replay || asks.paint ? lastRun && undefined : null;
       await back;
     } else if (!asks.replay) lastRun = runId;
     bridge.settled(result);

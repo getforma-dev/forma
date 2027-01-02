@@ -8,7 +8,7 @@ import { DataModel } from './data-model.js';
 import { A2uiError, reportOf, type A2uiReport } from './errors.js';
 import { copyJson, isObject, nestsDeeper, type Json } from './json.js';
 import { MAX_NESTING, MAX_SURFACES, MAX_WARNINGS, MAX_WORK, type Work } from './limits.js';
-import { HELD, JUDGED } from './judged.js';
+import { HELD, JUDGED, type Held } from './judged.js';
 import { Listeners } from './listeners.js';
 import { readOlderKeys } from './older-keys.js';
 import { SurfaceModel, type Environment, type SurfaceControl } from './surface.js';
@@ -41,7 +41,7 @@ export class MessageProcessor<out I = unknown> {
   readonly #validation: ValidationConfig;
   /** See HELD. */
   readonly [HELD] = createSignal(false);
-  readonly #environment: Environment;
+  readonly #environment: Environment & Held;
   readonly #surfaces = new Map<string, SurfaceControl<I>>();
   readonly #created = new Listeners<[surface: SurfaceModel<I>]>();
   readonly #deleted = new Listeners<[surfaceId: string]>();
@@ -57,7 +57,7 @@ export class MessageProcessor<out I = unknown> {
     for (const catalog of catalogs) if (catalog.protocolVersion === '1.0' && !byId.has(catalog.id)) byId.set(catalog.id, catalog);
     this.#catalogs = byId;
     this.#validation = settingsOf(validation);
-    this.#environment = { locale, timeZone, now: () => now?.() ?? new Date(), held: this[HELD][0], ...(onOpenUrl && { onOpenUrl }) };
+    this.#environment = { locale, timeZone, now: () => now?.() ?? new Date(), [HELD]: this[HELD][0], ...(onOpenUrl && { onOpenUrl }) };
   }
 
   /**

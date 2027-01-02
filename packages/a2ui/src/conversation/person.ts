@@ -93,6 +93,8 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
   const all = { ...WORDS, ...words };
   /** Ends the sentence that says how long to wait. */
   let over: ReturnType<typeof setTimeout> | undefined;
+  /** What the sentence that stands there waits for, when it was told without a network. One listener, for the last one. */
+  let back: (() => void) | undefined;
   return ({ kind, code = '', status = 0, result, afterTool }) => {
     const theirs = own(all.codes ?? {}, code);
     // The server has understood such a request and will not take it: every 4xx but a wait (408, 409, 429).
@@ -111,8 +113,9 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const seconds = theirs === undefined && !afterTool && code !== 'TOO_MANY_RUNS' && (kind === 'failed' || kind === 'busy') && result?.failure?.retryAfter;
     const sentence = theirs ?? (seconds ? all.wait(seconds) : word && all[word]);
     // No server answered, so most likely there is none to load the page from: what was typed would be gone.
-    const wantsButton = theirs === undefined && !seconds && (word !== 'failed' || status) && WITH_BUTTON.includes(word as Word);
+    const wantsButton = theirs === undefined && !seconds && (word !== 'failed' || status > 0) && WITH_BUTTON.includes(word as Word);
     clearTimeout(over);
+    if (back) removeEventListener('online', back);
     if (sentence === undefined) return element.replaceChildren();
     const stands = (): boolean => element.firstChild?.nodeValue === sentence;
     const draw = (): void => {
@@ -124,8 +127,8 @@ export function tellPerson(element: Element, words: Partial<PersonWords> = {}): 
     const goes = (): void => { if (stands()) element.replaceChildren(); };
     // One second is said as two.
     if (seconds) over = setTimeout(goes, Math.max(2, seconds) * 1000);
-    // The network is back: that there is none is over, and every other sentence gets the button that waited for it.
-    else if (isCutOff()) addEventListener('online', () => { if (stands()) { element.replaceChildren(); if (word !== 'offline') draw(); } }, { once: true });
+    // The network is back: that there is none is over. Every other sentence stays as it is, and a button that waited comes.
+    else if (isCutOff()) addEventListener('online', back = () => { if (word === 'offline') goes(); else if (stands()) draw(); }, { once: true });
     // A page that opens and waits stays where it is: nobody has asked for anything yet. Whoever did has no `result`.
     if (word !== 'waiting' || !result) show(element);
   };
@@ -417,8 +420,6 @@ export function showTalk({ client: { store }, say, opened, messages }: Pick<Conv
     // What `selectMessages` of `@getforma/ag-ui` gives, without what that keeps for a page that asks more of a message.
     // And without those that have no text, as one in which the agent only calls a tool has none, or an activity.
     const all = said ? store.conversation().filter(({ role, content }) => typeof content === 'string' && content && !/tool|reason/.test(role)) : [];
-    // A list that is live already is read out when it is filled with what was said before.
-    if (isOpen && said) said.role ||= 'log';
     all.forEach(({ role, content }, at) => {
       const line = said!.children[at] ?? said!.appendChild(document.createElement(said!.matches('ol,ul') ? 'li' : 'p'));
       write(line, 'className', role);
@@ -433,8 +434,13 @@ export function showTalk({ client: { store }, say, opened, messages }: Pick<Conv
   const stop = store.subscribe(() => {
     if (!heard++) queueMicrotask(() => { heard = 0; draw(); });
   });
-  // A little later, because a browser may tell of a change a moment after it.
-  void opened.then(() => { isOpen = true; setTimeout(draw, 150); });
+  void opened.then(() => {
+    isOpen = true;
+    draw();
+    // A list that is live already is read out when it is filled with what was said before. So it is none until a little
+    // after that, whatever comes meanwhile: a browser may tell of a change a moment after it.
+    setTimeout(() => { if (said) said.role ||= 'log'; }, 150);
+  });
   const send = async (event: Event): Promise<void> => {
     event.preventDefault();
     const sent = field?.value.trim();

@@ -247,6 +247,47 @@ it('the button that only a missing network held back comes when the network is b
   }
 });
 
+it('a sentence that stands there when the network comes back is not written again, however often it was told', async () => {
+  const online = vi.spyOn(navigator, 'onLine', 'get');
+  document.body.innerHTML = '<p role="status"></p>';
+  const notice = document.querySelector('p')!;
+  const tell = tellPerson(notice);
+  const watch = new MutationObserver(() => undefined);
+  watch.observe(notice, { childList: true, characterData: true, subtree: true });
+  /** How often the element was written while this ran. */
+  const writes = (act: () => void): number => { watch.takeRecords(); act(); return new Set(watch.takeRecords().flatMap(({ addedNodes }) => [...addedNodes]).filter(({ nodeType }) => nodeType === Node.TEXT_NODE)).size; };
+  const back = (): void => { online.mockReturnValue(true); dispatchEvent(new Event('online')); };
+  const say = (...outcomes: Outcome[]) => (): void => { for (const outcome of outcomes) tell(outcome); };
+  try {
+    for (const outcome of [{ kind: 'busy' }, { kind: 'asked' }, { kind: 'refused' }, { kind: 'waiting' }, { kind: 'done', code: 'NOT_FINISHED' }] as Outcome[]) {
+      online.mockReturnValue(false);
+      tell({ kind: 'done' });
+      expect([writes(say(outcome, outcome, outcome)), writes(back), notice.childNodes.length], JSON.stringify(outcome)).toEqual([1, 0, 1]);
+    }
+    // One that waits for its button is written once more, with it.
+    online.mockReturnValue(false);
+    const behind: Outcome = { kind: 'behind' };
+    expect([writes(say(behind, behind, behind)), writes(back), notice.querySelectorAll('button').length]).toEqual([1, 1, 1]);
+    // That there is no network goes, and is not written.
+    online.mockReturnValue(false);
+    const offline: Outcome = { kind: 'failed' };
+    expect([writes(say(offline, offline, offline)), notice.textContent]).toEqual([1, 'There is no network connection. What you typed is still here.']);
+    expect([writes(back), notice.textContent]).toEqual([0, '']);
+    // The same words, first with a button and then without: what was told last holds.
+    online.mockReturnValue(false);
+    say({ kind: 'failed', status: 500 }, { kind: 'failed', code: 'A_CODE_OF_SOME_AGENT' })();
+    expect([writes(back), notice.textContent]).toEqual([0, 'The assistant did not get that. Try again.']);
+    // And with a network all the while, also one that no server answered.
+    for (const outcome of [offline, { kind: 'failed', status: 500 }, behind] as Outcome[]) {
+      tell({ kind: 'done' });
+      expect(writes(say(outcome, outcome, outcome)), JSON.stringify(outcome)).toBe(1);
+    }
+  } finally {
+    watch.disconnect();
+    online.mockRestore();
+  }
+});
+
 it('an answer that breaks off because the page is asked to leave is told when the page has stayed, and not before', async () => {
   let breaks = (): void => {};
   const { talk, notice, kinds } = page(EMPTY, LIST, async function* () { await new Promise<void>(resolve => { breaks = resolve; }); yield cut; }, [cut]);
