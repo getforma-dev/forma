@@ -178,9 +178,9 @@ export interface MountOptions {
   messages?: Messages;
   /**
    * Where the media of a surface may come from: origins, such as `https://media.example`. With a path that ends in "/",
-   * only what is below it. `%2f` in an address is no slash there, as in the page's policy, so a host that reads it as
-   * one may serve another folder. The default is the page's own origin. A list replaces the default. The page's own
-   * policy (`img-src`, `media-src`) still applies.
+   * only what is below it. `%2f` and `%5c` in an address separate nothing there, as in the page's policy, so a host that
+   * reads one as a slash may serve another folder. The default is the page's own origin. A list replaces the default.
+   * The page's own policy (`img-src`, `media-src`) still applies.
    */
   mediaOrigins?: readonly string[];
   /** What every DOM id of the surface starts with. A page that draws one surface twice gives each its own. */

@@ -307,9 +307,9 @@ no word that a person said. What you log yourself is yours to keep clean: no pro
 A picture, a sound or a film of a surface is loaded when two lists name its origin: `media_origins` above, which the
 page has as `mediaOrigins`, and the `img-src` and `media-src` of the page's policy, which a route widens with
 `PolicyExtensions` of `forma-server`. An address on no list draws nothing. Sound and film need `media-src` also for
-files of your own origin. An entry of `mediaOrigins` may end in a path, and then counts for what is below it. `%2f` in
-an address is no slash there, so a host that reads it as one may serve another folder: give such files a host of their
-own.
+files of your own origin. An entry of `mediaOrigins` may end in a path, and then counts for what is below it. `%2f`
+and `%5c` in an address separate nothing there, so a host that reads one as a slash may serve another folder: give such
+files a host of their own.
 
 A link opens only on a press, and the page can see it first:
 
@@ -354,7 +354,8 @@ under that name already:
 Permissions-Policy: fullscreen=()
 ```
 
-Firefox and Safari ignore it. There the page sends a film back as soon as it fills the screen:
+Firefox and WebKit, the engine of Safari, ignored it when we tried them. There the page sends a film back as soon as it
+fills the screen:
 
 ```ts
 // no-fullscreen.ts

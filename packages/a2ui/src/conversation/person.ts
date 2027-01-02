@@ -388,7 +388,7 @@ export interface TalkWords {
  * Shows what was said and that the agent works, and sends what a person writes, in elements of the page's own. What is
  * said is text and never HTML, and a message without a text has no line. The same words again change nothing, so a
  * screen reader says each once, and a message that grows while it comes changes its one text. What arrives together is
- * shown together.
+ * shown together, in a microtask after it: a subscriber of your own on the store does not find the lines yet.
  *
  * The words of the person stay in the field until the agent has them, and after that too when they typed on meanwhile.
  * A field without words sends nothing. `tell` of the conversation hears what became of them.
