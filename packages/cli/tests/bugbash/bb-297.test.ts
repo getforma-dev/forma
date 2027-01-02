@@ -41,6 +41,7 @@ const EXTRA = 'admin/src/extra.css';
 const OVER = (name: string, sheet = EXTRA) => `${name} brings the style sheet ${sheet}, which replaces home.css of cssEntries`;
 const UNLINKED = (name: string, sheet = EXTRA) => `${name} brings the style sheet ${sheet}, which no route links`;
 const STOPS = (name: string, sheet = EXTRA) => `${name} brings the style sheet ${sheet} into a navigation group: the build stops (BUILD-827)`;
+const MAY_BE = (unread: string) => `'../extra.css' brings the style sheet ${EXTRA}, which takes the place of home.css ${unread === 'cssEntries' ? 'if cssEntries makes one by that name' : 'of cssEntries if codeSplitting is off'}; check cannot read ${unread} without running build.ts`;
 
 describe.each(DOORS)('BB-297, %s', (_door, door) => {
   it("a page's style sheet takes the name of a cssEntries outfile: an error, with what to write instead", async () => {
@@ -138,7 +139,12 @@ describe('BB-297: what the build does in each mode', () => {
 
   it('the sheet of cssEntries that the page imports too: its rules are on the page, so there is nothing to say', async () => {
     // Under the page's name, the one holds the rules of the other; under its own, the route links it.
-    for (const name of ['home.css', 'app.css']) expect((await check(app("import '../app.css';\n", own(name)))).data).toMatchObject({ ok: true, total: 0 });
+    for (const name of ['home', 'app']) {
+      const root = app("import '../app.css';\n", own(`${name}.css`));
+      const file = path.join(root, 'admin/build.ts');
+      write(file, readFileSync(file, 'utf8').replace("js: ['home'], css: []", `js: ['home'], css: ['${name}']`));
+      expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+    }
     // Tailwind makes another sheet of it, which is lost.
     expect(said(await check(app("import '../app.css';\n", own('home.css', ', tailwind: true'))))).toHaveLength(1);
   });
@@ -146,8 +152,8 @@ describe('BB-297: what the build does in each mode', () => {
   it.each([
     ['made by a function', "cssEntries: ['home'].map((name) => ({ input: 'src/app.css', outfile: `${name}.css` })),"],
     ['one of them with more than is written', "cssEntries: [{ input: 'src/app.css', outfile: 'home.css', ...JSON.parse(process.env.MORE ?? '{}') }],"],
-  ])('cssEntries that are not written out, %s: what becomes of the sheet is not known, and nothing is said', async (_what, options) => {
-    expect((await check(app("import '../extra.css';\n", options))).data).toMatchObject({ ok: true, total: 0 });
+  ])('cssEntries that are not written out, %s: what becomes of the sheet is not known, and a note says so', async (_what, options) => {
+    expect(said(await check(app("import '../extra.css';\n", options)))).toEqual([[HOME, 1, 8, 'note', MAY_BE('cssEntries')]]);
   });
 
   it.each(['cssEntries', 'codeSplitting'])('the same where options that are not read may replace %s', async (key) => {
@@ -155,7 +161,7 @@ describe('BB-297: what the build does in each mode', () => {
     const file = path.join(root, 'admin/build.ts');
     const [before, after] = key === 'cssEntries' ? [own('home.css'), ''] : ['codeSplitting: false,', own('home.css')];
     write(file, readFileSync(file, 'utf8').replace('entryPoints:', `${before}\n  ...JSON.parse(process.env.MORE ?? '{}'),\n  ${after}\n  entryPoints:`));
-    expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
+    expect(said(await check(root))).toEqual([[HOME, 1, 8, 'note', MAY_BE(key)]]);
   });
 });
 

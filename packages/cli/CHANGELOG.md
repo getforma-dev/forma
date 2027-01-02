@@ -20,6 +20,42 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   updates the router and leaves every other package as it is. `forma verify` and
   `forma info` say it in one line. The exit status and "done" do not depend on it.
 - The package is about 29 KB smaller: its program files have no spaces to spare.
+- Where `build.ts` computes `cssEntries`, `forma check` does not know which style
+  sheets it makes. For one that a page imports, `CHECK-104` is now a note that
+  says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
+  name. `forma verify` has the same in an info line. Both said nothing, also
+  where the app's own style sheet was gone. Where the entries are computed,
+  `CHECK-103` says that `forma verify build` does not check the style sheets of
+  those pages either.
+- The note of `CHECK-104` stays until a route of that page lists the style sheet.
+  It ended as soon as `cssEntries` had it, and the page was still without it.
+- Where a package's own script imports its style sheet, and the page is in a
+  navigation group, `CHECK-104` says to put the widget on a page outside the
+  group. An entry in `cssEntries`, which it named, does not help there.
+- The advice on style sheets says what an `@apply` needs in an entry with
+  `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
+- For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
+  compile it to `.css` first. It named `cssEntries`, which copies a file as it is,
+  so that none of its rules worked.
+- In an app without a Rust server, the advice on a picture that a page imports
+  speaks of the app's own server. It named `src/main.rs`.
+- `forma check` finds what the build refuses in code for production alone, such as
+  `if (process.env.NODE_ENV === 'production') import('./gone')`: it is
+  `CHECK-001` like any other import that leads nowhere. The build stopped there in
+  its second step, and the check said "no findings".
+- A style sheet that only the `mount()` of a server-rendered page loads is no
+  `CHECK-104` any more. The compiler takes that call out, so the build writes no
+  such style sheet and replaces none.
+- `CHECK-104` finds a style sheet that an installed package brings in code for
+  production alone, or in a file that it loads there, where the packages of the
+  app's pages have up to 1,000 script files.
+- `'use server'` inside an installed package is `BUILD-808` at the app's import of
+  the package, up to the same number of files. The build stops at it, and the
+  check said "no findings".
+- The words `use server` are read as the build reads them. A server function in a
+  file with decorators is `BUILD-808`. A file that holds the words, in a comment
+  too, and syntax that the build's reader does not know, such as `accessor`, is
+  `CHECK-001`, with what to take out: the build stops there.
 
 ## [3.2.7]
 
