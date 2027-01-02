@@ -740,6 +740,7 @@ impl<C: Conversation> Turn<'_, C> {
         let had = std::mem::replace(&mut self.screen, made);
         let set = std::mem::take(&mut self.entered.set);
         self.look_at_entered(&screen, &had, set.keys());
+        self.surfaces.note_set(set);
         for update in lost {
             update.send(&mut self.run).await?;
         }
@@ -754,7 +755,7 @@ impl<C: Conversation> Turn<'_, C> {
             if let Some((_, surface)) = shown.next() {
                 let id = surface.id();
                 let given = self.entered.data.get(id);
-                if self.surfaces.note_entered(surface, given, set.get(id)) {
+                if self.surfaces.note_entered(surface, given) {
                     self.surfaces.keep(&mut self.run);
                 }
             }

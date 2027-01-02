@@ -282,7 +282,9 @@ the name in its data. The list of the classes is not built with it, so its hundr
 What the person entered goes before what `sent` has, also on a page that is loaded next month: the thread keeps it. Here
 both stand in the same thread. Where your first value comes from a row that others change too, call
 `turn.entered.forget("details")` when you have saved the row, and then `turn.show()`. From then on the row fills the
-fields. Without it an older name stands in the form of a newer row, and the next press on Save writes it back.
+fields. Without it an older name stands in the form of a newer row, and the next press on Save writes it back. And give
+each such field a name of its own in the data, `/name` and not `/who/name`. What is entered counts for all of `who`, so
+a word in one of its fields would hold the older row in the others.
 
 ## Rules that a field is held to
 

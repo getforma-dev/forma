@@ -4819,8 +4819,7 @@ async fn a_row_that_changed_since_the_last_run_is_not_taken_for_what_a_person_ty
 
 /// The other half: what a person typed into such a field, and what the agent set there, is theirs until it is forgotten.
 #[tokio::test]
-async fn what_was_entered_goes_before_the_row_until_the_screen_writes_something_else_or_the_agent_forgets_it(
-) {
+async fn what_was_entered_goes_before_the_row_until_the_agent_forgets_it() {
     const MORE: &str = " data-more></template>";
     let store = Arc::new(Held::default());
     let app = Filled::default();
@@ -4889,6 +4888,173 @@ async fn what_was_entered_goes_before_the_row_until_the_screen_writes_something_
     server.talk.app().has("Fay");
     let html = server.document("ann", "form").await;
     assert!(html.contains("Fay") && !html.contains(MORE), "{html}");
+}
+
+/// What a screen makes of its one field.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+enum Made {
+    /// What was entered, without the spaces around it.
+    #[default]
+    Cleaned,
+    /// Nothing, while the agent works.
+    Empty,
+    /// The form is away, while the agent works.
+    Away,
+    /// The row, whatever was entered.
+    Row,
+}
+
+/// An agent that shows several screens in one run, and a screen that does not leave the field as it came.
+#[derive(Default)]
+struct Working {
+    shows: Mutex<Vec<Made>>,
+    row: Mutex<String>,
+    heard: Mutex<String>,
+}
+
+impl Working {
+    fn shows(&self, shows: &[Made]) {
+        shows.clone_into(&mut self.shows.lock().unwrap());
+    }
+
+    fn has(&self, row: &str) {
+        row.clone_into(&mut self.row.lock().unwrap());
+    }
+}
+
+impl Conversation for Working {
+    type Owner = Visitor;
+    type State = Made;
+
+    async fn screen(&self, showing: &Showing<'_, Self>) -> Result<Screen, Failed> {
+        if *showing.state == Made::Away {
+            let mut wait = Surface::new("wait", showing.catalogs)?;
+            wait.component("root", "Text", json!({ "text": "Working" }))?;
+            return Ok(wait.into());
+        }
+        let note = match showing.state {
+            Made::Empty => String::new(),
+            Made::Row => self.row.lock().unwrap().clone(),
+            _ => showing.entered.text("form", "note").trim().to_owned(),
+        };
+        let go = |what: &str| json!({ "child": "title", "action": { "event": { "name": what } } });
+        let field = json!({ "label": "Note", "value": { "@path": "/note" } });
+        let inside = json!({ "children": ["note", "go", "set", "forget", "title"] });
+        let mut form = Surface::new("form", showing.catalogs)?;
+        form.component("root", "Column", inside)?
+            .component("note", "TextField", field)?
+            .component("go", "Button", go("go"))?
+            .component("set", "Button", go("set"))?
+            .component("forget", "Button", go("forget"))?
+            .component("title", "Text", json!({ "text": "Go" }))?
+            .data("/note", json!(note))?
+            .send_data_model();
+        Ok(form.into())
+    }
+
+    async fn reply(&self, turn: &mut Turn<'_, Self>) -> Result<(), Failed> {
+        *self.heard.lock().unwrap() = turn.entered.text("form", "note").to_owned();
+        if turn.pressed("set").is_some() {
+            turn.entered.set("form", "note", json!("typed"));
+        }
+        if turn.pressed("forget").is_some() {
+            turn.entered.forget("form");
+        }
+        let shows = self.shows.lock().unwrap().clone();
+        for made in shows {
+            turn.state = made;
+            turn.show().await?;
+        }
+        Ok(())
+    }
+
+    fn failed(&self, failure: &Failure<'_>) {
+        panic!("{failure}");
+    }
+}
+
+/// D92: what the screen makes of a field does not say that nobody entered it. It may clean what was typed, and an agent may
+/// show a screen without it while it works.
+#[tokio::test]
+async fn what_was_entered_is_noted_also_where_the_screen_cleans_it_or_lacks_it_while_the_agent_works(
+) {
+    const MORE: &str = " data-more></template>";
+    for shows in [
+        &[Made::Cleaned][..],
+        &[Made::Empty, Made::Cleaned],
+        &[Made::Away, Made::Cleaned],
+    ] {
+        for from in ["this request", "the run before", "the agent"] {
+            let case = format!("{shows:?}, from {from}");
+            let server = Server::start(Working::default(), Arc::new(MemoryThreadStore::new()));
+            let mut tab = server.tab("ann", "form").await;
+            paint(&mut tab).await;
+            let mut button = "go";
+            match from {
+                "the agent" => button = "set",
+                _ => tab.write("form", "/note", " typed "),
+            }
+            if from == "the run before" {
+                server.talk.app().shows(&[Made::Cleaned]);
+                tab.run(tab.pressing("form", "go")).await.unwrap();
+            }
+            server.talk.app().shows(shows);
+            tab.run(tab.pressing("form", button)).await.unwrap();
+            assert_eq!(tab.surface("form").data()["note"], "typed", "{case}");
+
+            let html = server.document("ann", "form").await;
+            assert!(html.contains(MORE), "{case}: {html}");
+            let mut opened = server.tab("ann", "form").await;
+            opened.open().await.unwrap();
+            assert_eq!(opened.surface("form").data()["note"], "typed", "{case}");
+
+            // The press on a page that has its document alone, in which the field is empty.
+            let mut loaded = server.tab("ann", "form").await;
+            let untouched = json!({ "note": "" });
+            let request = pressing_on_document(&loaded, &server.catalog, "go", untouched);
+            loaded.run(request).await.unwrap();
+            assert_eq!(*server.talk.app().heard.lock().unwrap(), "typed", "{case}");
+            assert_eq!(loaded.surface("form").data()["note"], "typed", "{case}");
+
+            // Where the last screen of a run has it empty, the thread has nothing that the document lacks.
+            server.talk.app().shows(&[Made::Cleaned, Made::Empty]);
+            loaded.run(loaded.pressing("form", "go")).await.unwrap();
+            assert_eq!(loaded.surface("form").data()["note"], "", "{case}");
+            let html = server.document("ann", "form").await;
+            assert!(!html.contains(MORE), "{case}: {html}");
+        }
+    }
+}
+
+/// D92: a screen that shows the row whatever was entered shows the newer one on every page, and the agent reads no older
+/// one once it has forgotten what was entered.
+#[tokio::test]
+async fn a_screen_that_shows_the_row_whatever_was_entered_has_the_newer_one_on_every_page() {
+    let app = Working::default();
+    app.has("Ann Lee");
+    app.shows(&[Made::Row]);
+    let server = Server::start(app, Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "form").await;
+    paint(&mut tab).await;
+    tab.write("form", "/note", "Bea");
+    for (button, row) in [("go", "Ann Smith"), ("forget", "Ann Young")] {
+        tab.run(tab.pressing("form", button)).await.unwrap();
+        server.talk.app().has(row);
+        assert!(server.document("ann", "form").await.contains(row));
+        if button == "go" {
+            tab = server.tab("ann", "form").await;
+            tab.open().await.unwrap();
+            assert_eq!(tab.surface("form").data()["note"], row);
+        }
+    }
+    let html = server.document("ann", "form").await;
+    assert!(!html.contains(" data-more></template>"), "{html}");
+    let mut loaded = server.tab("ann", "form").await;
+    let seen = json!({ "note": "Ann Young" });
+    let request = pressing_on_document(&loaded, &server.catalog, "go", seen);
+    loaded.run(request).await.unwrap();
+    assert_eq!(*server.talk.app().heard.lock().unwrap(), "Ann Young");
+    assert_eq!(loaded.surface("form").data()["note"], "Ann Young");
 }
 
 /// A screen whose field is of no interest to the agent: the surface does not return its data.

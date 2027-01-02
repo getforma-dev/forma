@@ -477,10 +477,11 @@ pub struct PageSurfaces {
     /// brings: the thread has it alone (D92).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     entered: BTreeMap<String, BTreeSet<String>>,
-    /// The members that somebody changed on the page of this request, until the screen has answered it.
+    /// The same for the run that is under way, to its end: with what somebody changed on the page of this request and
+    /// what the agent set. A run may take a surface away while it works and make it again.
     #[cfg(feature = "conversation")]
     #[serde(skip)]
-    changed: BTreeMap<String, BTreeSet<String>>,
+    entered_in_run: BTreeMap<String, BTreeSet<String>>,
     /// The surfaces written message by message that this run wrote something of.
     #[serde(skip)]
     sent: BTreeMap<String, Sent>,
@@ -852,9 +853,10 @@ impl PageSurfaces {
         })
     }
 
-    /// Notes which members of the returned data somebody changed on the page: those that stand neither as the thread has
-    /// them nor, in a surface that is still the document's, as that brought them. Where neither is known, that is each of
-    /// them. `drawn` are the surfaces with nothing entered, as a document has them.
+    /// Notes for this run which members of the returned data hold what was entered: those that the thread names, and those
+    /// that somebody changed on the page. These stand neither as the thread has them nor, in a surface that is still the
+    /// document's, as that brought them. Where neither is known, that is each of them. `drawn` are the surfaces with
+    /// nothing entered, as a document has them.
     ///
     /// What was entered before the document was loaded is not in it. So there a member that stands as the document brought
     /// it gets what the thread has (3.3).
@@ -880,8 +882,10 @@ impl PageSurfaces {
                 let now = returned.get(*name);
                 !bases.iter().any(|base| is_same(base.get(name), now))
             };
-            let changed = names.into_iter().filter(is_changed).cloned().collect();
-            self.changed.insert(id.clone(), changed);
+            let changed = names.into_iter().filter(is_changed);
+            let before = self.entered.get(id).into_iter().flatten();
+            let entered = changed.chain(before).cloned().collect();
+            self.entered_in_run.insert(id.clone(), entered);
             let (Some(held), Some(drawn)) = (&held, drawn) else {
                 continue;
             };
@@ -894,41 +898,43 @@ impl PageSurfaces {
         }
     }
 
-    /// Whether somebody entered what stands in this member of a surface: in this request, or before and it was left there.
+    /// Whether somebody entered what this request has in this member of a surface, now or before.
     #[cfg(feature = "conversation")]
     pub(crate) fn is_entered(&self, surface_id: &str, name: &str) -> bool {
-        let of = |members: &BTreeMap<String, BTreeSet<String>>| {
-            members
-                .get(surface_id)
-                .is_some_and(|names| names.contains(name))
-        };
-        of(&self.entered) || of(&self.changed)
+        let names = self.entered_in_run.get(surface_id);
+        names.is_some_and(|names| names.contains(name))
+    }
+
+    /// Notes for this run the members that the agent set, by surface.
+    #[cfg(feature = "conversation")]
+    pub(crate) fn note_set(&mut self, set: BTreeMap<String, BTreeSet<String>>) {
+        for (id, names) in set {
+            self.entered_in_run.entry(id).or_default().extend(names);
+        }
     }
 
     /// Notes for the thread which members of a surface hold what was entered, once the thread has the surface as the screen
-    /// made it: of those that held it before, that somebody changed on the page or that the agent `set`, the ones in which
-    /// the screen left what it was `given`. Says whether that is news.
+    /// made it: of those of this run, the ones that the screen was `given` and has. Says whether that is news.
+    ///
+    /// What the screen made of them says nothing: it may show a name without the space at its end, or nothing while the
+    /// agent works. A field that it left empty stands so in the document too, which then says nothing of it.
     #[cfg(feature = "conversation")]
     pub(crate) fn note_entered(
         &mut self,
         new: &Surface,
         given: Option<&BTreeMap<String, Value>>,
-        set: Option<&BTreeSet<String>>,
     ) -> bool {
-        let before = self.entered.remove(new.id());
-        let changed = self.changed.remove(new.id());
+        let before = self.entered.remove(new.id()).unwrap_or_default();
         let model = new.model();
-        let names = before.iter().chain(&changed).chain(set).flatten();
-        let is_left = |name: &&String| {
-            let both = given
-                .and_then(|given| given.get(*name))
-                .zip(model.get(name));
-            both.is_some_and(|(given, now)| same(given, now))
+        let names = self.entered_in_run.get(new.id()).into_iter().flatten();
+        let is_kept = |name: &&String| {
+            let is_given = given.is_some_and(|given| given.contains_key(*name));
+            is_given && model.get(name).is_some()
         };
         // Of a surface that does not return its data the next document could say nothing.
-        let names = names.filter(|_| new.returns_data()).filter(is_left);
+        let names = names.filter(|_| new.returns_data()).filter(is_kept);
         let names: BTreeSet<String> = names.cloned().collect();
-        let is_news = names != before.unwrap_or_default();
+        let is_news = names != before;
         if !names.is_empty() {
             self.entered.insert(new.id().to_owned(), names);
         }
