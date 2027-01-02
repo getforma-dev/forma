@@ -766,7 +766,11 @@ impl Thread {
                 .entries
                 .iter()
                 .filter_map(|entry| match &entry.message {
-                    Message::Assistant(it) if it.content.is_some() => Some(it.id.as_str()),
+                    Message::Assistant(it)
+                        if it.content.as_deref().is_some_and(|text| !text.is_empty()) =>
+                    {
+                        Some(it.id.as_str())
+                    }
                     _ => None,
                 });
             self.unfinished = said.filter(is_half).map(str::to_owned).collect();
