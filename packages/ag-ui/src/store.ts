@@ -15,9 +15,10 @@ export interface RunFailure {
   /** The HTTP status, for `http`. */
   status?: number;
   /**
-   * The code the server gave, for `http` and `run-error`. Where it gave none, `REDIRECTED` for an answer that is no
-   * run, came from another address than the one that was asked and has a status below 404: the page of a sign-in
-   * that has ended, usually, or its 401 or 403. From 404 on it has no code: the agent's route has moved.
+   * The code the server gave, for `http` and `run-error`. Where it gave none, `REDIRECTED` for a request that was sent
+   * on to another address and got no run there: for `http` with a status below 404, as from the page of a sign-in that
+   * has ended, or its 401 or 403, and for `network` where no answer came that the page may read, as from a sign-in on
+   * another origin. From 404 on it has no code: the agent's route has moved.
    */
   code?: string;
   /**
@@ -217,7 +218,8 @@ export function createRunStore(): RunStore {
         },
         reduce(event) {
           const { type } = event;
-          if (!FAMILYLESS.includes(type) && !families.some(family => family.types !== 'all' && lists(family, type))) warn(`unreduced-event:${type}`);
+          // No type is a part of the word 'all', so a family that lists every event does not count.
+          if (!FAMILYLESS.includes(type) && !families.some(family => family.types.includes(type))) warn(`unreduced-event:${type}`);
           each((family, draft) => { if (lists(family, type)) family.reduce(event, draft); });
         },
         warn,

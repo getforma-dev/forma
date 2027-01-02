@@ -44,6 +44,6 @@ export function createRunSequence(families: readonly EventFamily[], store: RunSt
       throw new ProtocolViolation('event-after-close', `${type}: the run was closed by ${last}`);
     }
     for (const family of families) if (lists(family, type)) family.check?.(event, store.state(family));
-    if (type === 'RUN_STARTED' || type === 'RUN_FINISHED' || type === 'RUN_ERROR') last = type;
+    if (type.startsWith('RUN_')) last = type as typeof last;
   };
 }

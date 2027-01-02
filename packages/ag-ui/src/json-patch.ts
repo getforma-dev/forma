@@ -94,7 +94,7 @@ export function applyPatch(document: unknown, patch: readonly JsonPatchOperation
     return [holder, find(holder, last, use === 'add')];
   };
 
-  const insert = (pointer: string, value: unknown, replacing = false): void => {
+  const insert = (pointer: string, value: unknown, replacing?: boolean): void => {
     const [holder, key] = locate(pointer, replacing ? 'change' : 'add');
     const size = measure(value);
     // Less the level of the event or the request that carries the document.

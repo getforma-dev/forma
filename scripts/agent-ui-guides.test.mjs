@@ -656,18 +656,18 @@ test('the sentences that the guides on models, on questions and on security quot
       ['questions.md', { kind: 'asked' }],
       ['questions.md', { kind: 'failed', status: 409, code: 'INTERRUPT_ANSWERED' }],
       ['security.md', { kind: 'failed', status: 429, code: 'BUDGET_SPENT' }],
-      // A sign-in that has ended: its 401, its page after a redirect, and a redirect to another origin, which the browser refuses.
+      // A sign-in that has ended: its 401, its page after a redirect, and a redirect to another origin, which the browser does not follow.
       ['security.md', { kind: 'failed', status: 401 }],
       ['security.md', { kind: 'failed', status: 200, code: 'REDIRECTED' }],
-      ['security.md', { kind: 'failed' }],
+      ['security.md', { kind: 'failed', code: 'REDIRECTED' }],
     ];
     for (const [name, outcome] of told) {
       const sentence = reads(outcome);
       assert(sentence.length > 10 && flat(name).includes(`\`${sentence}\``), `${name} quotes what a person reads after ${JSON.stringify(outcome)}: ${sentence}`);
     }
-    // And after the last of them no button stands, as the row says: it would lead a person to their sign-in.
-    tellPerson(element)({ kind: 'failed' });
-    assert(element.written.length === 1 && flat('security.md').includes('So no button stands there either, and the person has to load the page themselves |'));
+    // And after the last of them no button stands, as the row says: what the person typed would be gone.
+    tellPerson(element)({ kind: 'failed', code: 'REDIRECTED' });
+    assert(element.written.length === 1 && flat('security.md').includes('No button stands beside the sentence: loading the page again may lead to your sign-in, but what was typed would be gone |'));
     // The line of Axum that the guide on security gives for a route that answers 401 is the one that its module runs.
     const [, line] = /Answer 401 on that route, as `Staff` does: `([^`]+)`/.exec(flat('security.md'));
     assert(read('crates/forma-a2ui/tests/guides/security.rs').includes(line) && line.includes('StatusCode::UNAUTHORIZED'), line);

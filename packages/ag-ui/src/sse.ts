@@ -1,7 +1,6 @@
 import { keepWithin, type Limits } from './limits.js';
 
-const LF = 10;
-const CR = 13;
+const enum Byte { LF = 10, CR = 13 }
 
 export interface SseDecoder {
   /** Whether an event has begun and not ended. When the stream stops here, what was cut off is unknown. */
@@ -50,8 +49,7 @@ export function createSseDecoder(limits: Pick<Limits, 'maxLineBytes' | 'maxEvent
     // A field without a colon has an empty value, and one space after the colon is not part of the value.
     const field = /^data(?:$|: ?)/.exec(line)?.[0];
     if (field !== undefined) {
-      const value = line.slice(field.length);
-      data = before === undefined ? value : `${before}\n${value}`;
+      data = (before === undefined ? '' : `${before}\n`) + line.slice(field.length);
       dataBytes += lineBytes - field.length + (before === undefined ? 0 : 1);
       keepWithin(limits, 'maxEventBytes', dataBytes);
     }
@@ -69,14 +67,14 @@ export function createSseDecoder(limits: Pick<Limits, 'maxLineBytes' | 'maxEvent
       for (let index = 0; index < chunk.length; index++) {
         const byte = chunk[index];
         // The LF of a CRLF, which may come in the next chunk, ends nothing: the CR did.
-        if (byte === LF && isAfterCr) start = index + 1;
-        else if (byte === LF || byte === CR) {
+        if (byte === Byte.LF && isAfterCr) start = index + 1;
+        else if (byte === Byte.LF || byte === Byte.CR) {
           append(chunk.subarray(start, index), false);
           start = index + 1;
           const event = endLine();
           if (event !== undefined) yield event;
         }
-        isAfterCr = byte === CR;
+        isAfterCr = byte === Byte.CR;
       }
       append(chunk.subarray(start), true);
     },
