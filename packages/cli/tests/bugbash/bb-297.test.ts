@@ -98,8 +98,8 @@ describe('BB-297: which imports', () => {
     expect((await check(root)).data).toMatchObject({ ok: true, total: 0 });
   });
 
-  it('control: a sheet in a data: URL, which is no file', async () => {
-    expect((await check(app("import 'data:text/css,.a{color:red}';\n", own('home.css')))).data).toMatchObject({ ok: true, total: 0 });
+  it('a sheet in a data: URL, which is no file, replaces the own one too', async () => {
+    expect((await check(app("import 'data:text/css,.a{color:red}';\n", own('home.css')))).found).toEqual([['CHECK-104', 'admin/src/home/app.tsx', 1, 8, 'a data: URL brings a style sheet, which replaces home.css of cssEntries']]);
   });
 
   it('a sheet with a mistake that stops the build has that finding alone, also where the mistake is in a sheet that it imports', async () => {
