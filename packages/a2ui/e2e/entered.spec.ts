@@ -46,8 +46,8 @@ const built = (): Promise<Map<string, string>> => files ??= build({
   conditions: ['production'], define: { 'process.env.NODE_ENV': '"production"' }, logLevel: 'silent',
 }).then(({ outputFiles }) => new Map(outputFiles.map(({ path, text }) => [path.slice(path.lastIndexOf('/') + 1), text])));
 
-/** An answer: what it paints, if anything, with which fields if not those of the page, and how it ends. */
-interface Answer { paints?: Body; fields?: readonly Body[]; code?: string; status?: number }
+/** An answer: what it paints, if anything, with which fields if not those of the page, and how it ends: `breaks` comes in place of the end. */
+interface Answer { paints?: Body; fields?: readonly Body[]; code?: string; status?: number; breaks?: string }
 interface Agent {
   /** What each request was for, and the data of the surface that came with it. */
   asked: { what: string; data: unknown }[];
@@ -65,16 +65,16 @@ async function visit(page: Page, fields: readonly Body[] = FIELDS): Promise<Agen
     const { threadId, runId, forwardedProps: { forma, a2uiAction } } = route.request().postDataJSON() as { threadId: string; runId: string; forwardedProps: { forma: { replay?: unknown; paint?: unknown; a2ui?: { a2uiRendererDataModel?: { surfaces?: Body } } }; a2uiAction?: unknown } };
     const what = forma.replay ? 'thread' : forma.paint ? 'screen' : a2uiAction ? 'press' : 'words';
     asked.push({ what, data: forma.a2ui?.a2uiRendererDataModel?.surfaces?.trip });
-    waiting.push({ what, async answer({ paints, fields: others = fields, code, status } = {}) {
+    waiting.push({ what, async answer({ paints, fields: others = fields, code, status, breaks } = {}) {
       if (status !== undefined) return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ error: 'No.', code }) });
       const surface = { version: '1.0', createSurface: { surfaceId: 'trip', catalogId: 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json', sendDataModel: true, dataModel: paints, components: drawn(others) } };
       const isAgain = what === 'thread' || what === 'screen';
       const events = [
         { type: 'RUN_STARTED', threadId, runId },
         ...(paints ? [{ type: 'ACTIVITY_SNAPSHOT', messageId: 'a2ui-surface-trip', activityType: 'a2ui-surface', replace: true, content: { a2ui_operations: [surface] }, ...(isAgain && { metadata: { forma: { restated: { version: 1 } } } }) }] : []),
-        code === undefined ? { type: 'RUN_FINISHED', threadId, runId } : { type: 'RUN_ERROR', message: 'The agent failed.', code },
-      ];
-      return route.fulfill({ contentType: 'text/event-stream', body: events.map(event => `data: ${JSON.stringify(event)}\n\n`).join('') });
+        ...(breaks === undefined ? [code === undefined ? { type: 'RUN_FINISHED', threadId, runId } : { type: 'RUN_ERROR', message: 'The agent failed.', code }] : []),
+      ].map(event => JSON.stringify(event));
+      return route.fulfill({ contentType: 'text/event-stream', body: [...events, ...(breaks === undefined ? [] : [breaks])].map(event => `data: ${event}\n\n`).join('') });
     } });
   });
   await page.route(`${HERE}/app/**`, route => {
@@ -152,6 +152,7 @@ for (const how of ['wrong', 'right'] as const) {
     for (const [title, paints, answer, kind] of [
       ['other values', { ...THEIRS, terms: how === 'wrong' }, {}, 'done'], ['nothing in any field', EMPTY, {}, 'done'],
       ['no screen, and a refusal', undefined, { status: 409, code: 'THREAD_BUSY' }, 'busy'], ['other values, and then it fails', THEIRS, { code: 'AGENT_FAILED' }, 'failed'],
+      ['nothing in any field, and then what is not JSON', EMPTY, { breaks: '{oops' }, 'failed'], ['other values, and then an event of a wrong shape', THEIRS, { breaks: '{"type":"TEXT_MESSAGE_START"}' }, 'failed'],
     ] as const) await test.step(title, async () => {
       const agent = await opened(page);
       await press(page);
@@ -305,6 +306,31 @@ test('a slider under a finger is not judged before the finger lifts, whatever th
   await page.mouse.move(x + width + 40, y + height + 60, { steps: 3 });
   await page.mouse.up();
   await expect(first(page, 'bags')).not.toHaveAttribute('data-held');
+});
+
+test('a slider of which the page never heard that the hand let go is judged after a key, and once the person has left it', async ({ page }) => {
+  const agent = await opened(page, { ...EMPTY, bags: 8 });
+  // As where the press opens a menu of the system, which takes the release.
+  const lose = (): Promise<void> => first(page, 'bags').dispatchEvent('pointerdown', { button: 2 });
+  await press(page);
+  let reply = await agent.next('press');
+  await first(page, 'bags').focus();
+  await lose();
+  await expect(first(page, 'bags')).toHaveAttribute('data-held');
+  await page.keyboard.press('Home');
+  await settle(page, reply, { paints: THEIRS });
+  await expect(first(page, 'bags')).toBeFocused();
+  expect((await shown(page)).bags).toEqual(['0', 'Three bags at least.']);
+
+  await press(page);
+  reply = await agent.next('press');
+  await first(page, 'bags').focus();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Home');
+  await lose();
+  await page.getByLabel('Say it in words').click();
+  await settle(page, reply, { paints: THEIRS });
+  expect((await shown(page)).bags).toEqual(['0', 'Three bags at least.']);
 });
 
 test('a field that the answer makes another kind of field has what the agent gave it, and what fits is still the person’s', async ({ page, problems }) => {

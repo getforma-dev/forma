@@ -23,7 +23,7 @@ This page has every budget once, and the main limits on what may come in. `node 
 | What `@getforma/a2ui/approvals` adds to that | 4,950 B | 4,948 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `@getforma/a2ui/adopt` adds to that | 2,100 B | 1,922 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `@getforma/a2ui/conversation` adds to that, without `showTalk` | 5,150 B | 5,132 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
-| What `@getforma/a2ui-data` adds to that | 3,500 B | 3,306 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
+| What `@getforma/a2ui-data` adds to that | 3,500 B | 3,307 B | `node scripts/agent-ui-size.mjs`, in `npm run check` |
 | What `showTalk` adds to a page with `conversation` and `tellPerson` | under 450 B | 428 B | `packages/a2ui/tests/conversation/size.test.ts` > "a page that does not name showTalk has nothing of it, and one that does stays under its line" |
 | A page of `@getforma/ag-ui` alone that names `text()`, `steps()` and `activities()` | 9,900 B | 9,898 B | `packages/ag-ui/tests/size.test.ts` > "text(), steps() and activities() together stay under the line of the byte plan" |
 | What the tools and a registry add to a page with `text()`, `activities()`, `snapshots()` and `interrupts()`, before the first call of a tool | 1,300 B | 1,226 B | `packages/ag-ui/tests/size.test.ts` > "what a page with tools and a registry carries from the start stays under its line" |

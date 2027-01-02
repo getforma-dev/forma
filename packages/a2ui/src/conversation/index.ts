@@ -295,9 +295,10 @@ export function conversation(options: ConversationOptions): Conversation {
     if (kind === 'done' || kind === 'cut') for (const [id, enter] of carried) if (entered.get(id) === enter) entered.delete(id);
     // The agent answers what was asked before, and may empty a field with it. While a person types in a field, the
     // renderer keeps what they typed since. This is for every other: what they entered goes into the data again, in
-    // their order, as if they did it now. A request that no server took changed nothing on the page.
+    // their order, as if they did it now. Only a refusal, which has a status, painted nothing: an answer that could not be
+    // read to its end may have painted before that.
     // A copy, because each is heard here again.
-    if (status !== 'rejected') for (const enter of [...entered.values()]) enter();
+    if (!http) for (const enter of [...entered.values()]) enter();
     const why = refused ?? code;
     return { kind, ...(why !== undefined && { code: why }), ...(http && { status: http }), result };
   };

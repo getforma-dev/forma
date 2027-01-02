@@ -585,8 +585,8 @@ number out of a range that has not the person's, what the agent gave stands.
 
 To come back, each field that the person used since the last request hears `input` and `change` once more after an
 answer, as if they did it again. So whatever listens to these in the place runs again too: a listener that saves has to
-be one that may save the same twice. After a request that no server took, as when the page waits and asks again, a field
-hears nothing.
+be one that may save the same twice. After a request that the server refused with an HTTP status, as when the page waits
+and asks again, a field hears nothing.
 
 ## When the conversation is disturbed
 

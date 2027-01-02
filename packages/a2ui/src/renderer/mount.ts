@@ -82,8 +82,9 @@ function mount(surface: SurfaceModel<ComponentImplementation>, host: Element, { 
       isTheirs ||= type !== 'focusout';
       used = (target as Element).closest(`[${ID}]`);
       later();
-      // For as long as a hand is on a slider. Not `:active`, which a finger that moves does not give.
-      if (type.startsWith('pointer') && (target as Element).matches('[type=range]')) (target as Element).toggleAttribute('data-held', type === 'pointerdown');
+      // For as long as a hand is on a slider. Not `:active`, which a finger that moves does not give. The page may never
+      // hear that it lets go, as where the press opens a menu. Then a key, or that they leave the slider, says so.
+      if (type !== 'input' && (target as Element).matches('[type=range]')) (target as Element).toggleAttribute('data-held', type === 'pointerdown');
     }, true);
     const press = (): void => {
       isPressing = true;
