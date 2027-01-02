@@ -72,13 +72,14 @@ describe('BB-302: CHECK-104 is about what the second step of the build writes', 
     expect((await said(root)).map(([code]) => code)).toEqual(sheet ? ['CHECK-104'] : []);
   });
 
-  it('what the build refuses is asked of its first step alone', async () => {
+  it('what the build refuses is asked of both its steps', async () => {
     const r = await check(app(`${branch('!==', "import('./gone')")}import '../extra.css';\n`));
     expect(r.found.map(([code, file, line]) => [code, file, line])).toEqual([['CHECK-001', HOME, 1], ['CHECK-104', HOME, 2]]);
-    // What only the second refuses is no finding, and costs the answer nothing else.
+    // What only the second refuses is a finding too, and costs the answer nothing else.
     const second = await check(app(`${branch('===', "import('./gone')")}import './part';\n`, { files: { 'src/home/part.tsx': READ_ONCE } }));
     expect(second.read).toEqual(['src/home/part.tsx']);
-    expect(second.data).toMatchObject({ total: 1, layers: { lint: 'ran' } });
+    expect(second.found.map(([code, file, line]) => [code, file, line])).toEqual([['CHECK-001', HOME, 1]]);
+    expect(second.data).toMatchObject({ total: 2, layers: { lint: 'ran' } });
     expect(second.data.info.join('\n')).not.toContain('not checked');
   });
 
