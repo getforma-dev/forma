@@ -3,15 +3,15 @@
 // which there ends in Node's "Cannot find module .../admin/admin/...". BB-241 had
 // the line right only while the CLI was missing. In an app the launch line is now
 // always written for the folder where forma ran; only the install line before it
-// depends on whether the CLI is there. The code's fixed line is for a folder in
-// no app.
+// depends on whether the CLI is there. A folder in no app has no such file: it
+// gets the way to an app (BB-331).
 
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, renameSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CODES } from '../../src/core/codes.js';
-import { STACK_APP_LINE } from '../../src/core/project.js';
+import { stackAppLine } from '../../src/core/project.js';
 import { makeStack, makeTsOnly, tempDir } from '../fixtures.js';
 import { forma } from '../scaffold-app.js';
 import { installCli } from './r3-fixtures.js';
@@ -67,8 +67,7 @@ describe("BB-259: CLI-015's launch line in an app that has the CLI", () => {
     expect(await refused(linked('my shop; echo', 'admin'))).toEqual([CODES['CLI-015'].next]);
   });
 
-  it("guard: a folder in no app gets the code's own line; a TypeScript-only app, which has no admin/, the way to a Stack app (BB-296)", async () => {
-    expect(await refused(tempDir())).toEqual([CODES['CLI-015'].next]);
-    expect(await refused(makeTsOnly(tempDir()))).toEqual([STACK_APP_LINE]);
+  it('guard: a folder in no app (BB-331) and a TypeScript-only app, which has no admin/ (BB-296), get the way to a Stack app', async () => {
+    for (const cwd of [tempDir(), makeTsOnly(tempDir())]) expect(await refused(cwd)).toEqual([stackAppLine()]);
   });
 });

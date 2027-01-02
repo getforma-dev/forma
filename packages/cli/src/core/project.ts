@@ -14,7 +14,7 @@ import { ADMIN_LINKED, ADMIN_LINKED_NEXT, adminLinked, isAdmin, linksNote, modul
 import { parseJson } from './json.js';
 import { lacksMember, lockIncomplete } from './npm-lock.js';
 import { isInsideRel, projectText, quoteArg } from './render.js';
-import { isYarn1, lockAccepts, packageManager, plugAndPlayStep } from './versions.js';
+import { installedAbove, isYarn1, lockAccepts, npxCli, packageManager, plugAndPlayStep } from './versions.js';
 
 export type ProjectMode = 'stack' | 'ts-only';
 
@@ -29,14 +29,14 @@ export interface Project {
 /** Cap on a path a refusal echoes (a cwd, a target): quoted through quoteArg (BB-043). */
 const PATH_ECHO_CAP = 200;
 
-/** The line that starts a new app; step 3.3 switches it to `forma new`. */
-export const CREATE_APP_LINE = 'npx -y @getforma/create-app@3.2.0 <name> --template minimal';
+/** The line that starts a new app: forma new, since npm install breaks an app that create-app 3.2.0 made (BB-319). */
+export const createAppLine = (): string => npxCli('new <name> --template minimal');
 
 /**
  * The next line for a command that needs a Forma Stack app and found a
  * TS-only package (BB-057): `npm ci`, CLI-003's default, cannot clear that.
  */
-export const STACK_APP_LINE = `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${CREATE_APP_LINE}`;
+export const stackAppLine = (): string => `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${createAppLine()}`;
 
 function isFile(p: string): boolean {
   try {
@@ -298,7 +298,7 @@ export function stackAround(project: Project): string | null {
   return project.mode === 'stack' ? null : (ancestors(project.root).slice(1).find(isFormaStack) ?? null);
 }
 
-/** What `command`, which needs a Forma Stack app, says in this TypeScript-only one; its next line is STACK_APP_LINE (BB-057). */
+/** What `command`, which needs a Forma Stack app, says in this TypeScript-only one; its next line is stackAppLine (BB-057). */
 export function needsStackApp(command: string, project: Project): string {
   const why = stackAround(project) === null ? 'no Cargo.toml beside admin/package.json above this folder' : 'this folder is in a TypeScript-only app inside one';
   return `${command} needs a Forma Stack app: ${why}`;
@@ -382,13 +382,13 @@ export function serverNear(project: Project): { line: string; sure: boolean } | 
 
 /** Finds the app that contains `cwd`, or refuses with CLI-003. */
 export function findProject(cwd: string): Project {
-  if (cwd === MISSING_CWD) throw missingCwd([CREATE_APP_LINE]);
+  if (cwd === MISSING_CWD) throw missingCwd([createAppLine()]);
   let start: string;
   try {
     start = realpathSync.native(cwd);
   } catch (err) {
     if (isPermissionError(err)) throw unreadableCwd();
-    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [CREATE_APP_LINE]);
+    throw new CliRefusal('CLI-003', `No Forma app found: ${quoteArg(cwd, PATH_ECHO_CAP)} does not exist`, [createAppLine()]);
   }
   const chain = ancestors(start);
   const stack = (dir: string): Project => ({ root: dir, mode: 'stack', npmDir: path.join(dir, 'admin') });
@@ -411,12 +411,12 @@ export function findProject(cwd: string): Project {
     if (read.ok || read.why !== 'not-json') continue;
     const file = path.relative(start, path.join(dir, 'package.json')).split(path.sep).join('/');
     const place = / \(line \d+ column \d+\)$/.exec(read.error ?? '')?.[0] ?? '';
-    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, CREATE_APP_LINE]);
+    throw new CliRefusal('CLI-003', `No Forma app found here: ${file} is not valid JSON${place}`, [`Fix ${file}, then run the command again`, createAppLine()]);
   }
   throw new CliRefusal(
     'CLI-003',
     'No Forma app found here: no Cargo.toml beside admin/package.json, and no package.json that depends on @getforma/core',
-    [CREATE_APP_LINE],
+    [createAppLine()],
   );
 }
 
@@ -453,6 +453,11 @@ export function npmLine(project: Project, cwd: string, args: string): string {
 export function fromNpmDir(project: Project, cwd: string, command: string): string {
   const folder = command === ADMIN_LINKED_NEXT ? null : npmFolderFrom(project, cwd);
   return folder === null ? command : `cd ${folder} && ${command}`;
+}
+
+/** Where a message says to run a line that fromNpmDir gave: nothing where the line itself goes to the npm folder. */
+export function whereRun(project: Project, cwd: string): string {
+  return npmFolderFrom(project, cwd) === null ? ` in ${npmFolderName(project)}` : '';
 }
 
 /** Where forma runs, for the lines it prints: the app, and the folder the command ran in (forma mcp: the app root). */
@@ -566,16 +571,18 @@ export function installLines(project: Project, cwd: string, add?: string): strin
  * npm lockfile of another platform, which npm 11 completes with its versions
  * kept, or a link (BB-289, BB-292). `says` puts it before how the line is run,
  * which it leaves out where there is no line. `gone`: a package is missing or broken, not only of another version.
+ * `instead`: a command that installs more than that, in place of the app's own install (FORMA-684).
  */
 export function reinstallLine(
   npmDir: string,
   at?: RunsIn,
   env: NodeJS.ProcessEnv = process.env,
   gone = true,
+  instead?: string,
 ): { line: string; next: string; run: string; why: string; cause: string; says: (how: string) => string } {
   const restore = restoreCommand(npmDir, env, gone);
-  const foreign = packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
-  const line = ownInstall(npmDir, foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`);
+  const foreign = instead === undefined && packageManager(npmDir) === 'npm' ? foreignLock(npmDir) : null;
+  const line = ownInstall(npmDir, instead ?? (foreign === null ? restore.line : `npx -y npm@11 install${includeDev(npmDir, env)}`));
   const next = at === undefined ? line : fromNpmDir(at.project, at.cwd, line);
   const cause = `${foreign === null ? '' : `${foreign} was made on another platform and has no @esbuild package for this machine; `}${linkNote(npmDir, '', '; ')}`;
   return {
@@ -603,6 +610,16 @@ export function npxLine(project: Project, cwd: string, args: string): string {
   const folder = npmFolderFrom(project, cwd);
   if (folder?.endsWith('admin') && adminLinked(project.npmDir)) return `node ${folder}/node_modules/@getforma/cli/bin/forma.js ${args}`;
   return fromNpmDir(project, cwd, `npx --offline --no-install @getforma/cli ${args}`);
+}
+
+/**
+ * The line that runs forma again, for an answer that gives one (BB-314): the
+ * app's own CLI, or where the app has none yet, this one as npx brings it. That
+ * needs no install, and finds the app from `cwd` by itself.
+ */
+export function againLine(project: Project, cwd: string, args: string, version?: string): string {
+  const own = isFile(path.join(project.npmDir, 'node_modules', '@getforma', 'cli', 'bin', 'forma.js')) || installedAbove(project.npmDir, 'cli');
+  return own ? npxLine(project, cwd, args) : npxCli(args, version);
 }
 
 /** The app's npm folder from `cwd`, for npmLine and npxLine; null when npm finds it by itself. */

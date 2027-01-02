@@ -30,7 +30,7 @@ function keptAdmits(): Admits {
 }
 
 /** The key of the locked package that `from` gets for `name`: the nearest node_modules, from its own upwards. */
-function lookUp(packages: Fields, from: string, name: string): string | null {
+export function lookUp(packages: Fields, from: string, name: string): string | null {
   for (let at = from; ; at = at.slice(0, Math.max(0, at.lastIndexOf('/')))) {
     const key = `${at === '' ? '' : `${at}/`}node_modules/${name}`;
     if (Object.hasOwn(packages, key)) return key;

@@ -68,6 +68,9 @@ async function check(app: string): Promise<{ exit: number; data: CheckData }> {
 }
 
 const where = (data: CheckData) => data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}`);
+/** FORMA-680: the two starters with a router have 3.2.0, as create-app 3.2.0 makes them. */
+const ROUTER_NOTE = { 'native-router': 'CHECK-105 admin/package.json:11', dashboard: 'CHECK-105 admin/package.json:12' };
+const ROUTER_LINE = expect.stringMatching(/^@getforma\/router 3\.2\.0 has faults that visitors see\. .* npm --prefix admin i @getforma\/router@3\.2\.1$/);
 
 beforeAll(() => {
   mkdirSync(work, { recursive: true });
@@ -96,18 +99,19 @@ describe('check-templates: clean 3.2.0 templates', () => {
     expect(r.data.versions).toMatchObject({ core: '3.2.0', build: '3.2.0', compiler: '3.2.0', forma_server: '3.2.0' });
   });
 
-  it('native-router reports 0 with its three navigation owners checked', async () => {
+  it('native-router reports only the note on its router, with its three navigation owners checked', async () => {
     const r = await check(apps['native-router']);
     expect(r.exit).toBe(0);
-    expect(r.data).toMatchObject({ ok: true, total: 0, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
+    expect(where(r.data)).toEqual([ROUTER_NOTE['native-router']]);
+    expect(r.data).toMatchObject({ ok: true, total: 1, layers: { compiler: 'ran', lint: 'ran', types: 'ran' } });
   });
 
-  it('dashboard reports the compiler layer n/a in one info line and exits 0', async () => {
+  it('dashboard reports the compiler layer n/a in one info line, and only the note on its router, and exits 0', async () => {
     const r = await check(apps.dashboard);
     expect(r.exit).toBe(0);
     expect(r.data.layers).toEqual({ compiler: 'n/a', lint: 'ran', types: 'ran' });
     expect(r.data.info).toEqual(['compiler layer n/a: @getforma/compiler is not installed, so no page is server-rendered']);
-    expect(r.data.total).toBe(0);
+    expect(where(r.data)).toEqual([ROUTER_NOTE.dashboard]);
     expect(checkCommand.text(r.data).split('\n')[0]).toBe(UNTRUSTED_BANNER);
   });
 });
@@ -218,7 +222,7 @@ describe('check-templates: navigation owners (native-router)', () => {
     seed(apps['native-router'], 'src/shell/app.tsx', seeded);
     const r = await check(apps['native-router']);
     expect(r.exit).toBe(2);
-    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['BUILD-610 admin/src/shell/app.tsx:16:46']);
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['BUILD-610 admin/src/shell/app.tsx:16:46', `${ROUTER_NOTE['native-router']}:5`]);
     expect(r.data.diagnostics[0].message).toMatch(/navigation owner/);
   });
 });
@@ -243,7 +247,7 @@ describe('check-templates: lints (step 1.4)', () => {
     seed(apps.dashboard, 'src/pages/DeploymentsPage.tsx', page.replace(anchor, `${anchor}  const echo = <p class="echo">{search()}</p>;\n  void echo;\n`));
     const r = await check(apps.dashboard);
     expect(r.data.layers).toEqual({ compiler: 'n/a', lint: 'ran', types: 'ran' });
-    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['CHECK-101 admin/src/pages/DeploymentsPage.tsx:47:33']);
+    expect(r.data.diagnostics.map((d) => `${d.code} ${d.file}:${d.line}:${d.column}`)).toEqual(['CHECK-101 admin/src/pages/DeploymentsPage.tsx:47:33', `${ROUTER_NOTE.dashboard}:5`]);
     expect(r.data.diagnostics[0]).toMatchObject({ page: 'dashboard' });
   });
 
@@ -310,7 +314,7 @@ describe('check-templates: a page that esbuild could not read whole (BB-138)', (
     seed(app, 'src/home/app.tsx', `import { Hello } from '${from}';\n${home.replace('<Counter count={props.count} />', '<Counter count={props.count} /><Hello count={props.count} />')}`);
     const { data } = await checkCommand.run({ noTypes: true }, { cwd: app, cliVersion: ownVersion() });
     restore.forEach((text, file) => (text === null ? rmSync(file, { force: true }) : writeFileSync(file, text)));
-    return where(data);
+    return where(data).filter((found) => found !== ROUTER_NOTE['native-router']);
   };
 
   it("a wrong import path or a module that does not parse: no BUILD-610 of the compiler's", async () => {
@@ -464,7 +468,7 @@ describe('info-templates: pages, modes, Rust structs and navigation groups (step
         ['about', '/about', 'ssr', 'ssr', 'admin/src/about/app.tsx', 'AboutProps []', true, null],
       ]);
       expect(r.data.navigation_groups).toEqual([{ id: 'main', owners: ['shell', 'home', 'about'], outlets: [{ owner: 'shell', outlet: 'main', route: '/_layout' }] }]);
-      expect(r.data.info).toEqual([]);
+      expect(r.data.info).toEqual([ROUTER_LINE]);
       expect(r.text).toContain('a layout owner (not an HTTP route)');
     });
   });
@@ -473,7 +477,7 @@ describe('info-templates: pages, modes, Rust structs and navigation groups (step
     withBuild(apps.dashboard, 'build', () => {
       const r = info(apps.dashboard);
       expect(rows(r.data)).toEqual([['dashboard', '/', 'browser', 'browser', 'admin/src/app.tsx', null, true, null]]);
-      expect(r.data).toMatchObject({ navigation_groups: [], info: [], next: [] });
+      expect(r.data).toMatchObject({ navigation_groups: [], info: [ROUTER_LINE], next: [] });
     });
   });
 

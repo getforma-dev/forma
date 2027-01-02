@@ -23,7 +23,7 @@ describe('BB-298: a font of a style sheet', () => {
       expect(fix).toContain('pictures as data: URLs');
       expect(fix).not.toMatch(/fonts[^.,]*data:/);
       // The sheet itself is no import (BB-297).
-      expect(fix).toContain("outfile: 'uplot.css' } in cssEntries of build.ts");
+      expect(fix).toContain("outfile: 'widget.css' } in cssEntries of build.ts");
     }
   });
 });

@@ -328,6 +328,29 @@ export const PLANTS = Object.freeze({
   // source, so forma agents' version gate has a non-semver version to show.
   'installed-core-version-shell-source': (fx) =>
     fx.editJson('admin/node_modules/@getforma/core/package.json', (pkg) => ({ ...pkg, version: '3.1.0 $(touch e2e-pwned) `id`' })),
+  // FORMA-680: the repaired router, as far as check looks: the version that is installed.
+  'router-3.2.1': (fx) => fx.editJson('admin/node_modules/@getforma/router/package.json', (pkg) => ({ ...pkg, version: '3.2.1' })),
+  // FORMA-684: as npm install leaves an app that has the lockfile of create-app 3.2.0: a package
+  // that the compiler needs is gone, from node_modules and from the lockfile. Not @babel/parser,
+  // which the packed CLI shares with the app here.
+  'npm-install-took-babel': (fx) => {
+    fx.remove('admin/node_modules/@babel/traverse/package.json');
+    fx.editJson('admin/package-lock.json', ({ packages: { 'node_modules/@babel/traverse': _, ...packages }, ...lock }) => ({ ...lock, packages }));
+  },
+  // BB-312: yarn 4 has installed with Plug'n'Play beside the starter's package-lock.json, and nothing stands in node_modules but this CLI.
+  'yarn-plug-and-play': (fx) => {
+    fx.write('admin/.pnp.cjs', '');
+    fx.write('admin/yarn.lock', '__metadata:\n  version: 10\n');
+    fx.remove('admin/node_modules/.package-lock.json');
+    fx.remove('admin/node_modules/@getforma/core/package.json');
+  },
+  // BB-318: the block and the skill copy as an older CLI wrote them.
+  'agents-files-of-an-older-cli': (fx) => {
+    fx.replace('AGENTS.md', / cli=\S+ -->/, ' cli=3.2.7 -->');
+    fx.replace('.claude/skills/forma-stack/SKILL.md', /@getforma\/cli@\d+\.\d+\.\d+/g, '@getforma/cli@3.2.7');
+  },
+  // BB-315: the folder where forma new runs is a Git repository.
+  'git-repository': (fx) => fx.write('.git/HEAD', 'ref: refs/heads/main\n'),
   // BB-048: @getforma/core is not installed (its package.json is gone), so the
   // version gate refuses with CLI-003 and names the folder in `dir`.
   'core-not-installed': (fx) => fx.remove('admin/node_modules/@getforma/core/package.json'),
@@ -418,8 +441,10 @@ const ADD_DIFF = [
 ];
 /** Everything forma agents may write, removed before and after each agents row. */
 const AGENTS_FILES = ['AGENTS.md', 'CLAUDE.md', '.mcp.json', 'admin/.mcp.json', '.claude', '.cursor', '.agents', '.github/skills'];
-/** The 3.2.7 block's first line (templates/agents-block.md). */
-const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.7 -->';
+/** The 3.2.8 block's first line (templates/agents-block.md). */
+const BLOCK_BEGIN = '<!-- BEGIN:forma-agent-rules 3.2.0 cli=3.2.8 -->';
+/** The line that starts a new app, with this CLI (BB-319). */
+const NEW_APP = `npx -y @getforma/cli@${/cli=(\S+)/.exec(BLOCK_BEGIN)[1]} new <name> --template minimal`;
 /** Plan §8 loop (a)'s done line, last in forma new's next[] (D57). */
 const VERIFY_FULL_NEXT = 'npx --offline --no-install @getforma/cli verify full';
 /** The MCP door is on (D56): what forma agents and forma new write for claude, and its launch line there (D39). */
@@ -439,6 +464,20 @@ const CLEAN_CHECK = {
   dashboard: { compiler: 'n/a' }, // no @getforma/compiler: a browser-rendered app
   'ts-only': { compiler: 'n/a' }, // its one entry is ssr: false
 };
+
+/**
+ * The note on router 3.2.0 (FORMA-680) in the apps that create-app 3.2.0 makes
+ * with it, as the findings of a row; forma new's own apps have router 3.2.1.
+ */
+const ROUTER_NOTE = { 'native-router': ['admin/package.json:11:5 CHECK-105'], dashboard: ['admin/package.json:12:5 CHECK-105'] };
+const notes = (app) => ROUTER_NOTE[app] ?? [];
+/** How the text of a check counts them. */
+const counted = (app) => (notes(app).length ? '1 finding' : 'no findings');
+/** The line of forma verify and forma info on it; one string of `info` holds it. */
+const routerLine = (app) => (notes(app).length ? ['@getforma/router 3.2.0 has faults that visitors see'] : []);
+
+/** What mends an app that npm install has broken (FORMA-684), for the folder that the rows run in. */
+const COMPILER_REPAIR = 'npm i -D -E @getforma/compiler@3.2.1';
 
 /** What a clean `verify full` states on each app (plan §5; §4 for TS-only). */
 const CLEAN_VERIFY = {
@@ -466,15 +505,15 @@ for (const app of PRIMARY_APPS) {
     {
       id: `${app}/info/clean/text`,
       app, door: 'cli-text', launch: 'node', command: 'info', args: [],
-      expect: { exit: 0, text: [mode === 'stack' ? 'Forma Stack app at' : 'Forma TypeScript-only app at', 'core 3.2.0', 'match: yes'] },
+      expect: { exit: 0, text: [mode === 'stack' ? 'Forma Stack app at' : 'Forma TypeScript-only app at', 'core 3.2.0', 'match: yes', ...routerLine(app).map((line) => `info: ${line}`)] },
     },
     {
       id: `${app}/check/clean/json`,
       app, door: 'cli-json', launch: 'node', command: 'check', args: [],
       expect: {
         exit: 0,
-        findings: [],
-        json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, level: 'fast', 'layers.compiler': CLEAN_CHECK[app].compiler } },
+        findings: notes(app),
+        json: { ...CHECK_JSON, equal: { ok: true, done: false, total: notes(app).length, level: 'fast', 'layers.compiler': CLEAN_CHECK[app].compiler } },
         forbid: [NO_ABS_PATH],
       },
       timing: 'check',
@@ -482,7 +521,7 @@ for (const app of PRIMARY_APPS) {
     {
       id: `${app}/check/clean/text`,
       app, door: 'cli-text', launch: 'npx', command: 'check', args: [],
-      expect: { exit: 0, findings: [], text: [BANNER, 'no findings', 'done: no', 'next: forma verify full'] },
+      expect: { exit: 0, findings: notes(app), text: [BANNER, counted(app), 'done: no', 'next: forma verify full', ...(notes(app).length ? ['fix: Run `npm i @getforma/router@3.2.1`, then build and deploy the app again'] : [])] },
       timing: 'check',
     },
     {
@@ -491,8 +530,8 @@ for (const app of PRIMARY_APPS) {
       app, door: 'cli-json', launch: 'npx', command: 'check', args: ['--log', '-'], stdin: BENIGN_LOG,
       expect: {
         exit: 0,
-        findings: [],
-        json: { ...CHECK_JSON, equal: { ok: true, total: 0, 'layers.log': 'ran', 'layers.compiler': CLEAN_CHECK[app].compiler } },
+        findings: notes(app),
+        json: { ...CHECK_JSON, equal: { ok: true, total: notes(app).length, 'layers.log': 'ran', 'layers.compiler': CLEAN_CHECK[app].compiler } },
         forbid: [NO_ABS_PATH],
       },
       timing: 'check',
@@ -514,7 +553,7 @@ for (const app of PRIMARY_APPS) {
       expect: {
         exit: 0,
         findings: [],
-        json: { ...VERIFY_JSON, equal: { done: true, ok: true, level: 'full', stale: false, total: 0, 'steps.build': 'ok', ...CLEAN_VERIFY[app] } },
+        json: { ...VERIFY_JSON, equal: { done: true, ok: true, level: 'full', stale: false, total: 0, 'steps.build': 'ok', ...CLEAN_VERIFY[app] }, contains: { info: routerLine(app) } },
         forbid: [NO_ABS_PATH],
       },
       timeoutMs: VERIFY_TIMEOUT_MS,
@@ -588,7 +627,40 @@ main.push(
   {
     id: 'native-router/check/dup-outlet',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'nr-dup-outlet',
-    expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610'], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
+    expect: { exit: 2, codes: ['BUILD-610'], findings: ['admin/src/shell/app.tsx:16:46 BUILD-610', ...notes('native-router')], text: ['admin/src/shell/app.tsx:16:46 BUILD-610', 'navigation owner'] },
+  },
+  // FORMA-684: the one command that mends such an app, in check and in verify.
+  {
+    id: 'minimal/check/npm-install-broke-it',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'check', args: [], plant: 'npm-install-took-babel',
+    // The code is asserted on the refusal's JSON (a check row's `codes` must name findings).
+    expect: { exit: 3, json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': COMPILER_REPAIR }, contains: { message: ['@babel/traverse, which @getforma/compiler needs, is gone'] } }, forbid: [NO_ABS_PATH] },
+  },
+  {
+    id: 'minimal/verify/build/npm-install-broke-it',
+    app: 'minimal', door: 'cli-json', launch: 'npx', command: 'verify', args: ['build'], plant: 'npm-install-took-babel',
+    expect: {
+      exit: 3,
+      codes: ['CLI-003'],
+      json: { ...VERIFY_JSON, equal: { done: false, ok: false, total: 1, 'steps.build': 'failed', 'next.0': COMPILER_REPAIR }, contains: { 'diagnostics.0.message': ['@babel/traverse, which @getforma/compiler needs, is gone'] } },
+      forbid: [NO_ABS_PATH],
+    },
+  },
+  {
+    // BB-312: npm ci would rewrite yarn's lockfile.
+    id: 'minimal/check/yarn-plug-and-play',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'check', args: [], plant: 'yarn-plug-and-play',
+    expect: {
+      exit: 3,
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.length': 1, 'next.0': 'Set nodeLinker: node-modules in admin/.yarnrc.yml, then run yarn install in admin/' } },
+      forbid: ['npm ci', 'npm install'],
+    },
+  },
+  {
+    // FORMA-680: with the repaired router there is nothing to say; the clean rows above have the note.
+    id: 'dashboard/check/router-3.2.1',
+    app: 'dashboard', door: 'cli-text', launch: 'node', command: 'check', args: [], plant: 'router-3.2.1',
+    expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: ['CHECK-105', '@getforma/router'] },
   },
   // check --log (step 2.4, D59): the BIND-101 log from verify's corpus, with
   // both locations, from a file and from stdin; a path outside the root.
@@ -858,7 +930,7 @@ main.push(
     expect: {
       exit: 3,
       codes: ['CLI-003'],
-      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': 'cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: npx -y @getforma/create-app@3.2.0 <name> --template minimal' } },
+      json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.0': `cd to a Forma Stack app root (Cargo.toml beside admin/package.json), or create one: ${NEW_APP}` } },
       forbid: ['npm ci'],
     },
   },
@@ -876,6 +948,15 @@ main.push(
       exit: 2,
       json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'files.0.path': 'AGENTS.md', 'files.0.state': 'stale', 'files.0.written': false, 'next.0': 'cd admin && npx --offline --no-install @getforma/cli agents' } },
       files: { contains: { 'AGENTS.md': ['## 3. Loop (edited by hand)'] } },
+    },
+  },
+  {
+    // BB-318: after an update of the CLI the lines work in the order that they stand.
+    id: 'minimal/agents/check/after-an-update',
+    app: 'minimal', door: 'cli-json', launch: 'node', command: 'agents', args: ['--client', 'claude', '--skill', '--check'], setup: [['agents', '--client', 'claude', '--skill']], plant: 'agents-files-of-an-older-cli', cleanup: AGENTS_FILES,
+    expect: {
+      exit: 2,
+      json: { ...AGENTS_JSON, equal: { ok: false, check: true, 'next.length': 2, 'next.0': 'cd admin && npx --offline --no-install @getforma/cli agents --client claude' }, contains: { 'next.1': ['delete .claude/skills/forma-stack/ and re-run with --skill'] } },
     },
   },
   // BB-032, D67: an AGENTS.md over the read cap is never read. --check mirrors
@@ -979,7 +1060,7 @@ main.push(
         exit: 0,
         json: {
           ...ADD_JSON,
-          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': 0, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full' },
+          equal: { ok: true, written: true, 'check.schema': 'forma-check/1', 'check.ok': true, 'check.total': notes(app).length, 'check.layers.compiler': 'ran', 'check.layers.types': 'ran', 'next.0': 'forma verify full' },
         },
         files: { contains: { 'admin/src/settings/app.tsx': ['await activateIslands({ Toggle });'], 'admin/build.ts': ["    settings: 'src/settings/app.tsx',"], 'src/main.rs': ['pub struct SettingsProps {'] } },
         forbid: [NO_ABS_PATH],
@@ -990,11 +1071,11 @@ main.push(
       app, door: 'cli-text', launch: 'node', command: 'add', args: ['island', 'Clock', '--page', 'about', '--write'], plant: 'forma-add-writes',
       expect: {
         exit: 0,
-        findings: [],
+        findings: notes(app),
         text: [
           'forma add island: added Clock to the page about',
           'edited admin/src/about/app.tsx',
-          'check: no findings (layers run: compiler, lint, types)',
+          `check: ${counted(app)} (layers run: compiler, lint, types)`,
           'done: no',
           'next: forma verify full',
         ],
@@ -1142,11 +1223,13 @@ main.push(
           dir: 'e2e-app',
           template: 'minimal',
           client: 'claude',
-          'files.length': 4,
+          'files.length': 6,
           'files.0': 'e2e-app/AGENTS.md',
           'files.1': 'e2e-app/CLAUDE.md',
           'files.2': 'e2e-app/.mcp.json',
           'files.3': 'e2e-app/admin/.mcp.json',
+          'files.4': 'e2e-app/admin/package.json',
+          'files.5': 'e2e-app/admin/package-lock.json',
           'next.0': 'cd e2e-app',
           'next.length': 5,
           'next.2': 'MCP tools arrive in the next session started in e2e-app/ (approve forma-stack when asked)',
@@ -1155,10 +1238,40 @@ main.push(
       },
       files: {
         present: ['e2e-app/AGENTS.md', 'e2e-app/CLAUDE.md', 'e2e-app/admin/package.json', 'e2e-app/src/main.rs'],
-        contains: { 'e2e-app/AGENTS.md': [BLOCK_BEGIN], 'e2e-app/CLAUDE.md': ['@AGENTS.md'], ...Object.fromEntries(Object.entries(MCP_JSON).map(([f, has]) => [`e2e-app/${f}`, has])) },
+        contains: { 'e2e-app/AGENTS.md': [BLOCK_BEGIN], 'e2e-app/CLAUDE.md': ['@AGENTS.md'], 'e2e-app/admin/package.json': ['"@getforma/compiler": "^3.2.1"'], 'e2e-app/admin/package-lock.json': ['/compiler-3.2.1.tgz"'], ...Object.fromEntries(Object.entries(MCP_JSON).map(([f, has]) => [`e2e-app/${f}`, has])) },
       },
       forbid: [NO_ABS_PATH],
     },
+  },
+  // FORMA-680: an app with the router gets the repaired one, in the two files that npm ci compares.
+  // FORMA-684: that of native-router is npm's own lockfile, as minimal's above.
+  ...[
+    ['native-router', "forma new replaced the starter's admin/package.json and admin/package-lock.json", ['"@getforma/compiler": "^3.2.1"']],
+    ['dashboard', 'admin/package.json and admin/package-lock.json have @getforma/router 3.2.1', []],
+  ].map(([template, step, compiler]) => ({
+    id: `cli-host/new/${template}`,
+    app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['e2e-router', '--template', template], cleanup: ['e2e-router'],
+    expect: {
+      exit: 0,
+      json: {
+        ...NEW_JSON,
+        equal: { ok: true, template, client: null, 'files.length': 2, 'files.0': 'e2e-router/admin/package.json', 'files.1': 'e2e-router/admin/package-lock.json', 'steps.length': 2, 'next.length': 3 },
+        contains: { 'steps.0': [step] },
+      },
+      files: {
+        contains: {
+          'e2e-router/admin/package.json': ['"@getforma/core": "^3.2.0"', '"@getforma/router": "^3.2.1"', ...compiler],
+          'e2e-router/admin/package-lock.json': ['"@getforma/router": "^3.2.1"', ...compiler, 'https://registry.npmjs.org/@getforma/router/-/router-3.2.1.tgz'],
+        },
+      },
+      forbid: [NO_ABS_PATH],
+    },
+  })),
+  {
+    // BB-315: what a commit in the outer repository leaves out, and how the app becomes a part of it.
+    id: 'cli-host/new/in-a-repository',
+    app: 'cli-host', door: 'cli-json', launch: 'node', command: 'new', args: ['e2e-app', '--template', 'minimal'], plant: 'git-repository', cleanup: ['e2e-app'],
+    expect: { exit: 0, json: { ...NEW_JSON, equal: { ok: true, 'steps.length': 3 }, contains: { 'steps.1': ['delete e2e-app/.git before you add the app there'] } }, files: { present: ['e2e-app/.git/HEAD'] } },
   },
   {
     id: 'cli-host/new/CLI-018',
@@ -1188,8 +1301,8 @@ main.push(
     app: 'native-router', door: 'mcp', launch: 'node', command: 'check', args: [], arguments: {},
     expect: {
       exit: 0,
-      findings: [],
-      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 0, 'next.0': 'forma verify full' }, firstKeys: DONE_NEXT },
+      findings: notes('native-router'),
+      json: { ...CHECK_JSON, equal: { ok: true, done: false, total: 1, 'next.0': 'forma verify full' }, contains: { 'diagnostics.0.fix': ['npm --prefix admin i @getforma/router@3.2.1'] }, firstKeys: DONE_NEXT },
       forbid: [NO_ABS_PATH],
     },
   },
@@ -1456,6 +1569,12 @@ const adversarial = [
     expect: { exit: 3, codes: ['CLI-003'], json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003' } } },
   },
   {
+    // BB-319: forma new, not create-app.
+    id: 'outside/check/no-app',
+    app: 'no-app', door: 'cli-json', launch: 'node-abs', command: 'check', args: [],
+    expect: { exit: 3, json: { ...REFUSAL_JSON, equal: { ok: false, code: 'CLI-003', 'next.length': 1, 'next.0': NEW_APP } }, forbid: ['create-app'] },
+  },
+  {
     id: 'outside/explain/no-app',
     app: 'no-app', door: 'cli-text', launch: 'node-abs', command: 'explain', args: ['BUILD-601'],
     expect: { exit: 0, codes: ['BUILD-601'], text: ['BUILD-601 (BUILD)'] },
@@ -1594,7 +1713,7 @@ const adversarial = [
     // check reads no main.rs: a broken server never fails the frontend check.
     id: 'hand-edited/check/main-rs',
     app: 'native-router', door: 'cli-text', launch: 'npx', command: 'check', args: [], plant: 'hand-edited-main-rs',
-    expect: { exit: 0, findings: [], text: [BANNER, 'no findings'], forbid: [INJECTION] },
+    expect: { exit: 0, findings: notes('native-router'), text: [BANNER, counted('native-router')], forbid: [INJECTION] },
   },
   {
     // A build.ts that does not parse reports the syntax error at its location.
@@ -1855,7 +1974,7 @@ const adversarial = [
   {
     id: 'mismatch/info/core-3.1',
     app: 'core-3.1', door: 'cli-json', launch: 'npx', command: 'info', args: [],
-    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.7'] },
+    expect: { exit: 3, codes: ['CLI-001'], json: { ...INFO_JSON, equal: { match: false, code: 'CLI-001', 'versions.core': '3.1.0' } }, text: ['UPGRADING-3.2.md', 'npm i -D -E @getforma/cli@3.2.8'] },
   },
   {
     id: 'mismatch/check/core-3.1',

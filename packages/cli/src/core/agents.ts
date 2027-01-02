@@ -34,7 +34,7 @@ import { escapeInvisible, projectText, quoteArg, stripUnsafe } from './render.js
 import { readSafeBytes, SAFE_READ_CAP, TOO_LARGE, writeAllSafe } from './safe-write.js';
 import { addCli, assertVersionsMatch, hoistedNext, installedAbove, lockedVersions, majorMinor, nextLinesFor, olderVersion, ownPackageDir, packageManager, projectMinor, readVersions, STRICT_SEMVER, versionInText } from './versions.js';
 import { parseJson } from './json.js';
-import { declaresPackage, installerLine, installHow, installLines, linkNote, notReadInfo, npxLine, readContained, readJsonFile, reinstallLine, type Project } from './project.js';
+import { againLine, declaresPackage, installerLine, installHow, installLines, linkNote, notReadInfo, readContained, readJsonFile, reinstallLine, whereRun, type Project } from './project.js';
 import { npmAdmits, rangeAdmitsMinor } from './semver-range.js';
 
 export const CLIENTS = ['claude', 'codex', 'claude-desktop', 'cursor', 'vscode'] as const;
@@ -86,7 +86,7 @@ export interface ClientEntry {
 }
 
 export interface AgentsOutcome {
-  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.7`. */
+  /** The stamp of the block this CLI writes: `3.2.0 cli=3.2.8`. */
   block: string;
   files: AgentsFile[];
   steps: string[];
@@ -132,7 +132,7 @@ function shownStamp(stamp: string): string {
   return projectText(stripUnsafe(stamp), 60);
 }
 
-/** `3.2.0 cli=3.2.7` from a BEGIN line. */
+/** `3.2.0 cli=3.2.8` from a BEGIN line. */
 function stampOf(beginLine: string): string {
   return beginLine.trim().slice(BEGIN_PREFIX.length).replace(/\s*-->$/, '');
 }
@@ -599,8 +599,8 @@ function aliasedRange(spec: string): string {
  * echoes the declared range the way every other echo does (quoteArg): as it
  * is written, with each invisible character and space look-alike named.
  */
-function refuseDeclared(root: string, cliMinor: string | null): void {
-  const spec = declaredRange(root);
+function refuseDeclared(project: Project, cliMinor: string | null, cwd: string = project.npmDir): void {
+  const spec = declaredRange(project.root);
   if (spec === null || cliMinor === null) return;
   const verdict = rangeAdmitsMinor(spec, cliMinor);
   if (verdict === null || verdict.admits) return;
@@ -609,7 +609,7 @@ function refuseDeclared(root: string, cliMinor: string | null): void {
       ? `admin/package.json pins @getforma/core ${verdict.only}.x`
       : // The range as declared (BB-043's class): quoteArg keeps its spaces and names what cannot be seen.
         `admin/package.json declares @getforma/core ${quoteArg(spec)}, which cannot resolve to ${cliMinor}.x`;
-  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; ${installHow(path.join(root, 'admin'), 'run the next line in admin/')}`, nextLinesFor(verdict.nearest, path.join(root, 'admin')));
+  throw new CliRefusal('CLI-001', `${where}; this CLI writes the Forma ${cliMinor}.x rules; ${installHow(project.npmDir, `run the next line${whereRun(project, cwd)}`)}`, nextLinesFor(verdict.nearest, project.npmDir, { project, cwd }));
 }
 
 /** The cli= version of the one block in AGENTS.md, or null when there is no such block or stamp. */
@@ -684,7 +684,7 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   const project = { root, mode: 'stack' as const, npmDir };
   // The installed version decides (BB-018); the declared range only before npm ci (BB-056).
   const installed = installedCore(root);
-  if (installed === null) refuseDeclared(root, cliMinor);
+  if (installed === null) refuseDeclared(project, cliMinor, opts.cwd);
   else {
     // The comparison of info and check, crates included, and its next lines (BB-246).
     const report = readVersions(project, opts.cliVersion, opts.cwd, true);
@@ -770,8 +770,9 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   }));
   if (opts.check) {
     if (files.some((f) => f.state !== 'current')) {
-      const flags = [client ? `--client ${client}` : '', opts.skill ? '--skill' : ''].filter(Boolean).join(' ');
-      next.push(npxLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`));
+      // With --skill it would refuse for a stale copy, and write no file (BB-318).
+      const flags = [client ? `--client ${client}` : '', opts.skill && staleCopies.length === 0 ? '--skill' : ''].filter(Boolean).join(' ');
+      next.push(againLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`, opts.cliVersion));
     }
     // After the line above: forma agents changes no skill copy, so it is for the other files only.
     files.push(...staleCopies);

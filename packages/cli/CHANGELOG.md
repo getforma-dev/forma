@@ -25,6 +25,121 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   names its own source, so check passes on a clean clone with no build. On an
   owner of a navigation group it is `BUILD-827`, as the build refuses it.
 
+## [3.2.8]
+
+[Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.8) ·
+[Source](https://github.com/getforma-dev/forma/tree/cli-v3.2.8/packages/cli)
+
+- `npm install` works in a new app. In `minimal` and `native-router` apps it took
+  away packages that the build needs, also after `npm ci`, and the build stopped:
+  "Cannot find package '@babel/parser'". The cause is the lockfile that create-app
+  3.2.0 brings. `forma new` now puts one that npm wrote itself in its place, with
+  `@getforma/compiler` 3.2.1. The build tools in it are one step newer than those
+  that the starter gave to the build: esbuild 0.28.2, @babel/parser 7.29.9 and
+  @babel/traverse 7.29.10.
+- An app that `npm install` has broken already needs one command, in `admin/`:
+  `npm i -D -E @getforma/compiler@3.2.1`. `forma check` and `forma verify` give it
+  now. The check named `npm install`, which brings a Babel that compiler 3.2.0
+  misreads, and verify only repeated the build's error.
+- `forma new` makes `native-router` and `dashboard` apps with `@getforma/router`
+  3.2.1. The starters ask for 3.2.0, and with that release a page that Rust
+  renders can go blank when its reader comes back to the tab, Back after a reload
+  can show the wrong page, and a link to an address outside the router's routes
+  works once in a tab. The newer release is in `admin/package.json` and
+  `admin/package-lock.json`, left for your next commit as the agent files are.
+- `CHECK-105`, a note of `forma check`: an app that has router 3.2.0, or a release
+  candidate of it, is told what its visitors see, and gets the one command that
+  updates the router and leaves every other package as it is. `forma verify` and
+  `forma info` say it in one line. The exit status and "done" do not depend on it.
+- The package is about 29 KB smaller: its program files have no spaces to spare.
+- `CHECK-104` finds the style sheets that come by a pattern, such as
+  ``import(`./themes/${name}.css`)``, or in a file that a pattern loads. The build
+  puts them into `<page>.css` like any other, and they took the place of the app's
+  own without a word from `forma check` and `forma verify`.
+  `./home.css` in `cssEntries` is the page's `home.css` too, and so is `Home.css`
+  on macOS and Windows: where it is replaced, that is an error, and was a note.
+- An import with a query, such as `./page.css?inline` in Vite, is an import of
+  `page.css`. `CHECK-104` took the app's own sheet, imported that way, for another
+  one that replaces it.
+- Where `build.ts` computes `cssEntries`, `forma check` does not know which style
+  sheets it makes. For one that a page imports, `CHECK-104` is now a note that
+  says so: it takes the place of `<page>.css` if `cssEntries` makes one by that
+  name. `forma verify` has the same in an info line. Both said nothing, also
+  where the app's own style sheet was gone. Where only an `input` is computed, the
+  names say whether one is replaced. Where the entries are computed,
+  `CHECK-103` says that `forma verify build` does not check the style sheets of
+  those pages either.
+- A page that imports the app's own style sheet, as in Vite, where `cssEntries`
+  makes that sheet already: the finding is at the import now, and says to take it
+  out. For the dashboard's Tailwind sheet it was "Could not resolve tailwindcss" at
+  the sheet's first line, which is right there. Any other sheet that begins with
+  Tailwind gets advice on `cssEntries` of its own.
+- The note of `CHECK-104` stays until a route of that page lists the style sheet.
+  It ended as soon as `cssEntries` had it, and the page was still without it.
+- `CHECK-104` says nothing of a widget's style sheet that the app's own Tailwind
+  sheet takes by an `@import`, or by way of other sheets: its rules are on the
+  page. It said that no route links it.
+- Where a package's own script imports its style sheet, and the page is in a
+  navigation group, `CHECK-104` says to put the widget on a page outside the
+  group. An entry in `cssEntries`, which it named, does not help there.
+- For a page in a navigation group, the advice on style sheets says that every route
+  of the group needs the same `css` list. With the name in the lists of that page
+  alone, the build stopped (`BUILD-827`).
+- A name in the `js` or `css` list of a route that no entry of `build.ts` makes is
+  `CHECK-001` at that name, in the build's own words. The build stops there, and
+  the check said "no findings".
+- A name in `build.ts` is read where it stands. Where a function that calls
+  `build()` has a parameter with the name of a list at the top of the file, or a
+  loop or a block has such a name, forma took the list at the top, and checked
+  other pages and style sheets than the build makes. It says now that it cannot
+  read that one without running `build.ts`.
+- The advice on style sheets says what an `@apply` needs in an entry with
+  `tailwind: true`: an `@reference` to the app's own Tailwind sheet.
+- For an imported `.scss`, `.sass`, `.less` or `.styl` file, `CHECK-001` says to
+  compile it to `.css` first. It named `cssEntries`, which copies a file as it is,
+  so that none of its rules worked.
+- In an app without a Rust server, the advice on a picture that a page imports
+  speaks of the app's own server. It named `src/main.rs`.
+- `forma check` finds what the build refuses in code for production alone, such as
+  `if (process.env.NODE_ENV === 'production') import('./gone')`: it is
+  `CHECK-001` like any other import that leads nowhere. The build stopped there in
+  its second step, and the check said "no findings".
+- A style sheet that only the `mount()` of a server-rendered page loads is no
+  `CHECK-104` any more. The compiler takes that call out, so the build writes no
+  such style sheet and replaces none.
+- `CHECK-104` finds a style sheet that an installed package brings in code for
+  production alone. Where it may take the place of the app's own, and on a page in
+  a navigation group, it is always found; else where the package loads it there,
+  or in the next file, and the packages of the app's pages have up to 1,000 script
+  files.
+- `'use server'` inside an installed package is `BUILD-808` at the app's import of
+  the package, up to the same number of files. The build stops at it, and the
+  check said "no findings".
+- The words `use server` are read as the build reads them. A server function in a
+  file with decorators is `BUILD-808`. A file that holds the words, in a comment
+  too, and syntax that the build's reader does not know, such as `accessor`, is
+  `CHECK-001`, with what to take out: the build stops there.
+- An app that yarn installed with Plug'n'Play, the default of yarn 4, gets the step
+  that switches yarn to `node_modules` beside a starter's `package-lock.json` too.
+  forma said that nothing was installed and gave `npm ci`, which rewrites
+  `yarn.lock` so that yarn no longer runs in the app. In an app that has gone back to
+  npm or pnpm, an `info` line says to delete the `.pnp.cjs` that yarn left: the
+  build fails while it is there.
+- Where there is no app, and where a command needs a Forma Stack app, the CLI gives
+  its own line to start one:
+  `npx -y @getforma/cli@3.2.8 new <name> --template minimal`. It named create-app
+  3.2.0, and `npm install` breaks the apps that come from there. `forma mcp` gives
+  it too: its line ran a file that is not there. In an open session whose app was
+  deleted or renamed, `explain` and `docs` say so, and no longer "internal error".
+- Smaller repairs of what the CLI says. The command for a Babel that compiler 3.2.0
+  misreads, and those for a version mismatch, go to `admin/` by themselves. In an app
+  without a CLI of its own, `forma verify` and `forma agents --check` give the
+  `npx -y` line, which runs there. `forma new` says when the app stands inside
+  another Git repository, and why it cannot run through `yarn dlx`. The advice on
+  style sheets names no package: with uPlot, its example, a server-rendered page does
+  not build. After an update of the CLI, the lines of `forma agents --skill --check`
+  work in the order that they stand.
+
 ## [3.2.7]
 
 [Package](https://www.npmjs.com/package/@getforma/cli/v/3.2.7) ·
