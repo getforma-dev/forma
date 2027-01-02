@@ -10,11 +10,12 @@
  * one warning for all: before 3.3 the build left every address there alone, and a server may answer it.
  *
  * What a sheet names is published, and most sheets come with a package that nobody reads. So only pictures and fonts are
- * taken, and the sheet of a package gets files of installed packages alone, whatever path or link leads out of them.
+ * taken, and the sheet of a package gets files of installed packages alone, whatever path or link leads out of them. The
+ * same holds for the sheets that it imports (`strayReason`).
  *
  * Verified by: packages/build/tests/sheet-files.test.ts
  */
-import type { Plugin } from 'esbuild';
+import type { ImportKind, OnResolveResult, Plugin } from 'esbuild';
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
@@ -44,6 +45,31 @@ export interface Unanswered {
 /** A path as messages show it: from the folder of the build, with slashes. */
 export const shownPath = (path: string): string => (relative(process.cwd(), path) || path).split(sep).join('/');
 
+/** Whether `file` is in `folder`. Both are real paths, as `realpathSync.native` gives them: with the letters that the disk has. */
+export const isInside = (file: string, folder: string): boolean => file.startsWith(folder.endsWith(sep) ? folder : folder + sep);
+
+/** The folder that has the `node_modules` with `sheet`, or nothing for a sheet of the application. */
+const homeOf = (sheet: string): string | undefined => /^(.*?[\\/])node_modules[\\/]/.exec(realpathSync.native(sheet))?.[1];
+
+/**
+ * Why `sheet` cannot bring `file`, its `address`: the sheet of a package brings files of installed packages and no other.
+ * Those are in the `node_modules` of a folder above it, or in a package that is linked there, where the address begins with
+ * its name. A package that the application links from its own folders is the application's own, and brings what it likes.
+ */
+export function strayReason(file: string, sheet: string, address: string): string | undefined {
+  const real = realpathSync.native(file), [named] = /^(?:@[\w.~-]+\/)?[\w~-][\w.~-]*(?=\/)/.exec(address) ?? [];
+  let above = homeOf(sheet);
+  for (let folder; above !== undefined && above !== folder; above = dirname(folder)) {
+    folder = above;
+    const installed = join(folder, 'node_modules'), linked = named && join(installed, named);
+    if (isInside(real, installed) || (linked && existsSync(linked) && isInside(real, realpathSync.native(linked)))) return undefined;
+  }
+  return above && `${shownPath(real)} is no file of an installed package, and the sheet of a package can name no other`;
+}
+
+/** Marks the question of a plugin for the bundler's own answer. */
+export const ITS_OWN = Symbol();
+
 export class SheetFiles {
   /** The files by their names in the output. */
   readonly files = new Map<string, Uint8Array>();
@@ -61,8 +87,8 @@ export class SheetFiles {
       const real = realpathSync(file);
       if (!statSync(real).isFile()) return unanswered(`${shownPath(file)} is not a file`);
       if (!SHEET_FILE.test(file.toLowerCase())) return unanswered(`${shownPath(file)} is neither a picture nor a font (${KINDS.join(', ')})`);
-      const [installed] = /^.*?[\\/]node_modules[\\/]/.exec(realpathSync(sheet)) ?? [];
-      if (installed !== undefined && !real.startsWith(installed)) return unanswered(`${shownPath(real)} is no file of an installed package, and the sheet of a package can name no other`);
+      const stray = strayReason(real, sheet, address);
+      if (stray !== undefined) return unanswered(stray);
       // A page preloads the copy. Under a second name the browser would load the same font twice. `native` spells the name
       // as the folder does, where a file system ignores case and the address has another.
       if (this.copies(real)) return SERVED + encodeURIComponent(basename(realpathSync.native(real))) + rest;
@@ -115,8 +141,20 @@ export class SheetFiles {
     return {
       name: 'forma-sheet-files',
       setup: builder => {
-        builder.onResolve({ filter: /^/, namespace: 'file' }, ({ kind, path, importer }) => {
-          if (kind === 'import-rule') return path.startsWith('/') ? { path, external: true } : undefined;
+        /** What a package's sheet imports, or has a class from (`composes`), when it is not the package's to bring. */
+        const refusal = async (path: string, sheet: string, kind: ImportKind): Promise<OnResolveResult | undefined> => {
+          const found = await builder.resolve(path, { kind, importer: sheet, namespace: 'file', resolveDir: dirname(sheet), pluginData: ITS_OWN });
+          // What is not found has the bundler's own message.
+          const reason = found.errors.length > 0 || found.external || found.namespace !== 'file' ? undefined : strayReason(found.path, sheet, path);
+          if (reason === undefined) return undefined;
+          if (!unanswered) return { errors: [{ text: `${path}: ${reason}` }] };
+          unanswered.push({ sheet, address: path, reason });
+          return { path, external: true };
+        };
+        builder.onResolve({ filter: /^/, namespace: 'file' }, ({ kind, path, importer, pluginData }) => {
+          if (pluginData === ITS_OWN) return undefined;
+          if (kind === 'import-rule' && path.startsWith('/')) return { path, external: true };
+          if (kind === 'import-rule' || kind === 'composes-from') return homeOf(importer) === undefined ? undefined : refusal(path, importer, kind);
           if (kind !== 'url-token') return undefined;
           if (!isRelative(path)) return { path, external: true };
           const found = this.addressOf(path, importer), watchFiles = [fileOf(path, importer).file];

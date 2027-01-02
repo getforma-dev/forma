@@ -639,7 +639,7 @@ It holds for a sheet that a page imports, and for `cssEntries` with one input, w
 | `?v=4.7.0`, `#iefix` and `?#iefix&v=4.7.0` | Are no part of the file's name, and stay behind the new one |
 | An address without a file, in a sheet that a page imports | The build stops before anything is written. One message has them all, each with its sheet, its line and the path that was looked at |
 | The same in `cssEntries`, and an `@import` there without a file | Stays as it is written, and the build goes on: your server may answer it. One warning has them all, also with what a browser will ask for. `url(../images/pin.png)` is `/images/pin.png` there. Written so, with the slash, the build says nothing of it |
-| What a sheet can bring | Pictures and fonts: `png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `apng`, `svg`, `ico`, `cur`, `bmp`, `woff2`, `woff`, `ttf`, `otf`, `eot`. Any other file is none, as if it were not there, because what a sheet names is public. A sheet in `node_modules` can name files in `node_modules` and no others, also not through a link. Your own sheets can name a file anywhere |
+| What a sheet can bring | Pictures and fonts: `png`, `jpg`, `jpeg`, `gif`, `webp`, `avif`, `apng`, `svg`, `ico`, `cur`, `bmp`, `woff2`, `woff`, `ttf`, `otf`, `eot`. Any other file is none, as if it were not there, because what a sheet names is public. A sheet in `node_modules` can name files of installed packages and no others, also not through a link, and the same holds for the sheets that it imports. Your own sheets can name a file anywhere, and so can those of a package that you link from your own folders |
 | Two sheets, one file | One output. So have two paths to one file, and two files of one name and content |
 | In the manifest | Each is in `assets` with its digest, `immutable`. So it has the long cache, the service worker keeps it once the page has asked for it and checks it with its digest, and [retention](#retention-a-tab-opened-before-a-deploy) keeps it for open tabs. It is part of the deployment identity |
 | Size | The files are in no figure of a route, because a browser loads only what the page shows, and no page preloads them. The report has one line with their number and bytes. What the service worker keeps of them costs every page with a script: a row in `sw.js`, about 60 B gzip for each file. So it keeps at most 64 of an application, the fonts first and then the pictures in the order in which the sheets name them. That is about 4,000 B at the most, and a sheet with 500 flags costs no more. What is over comes from the network and the browser's own cache, which keeps it as long |
@@ -647,7 +647,8 @@ It holds for a sheet that a page imports, and for `cssEntries` with one input, w
 | Watch mode | A change of such a file is a new file and a new sheet, which the manifest then names. An address that leads nowhere, in a sheet that a page imports, is an error at its place, and the last good sheet stays. Watch mode makes the sheets of `cssEntries` once, at its start, and so their files too |
 | `fontDir` | A font that it copies is not written twice: the sheet names the copy, which the pages preload. So `url(./inter.woff2)` and `url(/_assets/inter.woff2)` work as before |
 | `cssEntries` whose sheets name no file | Joined as they are, every byte as before, also where they have addresses without a file. Where a file answers an address or an `@import` in one of them, the inputs are bundled as a page's sheet is, in their order and whatever their endings are. An `@import` of another host is then at the top, where a browser follows it |
-| `@import` in `cssEntries` | Brings a sheet beside the one that says it, or of an installed package: a `.css` file, or one with the ending of an input |
+| `@import` in `cssEntries` | Brings a sheet beside the one that says it, or of an installed package: a `.css` file, or one with the ending of an input. In a sheet of a package it brings sheets of installed packages alone |
+| `@import` with `tailwind: true` | Tailwind's own tool follows it, by its own rules. A sheet that it reads can also load a script (`@plugin`), so import a package's sheet there only if you would run that package's script |
 | `tailwind: true` | Tailwind leaves a relative address as the sheet says it and does not say whose it was. So where there is one, the build runs it again with `--map`, and once more to minify. A Tailwind that has no `--map` leaves such addresses as they are, with a warning |
 | `@import url(./x.css)` with `tailwind: true` | Brings nothing: write `@import "./x.css"`. Before `@import "tailwindcss"`, Tailwind leaves it in the sheet, a browser asks for `/_assets/x.css`, and the build warns. Behind it, Tailwind drops it with a warning of its own |
 | A picture in a script, `import logo from './logo.png'` | Is another thing, and fails as it did: `No loader is configured` |
@@ -760,13 +761,15 @@ await build({
 
 | | With the name of a package in `catalogs` |
 |---|---|
-| The package | Has `./views.json` among its exports: `{ "id", "server", "views", "document" }`, with the catalog's id, its `server.json`, a file for each compiled view and the file of its document, each beside `views.json` |
+| The package | Has `./views.json` among its exports: `{ "id", "server", "views", "document" }`, with the catalog's id, its `server.json`, a file for each compiled view and the file of its document. Each is in the folder of `views.json` or below it, with links followed. A view has the name of its component, such as `Table`, and is a compiled module. The document is JSON whose `catalogId` is the `id` |
 | In the output | The document, at the path its id names: `a2ui/catalogs/data/v1/catalog.json` for `https://getforma.dev/a2ui/catalogs/data/v1/catalog.json`. A server reads it there, as it reads your own |
 | With `ssr: true` | `catalogs` in the manifest has the package's catalog after your own and before the Basic Catalog. Its views are copied as they were released, each a file of `assets` |
 | Written | Nothing in the package, and no `generated/` folder |
 | A catalog of your own with the same id | Goes before the package's, in the manifest and in the output |
 | A catalog of another id with the same path, yours or another package's | Fails the build: both documents would be one file. The path of an id leaves out its host |
 | Without the package, or without `./views.json` in it | `BUILD-809`, before anything is written |
+| An entry of `views.json` that is not as above | `BUILD-809`, before anything is written: the message has the package, the entry and the reason |
+| What you trust with it | Its compiled views are the markup that your server writes, so they are trusted as a script of the package is |
 
 A name is a package when it is no file and reads `@scope/name`. Any other name that is no file is refused as before.
 

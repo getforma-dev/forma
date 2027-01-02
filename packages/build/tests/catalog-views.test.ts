@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as compiler from '@getforma/compiler';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { BASIC_CATALOG, catalogProblems, compileViews, runCatalogs } from '../src/catalogs';
@@ -48,6 +48,9 @@ beforeAll(() => {
 }, 60_000);
 afterEach(() => remove(temporary.splice(0)));
 
+/** Bytes that no compiler gives, behind those that every compiled module begins with. */
+const RELEASED = Buffer.from('\x89FMI\r\n\x1a\nas it was released', 'latin1');
+
 const ID = 'https://example.com/catalogs/notes/v1/catalog.json';
 const NOTE = `import { h } from '@getforma/core';
 import type { NoteProps } from './generated/types';
@@ -73,7 +76,7 @@ export function Pile(props: PileProps) {
 
 function application() {
   const root = folder(), dist = join(root, 'dist');
-  const write = (file: string, text: string): void => { mkdirSync(join(root, file, '..'), { recursive: true }); writeFileSync(join(root, file), text); };
+  const write = (file: string, text: string | Buffer): void => { mkdirSync(join(root, file, '..'), { recursive: true }); writeFileSync(join(root, file), text); };
   const read = (file: string): string => readFileSync(join(root, file), 'utf8');
   const edit = (file: string, from: string, to: string): void => { expect(read(file)).toContain(from); write(file, read(file).replace(from, () => to)); };
   write('package.json', '{"type":"module"}');
@@ -100,8 +103,8 @@ const snapshot = (root: string): Record<string, string> => Object.fromEntries(re
 describe('the compiled views of a catalog', () => {
   it('are a module each, in the manifest under the id of their catalog with its notes for the server, and those of the Basic Catalog beside them', async () => {
     const { root, dist, write, read, config } = application();
-    // Bytes that no compiler gives, so that it shows when the package's own are compiled again.
-    write('node_modules/@getforma/a2ui/dist/views/Divider.ir', 'as it was released');
+    // So that it shows when the package's own are compiled again.
+    write('node_modules/@getforma/a2ui/dist/views/Divider.ir', RELEASED);
     const { manifest } = await build(config);
     expect(JSON.parse(read('dist/manifest.json'))).toEqual(manifest);
     expect(Object.keys(manifest.catalogs!)).toEqual([ID, BASIC]);
@@ -121,7 +124,7 @@ describe('the compiled views of a catalog', () => {
       const bytes = readFileSync(join(dist, file));
       expect(file).toBe(`${name}.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir`);
       expect(manifest.assets[file]).toEqual({ immutable: true, integrity: digest(bytes) });
-      if (name === 'Divider') expect(bytes.toString()).toBe('as it was released');
+      if (name === 'Divider') expect(bytes).toEqual(RELEASED);
       else expect(compiler.dumpFmir(bytes)).toMatch(/^FMIR v3 /);
     }
     // A view is no page: no route names it, and nothing in the output is left of compiling it.
@@ -138,7 +141,7 @@ describe('the compiled views of a catalog', () => {
     const install = (): void => {
       write('node_modules/@acme/charts/package.json', JSON.stringify({ name: '@acme/charts', version: '1.0.0', type: 'module', exports: { './views.json': './dist/views.json' } }));
       write('node_modules/@acme/charts/dist/views.json', JSON.stringify({ id, server: notes, views: { Bars: 'views/Bars.ir' }, document: 'catalog.json' }));
-      write('node_modules/@acme/charts/dist/views/Bars.ir', 'as it was released');
+      write('node_modules/@acme/charts/dist/views/Bars.ir', RELEASED);
       write('node_modules/@acme/charts/dist/catalog.json', document);
     };
     const named = { ...config, catalogs: [...config.catalogs!, '@acme/charts'] };
@@ -153,7 +156,7 @@ describe('the compiled views of a catalog', () => {
     const { views, server } = manifest.catalogs![id]!;
     expect(server).toEqual(notes);
     const bytes = readFileSync(join(dist, views.Bars!));
-    expect(bytes.toString()).toBe('as it was released');
+    expect(bytes).toEqual(RELEASED);
     expect(views).toEqual({ Bars: `Bars.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir` });
     expect(manifest.assets[views.Bars!]).toEqual({ immutable: true, integrity: digest(bytes) });
     expect(read('dist/catalogs/charts/v1/catalog.json')).toBe(document);
@@ -170,6 +173,67 @@ describe('the compiled views of a catalog', () => {
     expect(Object.keys(both.manifest.catalogs!)).toEqual([id, BASIC]);
     expect(Object.keys(both.manifest.catalogs![id]!.views)).toEqual(['Note', 'Pile']);
     expect(JSON.parse(read('dist/catalogs/charts/v1/catalog.json'))).toMatchObject({ title: 'Notes' });
+  });
+
+  it('a package gives files of its own folder and of their kind, and the build says which entry is none', async () => {
+    const { root, dist, write, read, config } = application();
+    const at = 'node_modules/@acme/charts', id = 'https://packages.example/catalogs/charts/v1/catalog.json';
+    const own = { id, server: {}, views: { Bars: 'views/Bars.ir' } as Record<string, unknown>, document: 'catalog.json' as unknown };
+    const brings = (views: unknown): void => write(`${at}/dist/views.json`, JSON.stringify(views));
+    write(`${at}/package.json`, JSON.stringify({ name: '@acme/charts', version: '1.0.0', type: 'module', exports: { './views.json': './dist/views.json' } }));
+    write(`${at}/dist/views/Bars.ir`, RELEASED);
+    write(`${at}/dist/catalog.json`, JSON.stringify({ catalogId: id, components: {} }));
+    // What the application has beside its packages: a secret, a module and a document that would be right if they were the package's.
+    write('.env', 'SECRET=stand-in');
+    write('private/Bars.ir', RELEASED);
+    write('private/catalog.json', JSON.stringify({ catalogId: id, components: {} }));
+    write(`${at}/Bars.ir`, RELEASED);
+    write(`${at}/dist/other.json`, JSON.stringify({ catalogId: `${id}x`, components: {} }));
+    write(`${at}/dist/notes.txt`, 'no module');
+    symlinkSync(join(root, 'private'), join(root, `${at}/dist/linked`), 'junction');
+    const run = () => build({ ...config, catalogs: [...config.catalogs!, '@acme/charts'] });
+    const refused = async (views: unknown, reason: string): Promise<void> => {
+      brings(views);
+      await expect(run(), reason).rejects.toThrow(`BUILD-809 the build takes no catalog from @acme/charts: ${reason}`);
+      expect(readdirSync(root).sort(), reason).toEqual(['.env', 'catalogs', 'node_modules', 'package.json', 'private', 'src']);
+      expect(existsSync(join(root, 'catalogs/notes/generated')), reason).toBe(false);
+    };
+    await refused({ ...own, document: '../../../../.env' }, 'its views.json names "../../../../.env" as its document, which leads to ');
+    await refused({ ...own, document: '../../../../private/catalog.json' }, 'its views.json names "../../../../private/catalog.json" as its document, which leads to ');
+    await refused({ ...own, document: 'linked/catalog.json' }, 'its views.json names "linked/catalog.json" as its document, which leads to ');
+    await refused({ ...own, document: 'other.json' }, `its views.json names "other.json" as its document, which is no JSON with the catalogId "${id}"`);
+    await refused({ ...own, document: 'notes.txt' }, `its views.json names "notes.txt" as its document, which is no JSON with the catalogId "${id}"`);
+    await refused({ ...own, document: 'none.json' }, 'its views.json names "none.json" as its document, and there is no such file (ENOENT)');
+    await refused({ ...own, views: { Bars: '../../../../private/Bars.ir' } }, 'its views.json names "../../../../private/Bars.ir" as the view of Bars, which leads to ');
+    await refused({ ...own, views: { Bars: 'linked/Bars.ir' } }, 'its views.json names "linked/Bars.ir" as the view of Bars, which leads to ');
+    await refused({ ...own, views: { Bars: '../Bars.ir' } }, 'its views.json names "../Bars.ir" as the view of Bars, which leads to ');
+    await refused({ ...own, views: { Bars: 'notes.txt' } }, 'its views.json names "notes.txt" as the view of Bars, which is no compiled module');
+    await refused({ ...own, views: { Bars: 'views' } }, 'its views.json names "views" as the view of Bars, and there is no such file (EISDIR)');
+    for (const name of ['../../out', 'a/B', 'bars', 'B.ars', 'B\0']) await refused({ ...own, views: { [name]: 'views/Bars.ir' } }, `its views.json has a view with the name ${JSON.stringify(name)}, which is not the name of a component`);
+    await refused({ ...own, id: undefined }, 'its views.json is no JSON with the "id" of a catalog and its "views"');
+
+    // The list itself is a file of the package.
+    brings(own);
+    const list = join(root, at, 'dist/views.json');
+    write('private/views.json', read(`${at}/dist/views.json`));
+    write('private/views/Bars.ir', RELEASED);
+    // A link to a file needs a right of its own on Windows.
+    if (process.platform !== 'win32') {
+      rmSync(list);
+      symlinkSync(join(root, 'private/views.json'), list);
+      await expect(run()).rejects.toThrow('BUILD-809 the build takes no catalog from @acme/charts: its views.json is a link to ');
+      expect(existsSync(dist)).toBe(false);
+      rmSync(list);
+      brings(own);
+    }
+
+    // A package that is a link, as one of the same repository and every one of pnpm is, brings what is its own.
+    cpSync(join(root, at), join(root, 'packages/charts'), { recursive: true, filter: path => !path.endsWith('linked') });
+    rmSync(join(root, at), { recursive: true });
+    symlinkSync(join(root, 'packages/charts'), join(root, at), 'junction');
+    const { manifest } = await run();
+    expect(readFileSync(join(dist, manifest.catalogs![id]!.views.Bars!))).toEqual(RELEASED);
+    expect(JSON.parse(read('dist/catalogs/charts/v1/catalog.json'))).toEqual({ catalogId: id, components: {} });
   });
 
   it('a document of a package that another catalog has the address of fails the build, also between two packages, and names both', async () => {
@@ -385,7 +449,7 @@ function plainApplication() {
 describe('the standard catalog by its name', () => {
   it('gives an application with no catalog of its own the views and the notes of the Basic Catalog, and writes nothing else', async () => {
     const { root, dist, write, config } = plainApplication();
-    write('node_modules/@getforma/a2ui/dist/views/Divider.ir', 'as it was released');
+    write('node_modules/@getforma/a2ui/dist/views/Divider.ir', RELEASED);
     const beside = (): string[] => Object.keys(snapshot(root)).filter(file => !file.startsWith('dist'));
     const before = beside();
     const { manifest } = await from(root, () => build(config));
@@ -399,7 +463,7 @@ describe('the standard catalog by its name', () => {
       expect(file).toBe(`${name}.${createHash('sha256').update(bytes).digest('hex').slice(0, 8)}.ir`);
       expect(manifest.assets[file]).toEqual({ immutable: true, integrity: digest(bytes) });
     }
-    expect(readFileSync(join(dist, views.Divider!)).toString()).toBe('as it was released');
+    expect(readFileSync(join(dist, views.Divider!))).toEqual(RELEASED);
     // No document is served, and nothing is written beside the application's files.
     expect(Object.keys(manifest.assets).filter(file => file.endsWith('.json'))).toEqual([]);
     expect(existsSync(join(dist, 'catalogs'))).toBe(false);

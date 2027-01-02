@@ -16,9 +16,10 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { CompilerDiagnostic } from './diagnostics.js';
+import { isInside, shownPath } from './sheet-files.js';
 import type { CatalogManifest } from './types.js';
 import { forView, withoutPageAdvice } from './view-advice.js';
-import { compileViews, type ServerCatalog, serverViews, type ServerViews, type ViewCompiler } from './views.js';
+import { compileViews, isModule, type ServerCatalog, serverViews, type ServerViews, type ViewCompiler } from './views.js';
 import { watchSourceRecovery } from './watch-source-recovery.js';
 
 export { compileViews, type CompiledViews, type ViewCompiler } from './views.js';
@@ -374,24 +375,57 @@ function fixOf({ code, fix }: CompilerDiagnostic, catalog: string): string {
 /** A catalog that a package brings, with the name it has in `catalogs`. */
 type Packaged = ServerCatalog & { readonly name: string; readonly document?: Buffer };
 
+/** The name of a component, which is the beginning of a file's name in the output. */
+const COMPONENT = /^[A-Z][A-Za-z0-9]*$/;
+
 /**
  * The catalog of a package with the modules that the package was released with, and its document when `views.json`
  * names one. `@getforma/a2ui` names none: the standard's document comes with the server's crate. `file` is where the
  * package is looked for from.
+ *
+ * All of it is published, and nobody reads the `views.json` of a package. So each path in it leads to a file beside it,
+ * with its links followed, and to one of the kind that it is there for.
+ * Verified by: packages/build/tests/catalog-views.test.ts > "a package gives files of its own folder and of their kind, and the build says which entry is none"
  */
 function broughtBy(from: string, name: string, file: string): ServerCatalog & { readonly document?: Buffer } {
-  const list = entryOf(name, file, 'views.json', from === BASIC_PACKAGE ? 'give a server the views of the Basic Catalog' : 'give a server the views of its catalog', from);
-  const { id, server, views, document } = JSON.parse(readFileSync(list, 'utf8')) as { id: string; server: CatalogManifest['server']; views: Record<string, string>; document?: string };
-  const beside = (path: string): Buffer => readFileSync(join(dirname(list), path));
-  return { id, server, modules: new Map(Object.entries(views).map(([component, path]) => [component, beside(path)])), ...(document !== undefined && { document: beside(document) }) };
+  const list = realpathSync.native(entryOf(name, file, 'views.json', from === BASIC_PACKAGE ? 'give a server the views of the Basic Catalog' : 'give a server the views of its catalog', from));
+  const folder = dirname(list);
+  const refusal = (reason: string): Error => new Error(`BUILD-809 the build takes no catalog from ${from}: ${reason}. Install another release of ${from}, or take it out of catalogs`);
+  const homes = (createRequire(file).resolve.paths(from) ?? []).map(each => join(each, from)).filter(existsSync);
+  if (homes.length > 0 && !homes.some(home => isInside(list, realpathSync.native(home)))) throw refusal(`its views.json is a link to ${shownPath(list)}, which is no file of the package`);
+  const take = (path: unknown, entry: string, kind: string, isKind: (bytes: Buffer) => boolean): Buffer => {
+    const names = `its views.json names ${JSON.stringify(path)} as ${entry}`;
+    let found: string, bytes: Buffer | undefined;
+    try {
+      found = realpathSync.native(join(folder, String(path)));
+      if (isInside(found, folder)) bytes = readFileSync(found);
+    } catch (error) {
+      throw refusal(`${names}, and there is no such file (${(error as NodeJS.ErrnoException).code ?? String(error)})`);
+    }
+    if (bytes === undefined) throw refusal(`${names}, which leads to ${shownPath(found)}, outside the folder of views.json`);
+    if (!isKind(bytes)) throw refusal(`${names}, which is no ${kind}`);
+    return bytes;
+  };
+  const { id, server, views, document } = (jsonIn(readFileSync(list)) ?? {}) as { id?: unknown; server: CatalogManifest['server']; views?: unknown; document?: unknown };
+  if (typeof id !== 'string' || typeof views !== 'object' || views === null) throw refusal('its views.json is no JSON with the "id" of a catalog and its "views"');
+  const modules = new Map(Object.entries(views).map(([component, path]) => {
+    if (!COMPONENT.test(component)) throw refusal(`its views.json has a view with the name ${JSON.stringify(component)}, which is not the name of a component: a capital, then letters and digits`);
+    return [component, take(path, `the view of ${component}`, 'compiled module', isModule)] as const;
+  }));
+  return { id, server, modules, ...(document !== undefined && { document: take(document, 'its document', `JSON with the catalogId ${JSON.stringify(id)}`, bytes => idIn(bytes) === id) }) };
+}
+
+function jsonIn(bytes: Buffer): unknown {
+  try {
+    return JSON.parse(bytes.toString());
+  } catch {
+    return undefined;
+  }
 }
 
 function idIn(document: Buffer): string {
-  try {
-    return String((JSON.parse(document.toString()) as { catalogId?: unknown } | null)?.catalogId);
-  } catch {
-    return 'not JSON';
-  }
+  const parsed = jsonIn(document) as { catalogId?: unknown } | null | undefined;
+  return parsed === undefined ? 'not JSON' : String(parsed?.catalogId);
 }
 
 /** The path that an id names, without its first slash. The folder keeps a document apart from the build's own files, which have none. */

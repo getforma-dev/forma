@@ -257,6 +257,55 @@ ${'/*#'} sourceMappingURL=main.css.map */
     expect(brought(app)).toEqual([hashed('icon.png', 'of a package'), hashed('secret.png', 'of the project')].sort());
   });
 
+  it('come from sheets of packages alone where a package imports them, in a page and in cssEntries, and the sheets of the application import what they like', async () => {
+    const app = application();
+    app.write('src/private.css', '.private { color: red; }\n');
+    app.write('src/private.module.css', '.secret { color: red; }\n');
+    app.write('src/own.css', '@import "./private.css";\n@import "map/map.css";\n');
+    symlinkSync(app.at('src'), (app.write('node_modules/map/package.json', '{"name":"map","version":"1.0.0"}'), app.at('node_modules/map/linked')), 'junction');
+    const outside = 'is no file of an installed package, and the sheet of a package can name no other';
+    // A page that imports the package's sheet, and one whose own sheet does.
+    for (const script of ["import 'map/map.css';\n", "import './own.css';\n"]) for (const address of ['../../src/private.css', 'linked/private.css']) {
+      app.write('node_modules/map/map.css', `@import "${address}";\n.map { color: blue; }\n`);
+      await expect(from(app.root, () => build(page(app, script))), address).rejects.toThrow(`node_modules/map/map.css:1  ${address}: src/private.css ${outside}`);
+      expect(existsSync(app.dist)).toBe(false);
+    }
+    app.write('node_modules/map/map.module.css', '.map { composes: secret from "../../src/private.module.css"; }\n');
+    await expect(from(app.root, () => build(page(app, "import { map } from 'map/map.module.css';\nconsole.log(map);\n")))).rejects.toThrow(`../../src/private.module.css: src/private.module.css ${outside}`);
+
+    // In cssEntries it is left as it is written, as an import without a file is.
+    app.write('src/pin.png', 'pin');
+    app.write('node_modules/map/map.css', '@import "../../src/private.css";\n.map { color: blue; }\n');
+    const made = async (css: string) => { const { manifest, warnings } = await from(app.root, () => build(entries(app, app.write('src/main.css', css)))); return { css: app.text(manifest.routes['/'].css[0]!), said: warnings.join('\n') }; };
+    const left = await made('@import "map/map.css";\n.pin { background: url(pin.png); }\n');
+    expect(left.said).toContain(`node_modules/map/map.css:1  ../../src/private.css: src/private.css ${outside}. A browser will ask for /src/private.css`);
+    expect(left.css).toContain('.map{');
+    expect(left.css).not.toContain('.private');
+
+    // The application's own, a package that it links from its own folders, and one package from another.
+    app.write('packages/theme/theme.css', '@import "../../src/private.css";\n.theme { color: green; }\n');
+    symlinkSync(app.at('packages/theme'), app.at('node_modules/theme'), 'junction');
+    app.write('node_modules/map/below/map.css', '.below { color: blue; }\n');
+    app.write('node_modules/other/other.css', '.other { color: blue; }\n');
+    app.write('node_modules/map/map.css', '@import "./below/map.css";\n@import "../other/other.css";\n@import "theme/theme.css";\n');
+    const all = ['.private{', '.theme{', '.below{', '.other{'];
+    const { manifest } = await from(app.root, () => build(page(app, "import './own.css';\n")));
+    for (const rule of all) expect(app.text(manifest.routes['/'].css[0]!)).toContain(rule);
+    const entry = await made('@import "./own.css";\n');
+    expect(entry.said).not.toContain('cssEntries');
+    for (const rule of all) expect(entry.css).toContain(rule);
+  });
+
+  it('come from a package above the application too, as in a repository of several', async () => {
+    const app = application();
+    app.write('apps/web/node_modules/map/map.css', '@import "other/other.css";\n.map { color: blue; }\n');
+    app.write('node_modules/other/other.css', '.other { background: url(./other.png); }\n');
+    app.write('node_modules/other/other.png', 'other');
+    const entry = app.write('apps/web/src/app.ts', "import 'map/map.css';\n");
+    const { manifest } = await from(app.at('apps/web'), () => build({ ...page(app, ''), entryPoints: [{ entry, outfile: 'app.js', ssr: false }] }));
+    expect(app.text(manifest.routes['/'].css[0]!)).toContain(`.other{background:url(/_assets/${hashed('other.png', 'other')})}`);
+  });
+
   it('are no second copy of a font that fontDir copies, which an address has always reached by its name', async () => {
     const app = application();
     app.write('src/fonts/inter.woff2', 'inter');
