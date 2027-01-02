@@ -27,7 +27,7 @@ test('a page that is sent its thread again keeps what a person typed where the t
   const problems: string[] = [];
   await open(page, 'conversation.ts', problems);
   await page.evaluate(() => { conversation.current = conversation.start(); });
-  expect(file.steps).toHaveLength(10);
+  expect(file.steps).toHaveLength(12);
   let keptWhatWasTyped = 0;
 
   for (const { what, events, has, types } of file.steps) {
@@ -62,6 +62,6 @@ test('a page that is sent its thread again keeps what a person typed where the t
     }
   }
   // As many as the test page of the crate finds.
-  expect(keptWhatWasTyped).toBe(11);
+  expect(keptWhatWasTyped).toBe(14);
   expect([problems, await page.evaluate(() => [conversation.current!.errors, conversation.current!.reports])]).toEqual([[], [[], []]]);
 });

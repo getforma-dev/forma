@@ -32,6 +32,21 @@ describe('one owner for a surface', () => {
     expect(textOf(processor)).toBe('Fourth');
   });
 
+  it('a paint that only says its activity again takes back what another one drew since, with its own data and not with theirs', async () => {
+    const { run, processor } = page();
+    const typed = (surfaceId: string, name: string): unknown => processor.surface(surfaceId)!.dataModel.set('/name', name);
+    const both = [surface('Form', 'form', { dataModel: { name: '' } }), surface('List', 'list', { dataModel: { name: 'mine' } })];
+    await run([snapshot(both)]);
+    typed('form', 'Ada');
+    await run([snapshot([surface('Their list', 'list', { dataModel: { name: 'theirs' } })], 'b')]);
+    typed('list', 'typed into theirs');
+    await run([snapshot(both, 'a', { metadata: { forma: { restated: { version: 1 } } } })]);
+    // The form was this activity's all the time, so what a person typed there stays.
+    const loaded = new MessageProcessor({ catalogs: [BASIC] });
+    loaded.processMessages([surface('Form', 'form', { dataModel: { name: 'Ada' } }), both[1]]);
+    expect(shown(processor)).toEqual(shown(loaded));
+  });
+
   it('a change that makes a surface of another activity takes it over, whole', async () => {
     const { run, processor, reports, bridge } = page();
     await run([snapshot([surface('One')], 'one'), snapshot([surface('Other', 'other')], 'two')]);

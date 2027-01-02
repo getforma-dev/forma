@@ -183,8 +183,8 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
 
   /**
    * 2.3: draws an activity from its start. What it drew before, and does not any more, goes, unless this is a part of it.
-   * `isSame`: the page has drawn these very messages, and the agent has touched nothing since. So a surface keeps its
-   * data also when it is in doubt.
+   * `isSame`: this activity has painted these very messages, and the agent has touched nothing since. So a surface that
+   * is still the activity's keeps its data, also when it is in doubt.
    */
   const paint = (activity: string, messages: readonly unknown[], isWhole = true, isSame = false): void => {
     const created = createdBy(messages);
@@ -192,12 +192,13 @@ export function createSurfaceBridge(processor: MessageProcessor, { inlineCatalog
     const kept = new Map<string, unknown[]>();
     /** What the root of these does not reach is no mistake. */
     const judged = new Set(holdsLeftBehind(contents.get(activity)) ? created : []);
-    const mayStay = (surfaceId: string): boolean => isSame || sure.has(surfaceId);
+    const isOwn = (surfaceId: string): boolean => isSame && owners.get(surfaceId) === activity;
+    const mayStay = (surfaceId: string): boolean => isOwn(surfaceId) || sure.has(surfaceId);
     if ([...created].some(mayStay)) {
       const next = tried(processor, messages);
       for (const surfaceId of created) {
         const [live, fresh] = [processor.surface(surfaceId), next?.surface(surfaceId)];
-        const changes = live && fresh && mayStay(surfaceId) && changesTo(live, fresh, isSame);
+        const changes = live && fresh && mayStay(surfaceId) && changesTo(live, fresh, isOwn(surfaceId));
         if (!next || !changes) continue;
         kept.set(surfaceId, changes);
         // The changes bring every component at once, so the live surface cannot tell which of them a message left behind.
