@@ -185,7 +185,8 @@ function named<T>(name: string, holds: SettingType<T>, sentence: string): Named<
 function bound<T>(holds: SettingType<T>): SettingType<T>;                            // the value, `{"@path"}` or `{"@call"}`. An object needs one required field
 function optional<T>(holds: SettingType<T>, fallback?: T): SettingType<T>;           // a setting is required unless this is said. No default with `bound`
 function action(event: string, context?: Record<string, SettingName | Field>): SettingType;
-function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean): Rule;
+function keyIn(name): Rule;  function when(name, cases): Rule;  function inPage(first: string | number | boolean | Missing): Rule;
+function missing(name): Missing;                                        // for `inPage` alone: what the check says that asks for that setting
 interface Drawing {                                                    // private to the page and its server
   keys?: Record<ListName, FieldName | '@index'>;                       // `rows` gives these; `fromDocument` needs them written
   state?: Record<string, string | number | boolean>;                   // what a person changes that is not data, with its first value
@@ -210,7 +211,7 @@ interface ComponentParts<P> extends Omit<ComponentPlace, 'impl'> { draw: (props:
   keys?: Record<string, string>; defaults?: Record<string, Value>; state?: Record<string, Value>;   // names as in `Drawing`: 'rows.tone' is a field of each row
   inside?: Record<string, string>;                                     // a setting that is one field of another's object form: { svgPath: 'name' }
   derive?: Record<string, (props: P, row: never, has: Has) => string | number | boolean | undefined>;    // `keyIn` and `when`, as expressions
-  first?: Record<string, string | number | boolean>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
+  first?: Record<string, string | number | boolean | { missing: string }>; later?: object }                          // `inPage`: the first values, and the view file's `derive`
 type PageLocale = { readonly locale: string; readonly timeZone: string | undefined };         // the third argument of a function of `later`: what the standard's functions write in
 type Has = <T>(list: readonly T[], value: unknown, field?: keyof T) => boolean;   // is it in the list, which is read once for all rows that ask
 function componentParts<P>(parts: ComponentParts<P>): ComponentParts<P>;                      // checks a view against its generated type; no code of its own
@@ -290,6 +291,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 | Is this row chosen? | `keyIn(setting)`: the row's key is the setting, or is in it | An expression in `page.ts` | The same rule, from `server.json` |
 | One value for another | `when(name, { value: result, ... })`, one case for every value. A case may be another `when`. In a list, `'list.name'` reads the row, and an earlier derived value of it | The same | The same |
 | Anything else | `inPage(first)`, and a function under that name in the view file's `derive` | `first` until the server's HTML is taken over, then the function | Always `first` |
+| What does an empty field ask for? | `inPage(missing(setting))`, in a component with checks | As above. Until then `first` is worked out: the sentence of the check that asks for the setting | The same sentence |
 | What a person changes that is not data | `state: { open: '0' }` | A signal per instance. Handlers `set` it. When `keyIn` reads a state and no row has its key, the state counts as its first value | The first value |
 | An action | `action(event, context)`. A context entry names the setting whose value it carries, or is a `[node, sentence]` the agent fills | `raise` sends what the agent wrote | Not involved |
 | Parents and children | `allowedParents`, `allowedChildren`: names from this catalog, the Basic Catalog, or `Surface` | Checked by `topology.ts` | Checked by `validate.rs` |
@@ -302,6 +304,7 @@ A view is markup and bindings in the compiler's admitted subset ([subset.md](../
 - **A catalog with words of its own takes them from the application by making its functions from them.** The view's file exports a function that makes its `derive` from words, and `derive` itself in English. The catalog's entry lays the functions over the generated parts: `createCatalog({ ...parts, components: { ...parts.components, Table: { ...parts.components.Table, later: tableValues(words) } } })`. Nothing of this is in a page that does not use the catalog. `@getforma/a2ui-data` does it (`createDataCatalog`). The words reach only what the page writes: a server draws the first value.
 - **A function in `derive` must give a value whatever is absent.** One that throws is reported as a warning (`DATA_ERROR`) with the component and the rule, and the value is then `first`, until something that it read changes.
 - **It may see half a message.** A list may arrive after the settings of the same message, so for a moment a setting can name a key that no row has yet: `props.lines.find(...)?.text ?? ''`. The function then runs again with both.
+- **`missing(setting)` is a first value and no rule of its own** (FORMA-681, D87 in [ARCHITECTURE.md](ARCHITECTURE.md)), because what stands under a field changes with what a person does, which only a function can say. It is a text: while the setting holds nothing, `error`, if that is the sentence of a check that asks for the setting. Such a check is a call of `required`, or has the setting's own path as its condition, which is how a check says that a box must be ticked. Otherwise it is `""`. To hold nothing is `""`, an empty list, `false`, or no value, and 0 is a number. What a pattern, a length or any other check says is the page's. The function of the view has to give the same sentence for an empty field that nobody was in, or the page writes another one when it has taken over: `needs: ({ answer, error }) => (answer ? '' : error)`.
 - **There are two rules and there will be no third without a new decision.** A value that needs more is `inPage`, or belongs in the data. So no derived value is ever written in Rust by hand. The price is that an `inPage` value is right only once the page runs.
 - **An action carries only what the agent wrote.** The standard defines the context as the agent's own entries, resolved. So a component writes the value to a bound setting first, and the agent binds the context to the same path. The document says which, in the component's `metadata.extensions`: `"dev_getforma_actions": { "version": 1, "actions": { "select": { "event": "select_row", "context": { "row": { "setting": "selected" } } } } }`. A context entry is that, or the JSON Schema of a value the agent fills. FORMA-502 can write the binding itself from it.
 - **No declaration can say that a setting is Markdown.** The page draws Markdown in one place, the Text of the Basic Catalog, with an `impl` of the package. The server's note for that Text, `markdown`, is written by the generator of the Basic Catalog and is no word of `defineComponent` or `fromDocument`: the view of any other component draws a text as it is written, and a page would refuse what a server had written of it. `Views::new` refuses the note at startup where a server could not keep it.
@@ -314,7 +317,7 @@ Upstream's vendored file is their only declaration. When it changes, the generat
 | Component | Its entry in `basic/catalog.ts`, beside upstream's document |
 |---|---|
 | Text, Video, AudioPlayer, Row, Column, List, Card, Divider, Button | none |
-| CheckBox | `state: { stage: 0 }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for its checks. They are the same four in each of the five fields, in one constant, `judged` |
+| CheckBox | `state: { stage: 0 }`, and `wrong`, `problem`, `advice` and `quiet`: `inPage`, for its checks. They are the same four in each of the five fields, in one constant, `judged`. The first value of `quiet`, the line that is seen and not read out, is `missing('value')`, and the others begin with nothing |
 | Image | `alt`: `inPage('')`, from `description`, which may be absent. An image without the attribute is read out by its address |
 | ChoicePicker | section 4. `group`, the id by which its filter is named: `inPage('')`, from `domId` |
 | Tabs | `keys: { tabs: '@index' }`, `state: { open: '0' }`. `tabs.selected` is `keyIn('open')`; `tabs.state` and `tabs.tabindex` are `when('tabs.selected', ...)`. `tabs.tab` and `tabs.panel`, the ids with which a tab and its panel name each other: `inPage('')`, from `domId` and `key` |
@@ -435,6 +438,7 @@ A message starts with that place, `catalog.ts:9:18: `, and then with the compone
 | A document marks something other than a text as an address | Generator | `catalog.json#/components/Note/properties/a/x-a2ui-url-context: is only read on a text, or beside a "$ref" to one` |
 | A type holds itself, such as a menu in a menu, and a view is to draw it | Generator | `"menu.next" is of the shared type "Menu" and inside it, so it has no end and a view cannot draw it. ...` |
 | A rule names no list, or misses a value; an action's context names no setting | Generator | `derive["type"] has no case for "mutuallyExclusive", which "variant" can be` |
+| `missing` names no setting, or a state, a child or an action; its component has no checks; it is for a row | Editor for a name that is none; generator. `Views::new` refuses such a note too | `derive["needs"]: missing is what a check of the component says. The component needs checks, and the value is none of a row` |
 | A parent or child that is no component | Generator | `allowedParents names "Colum", which is not a component of this catalog or of the Basic Catalog` |
 | The note `markdown` on a setting whose place a server cannot keep, such as in a `p`, a heading or a `button` | `Views::new`, before the server listens | `Note: its view shows "body" inside a p, where a browser does not leave a heading or a list, and the notes say that it is Markdown` |
 | No view, or no function for an `inPage` value | Generator | `there is no Other.tsx beside the declaration that exports Other` |

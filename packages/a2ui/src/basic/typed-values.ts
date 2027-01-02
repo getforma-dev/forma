@@ -1,5 +1,6 @@
 // What the five fields share: when a rule that failed is held against the person in front of it.
 import { batch } from '@getforma/core';
+import { holds } from '../renderer/compiled.js';
 import { hasFocus } from '../renderer/gestures.js';
 
 /** What a field knows about its checks and about the person in it. */
@@ -28,16 +29,12 @@ const LEFT = 3;
  */
 export const stageOf = (props: Pick<Field, 'stage'>): number => props.stage - (props as unknown as Counted)['@value'];
 
-type Value = string | readonly string[] | undefined | 0;
-
 /**
  * The stage by which a field is judged. At `TYPING` what fails is only shown as a hint, at `MENDING` it is marked as well,
  * and at `LEFT` it is marked and read out. Where nobody was yet, a value of the agent's is judged as if they had left it,
- * and an empty field as if they had only begun. Empty is nothing typed, nothing chosen, not ticked, and on a slider no
- * number: 0 is one.
+ * and an empty field as if they had only begun.
  */
-const heldAt = (props: Field, stage = stageOf(props), value = props.value as Value): number =>
-  (stage > 0 ? stage : value === 0 || (value?.length ?? value) ? LEFT : TYPING);
+const heldAt = (props: Field, stage = stageOf(props), value = props.value): number => (stage > 0 ? stage : holds(value) ? LEFT : TYPING);
 
 /**
  * `problem` and `advice` are read out as they come. `quiet` is only seen, and read with the field, so typing is never talked

@@ -98,6 +98,11 @@ export interface RenderContext {
    */
   checks(): () => readonly ValidationResult[];
   /**
+   * Whether `sentence` is that of a rule which asks for this property: the function `required`, or the property's own
+   * path as the condition, which is how a rule says that a box must be ticked.
+   */
+  asks(name: string, sentence: string): boolean;
+  /**
    * Keeps the one component that a property names drawn. Place it as a child of an element. For a part that comes and
    * goes, call this and `children` in the branch of a `createShow`, never in a function child: what a later run of one
    * makes has no owner, and its data subscriptions outlive the view (FORMA-558).

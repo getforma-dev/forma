@@ -33,6 +33,7 @@ const IN_PAGE: Readonly<Record<string, RegExp>> = {
   Slider: /^input\.@(?:step|aria-valuetext|aria-invalid)$|^div\.a2ui-slider@data-empty$|^p\.a2ui-(?:error|hint)@#text$/,
   DateTimeInput: /^input\.@(?:value|min|max|aria-invalid)$|^p\.a2ui-(?:error|hint)@#text$/,
   Entry: /^output\.@#text$/,
+  Question: /^p\.needs@#text$/,
   Amount: /^button\.@button$/,
   Level: /^input\.@step$/,
   Sheet: /^li\.@hidden$/,

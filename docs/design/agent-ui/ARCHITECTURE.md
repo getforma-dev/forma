@@ -3,7 +3,7 @@
 This is the building contract for `@getforma/ag-ui`, `@getforma/a2ui`, `forma-ag-ui` and `forma-a2ui`.
 The charter and the decisions AU-1 to AU-17 are in [README.md](README.md). What Forma does with each feature of the two standards is in [PROFILE.md](PROFILE.md). How A2UI travels inside AG-UI is in [BRIDGE.md](BRIDGE.md). How a component and a catalog are declared, and what is generated from that, is in [DEFINITION.md](DEFINITION.md). The threats, the requirements AS-n and every cap are in [SECURITY.md](SECURITY.md).
 
-The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D86, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
+The working shape comes from the proof on the reference dashboard (FORMA-452). Where this document changes that shape, a decision says so. Decisions are numbered D1 to D87, each with its reason. D74 and D75 were kept free for work that needed none. D37 is the benchmark, and stands in the [README](README.md) as AU-13.
 
 ## 1. Rules for builders
 
@@ -834,6 +834,7 @@ export interface RenderContext {
   prop<T = unknown>(name: string, as?: (value: unknown, count: Count) => T, rows?: boolean): () => T | undefined;   // tracked: the resolved value, in the type `as` makes of it. An `as` that makes text gives its length to `count`, and one that reads a list its length and the rows it will draw. With `rows`, a list that the agent wrote out is counted by its length first, and one that finds no room is not resolved (D64). Called once for each property, and the getter is kept: never in a function that runs again
   has(name: string): () => boolean;
   awaited(name: string): () => boolean;                // tracked: no value, and it may still come, because no run has ended since the component was last sent (FORMA-497)
+  asks(name: string, sentence: string): boolean;       // whether the sentence is that of a rule which asks for the property: `required`, or its own path (D87)
   bind<T = unknown>(name: string, as?, rows?: boolean): WritableBinding<T>;   // the getter of `prop`, with a way to write
   checks(): () => readonly ValidationResult[];         // every failed result, in rule order. Without an answer: one error
   child(name: string, now?: () => unknown): Node;      // keeps one referenced component drawn. A setting, or a place in a list: tabs/0/child. `now`: what the row holds, for rows that move
@@ -1977,7 +1978,7 @@ What `Validator` gives for a refused message:
 | `eval/functions.rs`, `eval/checks.rs` | Who may call and with what, and the nine functions; `evaluate_checks` |
 | `eval/template.rs`, `eval/pattern.rs` | The parts of a `${...}` template; the match of `regex` |
 | `eval/value.rs` | `Resolved`, and the text, the truth and the number of a value as JavaScript has them |
-| `eval/view.rs` | `fit`: a value in its declared type. `derive`: keys, states, `keyIn`, `when` and the first value of `inPage` |
+| `eval/view.rs` | `fit`: a value in its declared type. `derive`: keys, states, `keyIn`, `when` and the first value of `inPage`. One that is `missing` is worked out with the checks, in `ssr/draw.rs` (D87) |
 | `eval/budget.rs` | What one drawing and one binding may spend |
 
 - **What holds the two together** is `spec/agent-ui/corpus/expressions/`: cases written by hand, 21,000 random expressions, 25,000 patterns each against a value, and random props of a view. The page's answers are recorded, and what each expression cost is part of its answer. So the caps end the same expression on both sides.
@@ -2693,7 +2694,7 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **A choice is judged at once, a slider when the hand lets go and at each key** | A choice is whole. That the hand let go is the `pointerup` as well as the `change`, which WebKit does not send under a finger. A screen reader chooses without the focus, and Safari gives no focus to what the mouse presses, so to wait for the focus to go is to wait forever | To wait until the focus has left the group: another behaviour in Safari than elsewhere |
 | **Another value of the agent's takes back that a person was there**, and the same value again does not. The state `stage` says with one number what the person did and which value it is about: the renderer counts the values of a field that has rules (`@value` in `renderer/compiled.ts`), and a handler writes the value and the stage in one `batch` | An empty text looks the same whoever wrote it, and the mark never comes and goes in between | A flag while a person's value is written: 46 bytes more for a second field on the same data, and a member of `WritableBinding` that everybody sees. To compare with the value that they left: one that comes, goes and comes back is the agent's |
 | **A press on an option does not leave the field**, though it takes the focus away for as long as the button is down. Who is in the field gets the focus at once on the option that they press, so the field is left when they go, also if they let go beside it. A slider needs the press for itself, and there what the press takes away is not held against them. A press on the legend, or on the sentence under the field, leaves it as one outside does | Else a person who goes from the filter to an option with the mouse is told of a mistake in the middle of it | To wait for some time after the focus has gone. To forget at each press that they were there: who then went on without choosing was told nothing |
-| **The server writes no mark and no sentence under a field.** `wrong`, `problem`, `advice` and `quiet` are `inPage` in all five | One source for both sides, and a server knows nothing of the person | The sentence in the first HTML by a third rule of a declaration: [DEFINITION.md](DEFINITION.md) section 8 has two, and what it saves is one line that comes with the script |
+| **The server writes no mark.** `wrong`, `problem`, `advice` and `quiet` are `inPage` in all five. Since D87 it writes what an empty field asks for, and no other sentence under a field | One source for both sides, and a server knows nothing of the person | |
 
 - It costs 35 bytes gzip of the page with every component. The five fields share one rule and one piece of markup for their sentences (`basic/notes.ts`), and a check that only speaks in a build for development, whether a value fits its type, is no longer made in a page.
 - The forms for an agent's questions keep their own rule: nothing is wrong before the press that sends, and then each field with something wrong is marked, also one that nobody touched. A field with options holds `""` from the start, which no option is called: so it is not empty, and the mark comes with the rule that fails.
@@ -2730,6 +2731,21 @@ Only a page that still has the answer sends it again. A person who says yes and 
 | **A surface belongs to the activity that painted it**, also for a paint that only says its activity again (FORMA-678) | The bridge kept what stood there, and so the data of another activity under the components of this one | |
 
 - Cost if wrong: a page that is taken to have a surface as the thread has it, and has another, shows a wrong picture of that one until the surface is next painted in full. `crates/forma-a2ui/tests/conversation.rs` has two tabs do anything by chance, and holds the page, the thread and the state to one picture.
+
+### 9.21 What an empty field asks for, in the first HTML (FORMA-681)
+
+**D87. The first HTML has the sentence of the check that asks for a value under each empty field, and the page that takes it over finds the one that it would write.** The hint of D84 came with the script, so a person without scripts did not read what a field asks for, and for everybody else the line came a moment later and moved what stands under it.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **A server writes it where the value is empty and the sentence that a page would say is that of a call of `required`.** What a pattern, a length or a function of the application says is left to the page | For an empty field nobody has to know what a person did there: the hint is right from the start | Every sentence that the server can work out, as on a Button. It is the smaller code, because the page needs no test of its own while it takes over, and it would bring the sentence of a length and of an address too. It can be taken later without a change for anybody who declares a catalog |
+| **The field's own path as the condition counts as well** | For the standard `false` is a value, so `required` holds on a box that nobody ticked. That a box must be ticked can only be said by its path | To count any path: what stands at another one is a finding of the agent's, and not that the field is empty |
+| **Of two checks the first that fails is said, on both sides.** So a `required` after a length that fails too is left to the page | The page says one sentence, and the line must not change when the page takes over | To look for the `required` among all of them: the page would write over it at once |
+| **A declaration says it as the first value of a function: `inPage(missing('value'))`** | The line changes when a person enters something, so it takes a function in any case, and what was absent was only its first value. Any catalog can say it for its own fields, under any name | A third rule beside `keyIn` and `when`: it could only say what stands there before a person does anything, and would then be wrong |
+| **The page works the sentence out again while it takes over** (`RenderContext.asks`), and does not believe the HTML | Core compares each text, and refuses a surface with another one. A page that took the sentence from the HTML would have no comparison left | |
+
+- The sentence stands in the line that is no live region, so nothing is read out when the page takes over, and `aria-describedby` names it already.
+- Cost if wrong: where a function that only the page has comes before the `required` and fails too, its sentence takes the place of the one that was there, as on a Button ([SSR.md](SSR.md) section 3).
 
 ## 10. Seams for tickets that own no module above
 

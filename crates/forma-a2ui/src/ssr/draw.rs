@@ -511,7 +511,14 @@ impl<'a> Drawing<'a> {
             };
             let (error, hint) = (first(true), first(false));
             props.insert("invalid".to_owned(), Value::from(error.is_some()));
-            props.insert("error".to_owned(), Value::from(error.unwrap_or_default()));
+            let error = error.unwrap_or_default();
+            for (name, setting) in &compiled.missing {
+                let asks =
+                    is_empty(props.get(setting)) && asks_for(component.get(setting), rules, &error);
+                let says = if asks { error.as_str() } else { "" };
+                props.insert(name.clone(), Value::from(says));
+            }
+            props.insert("error".to_owned(), Value::from(error));
             props.insert("hint".to_owned(), Value::from(hint.unwrap_or_default()));
         }
         if self.is_spent() {
@@ -712,6 +719,33 @@ impl<'a> Drawing<'a> {
         });
         Ok(rows.collect())
     }
+}
+
+/// Whether a setting holds nothing: no text, no entry, not ticked, or no value at all. 0 is a number. `holds` of
+/// `packages/a2ui/src/renderer/compiled.ts`.
+fn is_empty(value: Option<&Value>) -> bool {
+    match value {
+        None | Some(Value::Null | Value::Bool(false)) => true,
+        Some(Value::String(text)) => text.is_empty(),
+        Some(Value::Array(entries)) => entries.is_empty(),
+        Some(_) => false,
+    }
+}
+
+/// Whether `sentence` is that of a rule which asks for the setting `own`: the function `required`, or the binding of the
+/// setting itself, which is how a rule says that a box must be ticked. `asks` of
+/// `packages/a2ui/src/renderer/context.ts`.
+fn asks_for(own: Option<&Value>, rules: &Value, sentence: &str) -> bool {
+    let mut rules = rules.as_array().into_iter().flatten();
+    rules.any(|rule| {
+        let condition = rule
+            .get("condition")
+            .filter(|condition| condition.is_object());
+        let call = condition.and_then(|condition| condition.get("@call")?.as_str());
+        rule.get("message").and_then(Value::as_str) == Some(sentence)
+            && condition.is_some()
+            && (call == Some("required") || condition == own)
+    })
 }
 
 fn pairs<'p>(attributes: &'p [(&'static str, String)]) -> Vec<(&'p str, &'p str)> {

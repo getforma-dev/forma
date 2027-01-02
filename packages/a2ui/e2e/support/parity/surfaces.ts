@@ -113,6 +113,62 @@ export function ownCatalogs(): Surface[] {
   ];
 }
 
+/** Fields that a rule asks something of, each with the sentence that the first HTML has under it, or "" where that is left to the page. */
+const ASKED: Readonly<Record<string, readonly [says: string | readonly string[], components: readonly Component[], data?: Fields]>> = (() => {
+  const called = (name: string, args: Fields, message: string) => ({ condition: { '@call': name, args }, message });
+  const required = (path: string, message: string) => called('required', { value: at(path) }, message);
+  const field = (component: string, checks: readonly Fields[], more: Fields = {}): Component[] => [{ id: 'root', component, label: 'The field', value: at('/value'), '@checks': checks, ...more }];
+  const asks = [required('/value', 'Fill this in.')];
+  const options = ['a', 'b'].map(value => ({ label: value.toUpperCase(), value }));
+  return {
+    text: ['Fill this in.', field('TextField', asks)],
+    'text-empty': ['Fill this in.', field('TextField', asks), { value: '' }],
+    'text-long': ['Fill this in.', field('TextField', asks, { variant: 'longText' })],
+    'text-secret': ['Fill this in.', field('TextField', asks, { variant: 'obscured' })],
+    'text-number': ['Fill this in.', field('TextField', asks, { variant: 'number' })],
+    // The state has the value already, as on a page that is loaded again.
+    'text-filled': ['', field('TextField', asks), { value: 'Ada' }],
+    date: ['Fill this in.', field('DateTimeInput', asks, { enableDate: true })],
+    slider: ['Fill this in.', field('Slider', asks, { max: 9 })],
+    'slider-zero': ['', field('Slider', asks, { max: 9 }), { value: 0 }],
+    choice: ['Fill this in.', field('ChoicePicker', asks, { options }), { value: [] }],
+    'choice-several': ['Fill this in.', field('ChoicePicker', asks, { options, variant: 'multipleSelection', filterable: true }), { value: [] }],
+    'choice-chosen': ['', field('ChoicePicker', asks, { options, variant: 'multipleSelection' }), { value: ['a', 'b'] }],
+    box: ['Fill this in.', field('CheckBox', asks)],
+    // For the standard `false` is a value, so `required` holds. That a box must be ticked is said by its own path.
+    'box-false': ['', field('CheckBox', asks), { value: false }],
+    'box-to-tick': ['Tick it.', field('CheckBox', [{ condition: at('/value'), message: 'Tick it.' }]), { value: false }],
+    'box-ticked': ['', field('CheckBox', [{ condition: at('/value'), message: 'Tick it.' }]), { value: true }],
+    // A page says the sentence of the first rule that fails. Where that needs more than a look at the value, it is the page's.
+    'second-after-one-that-holds': ['Fill this in.', field('TextField', [called('length', { value: at('/value'), max: 9 }, 'Nine at most.'), ...asks])],
+    'second-after-one-that-fails': ['', field('TextField', [called('length', { value: at('/value'), min: 2 }, 'Two at least.'), ...asks])],
+    'first-before-one-that-fails': ['Fill this in.', field('TextField', [...asks, called('length', { value: at('/value'), min: 2 }, 'Two at least.')])],
+    'a-pattern': ['', field('TextField', [called('regex', { value: at('/value'), pattern: '^a' }, 'Begin with a.')])],
+    'another-path': ['', field('CheckBox', [{ condition: at('/open'), message: 'Closed today.' }]), { value: false, open: false }],
+    'without-words': ['', field('TextField', [{ condition: { '@call': 'required', args: { value: at('/value') } } }])],
+    'a-warning': ['', field('TextField', [{ condition: at('/found') }]), { found: { valid: false, severity: 'warning', message: 'Nobody knows.' } }],
+    // Two fields that have to be there together. This one holds something, so what is wrong is said as of a value.
+    'filled-beside-an-empty-one': ['', field('TextField', [required('/other', 'The other one too.')]), { value: 'Ada' }],
+    'another-language': ['יש למלא <b>שם</b> & "עוד".', field('TextField', [required('/value', 'יש למלא <b>שם</b> & "עוד".')], { label: 'שם' })],
+    rows: [['', 'Who is it?', 'Who is it?'], [
+      { id: 'root', component: 'Column', children: { componentId: 'row', path: '/guests' } },
+      { id: 'row', component: 'TextField', label: 'Guest', value: at('name'), '@checks': [required('name', 'Who is it?')] },
+    ], { guests: [{ name: 'Ada' }, { name: '' }, {}] }],
+    'rows-to-tick': [['Tick it.', ''], [
+      { id: 'root', component: 'List', children: { componentId: 'row', path: '/steps' } },
+      { id: 'row', component: 'CheckBox', label: at('name'), value: at('done'), '@checks': [{ condition: at('done'), message: 'Tick it.' }] },
+    ], { steps: [{ name: 'Pack', done: false }, { name: 'Send', done: true }] }],
+    // Only what is open is there.
+    'closed-modal': [[], [{ id: 'root', component: 'Modal', trigger: 'open', content: 'inside' }, { id: 'open', component: 'Text', text: 'Open' }, ...field('TextField', asks, { id: 'inside' })]],
+  };
+})();
+export const sentences = new Map(Object.entries(ASKED).map(([id, [says]]) => [`asked-${id}`, typeof says === 'string' ? [says] : says]));
+/** Every kind of field with a rule, in the Basic Catalog, and one of an application's own. */
+export const asked = (): Surface[] => [
+  ...Object.entries(ASKED).map(([id, [, components, data]]) => surface(`asked-${id}`, BASIC, components, data)),
+  ...[undefined, 'Ada'].map((answer, index) => surface(`asked-own-${index}`, CONTROLS, [{ id: 'root', component: 'Question', question: 'Who?', answer: at('/answer'), '@checks': [{ condition: { '@call': 'required', catalogId: BASIC, args: { value: at('/answer') } }, message: 'Say who.' }] }], { ...(answer && { answer }) })),
+];
+
 /** What random surfaces found, each made small. */
 export function found(): Surface[] {
   const image: Component = { id: 'image', component: 'Image', url: '/media/picture-96x96-150.svg' };

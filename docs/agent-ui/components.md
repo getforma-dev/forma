@@ -254,6 +254,7 @@ how far something is: a screen reader says it as a progress bar with the name of
 | `when('unit', { euros: 5, hours: 1 })` | One value for each value of a setting | The page and the server. So `step` is in the first HTML |
 | `keyIn('selected')` | For each row of a list, whether the setting holds its key. Its name has the list in it, as in `'rows.current'` | The page and the server |
 | `inPage(0)` | What a function of yours returns, which the view's file exports under `derive` | The page alone |
+| `inPage(missing('amount'))` | The same, for the hint under a field of a component with `checks: true` | The page. Until it runs, the server has written what the check says that asks for `amount`, if nothing is there |
 
 Take a rule where one fits. A function is for what no rule can say, such as a sum or a text in the language of the
 page. The server does not run it, and writes the value in the brackets of `inPage`. So the bar is empty in the first

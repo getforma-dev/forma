@@ -20,7 +20,7 @@ read this page with its `src/main.rs` and `admin/src/assistant.ts` open.
 | They pressed a button before that | The press is lost, because nothing listened yet. They press again |
 
 So nothing that a person typed is lost, and no element is made again. A line that the server left empty, such as a
-date or the hint under a field, gets its text when the script runs, and what stands under it moves down.
+date, gets its text when the script runs, and what stands under it moves down.
 
 ## The two lines
 
@@ -189,7 +189,7 @@ In the first HTML the line of the evening is there and empty. The page fills it 
 | `formatString`, and whether a rule holds: a `Button` is off and says why | Yes | The server works them out as the page does |
 | `formatDate`, `formatNumber`, `formatCurrency`, `pluralize` | Empty, until the script runs | They need the language data of the browser |
 | A function of a catalog of your own | Empty, until the script runs | It is code of your page |
-| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and under a `TextField` or a `DateTimeInput` the sentence of a rule | Not there, until the script runs | The page works them out |
+| The drawing of an `Icon`, the value of a `DateTimeInput`, the description of an `Image`, and under a field the sentence of a rule that is more than `Required` | Not there, until the script runs | The page works them out |
 | A component of your own without a compiled view | An empty box | The page draws it when it has taken over |
 | A surface that an agent wrote piece by piece, with `turn.write` | Not in the document | It is the thread's and not the screen's. The page asks for it |
 | What was said in words, and a question that is open | Not in the document | The same |

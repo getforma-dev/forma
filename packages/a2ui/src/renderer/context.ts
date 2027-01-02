@@ -174,6 +174,13 @@ export class Context implements RenderContext {
     return () => results() ?? UNCHECKED;
   }
 
+  asks(name: string, sentence: string): boolean {
+    const { model } = this;
+    const rules = model.property('@checks');
+    return Array.isArray(rules) && rules.some(rule => isObject(rule) && rule.message === sentence && isObject(rule.condition)
+      && (rule.condition['@call'] === 'required' || jsonEquals(rule.condition, model.property(name))));
+  }
+
   has(name: string): () => boolean {
     return tracked(this.view, this.instance, () => this.model.has(name)) as () => boolean;
   }

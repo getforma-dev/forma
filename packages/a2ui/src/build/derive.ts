@@ -32,9 +32,16 @@ export const names = (all: Iterable<string>): string => [...all].join(', ') || '
 export interface Worked { readonly type: Single; /** A setting it is worked out from can be. */ readonly absent: boolean; readonly expression?: string }
 
 /** The type of a rule's value, and its expression over `props`, `row` and `has` (see `Has` in renderer/parts.ts). An `inPage` value has no expression: a function beside the view makes it. */
-export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf | undefined, refuse: Refuse): Worked {
+export function evaluate(target: string, rule: Rule, props: Sources, row: RowsOf | undefined, refuse: Refuse, checks = false): Worked {
   const said = `derive["${target}"]`;
-  if ('inPage' in rule) return { type: { kind: kindOf(rule.inPage) }, absent: false };
+  if ('inPage' in rule) {
+    const { inPage: first, at } = rule;
+    if (typeof first !== 'object') return { type: { kind: kindOf(first) }, absent: false };
+    const { type, first: state } = props.get(first.missing) ?? refuse(`${said} names "${first.missing}", which is not a setting. There is ${names(props.keys())}`, at);
+    if (!checks || row !== undefined) return refuse(`${said}: missing is what a check of the component says. The component needs checks, and the value is none of a row`, at);
+    if (state !== undefined || ('role' in type && type.role !== undefined)) return refuse(`${said}: "${first.missing}" holds no value that an agent gives. Name a setting that does`, at);
+    return { type: { kind: 'string' }, absent: false };
+  }
 
   if ('keyIn' in rule) {
     if (row === undefined) return refuse(`${said}: keyIn is for the rows of a list. Name the list too, as in "options.${target}"`, rule.at);

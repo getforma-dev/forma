@@ -207,9 +207,10 @@ export function action(event: string, context: ActionContext = {}): SettingType<
 export type Value = string | number | boolean;
 export interface KeyIn<N extends string = string> { readonly keyIn: N; readonly at: Trace }
 export interface When<N extends string = string> { readonly when: N; readonly cases: { readonly [value: string]: Value | When<N> }; readonly at: Trace }
-export interface InPage { readonly inPage: Value; readonly at: Trace }
+export interface Missing<N extends string = string> { readonly missing: N }
+export interface InPage<N extends string = string> { readonly inPage: Value | Missing<N>; readonly at: Trace }
 /** How a value that is not a setting is worked out from the settings. */
-export type Rule<N extends string = string> = KeyIn<N> | When<N | `${string}.${string}`> | InPage;
+export type Rule<N extends string = string> = KeyIn<N> | When<N | `${string}.${string}`> | InPage<N>;
 
 /** For the rows of a list: is this row's key what the setting holds, or in the list that it holds? */
 export function keyIn<const N extends string>(setting: N): KeyIn<N> {
@@ -220,8 +221,18 @@ export function when<const N extends string>(setting: N, cases: { readonly [valu
   return { when: setting, cases, at: here(when) };
 }
 /** A function beside the view works it out. In the server's HTML, and until the page runs, it is `first`. */
-export function inPage(first: Value): InPage {
+export function inPage(first: Value): InPage<never>;
+export function inPage<const N extends string>(first: Missing<N>): InPage<N>;
+export function inPage(first: Value | Missing): InPage {
   return { inPage: first, at: here(inPage) };
+}
+/**
+ * For `inPage`, in a component with `checks`: while the setting holds nothing, the sentence of the check that asks for it,
+ * if that is the one that a page says. It is the function `required`, or the setting's own path, as for a box that must be
+ * ticked. Otherwise nothing: what else a check can say is left to the page.
+ */
+export function missing<const N extends string>(setting: N): Missing<N> {
+  return { missing: setting };
 }
 
 /** What a component's drawing needs beside the document. Private to the page and its server. */

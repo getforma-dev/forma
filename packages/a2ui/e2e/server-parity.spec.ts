@@ -23,7 +23,7 @@ import { random } from './support/parity/random.js';
 import { EMPTY_TEXT, RULES, SPACE_BESIDE_A_MARK, ruleFor } from './support/parity/rules.js';
 import { SETTINGS, answer, compare, go, unlike } from './support/parity/run.js';
 import { BASIC, startServer } from './support/parity/server.js';
-import { cases, dataGallery, examples, found, gallery, marked, ownCatalogs, surface } from './support/parity/surfaces.js';
+import { asked, cases, dataGallery, examples, found, gallery, marked, ownCatalogs, sentences, surface } from './support/parity/surfaces.js';
 declare const rig: Rig;
 
 const IN_EACH_RUN = 240;
@@ -35,6 +35,7 @@ const GROUPS: readonly { readonly name: string; readonly row: string; surfaces()
   { name: "every surface of an application's own catalogs", row: "The catalogs of an application", surfaces: ownCatalogs },
   { name: 'every entry of the gallery of Forma Data', row: 'The gallery of Forma Data', surfaces: dataGallery },
   { name: 'every text of the corpus that is read as Markdown', row: 'Texts with Markdown, in a Column and in a Button', surfaces: marked },
+  { name: 'every field that a rule asks something of', row: 'Fields that a rule asks something of', surfaces: asked },
   { name: 'every surface that once was not the same', row: 'What random surfaces found, made small', surfaces: found },
   { name: 'every random surface', row: 'Random surfaces', surfaces: () => Array.from({ length: Number(process.env.FORMA_PARITY ?? IN_EACH_RUN) }, (_, seed) => random(seed)) },
 ];
@@ -296,6 +297,36 @@ test('with scripts off the screen is there, but for what comes late', async ({ b
   console.log(`G5: of ${served.length} screens, ${served.length - less.length} have all their words with scripts off`);
   expect(less.filter(id => !written.get(id))).toEqual([]);
   expect(served.length - less.length).toBeGreaterThan(150);
+});
+
+/** The lines under each field: what is read out as it comes, and the one that is only seen. */
+const lines = (page: Page): Promise<(readonly [id: string, lines: string[][]])[]> => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('main > section')].map(frame => [
+  frame.dataset.a2uiSurface ?? '', [...frame.querySelectorAll('.a2ui-notes')].map(notes => [...notes.children].map(({ textContent }) => textContent ?? '')),
+] as const));
+
+test('with scripts off an empty field says what it asks for, no field is marked, and the page that takes over finds its own sentence', async ({ browser, page }) => {
+  const some = asked();
+  const drawn = server.draw(some);
+  const context = await browser.newContext({ javaScriptEnabled: false });
+  const still = await context.newPage();
+  await answer(still);
+  await go(still, some.map(({ id }) => drawn.get(id)?.html).join(''), false);
+  const first = new Map(await lines(still));
+  expect([...sentences].map(([id, says]) => [id, says.map(sentence => ['', '', sentence])])).toEqual([...sentences.keys()].map(id => [id, first.get(id)]));
+  expect(await still.locator('[aria-invalid=true]').count()).toBe(0);
+  // It is read with the field, as on a page that runs.
+  await expect(still.locator('[data-a2ui-surface=asked-text] input')).toHaveAccessibleDescription('Fill this in.');
+  await expect(still.locator('[data-a2ui-surface=asked-own-0] .needs')).toHaveText('Say who.');
+  await expect(still.locator('[data-a2ui-surface=asked-own-1] .needs')).toHaveText('');
+  await context.close();
+
+  // Where the sentence was there, the page writes none: not that one again, and nothing in a line that is read out.
+  const group = GROUPS.find(({ surfaces }) => surfaces === asked)!;
+  const texts = new Map((await resultsOf(group, page)).map(({ surface: { id }, taken }) => [id, taken.writes.filter(({ name, to }) => name === '#text' && to !== '').map(({ to }) => to)]));
+  for (const [id, says] of sentences) if (says.some(sentence => sentence !== '')) expect(texts.get(id)?.filter(words => words !== '9' && words !== '\u2013'), id).toEqual([]);
+  expect(texts.get('asked-own-0')).toEqual([]);
+  // And what was left to the page comes with it, so the two kinds are told apart here.
+  expect([texts.get('asked-second-after-one-that-fails'), texts.get('asked-a-pattern')]).toEqual([['Two at least.'], ['Begin with a.']]);
 });
 
 test('nothing moves when the page takes over, but where a late value comes', async ({ page, browserName }) => {

@@ -739,6 +739,154 @@ fn a_failed_check_is_shown_as_the_page_shows_it_at_first() {
     assert!(!tree.contains("Tick the") && !tree.contains("Say your name."));
 }
 
+/// The three lines under a field: an error and a hint that are read out as they come, and a hint that is only seen.
+fn lines_under(tree: &str, id: &str) -> Vec<String> {
+    let at = tree
+        .find(&format!(r#"data-a2ui-id="{id}""#))
+        .unwrap_or_else(|| panic!("{id} is drawn"));
+    let notes = at + tree[at..].find(r#"class="a2ui-notes""#).expect("its notes");
+    let notes = &tree[notes..notes + tree[notes..].find("</div>").expect("their end")];
+    let lines = notes.split("<p ").skip(1);
+    lines.map(|line| words_of(&format!("<p {line}"))).collect()
+}
+
+#[test]
+fn an_empty_field_has_the_sentence_of_the_check_that_asks_for_it_and_no_mark() {
+    let stage = Stage::new();
+    let call = |name: &str, args: Value, message: &str| json!({ "condition": { "@call": name, "args": args }, "message": message });
+    let required = |path: &str| {
+        call(
+            "required",
+            json!({ "value": { "@path": path } }),
+            "Fill <it> in.",
+        )
+    };
+    let options = json!([{ "label": "A", "value": "a" }, { "label": "B", "value": "b" }]);
+    let field = |value: &str, more: Value| {
+        let mut settings = json!({ "label": "The field", "value": { "@path": value }, "@checks": [required(value)] });
+        for (name, value) in more.as_object().expect("settings") {
+            settings[name] = value.clone();
+        }
+        settings
+    };
+    let short = |path: &str| {
+        call(
+            "length",
+            json!({ "value": { "@path": path }, "min": 2 }),
+            "Two at least.",
+        )
+    };
+    let tick = json!([{ "condition": { "@path": "/off" }, "message": "Tick it." }]);
+    let cases = [
+        (
+            "text",
+            "TextField",
+            field("/none", json!({})),
+            "Fill <it> in.",
+        ),
+        (
+            "empty",
+            "TextField",
+            field("/empty", json!({})),
+            "Fill <it> in.",
+        ),
+        (
+            "date",
+            "DateTimeInput",
+            field("/none", json!({ "enableDate": true })),
+            "Fill <it> in.",
+        ),
+        (
+            "box",
+            "CheckBox",
+            field("/none", json!({})),
+            "Fill <it> in.",
+        ),
+        (
+            "tick",
+            "CheckBox",
+            field("/off", json!({ "@checks": tick })),
+            "Tick it.",
+        ),
+        (
+            "choice",
+            "ChoicePicker",
+            field("/list", json!({ "options": options })),
+            "Fill <it> in.",
+        ),
+        (
+            "slider",
+            "Slider",
+            field("/none", json!({ "max": 9 })),
+            "Fill <it> in.",
+        ),
+        // It holds something: 0 is a number, and for the standard `false` is a value.
+        ("full", "TextField", field("/name", json!({})), ""),
+        ("zero", "Slider", field("/zero", json!({ "max": 9 })), ""),
+        ("off", "CheckBox", field("/off", json!({})), ""),
+        // A page would say that it is wrong, and that is the page's to say.
+        (
+            "other",
+            "TextField",
+            field("/name", json!({ "@checks": [required("/none")] })),
+            "",
+        ),
+        // A page says the sentence of the first rule that fails. One that needs more than a look at the value is left to it.
+        (
+            "second",
+            "TextField",
+            field(
+                "/none",
+                json!({ "@checks": [short("/name"), required("/none")] }),
+            ),
+            "Fill <it> in.",
+        ),
+        (
+            "late",
+            "TextField",
+            field(
+                "/none",
+                json!({ "@checks": [short("/none"), required("/none")] }),
+            ),
+            "",
+        ),
+        (
+            "elsewhere",
+            "CheckBox",
+            field(
+                "/off",
+                json!({ "@checks": [{ "condition": { "@path": "/closed" }, "message": "Closed." }] }),
+            ),
+            "",
+        ),
+        (
+            "wordless",
+            "TextField",
+            field(
+                "/none",
+                json!({ "@checks": [{ "condition": { "@call": "required", "args": { "value": { "@path": "/none" } } } }] }),
+            ),
+            "",
+        ),
+    ];
+    let ids: Vec<&str> = cases.iter().map(|(id, ..)| *id).collect();
+    let mut components = vec![("root", "Column", json!({ "children": ids }))];
+    components.extend(
+        cases
+            .iter()
+            .map(|(id, name, settings, _)| (*id, *name, settings.clone())),
+    );
+    let data =
+        json!({ "empty": "", "off": false, "list": [], "name": "Ada", "zero": 0, "closed": false });
+    let html = stage.draw(&components, data);
+    let tree = tree_of(&html);
+    for (id, _, _, sentence) in &cases {
+        assert_eq!(lines_under(tree, id), ["", "", *sentence], "{id}");
+    }
+    assert!(!tree.contains("aria-invalid"));
+    assert!(tree.contains("Fill &lt;it&gt; in.") && !tree.contains("<it>"));
+}
+
 #[test]
 fn the_sentences_that_a_server_writes_by_itself_are_in_the_words_of_the_application() {
     let no_address = json!({ "@call": "email", "args": { "value": "nobody" } });

@@ -419,12 +419,12 @@ async fn the_picture_of_the_form_is_the_empty_one_with_why_its_button_waits_and_
     let form = form.split_once('>').expect("the frame").1;
     let picture = GUIDE.split("\n```text\n").nth(1).and_then(|rest| rest.split("\n```\n").next()).expect("the picture");
     assert!(picture.starts_with("Your details\n"), "{picture}");
-    // The sentence under a field is the page's to show, by the rule that the block brings. All the rest is in the HTML.
-    let mut drawn = picture.to_owned();
-    for hint in ["Say who comes.", "An address such as ada@example.org."] {
-        assert!(drawn.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
-        drawn = drawn.replacen(&format!("]\n{hint}\n"), "]\n", 1);
-    }
+    // What the address has to be is the page's to show, by the rule that the block brings. All the rest is in the HTML,
+    // with what the empty name asks for.
+    assert!(picture.contains("]\nSay who comes.\n"), "{picture}");
+    let hint = "An address such as ada@example.org.";
+    assert!(picture.contains(&format!("]\n{hint}\n")) && block.contains(hint), "{hint}");
+    let drawn = picture.replacen(&format!("]\n{hint}\n"), "]\n", 1);
     let drawn = drawn.replace(|sign: char| "[]●─┌╌┐╎└┘".contains(sign), " ");
     assert_eq!(drawn.split_whitespace().collect::<Vec<_>>().join(" "), words(form));
     // A hint and no fault: nothing is marked as wrong before a person was in the form.
