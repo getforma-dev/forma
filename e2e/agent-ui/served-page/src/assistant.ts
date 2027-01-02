@@ -33,8 +33,8 @@ const talk = conversation({
 askYesOrNo(talk, main.querySelector('#question')!);
 
 // A person can also say in words what to buy. The words stay until the agent has them, and so does what was typed
-// meanwhile. This page shows no list of what was said, and its place shows that the agent works.
-showTalk(talk, { form: main.querySelector('form') });
+// meanwhile. The place shows that the agent works, so no sentence says it.
+showTalk(talk, { said: main.querySelector('#said'), form: main.querySelector('form') });
 
 // For a test too: what became of each surface that the server drew.
 void talk.opened.then(() => {

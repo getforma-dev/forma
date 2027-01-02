@@ -11,6 +11,7 @@ function ListPage() {
     <main>
       <h1>Shopping</h1>
       <div data-forma-place="list"></div>
+      <ol id="said" aria-label="What was said"></ol>
       <form>
         <label for="words">Or tell the assistant what to buy</label>
         <input id="words" name="words" />

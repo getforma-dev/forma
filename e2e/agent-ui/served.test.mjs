@@ -765,6 +765,108 @@ test('whoever loads the page again in the middle of an answer in words reads onc
   }
 });
 
+/**
+ * Writes down what comes into the lines of the page that can be read out, from now on and in each document after this
+ * one: which document, which element, its role by then, and the words. The browser keeps it for the tab, so that what
+ * is written into a page that goes is there for the next one.
+ */
+async function listenTo(page) {
+  const listen = () => {
+    const note = (element, text) => sessionStorage.setItem('heard', JSON.stringify([...JSON.parse(sessionStorage.getItem('heard') ?? '[]'), { at: performance.timeOrigin, id: element.id, role: element.getAttribute('role'), text }]));
+    new MutationObserver(records => {
+      for (const { type, target, addedNodes } of records) {
+        const element = (target.nodeType === 1 ? target : target.parentElement)?.closest('#said, #notice');
+        const text = type === 'characterData' ? target.data : [...addedNodes].map(node => node.textContent).join('');
+        if (element && text) note(element, text);
+      }
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  };
+  await page.addInitScript(listen);
+  await page.evaluate(listen);
+  return {
+    here: () => page.evaluate(() => performance.timeOrigin),
+    heard: () => page.evaluate(() => JSON.parse(sessionStorage.getItem('heard') ?? '[]')),
+    clear: () => page.evaluate(() => sessionStorage.removeItem('heard')),
+  };
+}
+
+test('a page that is loaded again in the middle of an answer writes nothing into the one that goes, and the talk that it opens with is no news', async () => {
+  const stepped = await startServer(SERVED, { stepped: true });
+  try {
+    const person = await visitor({ at: stepped });
+    const tab = await person.open();
+    const lines = () => tab.page.locator('#said li').allTextContents();
+    const isLive = () => tab.page.waitForFunction(() => document.querySelector('#said').getAttribute('role') === 'log');
+    await isLive();
+    await tab.settled(async () => { await tab.enter('how many'); stepped.step(); });
+    const whole = await lines();
+    assert.equal(whole.length, 2);
+
+    const ear = await listenTo(tab.page);
+    await tab.enter('how many');
+    await tab.page.waitForFunction(() => document.querySelectorAll('#said li').length === 4);
+    const old = await ear.here();
+    assert((await ear.heard()).some(({ at, id, role }) => at === old && id === 'said' && role === 'log'), 'what is said on an open page is heard');
+    await ear.clear();
+    await tab.page.reload();
+    await tab.ready();
+    await isLive();
+    const heard = await ear.heard();
+    assert.deepEqual(heard.filter(({ at }) => at === old), [], 'the page that goes');
+    // The lines come while the list is no live region, and only after that it is one.
+    const talk = heard.filter(({ id }) => id === 'said');
+    assert.deepEqual([...new Set(talk.map(({ role }) => role))], [null]);
+    assert.equal((await lines()).length, 4);
+    for (const line of await lines()) assert(talk.some(({ text }) => text.includes(line)), line);
+
+    await ear.clear();
+    await tab.settled(async () => { await tab.enter('how many'); stepped.step(); stepped.step(); });
+    assert.deepEqual([...new Set((await ear.heard()).filter(({ id }) => id === 'said').map(({ role }) => role))], ['log']);
+    await person.context.close();
+  } finally {
+    await stepped.stop();
+  }
+});
+
+test('a page that opens without a network gets the button that loads it again when the network is back, and with it all that is there', async () => {
+  const person = await visitor();
+  const first = await person.open();
+  await first.say('how many');
+  const lines = await first.page.locator('#said li').allTextContents();
+  assert.equal(lines.length, 2);
+
+  let page;
+  let isThere = false;
+  /** Not every engine of the test runner tells its page: there the page is told by hand. */
+  const reach = async () => {
+    await person.context.setOffline(!isThere);
+    if (await page.evaluate(() => navigator.onLine) === isThere) return;
+    assert.equal(ENGINE, 'webkit');
+    await page.evaluate(isThere => { Object.defineProperty(Navigator.prototype, 'onLine', { configurable: true, get: () => isThere }); dispatchEvent(new Event(isThere ? 'online' : 'offline')); }, isThere);
+  };
+  const second = await person.open({
+    agent: async route => {
+      if (isThere) return route.continue();
+      // The document has come, and the network goes before the thread does.
+      page = route.request().frame().page();
+      await reach();
+      return route.abort('internetdisconnected');
+    },
+  });
+  const BEHIND = 'This may not be everything. Load the page again to see all of it.';
+  assert.deepEqual([await second.notice(), await second.page.locator('#notice button').count()], [BEHIND, 0]);
+  isThere = true;
+  await reach();
+  const button = second.page.locator('#notice').getByRole('button', { name: 'Load the page again' });
+  await button.waitFor();
+  assert.equal(await second.notice(), `${BEHIND}Load the page again`);
+  await button.click();
+  await second.page.waitForFunction(count => document.querySelectorAll('#said li').length === count, lines.length);
+  await second.ready();
+  assert.deepEqual([await second.page.locator('#said li').allTextContents(), await second.notice()], [lines, '']);
+  await person.context.close();
+});
+
 /** What a page asked the agent for, in order, and the status of each answer. Give `of` a request on its way. */
 function asking() {
   const [asked, statuses] = [[], []];
