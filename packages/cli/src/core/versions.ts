@@ -796,6 +796,9 @@ const BABEL_NEXT_PNPM =
 const BABEL_INSTALL_PNPM = 'pnpm install --no-frozen-lockfile';
 const BABEL_NEXT_YARN = 'npm pkg set resolutions.@babel/traverse=7.29.15 && yarn install --no-immutable';
 
+/** The compiler for an app of Forma 3.2.0 that reads every Babel 7, as an install asks for it. */
+export const COMPILER_REPAIR = '@getforma/compiler@3.2.1';
+
 /** Any 3.2.0 of @getforma/compiler: its release candidates misread Babel as it does. */
 const COMPILER_320 = /^3\.2\.0(?:-[0-9A-Za-z.-]{1,40})?$/;
 

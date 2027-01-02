@@ -12,6 +12,7 @@
     "dist",
     "!dist/metafile-esm.json",
     "knowledge",
+    "lockfiles",
     "templates",
     "skills",
     "README.md",
