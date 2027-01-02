@@ -601,7 +601,7 @@ async function sheetsLevel(project: Project, config: BuildConfig | null, st: Run
     .then((bundle) => importedSheets(config, bundle, project, 'verify'), () => [])
     .finally(() => toolchain.close());
   const [maybe, ...more] = found.filter((d) => d.unsure);
-  if (maybe) st.info.push(`${projectPath(maybe.file, project)}:${maybe.line}: ${maybe.message}${more.length > 0 ? `; ${more.length} more such import${more.length === 1 ? '' : 's'}` : ''}`);
+  if (maybe) st.info.push(`${projectPath(maybe.file, project)}${maybe.line > 0 ? `:${maybe.line}` : ''}: ${maybe.message}${more.length > 0 ? `; ${more.length} more such import${more.length === 1 ? '' : 's'}` : ''}`);
   const lost = found.filter((d) => d.strict);
   st.diagnostics.push(...lost.map((d) => ({ ...d, layer: 'build' as const, severity: 'error' as const })));
   if (lost.length > 0) st.steps.dist = 'failed';

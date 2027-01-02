@@ -63,11 +63,11 @@
 // answer with no other finding says nothing about pages nobody read, and
 // forma verify build runs the real build.
 //
-// CHECK-104 (BB-297): a style sheet that a page imports, from what the build's
-// second step writes beside each entry (BB-302). @getforma/build 3.2 links only
-// those of cssEntries: an error where the imported one replaces one of them, or
-// stops the build, and else a note. forma verify gives the error too, after a
-// build that passed.
+// CHECK-104 (BB-297): a style sheet that a page imports, by its name or by a
+// pattern, from what the build's second step writes beside each entry (BB-302).
+// @getforma/build 3.2 links only those of cssEntries: an error where the imported
+// one replaces one of them, or stops the build, and else a note. forma verify
+// gives the error too, after a build that passed.
 
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
@@ -142,6 +142,9 @@ export const LINT_CATALOGUE: Readonly<Record<string, CatalogueEntry>> = Object.f
 /** The fix line of a sheet that a package's own script brings into a navigation group (BB-308): tried with the native-router starter, its server and a browser. */
 const GROUP_WIDGET_FIX = "A package's script brings this sheet, so an entry in cssEntries does not help here: put the widget on a page outside the navigation group. There, the sheet goes into cssEntries of build.ts, with its name in the css list of that page's route.";
 
+/** The fix line of sheets that a pattern brings (BB-320): tried with the dashboard starter, its server and a browser. */
+const PATTERN_FIX = `A pattern brings every style sheet that it matches, all at once. In its place, put them into one entry of cssEntries of build.ts, { input: ['src/themes/dark.css', 'src/themes/light.css'], outfile: 'themes.css' }, with its name in the css list of the page's routes. To choose between them, begin the rules of each with an attribute of its own, such as [data-theme="dark"], and set that on <html>.`;
+
 const CORE_SOURCES = new Set(['@getforma/core', 'formajs']);
 const MEMO_CREATORS = new Set(['createMemo', 'createComputed']);
 const NOT_REACTIVE_ATTRIBUTES = new Set(['ref', 'key', 'children']);
@@ -190,11 +193,12 @@ interface RequiredImport {
   unused?: Unused;
 }
 
-/** An import by a pattern, and the text that it starts with. */
+/** An import by a pattern, and the texts that it starts and ends with. */
 interface PatternImport {
   line: number;
   column: number;
   start: string;
+  end: string;
 }
 
 interface FileAnalysis {
@@ -632,30 +636,30 @@ function propertyName(node: Node): string | undefined {
   return undefined;
 }
 
-/** The text that a string is known to start with, and whether that is all of it. */
-function knownStart(node: Node): { text: string; whole: boolean } {
+/** The text that a string is known to start with, or else to end with (`end`), and whether that is all of it. */
+function knownText(node: Node, end = false): { text: string; whole: boolean } {
   const at = unwrap(node);
   if (at?.type === 'StringLiteral') return { text: at.value, whole: true };
   const joined = at?.type === 'BinaryExpression' && at.operator === '+';
   const parts: Node[] = joined ? [at.left, at.right] : at?.type === 'TemplateLiteral' ? at.quasis.flatMap((q: Node, i: number) => [q, ...at.expressions.slice(i, i + 1)]) : [];
   let text = '';
-  for (const part of parts) {
-    const start = part.type === 'TemplateElement' ? { text: part.value.cooked ?? '', whole: true } : knownStart(part);
-    text += start.text;
-    if (!start.whole) return { text, whole: false };
+  for (const part of end ? parts.reverse() : parts) {
+    const found = part.type === 'TemplateElement' ? { text: part.value.cooked ?? '', whole: true } : knownText(part, end);
+    text = end ? found.text + text : text + found.text;
+    if (!found.whole) return { text, whole: false };
   }
   return { text, whole: parts.length > 0 };
 }
 
-/** What an import() or a require() may be given, as far as its text is known (knownStart): esbuild resolves both branches of a condition. */
+/** What an import() or a require() may be given, as far as its text is known (knownText): esbuild resolves both branches of a condition. */
 function mayBeGiven(node: Node): Array<{ at: Node; text: string; whole: boolean }> {
   const at = unwrap(node);
-  return at?.type === 'ConditionalExpression' ? [...mayBeGiven(at.consequent), ...mayBeGiven(at.alternate)] : [{ at, ...knownStart(at) }];
+  return at?.type === 'ConditionalExpression' ? [...mayBeGiven(at.consequent), ...mayBeGiven(at.alternate)] : [{ at, ...knownText(at) }];
 }
 
-/** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts: each has ./ or ../ in front and is not known in full. */
-function patternStarts(node: Node): string[] {
-  return mayBeGiven(node).flatMap(({ text, whole }) => (!whole && /^\.\.?\//.test(text) ? [text] : []));
+/** What esbuild takes for patterns of files in what an import() or a require() is given, by their starts and ends: each has ./ or ../ in front and is not known in full. */
+function patternsIn(node: Node): Array<Pick<PatternImport, 'start' | 'end'>> {
+  return mayBeGiven(node).flatMap(({ at, text, whole }) => (!whole && /^\.\.?\//.test(text) ? [{ start: text, end: knownText(at, true).text }] : []));
 }
 
 /** The syntax that the build's loader takes for a file's extension, beyond JavaScript's own (transformLoader, compiler.ts). */
@@ -731,7 +735,7 @@ export function analyzeFile(source: string, filename: string): FileAnalysis {
       // A name that is known in full is written here, though not as one plain string.
       for (const { at, text, whole } of mayBeGiven(arg)) if (whole) wrote({ value: text, loc: at.loc });
       // In a branch that is not taken as well: esbuild expands a pattern before it drops the code.
-      if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const start of patternStarts(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, start });
+      if (arg?.loc && (!options || options.type === 'ObjectExpression')) for (const pattern of patternsIn(arg)) patterns.push({ line: arg.loc.start.line, column: arg.loc.start.column + 1, ...pattern });
       return;
     }
     imports.push(value);
@@ -1139,13 +1143,14 @@ function outfileLocation(source: string, outfile: string): { line: number; colum
  * syntax tree, so that no comment and no other string counts; in a style
  * sheet, the first spot outside a comment that holds it in quotes or in
  * `url(…)`. Null when the file does not write the name. A script that this
- * parser cannot read is searched as text.
+ * parser cannot read is searched as text. A pattern, as esbuild writes it
+ * (BundleImport), is where the script has one with its start and its end.
  */
 function placeOfName(file: string, name: string): { line: number; column: number } | null {
   if (name === '') return null;
   const analysis = SOURCE_EXTENSIONS.has(path.extname(file).toLowerCase()) ? analyzeCached(file) : null;
   if (analysis !== null && !(analysis.parseError && !analysis.widened)) {
-    const at = analysis.written?.find((w) => w.specifier === name);
+    const at = analysis.written?.find((w) => w.specifier === name) ?? analysis.patterns?.find(({ start, end }) => start === name.slice(0, name.indexOf('*')) && end === name.slice(name.lastIndexOf('*') + 1));
     return at ? { line: at.line, column: at.column } : null;
   }
   const lines = isSheet(file) ? sheetLines(file) : (() => {
@@ -1712,7 +1717,9 @@ export type ImportedSheet = RawDiagnostic & { unsure?: true };
  * ends when cssEntries makes the sheet too and a route of the page lists it
  * (BB-307). Where cssEntries or codeSplitting was not read, nobody knows whether
  * one is lost: a note that says so, in the name of the command (`who`) that did
- * not read it. Nothing while one of the sheets has a CHECK-001.
+ * not read it. Nothing while one of the sheets has a CHECK-001. Where a page may
+ * lose a sheet, that is always said: where no import leads to the one that takes
+ * its place, at the page's entry (BB-320).
  */
 export function importedSheets(config: BuildConfig, { entries, bundled }: PagesBundle, ctx: PathContext, who = 'check'): ImportedSheet[] {
   const found = new Map<string, ImportedSheet>();
@@ -1743,26 +1750,34 @@ export function importedSheets(config: BuildConfig, { entries, bundled }: PagesB
     const unread = !error && (made ? lost && 'codeSplitting' : !codeSplitting && 'cssEntries');
     const level = error ? 3 : unread ? 2 : 1;
     const reach = reaches(inputs, [realOrNull(entry) ?? entry], own);
+    /** One finding for an import (`key`): that of the first page of which there is most to say. */
+    const say = (key: string, at: Pick<RawDiagnostic, 'file' | 'line' | 'column' | 'fix'>, subject: string, sheet: string): void => {
+      if (level <= (levels.get(key) ?? 0)) return;
+      levels.set(key, level);
+      const [maker] = makers(sheet);
+      const what =
+        error ||
+        (unread
+          ? `, which takes the place of ${projectText(css)} ${made ? 'of cssEntries if codeSplitting is off' : 'if cssEntries makes one by that name'}; ${who} cannot read ${unread} without running build.ts`
+          : maker
+            ? `: cssEntries makes ${projectText(maker.outfile)} of it, and no route of ${projectText(page)} has ${named(nameOf(maker.outfile))} in its css list`
+            : `, which no route ${whole ? `of ${projectText(page)} ` : ''}links`);
+      found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, ...at, message: `${subject} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(unread ? { unsure: true } : {}) });
+    };
+    let pointed = false;
     for (const { file, imports } of inputs) {
       if (!own.has(file) || !reach.has(file) || written.includes(file)) continue;
-      for (const { file: to, original } of imports) {
+      for (const { file: to, original, pattern } of imports) {
         // The sheet itself, or that of a package whose script imports one: each import of that package. Where nothing is lost, one that no route of the page links.
         const sheet = written.find((name) => (level > 1 || !makers(name).some(listed)) && (name === to || (!own.has(to) && reach.get(name!)?.from?.original === original)));
-        const key = `${file}\0${original}`;
-        // One finding for an import: that of the first page of which there is most to say.
-        if (!sheet || level <= (levels.get(key) ?? 0)) continue;
-        levels.set(key, level);
-        const [maker] = makers(sheet);
-        const what =
-          error ||
-          (unread
-            ? `, which takes the place of ${projectText(css)} ${made ? 'of cssEntries if codeSplitting is off' : 'if cssEntries makes one by that name'}; ${who} cannot read ${unread} without running build.ts`
-            : maker
-              ? `: cssEntries makes ${projectText(maker.outfile)} of it, and no route of ${projectText(page)} has ${named(nameOf(maker.outfile))} in its css list`
-              : `, which no route ${whole ? `of ${projectText(page)} ` : ''}links`);
-        found.set(key, { layer: 'lint', code: IMPORTED_SHEET, strict: !!error, page, file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), message: `${named(original)} brings the style sheet ${projectPath(sheet, ctx)}${what}`, ...(stops && sheet !== to ? { fix: GROUP_WIDGET_FIX } : {}), ...(unread ? { unsure: true } : {}) });
+        if (!sheet) continue;
+        pointed = true;
+        const fix = sheet !== to ? stops && GROUP_WIDGET_FIX : pattern && PATTERN_FIX;
+        say(`${file}\0${original}`, { file, ...(placeOfName(file, original) ?? { line: 0, column: 0 }), ...(fix ? { fix } : {}) }, `${pattern ? 'the pattern ' : ''}${named(original)}`, sheet);
       }
     }
+    const [first] = written;
+    if (!pointed && level > 1 && first) say(entry, { file: entry, line: 0, column: 0 }, 'the page', first);
   }
   return [...found.values()];
 }

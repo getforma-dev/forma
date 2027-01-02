@@ -31,6 +31,10 @@ The 3.2.x CLI releases work with the Forma 3.2.0 framework packages.
   updates the router and leaves every other package as it is. `forma verify` and
   `forma info` say it in one line. The exit status and "done" do not depend on it.
 - The package is about 29 KB smaller: its program files have no spaces to spare.
+- `CHECK-104` finds the style sheets that come by a pattern, such as
+  ``import(`./themes/${name}.css`)``, or in a file that a pattern loads. The build
+  puts them into `<page>.css` like any other, and they took the place of the app's
+  own without a word from `forma check` and `forma verify`.
 - Where `build.ts` computes `cssEntries`, `forma check` does not know which style
   sheets it makes. For one that a page imports, `CHECK-104` is now a note that
   says so: it takes the place of `<page>.css` if `cssEntries` makes one by that

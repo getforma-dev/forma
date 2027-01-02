@@ -60,7 +60,9 @@
 // character: esbuild takes only what starts with ./ or ../ for a pattern, and
 // leaves any other import of a computed name as it is. So no place in the file
 // moves, and what the pattern uses is still used: a TypeScript import of a name
-// that nothing uses is dropped, with all that lies below it.
+// that nothing uses is dropped, with all that lies below it. In esbuild's account
+// of a bundle a pattern is an import that leads nowhere; here it is one of each
+// file that it matches (BB-320).
 //
 // The stand-in re-exports everything from a name that is marked external, so
 // that every form of import of it links. Nothing else does: in a package with
@@ -179,9 +181,10 @@ export interface BundleError {
 export interface BundleImport {
   /** The file that it leads to, by its real path; '' when it was left outside the bundle. */
   file: string;
-  /** As it is written. */
+  /** As it is written; an import by a pattern (`pattern`) as esbuild writes it, `./themes/**\/*.css`, and there is one for each file that it matches. */
   original: string;
   external: boolean;
+  pattern?: true;
 }
 
 export interface BundleInput {
@@ -611,6 +614,17 @@ export async function bundlePages(esbuild: LoadedEsbuild, request: BundleRequest
   return found(inputs, { second: { inputs: graph, sheets } });
 }
 
+/** An import by a pattern, in esbuild's account of a bundle: one that leads nowhere, by a path with a `*` in it. */
+const PATTERN = /^\.\.?\/.*\*/;
+
+/** Whether a file is one that a pattern in a file of the folder `dir` matches: its `**\/*` is any path, and its `*` a part of a name. */
+function matcher(dir: string, pattern: string): (file: string) => boolean {
+  const slashes = (file: string) => file.split(path.sep).join('/');
+  const whole = path.posix.join(slashes(dir), pattern).replace(/[\\^$+?.()|[\]{}]/g, '\\$&').replace(/\*\*\/\*|\*/g, (star) => (star === '*' ? '[^/]*' : '.*'));
+  const test = new RegExp(`^${whole}$`);
+  return (file) => test.test(slashes(file));
+}
+
 /** The files of a build's metafile with their imports, by real path; null when the build gave none. */
 function inputsOf(result: unknown, npmDir: string): BundleInput[] | null {
   const metafile = (result as { metafile?: { inputs?: unknown } } | null)?.metafile;
@@ -618,12 +632,15 @@ function inputsOf(result: unknown, npmDir: string): BundleInput[] | null {
   if (inputs === null || typeof inputs !== 'object') return null;
   // A name in angle brackets is no file (a data: URL).
   const fileOf = (name: string) => (name.startsWith('<') ? name : path.resolve(npmDir, name));
+  const files = Object.keys(inputs).map(fileOf);
   return Object.entries(inputs as Record<string, { imports?: Array<{ path?: unknown; original?: unknown; external?: unknown }> }>).map(([name, input]) => ({
     file: fileOf(name),
-    imports: (Array.isArray(input?.imports) ? input.imports : []).map((to) => {
+    imports: (Array.isArray(input?.imports) ? input.imports : []).flatMap((to): BundleImport[] => {
       const external = to.external === true;
       const named = typeof to.path === 'string' ? to.path : '';
-      return { file: external ? '' : fileOf(named), original: typeof to.original === 'string' ? to.original : external ? named : '', external };
+      const matched = external && PATTERN.test(named) ? files.filter(matcher(path.dirname(fileOf(name)), named)) : [];
+      if (matched.length > 0) return matched.map((file) => ({ file, original: named, external: false, pattern: true }));
+      return [{ file: external ? '' : fileOf(named), original: typeof to.original === 'string' ? to.original : external ? named : '', external }];
     }),
   }));
 }
