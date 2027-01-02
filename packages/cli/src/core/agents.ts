@@ -770,7 +770,8 @@ export function syncAgents(root: string, opts: AgentsOptions): AgentsOutcome {
   }));
   if (opts.check) {
     if (files.some((f) => f.state !== 'current')) {
-      const flags = [client ? `--client ${client}` : '', opts.skill ? '--skill' : ''].filter(Boolean).join(' ');
+      // With --skill it would refuse for a stale copy, and write no file (BB-318).
+      const flags = [client ? `--client ${client}` : '', opts.skill && staleCopies.length === 0 ? '--skill' : ''].filter(Boolean).join(' ');
       next.push(againLine(project, opts.cwd ?? root, `agents${flags ? ` ${flags}` : ''}`, opts.cliVersion));
     }
     // After the line above: forma agents changes no skill copy, so it is for the other files only.
