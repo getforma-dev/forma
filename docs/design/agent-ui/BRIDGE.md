@@ -166,7 +166,7 @@ A removal makes its surface before it deletes it, and a page that already has 32
 
 **This is kept for a thread, which may be open in a second tab (F).** That tab does not read the runs of the first one. So a surface that such a run took away stays on it until its own next run, which brings it the thread ([ARCHITECTURE.md](ARCHITECTURE.md) D31). What is pressed on that surface is refused. Where the run said no words, and another page said since that it has everything, the list of removals is empty. So a request without a surface that counts gets the removal again of each surface whose activity in the thread ends with one, the last 32 (FORMA-647). Where the state is the page's, an equal state is taken for having everything, so there a surface can stay longer, and a run that takes one away should also say something.
 
-While the flag is false, or no surface is live, the request carries no `forma.surface`, and the server paints in full. The rule asks nothing about the reason and has no exceptions.
+A surface that is in doubt is not named, and the server paints it in full. When none is left to name, the request carries no `forma.surface`. That rule asks nothing about the reason.
 AG-UI recommends the same to a producer that cannot be sure of the page's copy (S, `agui/docs/spec/1.0/basic/patterns/snapshots.mdx:26-29`).
 Its cost is one full redraw after an interrupted run, with text typed into the surface lost.
 
@@ -222,6 +222,8 @@ AG-UI's request has no metadata field and strips members it does not know (`agui
 
 **The returned data model** holds the live surfaces created with `sendDataModel: true`, and no others (S, `a2ui/docs/a2ui_protocol.md:1103`). A surface with no data is sent as `{}`. It goes with every request, also a plain question. It goes only to the agent that made the surface (S, `a2ui/docs/a2ui_protocol.md:1105`), so one bridge serves one agent address. The server treats it as untrusted input, with a size limit (SECURITY.md). Data it does not take is dropped with a warning and does not fail the request. It judges each surface by itself: after a cut run the page may still have a surface that is gone on the server, and the data of the others counts all the same.
 
+**Until a surface of a run has come, the data that a page returns is that of its document** (F), and what a person entered since. A document has its fields as the screen writes them with nothing entered (D86), so an empty one there says nothing of what was typed before the page was loaded. The page then says `fromDocument: true` beside the data. `Conversations` draws the screen with nothing entered, compares it with what came back, and where the two are the same it takes what the thread has of that member, at any depth of objects. So a press on a page whose thread did not come, or has not yet, empties nothing in the thread. The press itself is judged and told by what the page sent. A server that does not know the member takes an empty field as what the person left there, as before.
+
 The server reads a request in this order (F): capabilities, data model, `messages`, then the action. The action is judged against the data the person saw.
 
 ## 4. Forma's additions
@@ -250,6 +252,7 @@ interface FormaProps {
     messages?: RendererToAgentMessage[]; // renderer_to_agent.json, without `action`
     a2uiRendererCapabilities?: object;   // renderer_capabilities.json
     a2uiRendererDataModel?: object;      // renderer_data_model.json
+    fromDocument?: true;                 // the data is that of the document, and what a person entered since
   };
 }
 ```
@@ -298,19 +301,20 @@ What goes out for a surface that the screen has, in a run of a conversation:
 | The page | The surface | What is sent | The log of the page and of the thread |
 |---|---|---|---|
 | Names it | Did not change, and nobody typed into it since | Nothing | Stays as it is, in both |
-| Names it first, as the one that the person used | Did not change, and a person typed into it | Nothing | The page's stays as it is. The thread's gets the messages that write what was typed |
+| Names it first, as the one that the person used | Did not change, and a person typed into it | Nothing | The page's stays as it is. The thread's gets the messages that write what the page returned |
 | Names it | Changed, or a person typed into it and it is not the one that they used | A delta with the messages of the difference (2.4) | Gets the same messages at its end, in both |
 | Names it | Changed, and a change does not do or has no room (2.4) | A snapshot | Begins anew, in both |
 | Does not name it, or lacks the last run | Any | A snapshot, also where nothing changed | Begins anew, in both |
 
 **What a person typed beside the surface that they used goes back to the page once** (F, FORMA-647). The page has it, and the screen was made with it, but the log of the thread does not have it. A page that gets the surface from there would show what stood in the field before. So the change of a surface of `others` is one that makes the new surface of both, of what the page has and of the log. Where they differ and no such change is found, a snapshot goes out.
 
-**What a person typed into the surface that they used goes into the thread, and to nobody** (F, FORMA-689). It is the surface that `surfaceId` names, in a request with a press or with words. Before the agent's code runs, the thread's log gets the messages that turn its surface into the one that the page returned. What the screen changes comes after that, in both logs, so a field that the screen writes has what the screen wrote. The page is sent nothing for it: it has it, and a message would take back what the person enters while the agent answers.
+**What a person typed into the surface that they used goes into the thread, and to nobody** (F, FORMA-689). It is the surface that `surfaceId` names, in a request with a press or with words. The thread's log gets the messages that turn its surface into the one that the page returned. What the screen changes comes after that, in both logs, so a field that the screen writes has what the screen wrote. The page is sent nothing for it: it has it, and a message would take back what the person enters while the agent answers.
 
+- **What is noted is what the page returned, and not only what was typed**: nobody can tell the two apart, and a page can send anything, also for a member that the application placed. So it gets into the log with the first `show` of the run and never alone: in front of the event that takes the page to the screen, together with it. Then the screen has the last word on every member that it places. A run that ends before it shows anything, or whose page has gone before that event, leaves the log as it was.
 - From then on the two logs are not the same, and both draw the same surface. So a page that is sent its thread again finds another log, and takes the data of the thread (2.3). Each surface of the screen is then painted with what this page returned.
 - That is only so for a surface that the screen makes, so nothing is noted of any other, such as one that a model wrote. What was typed there is on the page alone, as before.
 - A surface that does not return its data has nothing to note.
-- The messages count as changes of the surface (2.4). Where there is no room for them, or no such change is found, the surface is painted in full.
+- The messages count as changes of the surface (2.4). Where there is no room for them, no such change is found, or the run has written on the surface before its first `show`, the surface is painted in full.
 
 ### 4.2 `paint`
 

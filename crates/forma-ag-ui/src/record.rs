@@ -162,6 +162,8 @@ pub(crate) struct Open {
     pub(crate) state_is_servers: bool,
     /// Whether the thread was given something since it was saved last that a page may not see before it is saved.
     pub(crate) is_unsaved: bool,
+    /// What goes into the thread with the next event of its activity: see [`Run::note_activity`].
+    pub(crate) noted: Option<ActivityDeltaEvent>,
 }
 
 impl Open {
@@ -176,6 +178,15 @@ impl Open {
 
     /// Takes an event that the page has, or will have with the end.
     fn take(&mut self, event: &Event) {
+        let about = match event {
+            Event::ActivitySnapshot(event) => Some(&event.message_id),
+            Event::ActivityDelta(event) => Some(&event.message_id),
+            _ => None,
+        };
+        let is_about = |noted: &mut ActivityDeltaEvent| Some(&noted.message_id) == about;
+        if let Some(noted) = self.noted.take_if(is_about) {
+            self.record.thread.change_activity(&noted);
+        }
         self.record.take(event);
         if let (Some(audit), Event::ToolCallResult(result)) = (&self.audit, event) {
             audit.answered(&self.record.thread, &result.tool_call_id, &result.content);
@@ -325,11 +336,19 @@ impl Run<ThreadSink> {
     }
 
     /// Writes a change of an activity into the thread and sends nothing, because it says what the page of this request
-    /// has already. An activity that the thread does not have stays unknown. For `forma-a2ui`.
+    /// has already. An activity that the thread does not have stays unknown.
+    ///
+    /// The change is the page's word. With `waits` an event of the same activity comes, which has the last word on it. So
+    /// the change goes in together with that event, just before it, and stays out where the event does not go out: the page
+    /// has gone, or the run may send no more. For `forma-a2ui`.
     #[doc(hidden)]
-    pub fn note_activity(&mut self, change: &ActivityDeltaEvent) {
+    pub fn note_activity(&mut self, change: ActivityDeltaEvent, waits: bool) {
         if let Some(open) = self.sink_mut().and_then(|sink| sink.open.as_mut()) {
-            open.record.thread.change_activity(change);
+            if waits {
+                open.noted = Some(change);
+            } else {
+                open.record.thread.change_activity(&change);
+            }
         }
     }
 }

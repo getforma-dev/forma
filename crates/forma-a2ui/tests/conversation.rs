@@ -4135,6 +4135,8 @@ struct Desk {
     /// What a surface shows and no thread holds, as a row of a database.
     outside: AtomicUsize,
     log: Mutex<Vec<String>>,
+    /// The agent is at work, and the page leaves before it has an answer.
+    at_work: Gate,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -4245,6 +4247,21 @@ impl Conversation for Desk {
                 turn.state.right += 1;
                 turn.show().await?;
                 return Err(Failed::other("the database is gone"));
+            }
+            "fail early" => return Err(Failed::other("the database does not answer")),
+            "wait" => {
+                self.at_work.open();
+                std::future::pending::<()>().await;
+            }
+            "write first" => {
+                // By hand, on a surface of the screen, which then says something else.
+                let mut page = turn.shown();
+                if page.surface("left").is_some() {
+                    let message = json!({ "version": "1.0", "updateDataModel": { "surfaceId": "left", "path": "/done", "value": "by hand" } });
+                    page.check(&message).unwrap();
+                    turn.write("left", &page, &[message]).await?;
+                    turn.written("left", &page).await?;
+                }
             }
             "too much" => {
                 turn.state.is_huge = true;
@@ -4404,6 +4421,213 @@ async fn what_a_person_typed_into_the_surface_that_they_used_is_there_when_the_p
     press(&mut loaded, "right", "right").await;
     assert_eq!(typed(&loaded).map(|(note, _)| note), ["Bob", "Cleo"]);
     assert_eq!(picture(&loaded), screen_of(&server).await);
+}
+
+/// Sends the press, and leaves as soon as `reached` says that the server is there. Gives the events of a run that came to
+/// its end before, as one does whose press was not taken.
+async fn leave_at(tab: &mut SurfacePage, on: &str, reached: &Gate) -> Option<Vec<Event>> {
+    let request = tab.pressing(on, "go");
+    tokio::select! {
+        ended = tab.run(request) => Some(ended.expect("a run")),
+        () = reached.pass() => None,
+    }
+}
+
+/// Waits for the end of a run whose page has left.
+async fn is_over(server: &Server<Desk>) {
+    let mut tries = 0;
+    while let Err(busy) = server.tab("ann", "desk").await.reload().await {
+        assert_eq!(busy.code, "THREAD_BUSY");
+        tries += 1;
+        assert!(tries < 2_000, "the run does not end");
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}
+
+/// What a page that is sent its thread has in this surface.
+async fn data_in_thread(server: &Server<Desk>, surface_id: &str) -> Value {
+    let mut loaded = server.tab("ann", "desk").await;
+    loaded.reload().await.unwrap();
+    loaded.surface(surface_id).data()
+}
+
+/// A store whose save a test holds up: the one that is this many away.
+#[derive(Default)]
+struct Held {
+    threads: MemoryThreadStore,
+    away: AtomicUsize,
+    reached: Gate,
+    go_on: Gate,
+}
+
+impl ThreadStore for Held {
+    fn load<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<Stored>, StoreError>> {
+        self.threads.load(owner, id)
+    }
+    fn save<'a>(
+        &'a self,
+        owner: &'a str,
+        id: &'a str,
+        over: Option<u64>,
+        thread: &'a Thread,
+    ) -> BoxFuture<'a, Result<u64, StoreError>> {
+        Box::pin(async move {
+            let away = self.away.load(Ordering::SeqCst);
+            self.away.store(away.saturating_sub(1), Ordering::SeqCst);
+            if away == 1 {
+                self.reached.open();
+                self.go_on.pass().await;
+            }
+            self.threads.save(owner, id, over, thread).await
+        })
+    }
+    fn delete<'a>(&'a self, owner: &'a str, id: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete(owner, id)
+    }
+    fn delete_owner<'a>(&'a self, owner: &'a str) -> BoxFuture<'a, Result<(), StoreError>> {
+        self.threads.delete_owner(owner)
+    }
+}
+
+/// D92: a page returns every member of the data, and can send anything. What it returned gets into the thread together
+/// with the screen that answers it, so the screen has the last word on each member that it places. A run that showed
+/// nothing leaves the thread as it was.
+#[tokio::test]
+async fn what_a_page_returns_gets_into_the_thread_with_the_screen_that_answers_it_and_never_alone()
+{
+    let store = Arc::new(Held::default());
+    let server = Server::start(Desk::default(), Arc::clone(&store) as Arc<dyn ThreadStore>);
+    let mut tab = server.tab("ann", "desk").await;
+    paint(&mut tab).await;
+    tab.write("left", "/note", "Ada");
+    press(&mut tab, "left", "x").await;
+    let before = data_in_thread(&server, "left").await;
+    assert_eq!(
+        before,
+        json!({ "done": "left: 0", "note": "Ada", "outside": 0, "what": "" })
+    );
+    let forge = |tab: &mut SurfacePage, what: &str| {
+        tab.write("left", "/done", "left: 999");
+        tab.write("left", "/outside", 12_345);
+        tab.write("left", "/more", json!({ "total": "0.00" }));
+        tab.write("left", "/note", "Bob");
+        tab.write("left", "/what", what);
+    };
+    // It fails before it shows anything.
+    forge(&mut tab, "fail early");
+    let events = tab.run(tab.pressing("left", "go")).await.unwrap();
+    assert_eq!(run_error(&events).as_deref(), Some("REPLY_FAILED"));
+    assert_eq!(data_in_thread(&server, "left").await, before);
+
+    // The page leaves while the agent is at work.
+    paint(&mut tab).await;
+    press(&mut tab, "left", "x").await;
+    let before = data_in_thread(&server, "left").await;
+    forge(&mut tab, "wait");
+    let ended = leave_at(&mut tab, "left", &server.talk.app().at_work).await;
+    assert!(ended.is_none(), "{ended:?}");
+    is_over(&server).await;
+    assert_eq!(data_in_thread(&server, "left").await, before);
+
+    // It leaves when the state is saved, and before the screen is sent. What the run is saved with first is its begin.
+    let mut tab = server.tab("ann", "desk").await;
+    paint(&mut tab).await;
+    press(&mut tab, "left", "x").await;
+    let before = data_in_thread(&server, "left").await;
+    forge(&mut tab, "left");
+    store.away.store(2, Ordering::SeqCst);
+    let ended = leave_at(&mut tab, "left", &store.reached).await;
+    assert!(ended.is_none(), "{ended:?}");
+    store.go_on.open();
+    is_over(&server).await;
+    assert_eq!(server.state("ann", "desk").await["left"], 1);
+    assert_eq!(data_in_thread(&server, "left").await, before);
+
+    // And a run that shows its screen: what was typed is there, and nothing else of it.
+    let mut tab = server.tab("ann", "desk").await;
+    paint(&mut tab).await;
+    press(&mut tab, "left", "x").await;
+    for what in ["hidden", "x"] {
+        forge(&mut tab, what);
+        tab.run(tab.pressing("left", "go")).await.unwrap();
+        let shown = json!({ "done": "left: 1", "note": "Bob", "outside": 0, "what": "" });
+        assert_eq!(data_in_thread(&server, "left").await, shown, "{what}");
+        assert_eq!(tab.surface("left").data(), shown, "{what}");
+    }
+}
+
+/// FORMA-689: no document brings what was typed, so it says that the thread has more. Until the page has that, an empty
+/// field is the document's and no word of the person.
+#[tokio::test]
+async fn a_document_says_that_something_was_typed_and_a_page_that_has_only_the_document_takes_it_from_nobody(
+) {
+    const MORE: &str = " data-more></template>";
+    let server = Server::start(Desk::default(), Arc::new(MemoryThreadStore::new()));
+    let mut tab = server.tab("ann", "desk").await;
+    paint(&mut tab).await;
+    press(&mut tab, "left", "left").await;
+    let html = server.document("ann", "desk").await;
+    assert!(html.contains("left: 1") && !html.contains(MORE), "{html}");
+    for (typed_in, pressed_on) in [("right", "left"), ("left", "left")] {
+        tab.write(typed_in, "/note", "Ada");
+        press(&mut tab, pressed_on, "x").await;
+        assert!(server.document("ann", "desk").await.contains(MORE));
+        tab.write(typed_in, "/note", "");
+        press(&mut tab, pressed_on, "x").await;
+        let html = server.document("ann", "desk").await;
+        assert!(!html.contains(MORE), "emptied again: {html}");
+    }
+    tab.write("left", "/note", "Ada");
+    press(&mut tab, "right", "x").await;
+    tab.write("right", "/note", "Bob");
+    press(&mut tab, "right", "x").await;
+    assert!(server.document("ann", "desk").await.contains(MORE));
+
+    // A page that did not get its thread, and is used all the same: it returns what its document has.
+    let pressing = |tab: &SurfacePage, typed: &str, is_said: bool| {
+        let of = |id: &str, done: &str, note: &str, what: &str| json!({ "done": format!("{id}: {done}"), "outside": 0, "note": note, "what": what });
+        let mut request = tab.request();
+        request.forwarded_props = Some(json!({
+            "a2uiAction": { "userAction": {
+                "name": "go", "surfaceId": "left", "sourceComponentId": "go", "timestamp": "2026-12-25T10:00:00Z", "context": { "what": "left" },
+            } },
+            "forma": { "a2ui": {
+                "version": 1,
+                "a2uiRendererCapabilities": { "1.0": { "supportedCatalogIds": [server.catalog.id()] } },
+                "a2uiRendererDataModel": { "version": "1.0", "surfaces": {
+                    "left": of("left", "1", "", "left"), "right": of("right", "0", typed, ""),
+                } },
+            } },
+        }));
+        if is_said {
+            request.forwarded_props.as_mut().unwrap()["forma"]["a2ui"]["fromDocument"] =
+                json!(true);
+        }
+        request
+    };
+    let notes =
+        |tab: &SurfacePage| ["left", "right"].map(|id| tab.surface(id).data()["note"].clone());
+    let mut loaded = server.tab("ann", "desk").await;
+    loaded.run(pressing(&loaded, "", true)).await.unwrap();
+    assert_eq!(server.state("ann", "desk").await["left"], 2);
+    assert_eq!(notes(&loaded), ["Ada", "Bob"]);
+    assert_eq!(data_in_thread(&server, "right").await["note"], "Bob");
+    assert_eq!(picture(&loaded), screen_of(&server).await);
+
+    // What they typed there since goes before. The document is the one of then, so the row that it has is an older one.
+    let mut loaded = server.tab("ann", "desk").await;
+    loaded.run(pressing(&loaded, "Cleo", true)).await.unwrap();
+    assert_eq!(notes(&loaded), ["Ada", "Cleo"]);
+    assert_eq!(picture(&loaded), screen_of(&server).await);
+
+    // A page that does not say so returns an empty field as what the person left there.
+    let mut other = server.tab("ann", "desk").await;
+    other.run(pressing(&other, "", false)).await.unwrap();
+    assert_eq!(notes(&other), ["", ""]);
 }
 
 /// A screen whose field is of no interest to the agent: the surface does not return its data.
@@ -4701,11 +4925,12 @@ fn by_chance(seed: &mut u64, below: usize) -> usize {
     usize::try_from((mixed ^ (mixed >> 31)) % below as u64).unwrap()
 }
 
-/// Two tabs, one of them of an older page every other time, and whatever they do in whatever order: after each run that came to its end and showed the screen, the page,
-/// the thread and the screen of the state are one picture. `FORMA_CHANCES` makes more programs of it.
+/// Two tabs, one of them of an older page every other time, and whatever they do and return in whatever order: after each run that came to its end and showed the screen, the page,
+/// the thread and the screen of the state are one picture. After one that failed or that its page left, the thread and the
+/// screen are. `FORMA_CHANCES` makes more programs of it.
 #[tokio::test]
 async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture() {
-    const DONE: [&str; 11] = [
+    const DONE: [&str; 14] = [
         "left",
         "right",
         "both",
@@ -4717,6 +4942,9 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
         "fail",
         "too much",
         "nothing",
+        "fail early",
+        "wait",
+        "write first",
     ];
     let programs = std::env::var("FORMA_CHANCES").map_or(20, |many| many.parse().unwrap());
     let (mut changes, mut paints, mut nothing) = (0, 0, 0);
@@ -4747,6 +4975,11 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
             } else {
                 "left"
             };
+            // A page can return anything, also for what the application placed.
+            if by_chance(&mut seed, 4) == 0 {
+                tab.write(on, "/done", format!("forged {}", done.len()));
+                tab.write(on, "/outside", 1_000 + done.len());
+            }
             let does = by_chance(&mut seed, 8);
             let events = match does {
                 0 => {
@@ -4760,10 +4993,26 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
                 }
                 _ => {
                     done.push(format!("{at}: {what} on {on}"));
-                    press(tab, on, what).await
+                    if what == "wait" {
+                        tab.write(on, "/what", what);
+                        let ended = leave_at(tab, on, &server.talk.app().at_work).await;
+                        is_over(&server).await;
+                        ended.unwrap_or_default()
+                    } else {
+                        press(tab, on, what).await
+                    }
                 }
             };
-            let shows = !kinds(&events).contains(&"RUN_ERROR".to_owned())
+            // However the run ended, the thread has the screen and nothing that only a page said.
+            let screen = screen_of(&server).await;
+            let mut loaded = server.tab("ann", "desk").await;
+            loaded.reload().await.unwrap();
+            assert_eq!(
+                picture(&loaded),
+                screen,
+                "program {program}, the thread: {done:#?}"
+            );
+            let shows = kinds(&events).contains(&"RUN_FINISHED".to_owned())
                 && !refused(&events).contains(&"TOO_LARGE".to_owned());
             if !shows {
                 continue;
@@ -4776,15 +5025,7 @@ async fn whatever_two_tabs_do_the_page_the_thread_and_the_state_have_one_picture
                 } += 1;
             }
             nothing += usize::from(brought(&events).len() < 2);
-            let screen = screen_of(&server).await;
             assert_eq!(picture(tab), screen, "program {program}: {done:#?}");
-            let mut loaded = server.tab("ann", "desk").await;
-            loaded.reload().await.unwrap();
-            assert_eq!(
-                picture(&loaded),
-                screen,
-                "program {program}, the thread: {done:#?}"
-            );
             // What was typed is the thread's too, beside the surface of the press and in it.
             for id in ["left", "right"].into_iter().filter(|_| does > 1) {
                 let note = |tab: &SurfacePage| tab.surface(id).data()["note"].clone();

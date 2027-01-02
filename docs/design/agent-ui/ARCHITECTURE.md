@@ -2809,15 +2809,24 @@ Only a page that still has the answer sends it again. A person who says yes and 
 
 - Cost if wrong: a page by hand that has both catalogs and never said so is not sent the second one any more. Our own page names its catalogs in every request.
 
-**D92. What a person typed into the surface that they used is noted in the thread, and no event says so.** D86 left it out, because an event would take back what the person enters while the agent answers. So with a name typed, changed and sent, a page that was loaded again showed the name from before the change.
+**D92. What a page returned of the surface that the person used is noted in the thread with the screen that answers it, and no event says so.** D86 left that out, because an event would take back what the person enters while the agent answers. So with a name typed, changed and sent, a page that was loaded again showed the name from before the change.
 
 | Decided | Why | Weighed and not taken |
 |---|---|---|
-| **The thread's log gets the messages before the agent runs** (`PageSurfaces::note_typed`) | The server's picture of the page is then the page, and everything after it is as it was | To add only what the screen leaves, after it was drawn: fewer messages in the thread, and two kinds of updates in `show` |
+| **What is noted is what the page returned**, every member of it (`PageSurfaces::note_returned`) | The server's picture of the page is then the page, and everything after it is as it was. Nobody can tell what was typed from what a page only says | To note the members alone that the application never placed: a field that it fills in first, such as a name from its records, would be left out |
+| **It goes in with the first `show` of the run, in front of the event for that surface and together with it** (`Run::note_activity`) | It is the page's word, also on what the application placed: `"items": ["Total: 0.00"]`. Only the screen that comes after it puts that right. Noted before the agent ran, it stayed in the thread when the run failed, or when its page left before the screen went out, and a page that was sent its thread showed it under the application's label | To note it first and take it back at the end of a run that showed nothing: a run that is dropped runs no code. To note it when the state is saved: the page can still leave between that and the event |
+| **Nothing else that a request brings is of this kind.** The words of the person, the results of the page's tools and the answers go into the thread before the agent runs | They stand there as what the person or the page said, and no screen has a last word on them. They have to be there when the run fails: the sentence was said, and an answer counts once (D83) | |
 | **The log of the page lacks them** | No page knows of it, and none has to | To keep what was typed beside the log: whoever sends the thread to a new page would have to put the two together, in the right order |
 | **Only of a surface that the screen makes** | A page that missed a run and is sent its thread keeps what was typed since where the log is the same. Where it is not, the screen is painted with what the page returned. Nobody paints a surface that a model wrote | For those too: a form of a model would come back filled in, and a second tab would lose what was typed since its last request |
 
-- Cost if wrong: a tab that missed a run, and whose own next run fails before it shows the screen, has in its fields what it sent last, and not what was typed since.
+**A document brings none of it, and says so.** The page is drawn with nothing entered, so a name that was typed and sent stood nowhere on a page that was loaded again, unless words had been said on the thread. Worse, its first press returned the empty field, which the next paint wrote into the thread.
+
+| Decided | Why | Weighed and not taken |
+|---|---|---|
+| **`data-more` also where the thread has other data of a surface than the document** ([SSR.md](SSR.md) 4.4) | The page then asks for the thread and the screen, which is the way that has all the rest. Only of a surface that returns its data: of another one the thread has nothing that was typed | To draw the document with what was typed: the first HTML would show as the application's screen what a page once sent, and what a press tells a model counts on fields that a document leaves empty (AS-29) |
+| **A page says for how long it has only its document** (`fromDocument`, [BRIDGE.md](BRIDGE.md) 3.3), and the server then takes an empty field for what the document brought | The thread may not come, and the page is not shut for that (D55): its press acts on the thread. So does the first press of a page whose thread got something from another tab since it was loaded | To hold the press back until the thread has come: a person whose page cannot get it could do nothing more. To leave out what the page returned: what they typed there since would be lost |
+
+- Cost if wrong: a run that fails before it shows anything leaves what was typed with the page alone, and a person who loads that page again types it once more. An application whose surface shows data from elsewhere is asked for the thread at each load where that data has changed since its last run: two requests, neither of which asks a model. And who empties a field on a page that has only its document, and that came with the field empty, finds there again what they had sent before.
 
 ## 10. Seams for tickets that own no module above
 

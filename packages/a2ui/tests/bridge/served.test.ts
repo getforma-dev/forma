@@ -75,6 +75,24 @@ describe('a surface that came in the document', () => {
     expect(shown(processor).s).toMatchObject({ components: [{ id: 'root', component: 'Text', text: { '@path': '/title' } }] });
   });
 
+  it('returns its data as that of the document until a surface of a run has come, so that an empty field is no word of the person', async () => {
+    const paint = [create('s', { components: [label('root', 'Orders')], sendDataModel: true, dataModel: { note: '' } })];
+    const { processor, bridge, run, asked } = page();
+    processor.processMessages(paint);
+    bridge.served({ messageId: ACTIVITY, messages: paint });
+    const returned = (note: string, more: object = {}) => ({ a2uiRendererDataModel: { version: '1.0', surfaces: { s: { note } } }, ...more });
+    // A run that failed or brought no surface has changed nothing of that.
+    for (const answer of [{ events: [], end: FAILED }, [], [snapshot(paint, ACTIVITY)]]) {
+      await run(answer);
+      expect(asked().forma.a2ui).toMatchObject(returned('', { fromDocument: true }));
+    }
+    processor.surface('s')!.dataModel.set('/note', 'typed');
+    await run({ events: [], end: FAILED });
+    await run();
+    expect(asked().forma.a2ui).toMatchObject(returned('typed'));
+    expect(asked().forma.a2ui).not.toHaveProperty('fromDocument');
+  });
+
   it('that is gone when the paint is handed over counts as one that the page refused', async () => {
     const set = page();
     set.bridge.served({ messageId: ACTIVITY, messages: [surface('Never applied')] });

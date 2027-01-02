@@ -10,6 +10,7 @@ use axum::body::to_bytes;
 use axum::extract::{FromRef, State};
 use axum::routing::post;
 use axum::Router;
+use forma_ag_ui::types::{ActivityDeltaEvent, Event};
 use forma_ag_ui::{
     BoxFuture, DefaultTrustPolicy, MemoryThreadStore, NoThreadStore, Rejection, RunEndpoint,
     RunError, RunRequest, RunStream, SequenceError, StoreError, Stored, Thread, ThreadSinkError,
@@ -544,4 +545,56 @@ async fn a_thread_that_is_deleted_while_a_run_is_open_is_not_made_again_by_a_sav
     let events = server.run("ada", &ask("t", "hello")).await;
     assert_eq!(events.last().unwrap()["code"], "THREAD_NOT_SAVED");
     assert!(store.load("ada", "t").await.unwrap().is_none());
+}
+
+/// `Run::note_activity` of `forma-a2ui`: what a page says of an activity goes into the thread together with the event that
+/// has the last word on it, in front of it, and never without it.
+#[tokio::test]
+async fn what_a_page_says_of_an_activity_gets_into_the_thread_with_the_event_that_answers_it_or_not_at_all(
+) {
+    let add = |id: &str, said: &str| -> ActivityDeltaEvent {
+        let patch = json!([{ "op": "add", "path": "/said/-", "value": said }]);
+        serde_json::from_value(json!({ "type": "ACTIVITY_DELTA", "messageId": id, "activityType": "note", "patch": patch }))
+            .unwrap()
+    };
+    let paint = |id: &str| -> Event {
+        serde_json::from_value(json!({ "type": "ACTIVITY_SNAPSHOT", "messageId": id, "activityType": "note", "content": { "said": [] } }))
+            .unwrap()
+    };
+    let change = move |id: &str, said: &str| Event::ActivityDelta(add(id, said));
+    for (waits, answered, expected) in [
+        (true, None, json!([])),
+        (
+            true,
+            Some(change("one", "server")),
+            json!(["page", "server"]),
+        ),
+        (true, Some(change("two", "server")), json!([])),
+        (true, Some(paint("one")), json!([])),
+        (false, None, json!(["page"])),
+    ] {
+        let store = Arc::new(MemoryThreadStore::new());
+        let endpoint = RunEndpoint::new(Arc::clone(&store)).state_from_thread();
+        let case = format!("{waits} {answered:?}");
+        let server = Server::new(endpoint, move |_, mut run| {
+            let answered = answered.clone();
+            async move {
+                run.emit(paint("one")).await.unwrap();
+                run.emit(paint("two")).await.unwrap();
+                run.note_activity(add("one", "page"), waits);
+                if let Some(event) = answered {
+                    run.emit(event).await.unwrap();
+                }
+                run.complete().await.unwrap();
+            }
+        });
+        let events = server.run("ada", &ask("t", "hello")).await;
+        assert_eq!(events.last().unwrap()["type"], "RUN_FINISHED", "{case}");
+        // No page is sent it.
+        assert!(!json!(events).to_string().contains(r#""page""#), "{case}");
+        let thread = store.load("ada", "t").await.unwrap().unwrap().thread;
+        let mut activities = thread.activities();
+        let one = activities.find(|activity| activity.id == "one").unwrap();
+        assert_eq!(one.content["said"], expected, "{case}");
+    }
 }

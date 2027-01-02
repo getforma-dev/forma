@@ -67,12 +67,14 @@ export interface Outgoing {
   readonly messages: readonly RendererToAgentMessage[];
   readonly capabilities: RendererCapabilities;
   readonly data: RendererDataModel | undefined;
+  /** 3.3: whether the data is that of the document, and what a person entered since. */
+  readonly fromDocument: boolean;
   /** The page's preferred one. */
   readonly catalog: Catalog | undefined;
 }
 
 /** 3.2, 3.3 and 4. */
-export function writeRequest({ action, surfaces: [surfaceId, ...others], shows, paint, replay, messages, capabilities, data, catalog }: Outgoing): Pick<RunAgentInput, 'forwardedProps' | 'context'> {
+export function writeRequest({ action, surfaces: [surfaceId, ...others], shows, paint, replay, messages, capabilities, data, fromDocument, catalog }: Outgoing): Pick<RunAgentInput, 'forwardedProps' | 'context'> {
   const version = 1;
   return {
     forwardedProps: {
@@ -85,7 +87,7 @@ export function writeRequest({ action, surfaces: [surfaceId, ...others], shows, 
           version,
           ...(messages.length > 0 && { messages }),
           a2uiRendererCapabilities: capabilities,
-          ...(data && { a2uiRendererDataModel: data }),
+          ...(data && { a2uiRendererDataModel: data, ...(fromDocument && { fromDocument }) }),
         },
       },
     },

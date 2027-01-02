@@ -338,6 +338,9 @@ fn hex(bytes: &[u8]) -> String {
 ///
 /// A surface returns its data when it is built with `Surface::send_data_model`, and is named here by its own id. Of
 /// any other there is nothing here.
+///
+/// A page whose thread has not come yet has the fields of its document, which the screen wrote with nothing entered. Where
+/// the person has not touched one of them, this has what the thread has of it. A press brings what stood on the page.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Entered {
     data: BTreeMap<String, BTreeMap<String, Value>>,
@@ -644,12 +647,17 @@ impl<C: Conversation> Turn<'_, C> {
         let before = self.surfaces.clone();
         let mut updates = Vec::new();
         for (_, surface) in &screen.0 {
+            // Only the first time: after that the page has what this run sent. The thread takes it with the update.
+            let returned = match self.has_shown {
+                false => self.surfaces.note_returned(&mut self.page, surface.id()),
+                true => None,
+            };
             let old = match self.sent.get(surface.id()) {
                 Some(old) => Some(old.clone()),
                 None => self.surfaces.shown(&self.page, surface.id()),
             };
             match self.surfaces.show(old.as_ref(), surface) {
-                Ok(update) => updates.push(update),
+                Ok(update) => updates.push((returned, update)),
                 Err(problems) => {
                     self.surfaces = before;
                     if is_too_large(&problems) {
@@ -677,12 +685,13 @@ impl<C: Conversation> Turn<'_, C> {
         let is_half = |id: &String| self.unwritten.contains(id) && halves.contains(id);
         let taken: Vec<String> = gone.iter().filter(|id| is_half(id)).cloned().collect();
         for id in &gone {
-            updates.push(self.surfaces.remove(id));
+            updates.push((None, self.surfaces.remove(id)));
         }
         // What else the thread has, for a page that missed a run: the screen does not make it, so nothing above
         // brings it.
         if self.is_behind {
-            updates.extend(self.surfaces.others(&self.input, &made));
+            let others = self.surfaces.others(&self.input, &made);
+            updates.extend(others.into_iter().map(|update| (None, update)));
         }
         self.surfaces.keep(&mut self.run);
         self.run.keep(SCREEN, json!(made));
@@ -715,7 +724,13 @@ impl<C: Conversation> Turn<'_, C> {
         self.unfinished.retain(|id| !made.contains(id));
         let had = std::mem::replace(&mut self.screen, made);
         self.look_at_entered(&screen, &had);
-        for update in lost.into_iter().chain(updates) {
+        for update in lost {
+            update.send(&mut self.run).await?;
+        }
+        for (returned, update) in updates {
+            if let Some(returned) = returned {
+                self.run.note_activity(returned, update.event().is_some());
+            }
             update.send(&mut self.run).await?;
         }
         for id in gone {
@@ -1441,8 +1456,8 @@ struct Drawn {
     /// The surfaces, from the state that the thread has. Empty when one cannot be read, made, written or kept.
     html: Vec<(&'static str, SurfaceHtml)>,
     /// Whether the thread has more than that: a run is open or was cut, a question waits for an answer, words were
-    /// said, a surface is on it that the screen does not make, or one of the screen could not be put into the
-    /// document. The page then asks for its thread.
+    /// said, something was typed into a surface of the screen, a surface is on it that the screen does not make, or one
+    /// of the screen could not be put into the document. The page then asks for its thread.
     has_more: bool,
 }
 
@@ -1608,14 +1623,8 @@ impl<C: Conversation> Conversations<C> {
             request
         };
         let app = Arc::clone(&self.app);
-        let respond = request.respond_as(move |owner, input, mut run| async move {
-            let entered = page.data.clone().map(|data| data.surfaces);
+        let respond = request.respond_as(move |owner, input, run| async move {
             let screen = screen_of(input.kept(SCREEN));
-            // Of a surface that the screen makes. A tab that missed a run keeps what was typed into any other, such as
-            // one that a model wrote, only while the thread says the same of it as before (BRIDGE.md, 2.3).
-            if page.names_first(&screen) {
-                surfaces.note_typed(&mut page, &mut run);
-            }
             let thread = name_of(input.kept(NAME), input.thread_id());
             // A thread that has had no run has no state, and its turn begins with the default of the type.
             let settled = serde_json::to_value(&state).unwrap_or_default();
@@ -1644,6 +1653,22 @@ impl<C: Conversation> Conversations<C> {
                 }
                 _ => None,
             };
+            // The page has its document and not its thread. So a field that stands as the document brought it says nothing
+            // of what was typed there before the page was loaded.
+            if surfaces.has_more_than(&page) {
+                let showing = Showing {
+                    owner: &owner,
+                    thread: &thread,
+                    state: &state,
+                    entered: &Entered::default(),
+                    catalogs: &page.catalogs,
+                };
+                // What is wrong with a screen is said when it is shown.
+                if let Ok(drawn) = app.screen(&showing).await {
+                    surfaces.fill_returned(&mut page, drawn.0.iter().map(|(_, it)| it));
+                }
+            }
+            let entered = page.data.clone().map(|data| data.surfaces);
             let mut turn = Turn {
                 owner: &owner,
                 thread,
@@ -1828,6 +1853,9 @@ impl<C: Conversation> Conversations<C> {
             for (_, surface) in &screen.0 {
                 press::note_screen(&mut placed, surface, None);
             }
+            // What was typed there before this page was loaded: a document brings none of it.
+            drawn.has_more |=
+                PageSurfaces::has_other_data(&thread, screen.0.iter().map(|(_, it)| it));
             let Some((written, html)) = self.write(&key, surfaces, screen, &say).await else {
                 break;
             };
